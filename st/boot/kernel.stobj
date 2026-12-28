@@ -85454,7 +85454,7 @@ str 2c20696e636f6d706cc3a87465
 str 29
 end
 endclass
-file 84-typeszinit.st 31688 544706539
+file 84-typeszinit.st 32821 754559652
 class define InitCensus Object 16 -
 ivars classes rows inits facts memo definite depEnv proven
 method c
@@ -87228,9 +87228,81 @@ sym partly
 end
 sym select:
 end
+method c
+cm 1 3 7 0 commentFor: InitCensus 1 26
+src at 30182 30676
+lines 0 3 23 4 33 5 50 6 63 7 71 8 99 9 107 10 117 11 125 12
+temps aClass c s rows
+code 00070004010f02010e040105000f03020d0f040109010d050105000f050109030d05030f060015300004071101143100010d070807090f0a000f0b0109020d0502040c0f0d010d070e0f0f0005000f10000f1101156100050204120f0d01146200010d050204130f0d010d0503171417150f16020d050204170f18010d05020f19001112
+global Array
+int 1
+sym basicNew:
+sym basicAt:put:
+sym classes:
+sym rowsOf:
+sym isEmpty
+str 
+global WriteStream
+global String
+sym new
+sym on:
+str 22696e697469616c69736174696f6e
+sym nextPutAll:
+global TypeEnvironment
+sym standard
+sym name
+sym isInitStrict:
+str 202876c3a972696669c3a96529
+str 203a
+block
+cm 1 0 6 0 . InitCensus 1 6
+src -
+lines 0 10
+temps r
+code 0801020e0f00000d0e050004011c02010f03010d0e0f00000d00050004041c02010f05010f030113
+sym space
+int 2
+sym at:
+sym nextPutAll:
+int 3
+sym labelOf:
+end
+block
+cm 0 0 4 0 . InitCensus 1 2
+src -
+lines 0 10
+temps
+code 08010204000f010113
+char 44
+sym nextPut:
+end
+sym do:separatedBy:
+char 34
+sym nextPut:
+sym contents
+end
+method c
+cm 1 0 4 0 labelOf: InitCensus 1 12
+src at 30699 31012
+lines 0 2 19 3 38 4 57 5 76 6 95 7
+temps aCategory
+code 050004001a010915110004021101141200010d050004031a010915240004041101142500010d050004051a010915370004061101143800010d050004071a0109154a0004081101144b00010d050004091a0109155d00040a1101145e00010d05000f0b001112
+sym constructed
+sym ==
+str 636f6e73747275697465
+sym partly
+str 656e20706172746965
+sym lazy
+str 70617265737365757365
+sym optional
+str 6f7074696f6e6e656c6c65
+sym neverWritten
+str 6a616d61697320c3a96372697465
+sym asString
+end
 method i
 cm 0 3 5 0 report InitCensus 0 15
-src at 29958 30529
+src at 31073 31644
 lines 0 3 13 8 18 9 25 10 41 11 53 12
 temps w line pkgs
 code 070007010f02000f030109000d170409010d000f050009020d05020f060017070f080117090f0a010d0501040b000f0c000f0d020d05000f0e001112
@@ -87296,10 +87368,10 @@ sym value:value:
 sym contents
 end
 endclass
-class define KernelInitTypes TypeDeclarations 592 -
+class define KernelInitTypes TypeDeclarations 616 -
 method c
 cm 0 0 3 -1000003 exempt KernelInitTypes 1 1
-src at 31053 31153
+src at 32168 32268
 lines 0 2
 temps
 code 04001112
@@ -87313,7 +87385,7 @@ str 506c616e73
 end
 method c
 cm 0 1 4 0 packages KernelInitTypes 1 8
-src at 31181 31399
+src at 32296 32514
 lines 0 3 8 4 13 6 19 7
 temps s
 code 07000f010009000d07020f030017040f05010d05000f06000f07001112
@@ -87339,7 +87411,7 @@ sym asArray
 end
 method i
 cm 1 0 4 0 declareIn: KernelInitTypes 0 4
-src at 31402 31476
+src at 32517 32591
 lines 0 1
 temps env
 code 001c00000f010017020f03010d12
@@ -251840,7 +251912,7 @@ sym register:english:french:
 end
 sym do:
 end
-file 93-mirror.st 17987 797833361
+file 93-mirror.st 18250 294366725
 class define Environment Object 11 -
 ivars journal
 method i
@@ -252322,22 +252394,30 @@ code 04001112
 str 
 end
 method i
+cm 0 0 3 -1000003 initComment ClassMirror 0 1
+src at 6421 6440
+lines 0 1
+temps
+code 04001112
+str 
+end
+method i
 cm 1 0 3 -1000000 compositeProvenanceOf: ClassMirror 0 0
-src at 6286 6325
+src at 6443 6482
 lines 0 1
 temps aSymbol
 code 011112
 end
 method i
 cm 1 0 3 -1000000 moduleProvenanceOf: ClassMirror 0 0
-src at 6429 6465
+src at 6586 6622
 lines 0 1
 temps aSymbol
 code 011112
 end
 method i
 cm 0 0 3 0 fileOutString ClassMirror 0 1
-src at 6514 6560
+src at 6671 6717
 lines 0 1
 temps
 code 000f00001112
@@ -252345,7 +252425,7 @@ sym subclassResponsibility
 end
 method i
 cm 0 0 3 0 fileOut ClassMirror 0 1
-src at 6651 6691
+src at 6808 6848
 lines 0 1
 temps
 code 000f00001112
@@ -252353,7 +252433,7 @@ sym subclassResponsibility
 end
 method i
 cm 1 0 4 0 printOn: ClassMirror 0 2
-src at 6694 6744
+src at 6851 6901
 lines 0 1
 temps aStream
 code 0500000f00000f01010d12
@@ -252361,32 +252441,32 @@ sym name
 sym nextPutAll:
 end
 endclass
-class define MethodMirror Object 123 -
+class define MethodMirror Object 126 -
 ivars environment
 method i
 cm 0 0 3 -2 environment MethodMirror 0 0
-src at 6800 6828
+src at 6957 6985
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -1000001 isMethodMirror MethodMirror 0 0
-src at 6831 6855
+src at 6988 7012
 lines 0 1
 temps
 code 021112
 end
 method i
 cm 0 0 3 -1 asMethodMirror MethodMirror 0 0
-src at 6858 6882
+src at 7015 7039
 lines 0 1
 temps
 code 001112
 end
 method i
 cm 0 0 3 0 selector MethodMirror 0 1
-src at 6885 6926
+src at 7042 7083
 lines 0 1
 temps
 code 000f00001112
@@ -252394,7 +252474,7 @@ sym subclassResponsibility
 end
 method i
 cm 0 0 3 0 methodClass MethodMirror 0 1
-src at 7000 7044
+src at 7157 7201
 lines 0 1
 temps
 code 000f00001112
@@ -252402,7 +252482,7 @@ sym subclassResponsibility
 end
 method i
 cm 0 0 3 0 source MethodMirror 0 1
-src at 7129 7168
+src at 7286 7325
 lines 0 1
 temps
 code 000f00001112
@@ -252410,7 +252490,7 @@ sym subclassResponsibility
 end
 method i
 cm 0 0 4 0 sourceString MethodMirror 0 3
-src at 7171 7244
+src at 7328 7401
 lines 0 1
 temps
 code 000f000017010f02011112
@@ -252429,7 +252509,7 @@ sym ifNil:
 end
 method i
 cm 0 0 3 0 numArgs MethodMirror 0 1
-src at 7247 7287
+src at 7404 7444
 lines 0 1
 temps
 code 000f00001112
@@ -252437,7 +252517,7 @@ sym subclassResponsibility
 end
 method i
 cm 1 0 3 0 sendsSelector: MethodMirror 0 1
-src at 7290 7345
+src at 7447 7502
 lines 0 1
 temps aSymbol
 code 000f00001112
@@ -252445,7 +252525,7 @@ sym subclassResponsibility
 end
 method i
 cm 0 0 3 -1000003 warnings MethodMirror 0 1
-src at 7447 7464
+src at 7604 7621
 lines 0 1
 temps
 code 04001112
@@ -252453,7 +252533,7 @@ array 0
 end
 method i
 cm 1 0 5 0 printOn: MethodMirror 0 5
-src at 7467 7564
+src at 7624 7721
 lines 0 1
 temps aStream
 code 05000e000f00000f01010d0e04020f03010d000f04000f03010d12
@@ -252464,34 +252544,34 @@ sym nextPutAll:
 sym selector
 end
 endclass
-class extend Object - 141 -
+class extend Object - 144 -
 method i
 cm 0 0 3 -1000002 isClassMirror Object 0 0
-src at 7586 7610
+src at 7743 7767
 lines 0 1
 temps
 code 031112
 end
 method i
 cm 0 0 3 -1000002 isMethodMirror Object 0 0
-src at 7613 7638
+src at 7770 7795
 lines 0 1
 temps
 code 031112
 end
 endclass
-class define LiveEnvironment Environment 147 -
+class define LiveEnvironment Environment 150 -
 ivars capability
 cvar Default
 cm 0 0 3 0 doit UndefinedObject 0 0
 src -
-lines 0 149
+lines 0 152
 temps
 code 0111
 end
 method c
 cm 0 0 4 0 default LiveEnvironment 1 3
-src at 7885 7934
+src at 8042 8091
 lines 0 1
 temps
 code 070017010f02011112
@@ -252509,7 +252589,7 @@ sym ifNil:
 end
 method c
 cm 1 0 4 0 granted: LiveEnvironment 1 9
-src at 8406 8658
+src at 8563 8815
 lines 0 2 28 3 41 4
 temps aCapability
 code 050007000f0101151400050004020f030114150003151c000114280007040f050004060f070111010d000f050005000f08011112
@@ -252525,7 +252605,7 @@ sym setCapability:
 end
 method c
 cm 0 0 3 -1000003 fullKinds LiveEnvironment 1 1
-src at 8743 8800
+src at 8900 8957
 lines 0 1
 temps
 code 04001112
@@ -252538,7 +252618,7 @@ sym system
 end
 method c
 cm 0 0 3 -1000003 readOnlyKinds LiveEnvironment 1 1
-src at 8828 8864
+src at 8985 9021
 lines 0 1
 temps
 code 04001112
@@ -252548,7 +252628,7 @@ sym heap
 end
 method c
 cm 0 0 5 0 full LiveEnvironment 1 4
-src at 8952 9015
+src at 9109 9172
 lines 0 1
 temps
 code 00000f0000000f01000f02010f03011112
@@ -252559,7 +252639,7 @@ sym granted:
 end
 method c
 cm 0 0 5 0 readOnly LiveEnvironment 1 4
-src at 9043 9114
+src at 9200 9271
 lines 0 1
 temps
 code 00000f0000000f01000f02010f03011112
@@ -252570,7 +252650,7 @@ sym granted:
 end
 method c
 cm 0 0 4 0 root LiveEnvironment 1 4
-src at 9142 9247
+src at 9299 9404
 lines 0 1
 temps
 code 07000f010017020f03011112
@@ -252591,21 +252671,21 @@ sym ifNil:
 end
 method i
 cm 1 0 3 -1001 setCapability: LiveEnvironment 0 0
-src at 9250 9306
+src at 9407 9463
 lines 0 1
 temps aCapability
 code 05000a010d12
 end
 method i
 cm 0 0 3 -3 capability LiveEnvironment 0 0
-src at 9309 9335
+src at 9466 9492
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 0 name LiveEnvironment 0 3
-src at 9338 9435
+src at 9495 9592
 lines 0 1
 temps
 code 000f0000150c000401140e0004021112
@@ -252615,7 +252695,7 @@ str 73797374c3a86d6520766976616e7420286c656374757265207365756c6529
 end
 method i
 cm 0 0 4 0 canModify LiveEnvironment 0 3
-src at 9511 9576
+src at 9668 9733
 lines 0 1
 temps
 code 06010f0000161200060104010f0201141300021112
@@ -252625,7 +252705,7 @@ sym allows:
 end
 method i
 cm 1 0 4 0 run: LiveEnvironment 0 3
-src at 9618 9710
+src at 9775 9867
 lines 0 1
 temps aBlock
 code 06010f000015100005000f0100141700060105000f02011112
@@ -252635,7 +252715,7 @@ sym grant:
 end
 method i
 cm 1 0 5 0 modify: LiveEnvironment 0 7
-src at 9776 9908
+src at 9933 10065
 lines 0 2 28 3
 temps aBlock
 code 000f0000150b0001141b0007010402000f03000f04010f050111010d0005000f06011112
@@ -252649,14 +252729,14 @@ sym run:
 end
 method i
 cm 0 0 3 -1000001 isLive LiveEnvironment 0 0
-src at 9911 9927
+src at 10068 10084
 lines 0 1
 temps
 code 021112
 end
 method i
 cm 0 0 3 0 journal LiveEnvironment 0 2
-src at 9930 9959
+src at 10087 10116
 lines 0 1
 temps
 code 07000f01001112
@@ -252665,7 +252745,7 @@ sym live
 end
 method i
 cm 0 0 4 0 classes LiveEnvironment 0 2
-src at 10047 10164
+src at 10204 10321
 lines 0 1
 temps
 code 0017000f01011112
@@ -252694,7 +252774,7 @@ sym run:
 end
 method i
 cm 1 1 4 0 classNamed: LiveEnvironment 0 6
-src at 10167 10353
+src at 10324 10510
 lines 0 3 9 4
 temps aString c
 code 0017000f010109010d05010f0200151b00050107030f0401141c00031528000005010f0501142900011112
@@ -252716,7 +252796,7 @@ sym mirrorOn:
 end
 method i
 cm 1 0 4 0 implementorsOf: LiveEnvironment 0 2
-src at 10356 10471
+src at 10513 10628
 lines 0 1
 temps aSymbol
 code 0017000f01011112
@@ -252742,7 +252822,7 @@ sym run:
 end
 method i
 cm 0 0 4 0 nonClassGlobalNames LiveEnvironment 0 2
-src at 10571 10722
+src at 10728 10879
 lines 0 2
 temps
 code 0017000f01011112
@@ -252781,7 +252861,7 @@ sym run:
 end
 method i
 cm 1 0 4 0 sendersOf: LiveEnvironment 0 2
-src at 10725 10830
+src at 10882 10987
 lines 0 1
 temps aSymbol
 code 0017000f01011112
@@ -252807,7 +252887,7 @@ sym run:
 end
 method i
 cm 0 0 4 0 organization LiveEnvironment 0 2
-src at 10930 10980
+src at 11087 11137
 lines 0 1
 temps
 code 0017000f01011112
@@ -252824,7 +252904,7 @@ sym run:
 end
 method i
 cm 1 0 4 0 classesInCategory: LiveEnvironment 0 2
-src at 10983 11117
+src at 11140 11274
 lines 0 1
 temps aCategoryOrName
 code 0017000f01011112
@@ -252851,7 +252931,7 @@ sym run:
 end
 method i
 cm 0 0 4 0 uncategorizedClasses LiveEnvironment 0 2
-src at 11120 11290
+src at 11277 11447
 lines 0 2
 temps
 code 0017000f01011112
@@ -252890,7 +252970,7 @@ sym run:
 end
 method i
 cm 0 0 3 0 canOrganize LiveEnvironment 0 1
-src at 11293 11324
+src at 11450 11481
 lines 0 1
 temps
 code 000f00001112
@@ -252898,7 +252978,7 @@ sym canModify
 end
 method i
 cm 2 1 5 0 classify:under: LiveEnvironment 0 11
-src at 11327 11588
+src at 11484 11745
 lines 0 3 9 4 41 5
 temps aName aCategoryName c
 code 0017000f010109020d050207020f0301151700011428000704040505000f06000f07010f080111010d0017090f0a011112
@@ -252932,7 +253012,7 @@ sym modify:
 end
 method i
 cm 4 0 4 0 defineClass:superclass:instVarNames:classVars: LiveEnvironment 0 2
-src at 11768 11994
+src at 11925 12151
 lines 0 2
 temps aName superName ivars anArrayOfAssociations
 code 0017000f01011112
@@ -252950,7 +253030,7 @@ sym modify:
 end
 method i
 cm 1 1 5 0 removeClassNamed: LiveEnvironment 0 12
-src at 12092 12344
+src at 12249 12501
 lines 0 3 9 4 44 5
 temps aName c
 code 0017000f010109010d050107020f030115170001142b0007040f0500040605000f07000f08010f090111010d00170a0f0b011112
@@ -252994,7 +253074,7 @@ sym modify:
 end
 method i
 cm 1 0 4 0 addCategory: LiveEnvironment 0 2
-src at 12347 12414
+src at 12504 12571
 lines 0 1
 temps aName
 code 0017000f01011112
@@ -253010,7 +253090,7 @@ sym modify:
 end
 method i
 cm 1 0 4 0 removeCategory: LiveEnvironment 0 2
-src at 12417 12490
+src at 12574 12647
 lines 0 1
 temps aName
 code 0017000f01011112
@@ -253026,7 +253106,7 @@ sym modify:
 end
 method i
 cm 2 0 4 0 renameCategory:to: LiveEnvironment 0 2
-src at 12493 12594
+src at 12650 12751
 lines 0 1
 temps oldName newName
 code 0017000f01011112
@@ -253042,7 +253122,7 @@ sym modify:
 end
 method i
 cm 1 2 6 0 basicAddCategory: LiveEnvironment 0 12
-src at 12597 12905
+src at 12754 13062
 lines 0 3 8 4 32 5 42 6 73 7
 temps aName org c
 code 07000f010009010d050105000f0201151e00050105000f03011101141f00010d050105000f040109020d0705070605020f07000f0801040905020f07000f0a0105020f07000f0b030d05021112
@@ -253061,7 +253141,7 @@ sym logCategoryCommand:label:category:
 end
 method i
 cm 1 1 6 0 basicRemoveCategory: LiveEnvironment 0 10
-src at 12908 13134
+src at 13065 13291
 lines 0 3 13 4 44 5
 temps aName c
 code 07000f010005000f020109010d0703070405010f05000f0601040705010f05000f080105010f05000f09030d05011112
@@ -253078,7 +253158,7 @@ sym logCategoryCommand:label:category:
 end
 method i
 cm 2 2 6 0 basicRenameCategory:to: LiveEnvironment 0 13
-src at 13137 13487
+src at 13294 13644
 lines 0 3 8 4 23 5 40 6 54 7 83 8
 temps oldName newName old c
 code 05000f000009020d07010f0200050005010f030209030d050205030f04001a05061528000114520007060707050205030f04000f0802040905020f0a01040b0f0a0105030f04000f0a0105030f04000f0c030d05031112
@@ -253098,7 +253178,7 @@ sym logCategoryCommand:label:category:
 end
 method i
 cm 1 0 5 0 mirrorOn: LiveEnvironment 0 2
-src at 13571 13634
+src at 13728 13791
 lines 0 1
 temps aBehavior
 code 07000500000f01021112
@@ -253107,7 +253187,7 @@ sym on:in:
 end
 method i
 cm 1 0 5 0 mirrorOnMethod: LiveEnvironment 0 2
-src at 13637 13719
+src at 13794 13876
 lines 0 1
 temps aCompiledMethod
 code 07000500000f01021112
@@ -253115,11 +253195,11 @@ global LiveMethodMirror
 sym on:in:
 end
 endclass
-class define LiveClassMirror ClassMirror 253 -
+class define LiveClassMirror ClassMirror 256 -
 ivars reflectee
 method c
 cm 2 0 5 0 on:in: LiveClassMirror 1 2
-src at 13806 13902
+src at 13963 14059
 lines 0 1
 temps aBehavior anEnvironment
 code 000f0000050005010f01021112
@@ -253128,21 +253208,21 @@ sym setReflectee:environment:
 end
 method i
 cm 2 0 3 0 setReflectee:environment: LiveClassMirror 0 0
-src at 13905 14012
+src at 14062 14169
 lines 0 1
 temps aBehavior anEnvironment
 code 05000a010d05010a000d12
 end
 method i
 cm 0 0 3 -3 reflectee LiveClassMirror 0 0
-src at 14076 14100
+src at 14233 14257
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 1 0 4 0 mirror: LiveClassMirror 0 2
-src at 14103 14198
+src at 14260 14355
 lines 0 1
 temps aBehavior
 code 05000f0000150c0001141300060005000f01011112
@@ -253151,7 +253231,7 @@ sym mirrorOn:
 end
 method i
 cm 0 0 3 0 name LiveClassMirror 0 1
-src at 14314 14347
+src at 14471 14504
 lines 0 1
 temps
 code 06010f00001112
@@ -253159,7 +253239,7 @@ sym changeLogName
 end
 method i
 cm 0 0 3 0 isMeta LiveClassMirror 0 1
-src at 14350 14378
+src at 14507 14535
 lines 0 1
 temps
 code 06010f00001112
@@ -253167,7 +253247,7 @@ sym isMeta
 end
 method i
 cm 0 0 4 0 instanceSide LiveClassMirror 0 2
-src at 14381 14435
+src at 14538 14592
 lines 0 1
 temps
 code 0006010f00000f01011112
@@ -253176,7 +253256,7 @@ sym mirror:
 end
 method i
 cm 0 0 4 0 classSide LiveClassMirror 0 2
-src at 14438 14485
+src at 14595 14642
 lines 0 1
 temps
 code 0006010f00000f01011112
@@ -253185,7 +253265,7 @@ sym mirror:
 end
 method i
 cm 0 0 4 0 superclass LiveClassMirror 0 2
-src at 14488 14537
+src at 14645 14694
 lines 0 1
 temps
 code 0006010f00000f01011112
@@ -253194,7 +253274,7 @@ sym mirror:
 end
 method i
 cm 0 0 4 0 subclasses LiveClassMirror 0 2
-src at 14540 14626
+src at 14697 14783
 lines 0 1
 temps
 code 060017000f01011112
@@ -253219,7 +253299,7 @@ sym run:
 end
 method i
 cm 0 0 3 0 instVarNames LiveClassMirror 0 1
-src at 14629 14669
+src at 14786 14826
 lines 0 1
 temps
 code 06010f00001112
@@ -253227,7 +253307,7 @@ sym instVarNames
 end
 method i
 cm 0 0 3 0 allInstVarNames LiveClassMirror 0 1
-src at 14672 14718
+src at 14829 14875
 lines 0 1
 temps
 code 06010f00001112
@@ -253235,7 +253315,7 @@ sym allInstVarNames
 end
 method i
 cm 0 0 3 0 category LiveClassMirror 0 2
-src at 14721 14767
+src at 14878 14924
 lines 0 1
 temps
 code 06010f00000f01001112
@@ -253244,7 +253324,7 @@ sym category
 end
 method i
 cm 0 0 4 0 instantiate LiveClassMirror 0 2
-src at 14838 14892
+src at 14995 15049
 lines 0 1
 temps
 code 070006010f01011112
@@ -253253,7 +253333,7 @@ sym newInstanceOf:
 end
 method i
 cm 1 0 5 0 instantiate: LiveClassMirror 0 2
-src at 14895 14960
+src at 15052 15117
 lines 0 1
 temps n
 code 0700060105000f01021112
@@ -253262,7 +253342,7 @@ sym newInstanceOf:size:
 end
 method i
 cm 0 0 3 0 classVarNames LiveClassMirror 0 1
-src at 14963 15005
+src at 15120 15162
 lines 0 1
 temps
 code 06010f00001112
@@ -253270,7 +253350,7 @@ sym classVarNames
 end
 method i
 cm 0 0 3 0 selectors LiveClassMirror 0 1
-src at 15008 15042
+src at 15165 15199
 lines 0 1
 temps
 code 06010f00001112
@@ -253278,7 +253358,7 @@ sym selectors
 end
 method i
 cm 1 1 5 0 methodAt: LiveClassMirror 0 4
-src at 15045 15208
+src at 15202 15365
 lines 0 3 12 4
 temps aSymbol m
 code 0601050017000f010209010d05010f020015180001141f00060005010f03011112
@@ -253295,7 +253375,7 @@ sym mirrorOnMethod:
 end
 method i
 cm 1 0 4 0 sourceAt: LiveClassMirror 0 1
-src at 15211 15265
+src at 15368 15422
 lines 0 1
 temps aSymbol
 code 060105000f00011112
@@ -253303,7 +253383,7 @@ sym sourceCodeAt:
 end
 method i
 cm 1 0 4 0 methodSourcesDo: LiveClassMirror 0 2
-src at 15268 15370
+src at 15425 15527
 lines 0 1
 temps aBlock
 code 060117000f01010d12
@@ -253320,7 +253400,7 @@ sym selectorsAndMethodsDo:
 end
 method i
 cm 2 1 4 0 sourceOf:ifAbsent: LiveClassMirror 0 4
-src at 15373 15520
+src at 15530 15677
 lines 0 3 10 4
 temps aSymbol aBlock m
 code 060105000f000109020d05020f0100151a0005010f0200141f0005020f03001112
@@ -253331,7 +253411,7 @@ sym source
 end
 method i
 cm 1 0 4 0 includesSelector: LiveClassMirror 0 2
-src at 15523 15593
+src at 15680 15750
 lines 0 1
 temps aSymbol
 code 060105000f00010f01001112
@@ -253340,7 +253420,7 @@ sym notNil
 end
 method i
 cm 2 3 4 0 compile:ifFail: LiveClassMirror 0 8
-src at 15596 15991
+src at 15753 16148
 lines 0 3 4 5 14 6 54 7
 temps aString failBlock m failed e
 code 0309030d060017000f010109020d050315340005010f020004031a040615280005010f0500142f00050105040f06011101143500010d060005020f07011112
@@ -253369,7 +253449,7 @@ sym mirrorOnMethod:
 end
 method i
 cm 1 0 4 0 removeSelector: LiveClassMirror 0 2
-src at 15994 16078
+src at 16151 16235
 lines 0 1
 temps aSymbol
 code 060017000f01011112
@@ -253385,7 +253465,7 @@ sym modify:
 end
 method i
 cm 0 0 4 0 fileOutString LiveClassMirror 0 2
-src at 16081 16142
+src at 16238 16299
 lines 0 1
 temps
 code 060017000f01011112
@@ -253401,7 +253481,7 @@ sym run:
 end
 method i
 cm 0 0 3 0 compositeDefinition LiveClassMirror 0 2
-src at 16145 16247
+src at 16302 16404
 lines 0 1
 temps
 code 06010f0000150c000114110006010f01001112
@@ -253410,7 +253490,7 @@ sym compositeDefinitionString
 end
 method i
 cm 0 0 3 0 viewsComment LiveClassMirror 0 3
-src at 16250 16331
+src at 16407 16488
 lines 0 1
 temps
 code 06010f0000150d00040114120006010f02001112
@@ -253419,8 +253499,19 @@ str
 sym viewsComment
 end
 method i
+cm 0 0 4 0 initComment LiveClassMirror 0 4
+src at 16491 16581
+lines 0 1
+temps
+code 06010f0000150d000401141400070206010f03011112
+sym isMeta
+str 
+global InitCensus
+sym commentFor:
+end
+method i
 cm 1 0 4 0 compositeProvenanceOf: LiveClassMirror 0 1
-src at 16334 16410
+src at 16584 16660
 lines 0 1
 temps aSymbol
 code 060105000f00011112
@@ -253428,7 +253519,7 @@ sym compositeProvenanceOf:
 end
 method i
 cm 1 0 4 0 moduleProvenanceOf: LiveClassMirror 0 1
-src at 16413 16483
+src at 16663 16733
 lines 0 1
 temps aSymbol
 code 060105000f00011112
@@ -253436,7 +253527,7 @@ sym moduleProvenanceOf:
 end
 method i
 cm 0 0 4 0 fileOut LiveClassMirror 0 2
-src at 16486 16538
+src at 16736 16788
 lines 0 1
 temps
 code 060017000f01011112
@@ -253452,7 +253543,7 @@ sym modify:
 end
 method i
 cm 1 0 4 0 = LiveClassMirror 0 5
-src at 16541 16663
+src at 16791 16913
 lines 0 1
 temps other
 code 050007000f0101152800060105000f02001a0309152400060005000f04001a030914250003142900031112
@@ -253464,18 +253555,18 @@ sym environment
 end
 method i
 cm 0 0 3 0 hash LiveClassMirror 0 1
-src at 16666 16698
+src at 16916 16948
 lines 0 1
 temps
 code 06010f00001112
 sym identityHash
 end
 endclass
-class define LiveMethodMirror MethodMirror 308 -
+class define LiveMethodMirror MethodMirror 312 -
 ivars reflectee
 method c
 cm 2 0 5 0 on:in: LiveMethodMirror 1 2
-src at 16788 16896
+src at 17038 17146
 lines 0 1
 temps aCompiledMethod anEnvironment
 code 000f0000050005010f01021112
@@ -253484,21 +253575,21 @@ sym setReflectee:environment:
 end
 method i
 cm 2 0 3 0 setReflectee:environment: LiveMethodMirror 0 0
-src at 16899 17018
+src at 17149 17268
 lines 0 1
 temps aCompiledMethod anEnvironment
 code 05000a010d05010a000d12
 end
 method i
 cm 0 0 3 -3 reflectee LiveMethodMirror 0 0
-src at 17021 17045
+src at 17271 17295
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 0 selector LiveMethodMirror 0 1
-src at 17048 17080
+src at 17298 17330
 lines 0 1
 temps
 code 06010f00001112
@@ -253506,7 +253597,7 @@ sym selector
 end
 method i
 cm 0 0 4 0 methodClass LiveMethodMirror 0 3
-src at 17083 17196
+src at 17333 17446
 lines 0 1
 temps
 code 06010f00000f0100150f0001141900060006010f00000f02011112
@@ -253516,7 +253607,7 @@ sym mirrorOn:
 end
 method i
 cm 0 0 3 0 source LiveMethodMirror 0 1
-src at 17199 17227
+src at 17449 17477
 lines 0 1
 temps
 code 06010f00001112
@@ -253524,7 +253615,7 @@ sym source
 end
 method i
 cm 0 0 3 0 sourceString LiveMethodMirror 0 1
-src at 17230 17270
+src at 17480 17520
 lines 0 1
 temps
 code 06010f00001112
@@ -253532,7 +253623,7 @@ sym sourceString
 end
 method i
 cm 0 0 3 0 numArgs LiveMethodMirror 0 1
-src at 17273 17303
+src at 17523 17553
 lines 0 1
 temps
 code 06010f00001112
@@ -253540,7 +253631,7 @@ sym numArgs
 end
 method i
 cm 1 0 4 0 sendsSelector: LiveMethodMirror 0 1
-src at 17306 17366
+src at 17556 17616
 lines 0 1
 temps aSymbol
 code 060105000f00011112
@@ -253548,7 +253639,7 @@ sym sendsSelector:
 end
 method i
 cm 1 0 4 0 = LiveMethodMirror 0 5
-src at 17369 17492
+src at 17619 17742
 lines 0 1
 temps other
 code 050007000f0101152800060105000f02001a0309152400060005000f04001a030914250003142900031112
@@ -253560,17 +253651,17 @@ sym environment
 end
 method i
 cm 0 0 3 0 hash LiveMethodMirror 0 1
-src at 17495 17527
+src at 17745 17777
 lines 0 1
 temps
 code 06010f00001112
 sym identityHash
 end
 endclass
-class extend CompiledMethod - 323 -
+class extend CompiledMethod - 327 -
 method i
 cm 0 0 4 0 asMethodMirror CompiledMethod 0 3
-src at 17607 17671
+src at 17857 17921
 lines 0 1
 temps
 code 07000f0100000f02011112
@@ -264785,7 +264876,7 @@ sym leave
 sym stopProcess
 end
 endclass
-file 94-browser.st 69199 473022435
+file 94-browser.st 69420 424153569
 class define BrowserLocation Object 8 -
 ivars env className meta selector
 method c
@@ -268869,11 +268960,11 @@ sym text:
 sym noteLocation
 end
 method i
-cm 0 2 5 0 definition Browser 0 37
-src at 47577 48566
-lines 0 3 17 4 28 5 43 6 75 7 102 8 150 9 165 10 173 11 184 12 197 13 208 15 220 16 252 17 260 18
+cm 0 2 5 0 definition Browser 0 40
+src at 47577 48787
+lines 0 3 17 4 28 5 43 6 75 7 102 8 150 9 165 10 173 11 184 12 197 13 208 15 220 16 252 18 264 19 296 20 304 21
 temps s c
-code 06130f0000150f0004011101141000010d06130f020017030f04010d0705070604070f08010f090109000d05000e06130f0a000f0000153e00040b14460006130f0a000f0c000f0d010d0e040e0f0d010d0e06130f0c000f0d010d0e040f0f0d010d0f10000d06130f11000f00001575000114950005000e04120f0d010d0e06130f11000f13000f0d010d0e04140f0d010d0f10000d06130f15000f160015a5000114c400050004170f0d010d06130f150017180f19010d05000e041a0f0d010d0f10000d06130f1b00171c0f19010d171d071e171f0f200209010d05010f160015e8000114fb0005000e04210f0d010d0e05010f0d010d0f10000d050004220f23010d05000f24001112
+code 06130f0000150f0004011101141000010d06130f020017030f04010d0705070604070f08010f090109000d05000e06130f0a000f0000153e00040b14460006130f0a000f0c000f0d010d0e040e0f0d010d0e06130f0c000f0d010d0e040f0f0d010d0f10000d06130f11000f00001575000114950005000e04120f0d010d0e06130f11000f13000f0d010d0e04140f0d010d0f10000d06130f15000f160015a5000114c400050004170f0d010d06130f150017180f19010d05000e041a0f0d010d0f10000d06130f1b00171c0f19010d171d071e171f0f200209010d05010f160015e8000114fb0005000e04210f0d010d0e05010f0d010d0f10000d1722071e17230f200209010d05010f16001514010114270105000e04240f0d010d0e05010f0d010d0f10000d050004250f26010d05000f27001112
 sym isNil
 str 
 sym compositeDefinition
@@ -268946,13 +269037,30 @@ str
 end
 sym on:do:
 str 2020
+block
+cm 0 0 3 0 . Browser 0 1
+src -
+lines 0 18
+temps
+code 06130f000013
+sym initComment
+end
+block
+cm 1 0 3 0 . Browser 0 1
+src -
+lines 0 18
+temps e
+code 040013
+str 
+end
+str 2020
 char 93
 sym nextPut:
 sym contents
 end
 method i
 cm 1 0 5 0 selectorLabel: Browser 0 4
-src at 48675 48791
+src at 48896 49012
 lines 0 1
 temps aSymbol
 code 0005000f000005000f01020005000f02010f03011112
@@ -268963,7 +269071,7 @@ sym ,
 end
 method i
 cm 1 1 5 0 optimizedMark: Browser 0 18
-src at 48904 49337
+src at 49125 49558
 lines 0 3 7 5 50 6 69 7 88 8
 temps aSymbol t
 code 000f000009010d050107010f02010f0300151e00050104040f0501141f00031530001706070717080f09020901143100010d050107010f020115400001144400040a11010d050105000f0b0115530001145700040c11010d050105000f0d010f0e000f0f00156d000410146f0004111112
@@ -269001,7 +269109,7 @@ str 2020286f7074696d6973c3a96529
 end
 method i
 cm 2 2 5 0 withProvenance:of: Browser 0 10
-src at 49422 49837
+src at 49643 50058
 lines 0 3 7 4 24 5 36 7 60 8
 temps aString aSymbol t p
 code 000f000009020d05020f010015160005001101141700010d1702070317040f050209030d05030f0100153a001706070317070f05020903143b00010d05030f01001549000500145500050004080f090105030f09011112
@@ -269044,21 +269152,21 @@ sym ,
 end
 method i
 cm 0 0 3 -1000002 canRunTests Browser 0 0
-src at 49921 49943
+src at 50142 50164
 lines 0 1
 temps
 code 031112
 end
 method i
 cm 0 0 2 -1 runTestsOfClass Browser 0 0
-src at 49946 49965
+src at 50167 50186
 lines
 temps
 code 12
 end
 method i
 cm 0 4 4 0 refreshSelectors Browser 0 12
-src at 49968 50424
+src at 50189 50645
 lines 0 3 7 4 15 5 36 6 56 7 92 8 106 9 114 10
 temps t sel all p
 code 000f000009000d06110f010009010d05000f0200151c00040314210005000f040009020d06290f02001530000114350006290f010009030d05030f05001558000503000f06001a0707155400062a0f05001455000314590003156800050217080f09010902146900010d061105020f0a010d05010f0200157e0001148500061105010f0b010d12
@@ -269092,7 +269200,7 @@ sym selectItem:
 end
 method i
 cm 1 0 4 0 isNativeOn: Browser 0 4
-src at 50495 50646
+src at 50716 50867
 lines 0 2
 temps aDesktop
 code 05000f0000153000050004010f0201152c0005000f01000f000015280005000f01000f030014290003142d0003143100031112
@@ -269103,7 +269211,7 @@ sym isDecorating
 end
 method i
 cm 0 0 3 0 isNativeLayout Browser 0 1
-src at 50649 50685
+src at 50870 50906
 lines 0 1
 temps
 code 06290f00001112
@@ -269111,14 +269219,14 @@ sym notNil
 end
 method i
 cm 0 0 3 -43 protoList Browser 0 0
-src at 50688 50712
+src at 50909 50933
 lines 0 1
 temps
 code 06291112
 end
 method i
 cm 0 0 3 -1000003 allProtocolsLabel Browser 0 1
-src at 50715 50750
+src at 50936 50971
 lines 0 1
 temps
 code 04001112
@@ -269126,7 +269234,7 @@ str 2d2d20746f7573202d2d
 end
 method i
 cm 0 2 5 0 refreshProtocols Browser 0 20
-src at 50904 51415
+src at 51125 51636
 lines 0 3 16 4 24 5 31 6 43 7 48 9 54 10 79 11 99 12
 temps t names
 code 06290f0000150e00001101140f00010d07010f02000a2a0d000f030009000d05000f0000152b000114350005000f040017050f06010d062a0f07000f08000f0900170a0f0b010f0c000f090009010d0629070d000f0e000f0f0105010f10010f11010d062904120f13010d12
@@ -269185,7 +269293,7 @@ sym selectSilently:
 end
 method i
 cm 1 3 6 0 protocolIn: Browser 0 24
-src at 51418 51966
+src at 51639 52187
 lines 0 3 31 4 43 5 61 6 73 7 91 8 116 9 161 10 232 11
 temps aSource i j p
 code 05000f000016130005000f01000f020014140002151d00011101141e00010d0500040304040f050209010d050104061a0706153b00011101143c00010d0500040805010f090209020d050204061a0706155900011101145a00010d05000501040a1a0b00050204041a0c010f0d020f0e0009030d05030f0f0015890005030f100004111a0706148a0003159f000503041205031c13000f0d0209030d147400010d05031c130004121a140515cc0005030f100004151a070615c80005030f160004151a070614c9000314cd000315e6000503041205031c130004041a0c010f0d02090314e700010d05030f170015f4000114f60005031112
@@ -269216,7 +269324,7 @@ sym isEmpty
 end
 method i
 cm 0 1 6 0 addressLabel Browser 0 27
-src at 52076 52703
+src at 52297 52924
 lines 0 3 21 4 29 5 41 6 70 7 106 8 135 9 157 10
 temps parts
 code 000f0000150b0001141400000f01000f020011010d07030f040009000d06130f050015290001146900061304060f070115440017080709170a0f0b02170c0f0d01144500010d050006130f0e000f0f000f10000614021a1109156100041214630004130f14010f15010d06110f16000f050015790001148600050006110f16000f10000f15010d05000f1700159b00000f01000f02001101149c00010d0500041817190f1a021112
@@ -269280,7 +269388,7 @@ sym inject:into:
 end
 method i
 cm 0 1 5 0 countLabel Browser 0 8
-src at 52778 52908
+src at 52999 53129
 lines 0 3 11 4
 temps n
 code 06110f00001c010009000d05000f0200050004031a0406151f00040514210004060f07011112
@@ -269295,7 +269403,7 @@ sym ,
 end
 method i
 cm 0 0 4 0 activeTab Browser 0 7
-src at 52966 53141
+src at 53187 53362
 lines 0 2 18 3 37 4
 temps
 code 0004000f010115100004021101141100010d062b04031a040915230004031101142400010d0614021a0409153300040514350004061112
@@ -269309,7 +269417,7 @@ sym instance
 end
 method i
 cm 1 0 5 0 tabClicked: Browser 0 17
-src at 53144 53604
+src at 53365 53825
 lines 0 2 23 3 43 4 79 5 83 6 106 7 131 8
 temps aSymbol
 code 050004001a01091515000004020f03011101141600010d0004020f04011529000004020f0501142a00010d050004061a0109154d0004060a2b0d0612000f07000f08010d000f09001101144e00010d010a2b0d06100500040a1a0109156400040b146600040c0f0d010d06110f0e000f0f001581000612000f10000f0801148200010d000f09000d12
@@ -269333,7 +269441,7 @@ sym definition
 end
 method i
 cm 0 0 3 0 invalidateBrowser Browser 0 2
-src at 53607 53672
+src at 53828 53893
 lines 0 1
 temps
 code 06000f0000150c000114110006000f01000d12
@@ -269342,7 +269450,7 @@ sym invalidate
 end
 method i
 cm 0 1 5 0 commentText Browser 0 19
-src at 53760 54099
+src at 53981 54320
 lines 0 3 17 4 43 5 88 6
 temps cat
 code 06130f0000150f0004011101141000010d061304020f03011527001704070517060f07021428000109000d05000f0800153e0005000f09000f0a00143f0003155600040b05000f09000f0c01040d0f0c011101145700010d040e06130f0f000f10000f11000f0c0104120f0c011112
@@ -269381,7 +269489,7 @@ str 203a2070617320646520636f6d6d656e746169726522
 end
 method i
 cm 1 0 6 0 selectorSelected: Browser 0 7
-src at 54102 54386
+src at 54323 54607
 lines 0 2 16 3 24 4 40 5 61 6
 temps aSymbol
 code 05000f0000150c0001140f00010a2b0d05000f0000152800010a240d0612000f01000f0201143c00061200000f030005000f040105000f05020f02010d000f06000d12
@@ -269395,7 +269503,7 @@ sym noteLocation
 end
 method i
 cm 1 1 4 0 definitionItem: Browser 0 10
-src at 54540 54760
+src at 54761 54981
 lines 0 3 10 4 79 5
 temps aString items
 code 070005000f010109010d05011c020004031a0406154300050104031c050104031c050104061a0709153f00050104031c050104081c050104091a04061440000314440003154b0001144e000111010d050104031c05011112
@@ -269412,7 +269520,7 @@ int 0
 end
 method i
 cm 1 3 5 0 acceptDefinition: Browser 0 29
-src at 55042 56058
+src at 55263 56279
 lines 0 3 29 4 58 5 68 6 81 7 89 8 98 9 107 10 131 12 173 13 187 14 192 15 204 16 212 17 235 18
 temps item failed name existed
 code 050004001c01010f020015110001141c00060004030f04010d0111010d050004051c01010f0600153800060004070f04010d011101143900010d050004081c010109020d061505020f09010f0a0009030d06150f0b001562000005000f0c011468000005000f0d0109010d05010f060015770001148200060005010f04010d0111010d05001c0e00040f1a100515a9000500040f1c01010f0a0015a50006150f110014a6000314aa000315b9001712071317140f150214ba00010d000f16000d00061505020f09010f17010d061104180f19010d0600050315e000041a14e200041b05020f1c010f04010d061505020f09011112
@@ -269467,7 +269575,7 @@ sym ,
 end
 method i
 cm 1 2 5 0 acceptComposite: Browser 0 15
-src at 56163 56536
+src at 56384 56757
 lines 0 3 10 4 23 5 52 6 57 7 69 8 77 9 90 10
 temps item failed name
 code 050004001c010109020d070206120f03000f040109010d05010f0500152300011433000600040605010f07010f08010d0111010d000f09000d00061505020f0a010f0b010d0611040c0f0d010d0600040e05020f07010f08010d061505020f0a011112
@@ -269489,7 +269597,7 @@ str 436f6d706f73697465206d6f6e74c3a9203a20
 end
 method i
 cm 1 1 5 0 defineLive: Browser 0 8
-src at 56576 56928
+src at 56797 57149
 lines 0 3 4 5 6 6 19 7
 temps item failed
 code 0109010d1700070107020f030117040f05020d05010f0600151f0001142600040705010f03011112
@@ -269535,7 +269643,7 @@ str 5265667573c3a9203a20
 end
 method i
 cm 1 5 5 0 defineInModel: Browser 0 18
-src at 56931 57820
+src at 57152 58041
 lines 0 3 14 4 19 5 29 6 39 7 60 8 64 10 66 11 76 12 98 14 105 15 111 16
 temps item c failed name existing oldVars
 code 061504000f0101150e0001141200040211010d050004031c040109030d061505030f050109040d05040f0600153400040714390005040f080009050d0109020d1709070a170b0f0c0209010d05020f060015580001146100040d05020f0e0111010d0500040f1c040117100f11010d011112
@@ -269601,7 +269709,7 @@ sym do:
 end
 method i
 cm 0 1 5 0 removeClassSelected Browser 0 10
-src at 57948 58194
+src at 58169 58415
 lines 0 3 22 4 33 5
 temps n
 code 06130f0000151400060004010f02011101141500010d06130f03000f040009000d0600040505000f060104070f060117080f09020d12
@@ -269625,7 +269733,7 @@ sym confirm:then:
 end
 method i
 cm 1 1 5 0 removeClassNamed: Browser 0 17
-src at 58197 58752
+src at 58418 58973
 lines 0 3 4 4 12 5 29 7 39 8 49 9 54 10 81 11 85 12 90 13 98 14
 temps n failed
 code 0109010d06150f0000151d001701070207030f040117050f0602143500061504070f0801153100061505000f0701143500040909010d05010f0a00154200011450000600040b05010f04010f0c0111010d010a130d000f0d000d0612040e0f0f010d0600041005000f04010f0c010d12
@@ -269663,7 +269771,7 @@ str 436c61737365207375707072696dc3a965203a20
 end
 method i
 cm 0 4 6 0 accept Browser 0 30
-src at 58900 59654
+src at 59121 59875
 lines 0 3 12 4 64 5 85 6 92 7 116 8 120 9 132 10 164 11 169 12 174 13 185 14 222 15
 temps t m err item
 code 0006120f00000f010109030d05030f0200152f00050304031c040104051a0606152b0006150f0700142c000314300003153e000005030f08011101143f00010d05030f0900154c00011454000005030f0a0111010d000f0b0009000d05000f09001572000600040c0f0d010d011101147300010d0109020d170e070f17100f110209010d05020f09001590000114a3000600041205020f13000f14010f0d010d0111010d000f15000d000f16000d061105010f17000f18010d0600041905010f1a000f14010005010f1b000f1c010f14010005010f1d010f14010f0d010d05011112
@@ -269722,7 +269830,7 @@ sym typeText:
 end
 method i
 cm 1 2 5 0 warningText: Browser 0 17
-src at 59657 59983
+src at 59878 60204
 lines 0 3 17 4 32 5 36 6 44 7
 temps names s first
 code 05000f0000150f0004011101141000010d0702070304040f05010f060109010d0209020d050017070f08010d040905010f0a000f0b0105001c0c00040d1a0e06154800040f144a0004100f0b011112
@@ -269754,7 +269862,7 @@ str 20696e636f6e6e757329
 end
 method i
 cm 0 0 6 0 verifyModel Browser 0 9
-src at 60155 60463
+src at 60376 60684
 lines 0 2 24 3 32 4
 temps
 code 061504000f0101150e0001141700060004020f030111010d060004040f03010d07051706060017070f08030d12
@@ -269803,7 +269911,7 @@ sym run:in:then:
 end
 method i
 cm 0 0 6 0 showDifferences Browser 0 11
-src at 60566 60928
+src at 60787 61149
 lines 0 2 39 3 47 4 51 5
 temps
 code 06150f0000161500061504010f02010f030014160002152500060004040f05011101142600010d060004060f05010d07071708060017090f0a030d12
@@ -269856,7 +269964,7 @@ sym run:in:then:
 end
 method i
 cm 0 0 7 0 bootstrap Browser 0 10
-src at 61100 61355
+src at 61321 61576
 lines 0 2 39 3 46 4
 temps
 code 06150f0000161500061504010f02010f030014160002152500060004040f05011101142600010d0600040601040717080f09040d12
@@ -269880,7 +269988,7 @@ sym chooseNewDirectory:in:name:then:
 end
 method i
 cm 1 1 6 0 bootstrapIn: Browser 0 10
-src at 61358 61647
+src at 61579 61868
 lines 0 3 20 4 28 5
 temps aPath b
 code 070006150f01010e05000f02010d0f030009010d060004040f05010d07061707060017080f09030d12
@@ -269930,14 +270038,14 @@ sym run:in:then:
 end
 method i
 cm 0 0 3 -26 lastBootstrap Browser 0 0
-src at 61714 61746
+src at 61935 61967
 lines 0 1
 temps
 code 06181112
 end
 method i
 cm 1 1 6 0 showBootstrap: Browser 0 19
-src at 61749 62161
+src at 61970 62382
 lines 0 3 24 4 29 5 37 6 48 7 55 8 83 9
 temps r v
 code 050007000f0101151600060005000f02011101141700010d05000a180d07030f040009010d050105000f05000f06010d0501020f07010d06000501040805000f0900154a00040a144c00040b0f0c010f0d020d060005000f0900156200040e147400040f05000f10000f11000f0c0104120f0c010f02010d12
@@ -269963,14 +270071,14 @@ str 29
 end
 method i
 cm 0 0 3 -25 changesTool Browser 0 0
-src at 62232 62260
+src at 62453 62481
 lines 0 1
 temps
 code 06171112
 end
 method i
 cm 1 0 7 0 showChanges: Browser 0 17
-src at 62263 62786
+src at 62484 63007
 lines 0 2 24 3 48 4 70 5 76 6 113 7
 temps aChangeList
 code 050007000f0101151600060005000f02011101141700010d050007030f010115260001142f00060004040f020111010d05000f0500154400060004060f02011101144500010d070706000500040806150f09000f0a01040b0f0a0105001c0c000f0d000f0a01040e0f0a010f0f030a170d060005001c0c000f0d0004100f0a010f02010d12
@@ -269994,7 +270102,7 @@ str 206368616e67656d656e74287329
 end
 method i
 cm 1 2 7 0 showProblems: Browser 0 21
-src at 62789 63549
+src at 63010 63770
 lines 0 3 24 4 48 5 70 6 78 7 86 8 88 10 94 11 126 12
 temps problems notes ms
 code 050007000f0101151600060005000f02011101141700010d050007030f010115260001142f00060004040f020111010d05000f0500154400060004060f02011101144500010d07070f080009010d07090f080009020d0500170a0f0b010d070c0600040d05021c0e000f0f000f100104110f1001050205010f12040a160d060005001c0e000f0f0004130f100105021c0e000f0f000f100104140f10010f02010d12
@@ -270042,7 +270150,7 @@ str 206dc3a974686f6465287329
 end
 method i
 cm 0 1 5 0 removeSelected Browser 0 12
-src at 63552 63863
+src at 63773 64084
 lines 0 3 8 4 24 5 34 6 39 7 49 8
 temps sel
 code 06110f000009000d05000f0100151600001101141700010d1702070317040f05020d000f06000d0612000f07000f08010d0600040905000f0a010f0b010d12
@@ -270079,7 +270187,7 @@ sym message:
 end
 method i
 cm 0 1 7 0 sendersOfSelected Browser 0 7
-src at 63866 64042
+src at 64087 64263
 lines 0 3 8 4
 temps sel
 code 06110f000009000d05000f01001514000114290007020600040305000f0401061505000f05010f06030d12
@@ -270093,7 +270201,7 @@ sym openIn:title:methods:
 end
 method i
 cm 0 1 7 0 implementorsOfSelected Browser 0 7
-src at 64045 64236
+src at 64266 64457
 lines 0 3 8 4
 temps sel
 code 06110f000009000d05000f01001514000114290007020600040305000f0401061505000f05010f06030d12
@@ -270107,7 +270215,7 @@ sym openIn:title:methods:
 end
 method i
 cm 1 0 3 -1000003 typeText: Browser 0 1
-src at 64331 64362
+src at 64552 64583
 lines 0 1
 temps aMethodMirror
 code 04001112
@@ -270115,14 +270223,14 @@ str
 end
 method i
 cm 1 0 3 -1000000 typeMapFor: Browser 0 0
-src at 64442 64470
+src at 64663 64691
 lines 0 1
 temps aString
 code 011112
 end
 method i
 cm 0 0 3 0 menuEntries Browser 0 1
-src at 64524 64564
+src at 64745 64785
 lines 0 1
 temps
 code 000f00001112
@@ -270130,7 +270238,7 @@ sym contextMenuEntries
 end
 method i
 cm 1 0 3 -1000003 typeText: Browser 0 1
-src at 64645 64676
+src at 64866 64897
 lines 0 1
 temps aMethodMirror
 code 04001112
@@ -270138,7 +270246,7 @@ str
 end
 method i
 cm 0 0 4 0 newMethod Browser 0 8
-src at 64758 64944
+src at 64979 65165
 lines 0 2 22 3 30 4 38 7
 temps
 code 06130f0000151400060004010f02011101141500010d061104030f04010d061204050f06010d060e06120f07010d12
@@ -270153,7 +270261,7 @@ sym focusView:
 end
 method i
 cm 0 0 6 0 newClass Browser 0 16
-src at 65019 65339
+src at 65240 65560
 lines 0 2 8 3 36 4 74 5 83 6
 temps
 code 061104000f01010d061206130f02001517000403141f0006130f04000f050004060f0701000f08000f02001533000409144700040a000f08000f05000f0b000f0701040c0f07010f0701040d0f07010f0e010d060e06120f0f010d12
@@ -270176,7 +270284,7 @@ sym focusView:
 end
 method i
 cm 0 0 7 0 openChangeset Browser 0 4
-src at 65417 65560
+src at 65638 65781
 lines 0 2 7 3
 temps
 code 0600040001040117020f03040d12
@@ -270195,7 +270303,7 @@ sym chooseFile:in:filter:then:
 end
 method i
 cm 0 0 5 0 openModelCopy Browser 0 4
-src at 65650 65722
+src at 65871 65943
 lines 0 1
 temps
 code 0700060007010f02000f03021112
@@ -270206,7 +270314,7 @@ sym openIn:on:
 end
 method i
 cm 0 1 6 0 fileOutCurrent Browser 0 12
-src at 65802 66069
+src at 66023 66290
 lines 0 3 22 4 39 5
 temps p
 code 06130f0000151400060004010f02011101141500010d1703070407050f060117070f080209000d06000409070a05000f0b010f06010f02010d12
@@ -270242,7 +270350,7 @@ sym absolute:
 end
 method i
 cm 0 0 3 -1000003 helpText Browser 0 1
-src at 66072 68272
+src at 66293 68493
 lines 0 2
 temps
 code 04001112
@@ -270250,7 +270358,7 @@ str 4e61766967617465757220646520636c61737365730a0a4e617669676174696f6e2028636f6d
 end
 method i
 cm 0 1 5 0 showHelp Browser 0 7
-src at 68275 68420
+src at 68496 68641
 lines 0 3 8 4 18 5 25 6
 temps t
 code 07000f010009000d0500000f02000f03010d0500020f04010d0600050004050f06021112
@@ -270264,7 +270372,7 @@ sym open:title:
 end
 method i
 cm 1 0 5 0 paneKey: Browser 0 7
-src at 68535 68724
+src at 68756 68945
 lines 0 2 33 3 42 4
 temps aSymbol
 code 0005000f0001151d00060e0f01000005000f02010f03001a0409141e0003152a000005000f05011430000005000f06010d12
@@ -286361,7 +286469,7 @@ sym refresh
 sym invalidate
 end
 endclass
-file 94-typestoolstats.st 27619 155404034
+file 94-typestoolstats.st 28729 564639968
 class define TypeStats Object 15 -
 ivars env counts package problems times stack classTimes methodTimes classCount methodCount wall
 method c
@@ -288107,7 +288215,7 @@ endclass
 class classExtend TypecheckCommand - 350 -
 method c
 cm 1 2 5 0 cliRun: TypecheckCommand 1 13
-src at 18528 18832
+src at 18626 18930
 lines 0 3 13 4 25 5 36 6 44 7
 temps args out code
 code 070007010f02000f030109010d1704070517060f070209020d070805010f09000f0a010d070b05020f0c010d05021112
@@ -288155,11 +288263,11 @@ global ImageCommand
 sym exit:
 end
 method c
-cm 2 20 7 0 run:on: TypecheckCommand 1 96
-src at 18902 22808
-lines 0 3 36 4 41 5 54 6 64 7 89 8 136 9 182 10 200 11 234 12 271 13 289 14 323 15 341 16 359 17 377 18 391 19 405 20 420 21 441 22 476 24 509 25 514 26 527 27 541 28 547 29 558 30 566 31 581 32 616 33 625 34 630 35 643 36 649 37 670 38 723 39 738 42 740 43 746 44 754 45 771 46 795 47 804 48 809 49 828 50 857 51 866 52 889 54 908 55 921 56 938 57 949 58 960 59 968 60 976 61 1027 62
-temps args out classes jobs stats base update i a lines old added removed facts coverage extract output pkg x name f names
-code 07000f010009020d07020f030009030d0309040d0309060d03090d0d03090e0d03090f0d040409070d050705001c05001a060415a201050005071c070109080d050804081a09061557000502070a0f0b000f0c01145800010d0508040d1a0906158600050704041a0e0009070d0502000f0100050005071c07010f0f010f10000f1101148700010d050804121a090615b400050704041a0e0009070d050005071c070109110d05020005110f13010f0c0114b500010d050804141a090615c60002090f14c700010d050804151a090615e800050704041a0e0009070d050005071c0701091014e900010d050804161a0906150d01050704041a0e0009070d050005071c07010f17000903140e01010d050804181a0906151f01020904142001010d050804191a0906154101050704041a0e0009070d050005071c07010905144201010d0508041a1a0906155301020906145401010d0508041b1a090615650102090d146601010d0508041c1a090615770102090e147801010d041d05080f1e011587010114940100041f05080f20010f210111010d050704041a0e0009070d142900010d05020f220015b7010004230f2101110114b801010d05030f240015cb01050304041a250514cc010315d3010114db010004260f210111010d050e15fb010501072705020f28000f29010f2a000f2b010d042c110114fc01010d050f156f02072d05020f28000f290109120d000511172e0f2f010f300109130d05120f31000d050105120f2a000f2b010d05100f32001545020501051205130f33010f2b01146702000f34000510051205130f33010f35020d05010e043605100f20010f2b010d0f37000d042c1101147002010d050d15e002073805020f28000f390109140d05140f31000d05140f3a0015950201149d0200043b0f210111010d05010e043c05140f3d000f3e000f2001043f0f200105140f400005140f41001a0e000f3e000f200104420f20010f2b010d0f37000d07430f440005140f450114e102010d174617470f48010d05050f3200152203050415fb0201140203050917490f4a010d05010e05091c05000f3e00044b0f20010f2b010d0f37000d042c1101142303010d0506156003000f340005050509044c174d0f4e020f35020d05010e044f05091c05000f3e000f200104500f20010f2b010d0f37000d042c1101146103010d000f340005050f51010f520017530f54010f2800090a0d05021c0500070a0f0b001c05001a550215a803050217560f57010f580009150d050a17590f5a010f2800090a14a903010d000509050a0f5b02090b0d00050a05090f5b02090c0d050b175c0f4a010d050c175d0f4a010d05010e05091c05000f3e00045e0f2001050b1c05000f3e000f2001045f0f2001050c1c05000f3e000f20010f2b010d0f37000d050b0f2200151004042c14120404041112
+cm 2 21 7 0 run:on: TypecheckCommand 1 98
+src at 19000 23233
+lines 0 3 40 4 45 5 58 6 68 7 93 8 140 9 186 10 204 11 238 12 275 13 293 14 327 15 345 16 363 17 381 18 399 19 413 20 427 21 442 22 463 23 498 25 531 28 576 29 581 30 594 31 608 32 614 33 625 34 633 35 648 36 683 37 692 38 697 39 710 40 716 41 737 42 790 43 805 46 807 47 813 48 821 49 838 50 862 51 871 52 876 53 895 54 924 55 933 56 956 58 975 59 988 60 1005 61 1016 62 1027 63 1035 64 1043 65 1094 66
+temps args out classes jobs stats base update i a lines old added removed facts coverage extract output pkg init x name f names
+code 07000f010009020d07020f030009030d0309040d0309060d03090d0d03090e0d03090f0d0309120d040409070d050705001c05001a060415b801050005071c070109080d050804081a0906155b000502070a0f0b000f0c01145c00010d0508040d1a0906158a00050704041a0e0009070d0502000f0100050005071c07010f0f010f10000f1101148b00010d050804121a090615b800050704041a0e0009070d050005071c070109110d05020005110f13010f0c0114b900010d050804141a090615ca0002090f14cb00010d050804151a090615ec00050704041a0e0009070d050005071c0701091014ed00010d050804161a0906151101050704041a0e0009070d050005071c07010f17000903141201010d050804181a0906152301020904142401010d050804191a0906154501050704041a0e0009070d050005071c07010905144601010d0508041a1a0906155701020906145801010d0508041b1a090615690102090d146a01010d0508041c1a0906157b0102090e147c01010d0508041d1a0906158d01020912148e01010d041e05080f1f01159d010114aa0100042005080f21010f220111010d050704041a0e0009070d142d00010d05020f230015cd010004240f2201110114ce01010d05030f250015e101050304041a260514e2010315e9010114f1010004270f220111010d050e1511020501072805020f29000f2a010f2b000f2c010d042d1101141202010d0512153e0205010005020f290005021c0500070a0f0b001c05001a2e020f2f020f2c010d042d1101143f02010d050f15b202073005020f29000f2a0109130d00051117310f32010f330109140d05130f34000d050105130f2b000f2c010d05100f35001588020501051305140f36010f2c0114aa02000f37000510051305140f36010f38020d05010e043905100f21010f2c010d0f3a000d042d110114b302010d050d152303073b05020f29000f3c0109150d05150f34000d05150f3d0015d8020114e00200043e0f220111010d05010e043f05150f40000f41000f210104420f210105150f430005150f44001a0e000f41000f210104450f21010f2c010d0f3a000d07460f470005150f4801142403010d1749174a0f4b010d05050f35001565030504153e03011445030509174c0f4d010d05010e05091c05000f4100044e0f21010f2c010d0f3a000d042d1101146603010d050615a303000f370005050509044f17500f51020f38020d05010e045205091c05000f41000f210104530f21010f2c010d0f3a000d042d110114a403010d000f370005050f54010f550017560f57010f2900090a0d05021c0500070a0f0b001c05001a2e0215eb03050217580f59010f5a0009160d050a175b0f5c010f2900090a14ec03010d000509050a0f5d02090b0d00050a05090f5d02090c0d050b175e0f4d010d050c175f0f4d010d05010e05091c05000f410004600f2101050b1c05000f41000f210104610f2101050c1c05000f41000f21010f2c010d0f3a000d050b0f2300155304042d14550404041112
 global OrderedCollection
 sym new
 global TypeCheckRun
@@ -288189,7 +288297,8 @@ str 2d2d626173656c696e65
 str 2d2d757064617465
 str 2d2d6661637473
 str 2d2d636f766572616765
-array 11
+str 2d2d696e6974
+array 12
 str 2d2d616c6c
 str 2d2d636c617373
 str 2d2d7061636b616765
@@ -288199,6 +288308,7 @@ str 2d2d626173656c696e65
 str 2d2d757064617465
 str 2d2d6661637473
 str 2d2d636f766572616765
+str 2d2d696e6974
 str 2d2d65787472616374
 str 2d2d6f7574707574
 sym includes:
@@ -288216,11 +288326,13 @@ sym classes:
 sym report
 sym nextPutAll:
 int 0
+sym <
+sym initReportOf:detail:
 global TypeExtraction
 block
 cm 0 0 3 0 . TypecheckCommand 1 1
 src -
-lines 0 27
+lines 0 31
 temps
 code 040013
 str 457874726163746564
@@ -288251,7 +288363,7 @@ sym typeFacts:
 block
 cm 0 1 5 0 . TypecheckCommand 1 11
 src -
-lines 0 40 6 41 57 42
+lines 0 44 6 45 57 46
 temps s
 code 08010415390007000801020f01000801030f020209000d08010105000f03000f04010d05000f05000f060017070f08010f01000c0109144a0007090801020f01000801030f0a020c010913
 global TypeStats
@@ -288264,7 +288376,7 @@ sym splitLines
 block
 cm 1 0 3 0 . TypecheckCommand 1 1
 src -
-lines 0 41
+lines 0 45
 temps l
 code 05000f000013
 sym isEmpty
@@ -288276,7 +288388,7 @@ end
 block
 cm 0 0 4 0 . TypecheckCommand 1 3
 src -
-lines 0 43
+lines 0 47
 temps
 code 08010d15120007000f0100010f02011413000113
 global TypeEnvironment
@@ -288287,7 +288399,7 @@ sym ensure:
 block
 cm 1 0 5 0 . TypecheckCommand 1 2
 src -
-lines 0 45
+lines 0 49
 temps l
 code 0801010e05000f00010d0f010013
 sym nextPutAll:
@@ -288299,7 +288411,7 @@ str
 block
 cm 2 0 5 0 . TypecheckCommand 1 5
 src -
-lines 0 49
+lines 0 53
 temps t l
 code 050005010f0001070107020f03000f04010f000113
 sym ,
@@ -288316,17 +288428,16 @@ sym splitLines
 block
 cm 1 0 3 0 . TypecheckCommand 1 1
 src -
-lines 0 52
+lines 0 56
 temps l
 code 05000f000013
 sym isEmpty
 end
 sym reject:
-sym <
 block
 cm 1 0 3 0 . TypecheckCommand 1 3
 src -
-lines 0 55
+lines 0 59
 temps c
 code 05000f00000f01000f020013
 sym instanceClass
@@ -288338,9 +288449,9 @@ sym asSet
 block
 cm 1 0 5 0 . TypecheckCommand 1 2
 src -
-lines 0 56
+lines 0 60
 temps l
-code 0801150005000f00010f010113
+code 0801160005000f00010f010113
 sym classNameOfLine:
 sym includes:
 end
@@ -288349,7 +288460,7 @@ sym linesOf:notIn:
 block
 cm 1 0 5 0 . TypecheckCommand 1 3
 src -
-lines 0 59
+lines 0 63
 temps l
 code 0801010e04000f01010d0e05000f01010d0f020013
 str 2b20
@@ -288359,7 +288470,7 @@ end
 block
 cm 1 0 5 0 . TypecheckCommand 1 3
 src -
-lines 0 60
+lines 0 64
 temps l
 code 0801010e04000f01010d0e05000f01010d0f020013
 str 2d20
@@ -288370,8 +288481,46 @@ str 2070726f626cc3a86d6573203b206e6f757665617578203a20
 str 2c20636f72726967c3a973203a20
 end
 method c
+cm 2 3 4 0 initReportOf:detail: TypecheckCommand 1 14
+src at 23434 23905
+lines 0 3 10 4 23 5 34 6 39 7 47 8 52 11 62 12
+temps classes aBoolean c w env
+code 070005000f010109020d070207030f04000f050109030d050305020f06000f07010d0501153c0007080f090009040d05020f0a00170b0f0c01143d00010d05030f0d001112
+global InitCensus
+sym classes:
+global WriteStream
+global String
+sym new
+sym on:
+sym report
+sym nextPutAll:
+global TypeEnvironment
+sym standard
+sym rows
+block
+cm 1 0 6 0 . TypecheckCommand 1 11
+src -
+lines 0 9 55 10 87 11
+temps r
+code 0801030e050004001c01010f02000f03010d0e04040f03010d0e050004051c01010f03010d0e04060f03010d050004071c01010f03010d080104050004001c01010f02000f080115550008010304090f0301145600010d0801030f0a0013
+int 1
+sym at:
+sym name
+sym nextPutAll:
+str 20
+int 2
+str 20
+int 3
+sym isInitStrict:
+str 202a
+sym nl
+end
+sym do:
+sym contents
+end
+method c
 cm 1 2 6 0 classNameOfLine: TypecheckCommand 1 12
-src at 22891 23100
+src at 23988 24197
 lines 0 3 10 4 29 5 46 6 80 7
 temps l i n
 code 050004000f010109010d050104021a0306151b0004041101141c00010d05000405050104051a06010f070209020d050204080f0901154e000502040505021c0a00040b1a06010f07020902144f00010d05021112
@@ -288390,7 +288539,7 @@ int 6
 end
 method c
 cm 2 2 4 0 linesOf:notIn: TypecheckCommand 1 7
-src at 23208 23513
+src at 24305 24610
 lines 0 3 8 4 16 5 24 6 26 8 32 9
 temps a b left r
 code 07000f010009020d050117020f03010d07040f010009030d050017050f03010d05030f06001112
@@ -288443,7 +288592,7 @@ sym asArray
 end
 method c
 cm 1 0 4 0 classesOfPackage: TypecheckCommand 1 5
-src at 23516 23693
+src at 24613 24790
 lines 0 2 5 4
 temps aName
 code 07000f010017020f03010f04001112
@@ -288475,18 +288624,18 @@ sym asArray
 end
 method c
 cm 0 0 3 0 fs TypecheckCommand 1 1
-src at 23743 23753
+src at 24840 24850
 lines 0 1
 temps
 code 07001112
 global Fs
 end
 endclass
-class define TypeCoverage Object 461 -
+class define TypeCoverage Object 481 -
 ivars env counts
 method c
 cm 1 0 4 0 classes: TypeCoverage 1 2
-src at 24117 24168
+src at 25214 25265
 lines 0 1
 temps aCollection
 code 000f000005000f01011112
@@ -288495,7 +288644,7 @@ sym run:
 end
 method c
 cm 1 0 5 0 packages: TypeCoverage 1 5
-src at 24193 24306
+src at 25290 25403
 lines 0 1
 temps names
 code 0007000f010017020f03010f04011112
@@ -288524,7 +288673,7 @@ sym classes:
 end
 method i
 cm 1 0 4 0 run: TypeCoverage 0 6
-src at 24309 24448
+src at 25406 25545
 lines 0 2 8 3 16 4
 temps classes
 code 07000f01000a000d07020f03000a010d050017040f05010d12
@@ -288545,7 +288694,7 @@ sym do:
 end
 method i
 cm 1 1 6 0 runClass: TypeCoverage 0 15
-src at 24451 25092
+src at 25548 26189
 lines 0 3 20 4 48 8 54 9 59 13
 temps c cnt
 code 060105000f000017010f020117030f040209010d070504060f07010e040805000f09020d0e040605001c0a000f09020d170b0f0c010d05000f0d00170e0f0c010d12
@@ -288626,7 +288775,7 @@ end
 end
 method i
 cm 2 2 5 0 isDeclared:in: TypeCoverage 0 9
-src at 25156 25483
+src at 26253 26580
 lines 0 3 5 4 13 5 24 6 43 7 81 8 94 9
 temps sel side k info
 code 050109020d05020f0000155c00060005020f01000f02010d060005020f01000f03000f04000f050109030d05030f00001545000503050005020f06000f07020f000014460003154f00021101145000010d05020f080009020d140500010d031112
@@ -288642,7 +288791,7 @@ sym superclass
 end
 method c
 cm 1 1 4 0 sourceOf: TypeCoverage 1 7
-src at 25602 26114
+src at 26699 27211
 lines 0 3 13 4 15 8 21 9
 temps declarations s
 code 070007010f02000f030109010d050017040f05010d05010f06001112
@@ -288690,7 +288839,7 @@ sym contents
 end
 method i
 cm 0 0 4 0 packages TypeCoverage 0 4
-src at 26117 26165
+src at 27214 27262
 lines 0 1
 temps
 code 06010f00000f01000e0f02000d0f03001112
@@ -288701,7 +288850,7 @@ sym yourself
 end
 method i
 cm 1 0 5 0 countsOf: TypeCoverage 0 2
-src at 26221 26287
+src at 27318 27384
 lines 0 1
 temps aPackage
 code 0601050017000f01021112
@@ -288721,7 +288870,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 0 5 0 methodPercentOf: TypeCoverage 0 3
-src at 26349 26425
+src at 27446 27522
 lines 0 1
 temps aPackage
 code 000005000f000104010f02021112
@@ -288731,7 +288880,7 @@ sym percent:at:
 end
 method i
 cm 1 0 5 0 ivarPercentOf: TypeCoverage 0 3
-src at 26428 26502
+src at 27525 27599
 lines 0 1
 temps aPackage
 code 000005000f000104010f02021112
@@ -288741,7 +288890,7 @@ sym percent:at:
 end
 method i
 cm 2 0 5 0 percent:at: TypeCoverage 0 9
-src at 26505 26619
+src at 27602 27716
 lines 0 1
 temps c i
 code 050005011c000104011a02061514000403143e000500050104041a05001c000104031a0608050005011c000104071c08011a0500050005011c00011c08011112
@@ -288757,7 +288906,7 @@ sym //
 end
 method i
 cm 0 1 5 0 total TypeCoverage 0 6
-src at 26622 26761
+src at 27719 27858
 lines 0 3 12 4 20 5
 temps t
 code 0700040104020f030209000d060117040f05010d05001112
@@ -288782,7 +288931,7 @@ sym do:
 end
 method i
 cm 0 2 5 0 report TypeCoverage 0 12
-src at 26764 27297
+src at 27861 28394
 lines 0 3 13 7 18 8 28 9 40 10
 temps s line
 code 070007010f02000f030109000d170409010d000f050017060f07010d05010408000f09000f0a020d05000f0b001112

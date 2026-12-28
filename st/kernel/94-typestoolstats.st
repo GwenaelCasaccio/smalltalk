@@ -353,7 +353,8 @@ TypecheckCommand class extend [
    problèmes nouveaux font échouer, code de sortie 1), --update (réécrit F), --facts (base de faits
    calculée d'abord sur les mêmes classes, 84-typeszfacts.st, et donnée au vérificateur : les VM
    enfants en héritent), --extract (types extraits des classes, validés, écrits comme une déclaration
-   à part : sur la sortie, ou dans le fichier --output F ; rien n'est changé dans le code)"
+   à part : sur la sortie, ou dans le fichier --output F ; rien n'est changé dans le code), --init
+   (recensement de l'initialisation des variables d'instance, InitCensus, sans vérifier)"
   cliRun: args [
     | out code |
     out := WriteStream on: String new.
@@ -364,8 +365,8 @@ TypecheckCommand class extend [
   ]
   "la commande, son texte écrit sur out ; rend le code de sortie"
   run: args on: out [
-    | classes jobs stats base update i a lines old added removed facts coverage extract output pkg |
-    classes := OrderedCollection new. jobs := TypeCheckRun defaultJobs. stats := false. update := false. facts := false. coverage := false. extract := false.
+    | classes jobs stats base update i a lines old added removed facts coverage extract output pkg init |
+    classes := OrderedCollection new. jobs := TypeCheckRun defaultJobs. stats := false. update := false. facts := false. coverage := false. extract := false. init := false.
     i := 1.
     [i <= args size] whileTrue: [
       a := args at: i.
@@ -380,13 +381,17 @@ TypecheckCommand class extend [
       a = '--update' ifTrue: [update := true].
       a = '--facts' ifTrue: [facts := true].
       a = '--coverage' ifTrue: [coverage := true].
-      (#('--all' '--class' '--package' '--jobs' '--stats' '--baseline' '--update' '--facts' '--coverage' '--extract' '--output') includes: a)
+      a = '--init' ifTrue: [init := true].
+      (#('--all' '--class' '--package' '--jobs' '--stats' '--baseline' '--update' '--facts' '--coverage' '--init' '--extract' '--output') includes: a)
         ifFalse: [^self error: 'option inconnue ' , a].
       i := i + 1].
     classes isEmpty ifTrue: [^self error: '--all, --class C ou --package P attendu'].
     (jobs isInteger and: [jobs >= 1]) ifFalse: [^self error: '--jobs : entier positif attendu'].
     "couverture par les signatures seulement (sans vérifier)"
     coverage ifTrue: [out nextPutAll: (TypeCoverage classes: classes asArray) report. ^0].
+    "le nil (#502) : recensement de l'initialisation, sans vérifier ; le détail par variable pour une
+     partie du système"
+    init ifTrue: [out nextPutAll: (self initReportOf: classes asArray detail: classes size < TypeStats allClasses size). ^0].
     extract ifTrue: [| x name |
       x := TypeExtraction classes: classes asArray.
       name := self declarationsNameOf: (pkg ifNil: ['Extracted']).
@@ -425,6 +430,21 @@ TypecheckCommand class extend [
     removed do: [:l | out nextPutAll: '- '; nextPutAll: l; nl].
     out nextPutAll: lines size printString , ' problèmes ; nouveaux : ' , added size printString , ', corrigés : ' , removed size printString; nl.
     ^added isEmpty ifTrue: [0] ifFalse: [1]
+  ]
+  "rapport --init : une ligne par paquet et le total (InitCensus report) ; avec detail, une ligne
+   par variable : classe, variable, catégorie, et * quand la classe est vérifiée (<initStrict>)"
+  initReportOf: classes detail: aBoolean [
+    | c w env |
+    c := InitCensus classes: classes.
+    w := WriteStream on: String new.
+    w nextPutAll: c report.
+    aBoolean ifTrue: [
+      env := TypeEnvironment standard.
+      c rows do: [:r |
+        w nextPutAll: (r at: 1) name; nextPutAll: ' '; nextPutAll: (r at: 2); nextPutAll: ' '; nextPutAll: (r at: 3).
+        (env isInitStrict: (r at: 1) name) ifTrue: [w nextPutAll: ' *'].
+        w nl]].
+    ^w contents
   ]
   "nom de la classe d'une ligne de problème (« Foo class>>bar\t… » : Foo)"
   classNameOfLine: l [
@@ -529,6 +549,7 @@ Object subclass: TypeCoverage [
   ]
 ]
 
-"requires: Array Behavior Character Delay Dictionary Error Exception Fs ImageCommand Object OrderedCollection
-  RunError Semaphore Smalltalk StParseError StParser String Transcript TyType TypeChecker TypeContracts
-  TypeEnvironment TypeExtraction TypeFacts TypeProblem TypecheckCommand VmWorld WorldError WriteStream"
+"requires: Array Behavior Character Delay Dictionary Error Exception Fs ImageCommand InitCensus Object
+  OrderedCollection RunError Semaphore Smalltalk StParseError StParser String Transcript TyType TypeChecker
+  TypeContracts TypeEnvironment TypeExtraction TypeFacts TypeProblem TypecheckCommand VmWorld WorldError
+  WriteStream"

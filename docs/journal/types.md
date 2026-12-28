@@ -1440,3 +1440,33 @@ Les deux étapes partagent leur code (`TypeChecker>>ivarReadType:`), d'où un se
 - Ligne de base des types inchangée : 7 problèmes, aucun nouveau.
 
 **Tests** : `tests/sunit/initnil.st` (constructeur qui peut rendre nil ou une erreur, paquet entier, paquets du noyau et exemptions, `ExceptionSet` sans `add:`) ; suites `initcensus`, `initdefinite`, `exception`, `kernelunits`, `inventory`, `typecoverage` ; programmes `94-types*`, `38-types*`, `69-type*`, `80-exc*`, `13-exc*` ; vérification de tout le système contre la ligne de base.
+
+## Le nil, étape 7 (#502) : outils, guide et bilan de l'épique #280
+
+**Ce qui a été fait.**
+- **Browser** : la définition d'une classe porte un commentaire d'initialisation, `"initialisation (vérifiée) : owner construite, cache paresseuse, label optionnelle"`, sous celui des vues.
+  - Il vient de `InitCensus class >> commentFor:`, par `ClassMirror>>initComment`. Il est vide pour une classe sans variable propre, et pour une classe d'un autre monde.
+  - « (vérifiée) » : la classe est en `<initStrict>`, directement ou par son paquet.
+  - Les textes attendus de `69-tools` et `89-views` ont gagné cette ligne.
+- **`st typecheck --init`** (`TypecheckCommand class >> initReportOf:detail:`) donne le rapport du recensement par paquet, sans vérifier. Avec `--class` ou `--package`, il ajoute une ligne par variable : classe, variable, catégorie, `*` si la classe est vérifiée. L'aide de `st` est mise à jour.
+- **Guide** : section « Le nil des variables d'instance » de `docs/types.md` (constructeurs, affectation définie, `<initStrict>`, exemptions, paquets du noyau, décodage, recensement et outils).
+
+**Bilan de l'épique** :
+
+| Étape | Résultat |
+|---|---|
+| 0 | Recensement : 4557 variables, 39 % nil après la construction. |
+| 1 | Constructeurs reconnus, résultat instance : la ligne de base passe de 11 à 7 problèmes (4 faux positifs retirés). |
+| 2 | Affectation définie, `<initStrict>`. |
+| 3 et 4 | Lectures `T \| nil`, `<lateInit:>`, paresseuses. |
+| 5 | Objets décodés validés (registre, Wire, base objet). |
+| 6 | 54 paquets du noyau en `initStrict` sans problème nouveau ; 492 problèmes restent dans les six paquets exemptés. Nil après la construction : 37 % (1681 variables sur 4570). |
+| 7 | Outils. |
+
+La vérification de tout le système prend toujours environ 2 min (8 VM enfants). Le recensement de tout le système prend 9 s.
+
+**Restes** :
+- reprendre les six paquets exemptés (`KernelInitTypes exempt`), en constructeurs ou en `| nil` explicite ;
+- les images préservées, dont les objets ne sont pas validés à l'import.
+
+**Tests** : `tests/sunit/initnil.st` (commentaire du Browser, définition, `typecheck --init`) ; programmes `69-tools`, `89-views`, `69-browser-nav`, `93-model`, `82-categories`, `83-composite-syntax`, `81-fileout`, `95-diff` ; cliquets `kernelunits`, `typecoverage`, `inventory`.

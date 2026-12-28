@@ -1,6 +1,7 @@
-"Le nil, étapes 3, 4 et 6 (#498, #499, #501) : optionnel explicite, initialisation paresseuse et nil
+"Le nil, étapes 3, 4, 6 et 7 (#498, #499, #501, #502) : optionnel explicite, initialisation paresseuse et nil
  initial des variables d'instance dans une classe <initStrict> ; base de faits (possibleIvarNils) ;
- paquets entiers (initStrictPackage:, paquets du noyau), constructeur qui rend nil ou une erreur."
+ paquets entiers (initStrictPackage:, paquets du noyau), constructeur qui rend nil ou une erreur ;
+ outils : commentaire du Browser, st typecheck --init."
 
 Object subclass: InAccount [
   | owner balance cache conn label |
@@ -107,5 +108,30 @@ TestCase subclass: InitNilTest [
     "items venait du premier add: ; ExceptionSet new handles: envoyait anySatisfy: à nil"
     (self expect: (ExceptionSet new handles: Error new)) to beFalse.
     (self expect: ((ZeroDivide , Error) handles: Error new)) to beTrue
+  ]
+  testBrowserComment [
+    <timeout: 120000>
+    (self expect: (InitCensus commentFor: InAccount)) to equal:
+      '"initialisation (vérifiée) : owner construite, balance optionnelle, cache paresseuse, conn jamais écrite, label jamais écrite"'.
+    (self expect: (InitCensus commentFor: InLoose)) to equal: '"initialisation : balance jamais écrite"'.
+    (self expect: (InitCensus commentFor: Object)) to equal: ''
+  ]
+  testBrowserDefinition [
+    <timeout: 120000>
+    | b |
+    b := Browser openIn: (Desktop on: (Screen width: 100 height: 30)).
+    b selectClass: InMaybe.
+    (self expect: (b definition includesSubstring: '"initialisation (vérifiée) : x construite"')) to beTrue
+  ]
+  testTypecheckInit [
+    <timeout: 120000>
+    | out code lines |
+    out := WriteStream on: String new.
+    code := TypecheckCommand run: #('--class' 'InAccount' '--init') on: out.
+    (self expect: code) to equal: 0.
+    lines := out contents splitLines.
+    (self expect: (lines includes: 'InAccount owner constructed *')) to beTrue.
+    (self expect: (lines includes: 'InAccount cache lazy *')) to beTrue.
+    (self expect: (lines anySatisfy: [:l | l startsWith: 'total : 5 variables, constructed 1, partly 0, lazy 1, optional 1, neverWritten 2'])) to beTrue
   ]
 ]

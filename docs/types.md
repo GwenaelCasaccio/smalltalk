@@ -254,6 +254,42 @@ La **couverture** est la part des méthodes dont la signature est déclarée (pr
 
 Pour annoter un paquet à partir de la base de faits : `typecheck declarationsOf: 'Noyau-Nombres'` écrit des déclarations à relire (`env class: 'Float' sigs: #('cos -> Float' …)`, `env class: 'Dictionary' ivars: #('keys' 'Array | nil' …)`). Seules les méthodes sans signature (en remontant) et sans primitive y sont ; le résultat vient d'une base où tous les arguments sont `any` (il vaut pour tout appelant), les arguments du monde clos (à relire) ; une méthode dont une redéfinition a un résultat qui ne s'y range pas est laissée (la signature cacherait la redéfinition) ; une variable d'instance n'a un type que si toute sa hiérarchie est dans le paquet. Les déclarations des paquets de base ainsi obtenues sont dans `st/kernel/84-typeskernelfacts.st`.
 
+## Le nil des variables d'instance
+
+Une variable d'instance vaut nil tant qu'on ne l'a pas affectée, ce que son type déclaré ne dit pas : `<ivar: #balance type: 'Integer'>` promet un entier, mais `Account new balance` rend nil. TypeScript résout ce cas par `strictPropertyInitialization` : chaque champ est affecté dans le constructeur, ou déclaré `T | undefined`, ou `x!: T`. Ici, c'est la même chose avec les constructeurs du Smalltalk.
+
+- **Constructeurs** : une méthode de classe qui crée l'instance (`new`, `basicNew`, `new:`, `basicNew:` envoyés à `self` ou `super`) et la rend, directement ou par un autre constructeur (`^self new setX: a`, `^(self new) setX: a; yourself`, `| o | o := self new. … ^o`). `<constructor>` en désigne un que l'analyse ne reconnaît pas. Côté classe, seul le retour de l'objet construit compte : `^nil` et `^self error: …` ne construisent pas l'objet. Son résultat est l'instance de la classe qui le reçoit (`Point3 x: 1` est un `Point3`, même si le constructeur est hérité), sans signature à écrire.
+- **Affectation définie** : une variable est prouvée si chaque constructeur propre de la classe l'affecte sur tous les chemins, en suivant les envois à `self` ou à l'objet créé (`setX:`, `initialize`, `super new init`) et les appels à un autre constructeur. Une affectation dans un bloc qui n'est pas en ligne ne compte pas.
+- **`<initStrict>`** dans `classTypes` (ou `env initStrict: 'Foo'`, un paquet entier par `env initStrictPackage: 'P'` ; `<typeStrict>` l'implique) demande deux choses :
+  - que chaque constructeur affecte les variables déclarées sans nil, sinon « initialisation : balance n'est pas affecté par Account class>>owner: » (problèmes du genre `#init`) ;
+  - qu'une lecture d'une variable non prouvée ait le type `T | nil`. Le nil se rétrécit comme ailleurs : `balance isNil ifTrue: […]`, une affectation plus haut dans la méthode, `ifNil:`.
+- **Exemptions** :
+  - `T | nil` : optionnelle explicite ;
+  - `<lateInit: #conn>` : affectée plus tard, et c'est voulu (`x!: T` de TypeScript), lue comme `T` ;
+  - une variable **paresseuse** : son accesseur `^cache ifNil: [cache := …]` la donne non nil, alors qu'une lecture directe peut être nil.
+- Les **paquets du noyau** sont en `<initStrict>` (`KernelInitTypes`, `st/kernel/84-typeszinit.st`), sauf Tableur, Discussion, Bureau-Composants, Données-Registre, Agenda et Plans, dont l'état est posé après la construction. Une classe nouvelle d'un de ces paquets passe donc les vérifications de l'initialisation, et le job CI `types` refuse un problème nouveau.
+- **Décodage** : un objet d'une classe `<initStrict>` reçu du registre de données (donc par Wire, d'un conteneur ou d'un nœud) ou chargé de la base objet n'a été fait par aucun constructeur. Une variable requise trouvée nil est refusée par l'erreur du format : `DataError` « invalid data: field x of C is nil », ou `DbError` « db: field x of C is nil ». Les champs transitoires de la base sont exemptés, et un objet à migrer est vérifié après sa migration. `InitRequirement new requiredOf: C` donne les indices vérifiés.
+- **Recensement** : `st typecheck --all --init` (ou `--package P --init`, `--class C --init`, avec le détail par variable ; `*` : classe vérifiée) et `InitCensus system report` classent les variables par paquet :
+  - construite : affectée par tous les constructeurs ;
+  - en partie : par certains ;
+  - paresseuse ;
+  - optionnelle : ailleurs seulement ;
+  - jamais écrite.
+  
+  Le Browser l'écrit en commentaire dans la définition de la classe : `"initialisation (vérifiée) : owner construite, cache paresseuse, label optionnelle"`. La base de faits donne les envois à une variable qui peut être nil après la construction (`TypeFacts>>possibleIvarNils`).
+
+```smalltalk
+Object subclass: Account [
+  | owner balance cache |
+  Account class >> classTypes [
+    <initStrict> <ivar: #owner type: 'String'> <ivar: #balance type: 'Integer'> <ivar: #cache type: 'Array'>
+  ]
+  Account class >> owner: s [ ^self new setOwner: s ]
+  setOwner: s [ owner := s. balance := 0 ]
+  cache [ ^cache ifNil: [cache := #()] ]
+]
+```
+
 ## Tuples et classes en argument
 
 Un tableau littéral aux éléments de types différents est un tuple : `#('Left' -1 0)` a le type `(String, Integer, Integer)`, et `t at: 1` est une `String` (indice littéral ; aussi `first`, `last`). Pour le reste, c'est un `Array<String | Integer>` ; une variable qui reçoit un tuple est un `Array`.

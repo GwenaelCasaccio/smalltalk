@@ -1017,6 +1017,9 @@ Application subclass: Browser [
     "vues déclarées (89-views.st), en commentaire ; une classe vue par un miroir n'en dit rien"
     c := [current viewsComment] on: Error do: [:e | ''].
     c isEmpty ifFalse: [s nextPutAll: '  '; nextPutAll: c; nl].
+    "le nil (#502) : initialisation de chaque variable (construite, optionnelle…), en commentaire"
+    c := [current initComment] on: Error do: [:e | ''].
+    c isEmpty ifFalse: [s nextPutAll: '  '; nextPutAll: c; nl].
     s nextPut: $].
     ^s contents
   ]

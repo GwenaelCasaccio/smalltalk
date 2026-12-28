@@ -568,6 +568,30 @@ Object subclass: InitCensus [
   "nil après la construction : écrites ailleurs que par l'initialisation (#optional), ou par
    certains constructeurs seulement (#partly)"
   nilAfterConstruction [ ^self rows select: [:r | (r at: 3) == #optional or: [(r at: 3) == #partly]] ]
+  "Browser (définition de la classe), le nil (#502) : l'initialisation de chaque variable propre,
+   entre guillemets doubles ; vide sans variable. initialisation (vérifiée) : x construite, y
+   optionnelle (vérifiée : <initStrict>, ou un paquet du noyau)"
+  InitCensus class >> commentFor: aClass [
+    | c s rows |
+    c := self classes: {aClass}.
+    rows := c rowsOf: aClass.
+    rows isEmpty ifTrue: [^''].
+    s := WriteStream on: String new.
+    s nextPutAll: '"initialisation'.
+    (TypeEnvironment standard isInitStrict: aClass name) ifTrue: [s nextPutAll: ' (vérifiée)'].
+    s nextPutAll: ' :'.
+    rows do: [:r | s space; nextPutAll: (r at: 2); space; nextPutAll: (self labelOf: (r at: 3))] separatedBy: [s nextPut: $,].
+    s nextPut: $".
+    ^s contents
+  ]
+  InitCensus class >> labelOf: aCategory [
+    aCategory == #constructed ifTrue: [^'construite'].
+    aCategory == #partly ifTrue: [^'en partie'].
+    aCategory == #lazy ifTrue: [^'paresseuse'].
+    aCategory == #optional ifTrue: [^'optionnelle'].
+    aCategory == #neverWritten ifTrue: [^'jamais écrite'].
+    ^aCategory asString
+  ]
   "rapport : une ligne par paquet (trié), puis le total"
   report [
     | w line pkgs |
@@ -605,4 +629,5 @@ TypeDeclarations subclass: KernelInitTypes [
 ]
 
 "requires: Array BindingInventory CompiledMethod Dictionary Error IdentityDictionary IdentitySet Object
-  OrderedCollection Set String TyType TypeDeclarations TypeFacts TypeStats UndefinedObject WriteStream"
+  OrderedCollection Set String TyType TypeDeclarations TypeEnvironment TypeFacts TypeStats UndefinedObject
+  WriteStream"
