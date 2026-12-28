@@ -39,6 +39,7 @@ Object subclass: OptimizerView [
   OptimizerView class >> kindNote: aSymbol [
     aSymbol == #warm ifTrue: [^'  (démarrage à chaud)'].
     aSymbol == #plain ifTrue: [^'  (par l''IR, sans profil)'].
+    aSymbol == #intLowered ifTrue: [^'  (méthode récursive, par l''IR, opérations entières)'].
     aSymbol == #image ifTrue: [^'  (gardée par l''image)'].
     aSymbol == #lowered ifTrue: [^'  (abaissée par l''IR, restée chaude)'].
     ^''

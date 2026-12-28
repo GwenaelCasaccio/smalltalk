@@ -2679,3 +2679,171 @@ Reste à voir : `fib` n'a pas de version optimisée, et il est 4 % plus lent ave
 - **Test** : `testIrSpecialSendsMatchOriginal`.
   - Receveurs qui passent par la primitive en ligne (SmallInteger, Array, String, ByteArray) et d'autres où elle échoue (grand entier, flottant, indice hors bornes, diviseur nul).
   - Il échoue quand le résultat du chemin rapide est faussé.
+**Optimisation de l'IR 4 (#462, 2026-12-27) : sortie des invariants, première forme.**
+- **Passe `hoistInvariants`** (entre `fold` et `numberValues`) :
+  - les gardes d'entier sur une valeur du bloc d'entrée (argument, receveur, valeur calculée à l'entrée) sont posées une seule fois à la fin du bloc d'entrée, avec l'état d'entrée ;
+  - les opérations pures sans désoptimisation (const, intk, unbox, box, comparaisons, ident, boolobj) dont tous les opérandes sont définis à l'entrée y sont déplacées, jusqu'à un point fixe.
+- **État d'entrée** : la méthode d'origine au pc 0, pile vide. Il est réutilisé s'il existe (gardes d'entrée du traducteur), sinon construit (arguments, puis nil). La passe ne s'applique que si le bloc d'entrée n'a pas d'effet : opérations pures et gardes seulement.
+- **Compromis** : une garde conditionnelle devient inconditionnelle. La version peut se désoptimiser plus tôt, mais ne calcule jamais autre chose.
+- **Mesure** (banc contrôlé) : sum:n: 44,1 → 42,9 millions d'instructions, la garde de `n` sortie de la boucle ; pts: et inj: inchangés.
+- **Tests** : `testIrHoistsEntryGuards` (plus aucune garde d'entier hors de l'entrée, `n` flottant désoptimisé dès l'entrée, version abaissée et IR identiques). Suites optimizerssa et deoptimization, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`, 385 méthodes du noyau passées dans l'optimiseur de l'IR sans erreur.
+- **Reste pour #462** : les invariants calculés dans la boucle (lectures de champs sans écriture dans la boucle, gardes de classe), qui demandent un état de désoptimisation à l'entrée de la boucle.
+
+**Optimisation de l'IR : profil des sites arithmétiques (#471, 2026-12-27).**
+- **Constat** : le profil existait déjà. Le JIT des méthodes tient une entrée par site `SEND_ARITH` (pc qui suit l'envoi). Le chemin rapide n'y note rien, le chemin lent y note la classe du receveur (flottant, grand entier, débordement). Un site resté vide n'a donc vu que deux SmallInteger sans débordement. L'optimiseur n'attendait un entier que de façon statique (littéral, temporaire entier, `size`).
+- **Changement** :
+  - `Optimizer>>profileTableOf:` garde aussi, sous `#quiet`, les pc des sites vides ;
+  - un `SEND_ARITH` dont le site est vide devient `INT_ARITH`, `*` compris, aussi dans une méthode inlinée (profil de l'appelée).
+  - Aucun relevé nouveau dans le runtime, aucune primitive.
+- **Entrées de la version abaissée** : le refus d'une entrée qui relit une valeur entière faisait finir par l'interpréteur toute boucle contenant un vrai envoi, puisque ces envois reviennent par l'entrée de reprise (`pts:` 781 → 4 800 millions d'instructions). Les entrées portent maintenant le genre de chaque valeur relue (0 objet, 1 entier, 2 booléen ; cinquième élément, validé par `isSsaOk`). `ssaEntryCheck:v:else:` vérifie une valeur entière (SmallInteger) ou booléenne (`true` ou `false`), sinon l'entrée est sautée.
+- **Défaut de `numberValues`** : une garde, qui ne produit pas de valeur, rangeait nil dans la table. Elle se croyait toujours la première : gardes d'entier et `tobool` identiques n'étaient jamais dédoublonnés.
+- **Mesures** (banc contrôlé, `sum:n:`) : 42,9 → 34,8 millions d'instructions. Le corps de boucle n'a plus d'envoi : `x * p x`, `y * p y` et les additions sont `imul` et `iadd`, chaque champ lu et gardé une fois par tour. `pts:` (781 M) et `inj:` (264 M) inchangés. Sans les passes de l'IR (configuration hors défaut), `sum:n:` passe de 49,5 à 55,8 M : `INT_ARITH` traduit sans pliage coûte plus que l'envoi à chemin rapide.
+- **Tests** :
+  - nouveau `testQuietArithmeticSitesBecomeIntArith` (produit entier d'après le profil, site qui a vu un flottant resté un envoi, débordement vers un grand entier) ;
+  - attentes ajustées : `guardsIn:` ne compte plus les gardes d'entier de l'IR abaissée ; `inlinesBlocks:` cherche un point dans un bloc inliné aussi parmi les littéraux (points des gardes) ; `testRedefinitionFromAnInlinedBodyIsSeenAfterItsSend` vérifie un point à deux cadres ; `argsAfterGc:n:` compare `s < 0.0`.
+  - Suites de l'optimiseur (neuf) et deoptimization, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`, 387 méthodes du noyau passées dans l'optimiseur de l'IR sans erreur.
+
+**Optimisation de l'IR : copie parallèle des arguments de saut (2026-12-27, épique #467).**
+- **Constat** : la LIR d'un tour de `sum:n:` copiait les arguments d'un saut en deux temps : tous dans des temporaires (`Scr`), puis chacun dans le registre de son paramètre. Cela faisait dix `mov` au saut arrière pour cinq paramètres, dont trois reçoivent `p`, qui ne change jamais.
+- **Changement** : `SysRtJit ssaParallelMoves:` ordonne les copies.
+  - Une copie dont la source est sa destination est omise.
+  - Une copie est émise dès qu'aucune copie restante ne lit sa destination.
+  - Un cycle est rompu par le registre `Scr[0]`, qui garde l'ancienne valeur d'une destination.
+- **Mesures** (banc contrôlé) : sum:n: 34,8 → 31,8 millions d'instructions, pts: 780,7 → 779,3, inj: 263,7 → 260,7.
+- **Test** : `testIrLoweringSwapsJumpArguments` (deux paramètres échangés à chaque tour : `r24 ← a`, `a ← b`, `b ← r24` ; version abaissée et IR interprétée identiques à l'originale). Suites optimizerssa, deoptimization et lir, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`.
+
+**Optimisation de l'IR : contrôle de validité laissé aux bytecodes dans une version sans envoi (2026-12-27, épique #467).**
+- **Constat** : chaque tour d'une boucle abaissée relisait l'association de validité dans les littéraux, puis la comparait à `true` et à `false`. Cela faisait sept instructions de la LIR par tour de `sum:n:`.
+- **Changement** :
+  - Dans une version sans aucun envoi (ni op 5, ni op 40), `SsaPlan>>fuseValidityIn:uses:` marque 4 la lecture de la validité, son `tobool` et son `branch`, quand leurs valeurs ne servent qu'à eux.
+  - Le runtime revérifie la forme (global, `tobool` sur sa valeur, `branch` sur celle du `tobool`) et n'émet rien. La `branch` devient un saut vers sa cible vraie. Une forme qui ne convient pas est émise normalement, et une valeur omise mais lue quand même fait refuser la traduction par le vérificateur de la LIR.
+- **Pourquoi c'est sûr** : la validité ne change que dans un autre processus, donc pendant un point d'interruption. Quand le contexte change, le code natif rend alors la main à l'interpréteur. Une version déliée a son `jitState` mis à `optDeadJit` (`optUnlinkAt:`) : l'interpréteur exécute ses bytecodes, qui ont gardé le contrôle, et désoptimise.
+- **Mesures** (banc contrôlé) : sum:n: 31,8 → 28,2 millions d'instructions, pts: 779,3 → 777,5, inj: inchangé.
+- **Test** : `testIrValidityAfterReshapeInLoop`. Un processus plus prioritaire change la forme de la classe pendant une boucle de 400 000 tours. Le test vérifie que le changement survient pendant la boucle, que la version est déliée et que le résultat est exact.
+- **Limite vue en chemin** : inliner un accesseur envoyé à `self` (`s := s + self v`) donne une IR refusée par le juge (« champ 0 sans garde de classe qui le domine »). Le receveur n'a pas de garde de classe dans la version.
+
+**Optimisation de l'IR : paramètres de bloc morts (2026-12-27, épique #467).**
+- **Constat** : la tête de boucle de `sum:n:` avait cinq paramètres. Trois (cases des envois inlinés, nil à l'entrée et `p` au saut arrière) n'étaient lus par aucune instruction ni par aucun état de désoptimisation. Ils coûtaient pourtant trois copies à chaque tour.
+- **Changement** : la passe `pruneParams` (dans `fold`) retire ces paramètres et leurs arguments.
+  - Un paramètre est vivant s'il est l'opérande d'une instruction autre qu'un saut, ou s'il est nommé par un état.
+  - Un argument de saut ne rend sa valeur vivante que si le paramètre qui le reçoit l'est (point fixe).
+  - Un paramètre qui ne fait que passer d'un tour à l'autre est donc mort.
+- **Mesures** (banc contrôlé) : sum:n: 28,2 → 26,4 millions d'instructions, pts: 777,5 → 773,0, inj: 260,7 → 258,9.
+- **Test** : `testIrPrunesDeadBlockParams` (la tête de `loop:n:` ne garde que s et i ; mêmes résultats, version abaissée et IR interprétée). Ont aussi passé : les suites de l'optimiseur, `deoptimization`, `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1`, et 387 méthodes du noyau passées dans l'optimiseur.
+- **Décompte d'un tour de `sum:n:` après ce changement** : environ 88 instructions de la VM pour environ 33 instructions de la LIR.
+  - Le gros du reste est l'arithmétique étiquetée : détaguer et retaguer les opérandes d'une multiplication, ou corriger l'étiquette d'une addition (#464).
+  - S'y ajoutent les lectures de champ (adresse puis lecture) et le code de pile du générateur.
+
+**Optimisation de l'IR 6 (#464) : entiers bruts dans le code natif (2026-12-27).**
+- **Constat** : un entier restait étiqueté (2n+1) dans son registre. Une somme coûtait un `sub` et un `addo`, un produit `shr`, `sub`, `mulo` et `or`, et un compteur de boucle se retaguait à chaque tour.
+- **Représentation** : le registre d'une valeur de base calculée par `iadd`, `isub` ou `imul`, ou d'un paramètre de bloc de type entier, garde 2n (l'entier sans son étiquette).
+  - `addo` et `subo` y détectent exactement le dépassement des SmallInteger.
+  - Un produit se calcule par `(x >> 1) * 2m`. Le décalage vaut n pour les deux formes, et le dépassement de `mulo` est exact.
+- **Conversions** : le runtime décide seul quelles valeurs sont brutes (`ssaNoteRaw:`), d'après l'opération qui les définit et l'octet de type des paramètres dans le code de la SsaMethod.
+  - `ssaV:` (opérande objet) retague une valeur brute (`or 1`). `ssaI:` (opérande brut) détague une valeur étiquetée (`sub 1`), ou rend un immédiat pour un littéral.
+  - Le rangement dans les cases (`ssaFlush:`, sorties, états) retague, et la relecture (`ssaReload:`, entrées) détague.
+  - Une valeur brute n'atteint donc jamais le tas, quels que soient les types annoncés.
+  - Les comparaisons gardent une même forme. Deux cas mixtes restent directs : 2a ≤ 2b+1 équivaut à a ≤ b, et 2a+1 < 2b à a < b. La tête d'une boucle `to:do:` compare ainsi un compteur brut à une borne étiquetée sans conversion.
+- **Piège rencontré** : le tableau des types de la SsaMethod est plus court que les valeurs de l'abaissement, et il est remis à nil par `lowered`. Le type d'un paramètre se lit dans le code (`nparams types…`).
+- **Mesures** (banc contrôlé) : sum:n: 26,4 → 22,8 millions d'instructions (−14 %) ; pts: 773,0 → 773,8 et inj: 258,9 → 259,5, à cause du retaguage d'entiers qui servent d'objets.
+- **Test** : `testIrRawIntegersMatchOriginal`, avec valeurs négatives, égalités aux bornes des comparaisons mixtes, et débordement près de `SmallInteger maxVal` et de `minVal`. Le résultat est comparé à celui de la méthode d'origine, pour la version abaissée et pour l'IR interprétée.
+  - Une erreur volontaire dans la multiplication fait échouer six tests de la suite : le code natif est bien exercé.
+- **Vérifications** : suites de l'optimiseur, `deoptimization`, `lir` ; `optimizerssa` et `stl/85` sous `ST_GC_STEP=200 ST_GC_YOUNG=65536` ; `stl/85` sous `ST_OPT_THRESHOLD=1 ST_JIT_THRESHOLD=1` ; 387 méthodes du noyau passées dans l'optimiseur. `ST_GC_VERIFY` est laissé à la CI (plus de 3 minutes en local).
+
+**IR : accesseur envoyé à self inliné sans garde (2026-12-27, épique #467).**
+- **Constat** : une boucle comme `s := s + self v`, dans une classe sans sous-classe qui redéfinit `v`, n'avait pas d'IR. L'optimiseur inline alors l'accesseur sans garde : il s'appuie sur l'analyse de la hiérarchie, et la version dépend du sélecteur. Le juge refusait la lecture (« champ 0 sans garde de classe qui le domine »), et la version restait celle sans IR.
+- **Changement** : le vérificateur admet `FIELD` sur la valeur `SELF` pour un champ de la classe de la méthode (`SsaVerifier>>isSelf:field:`).
+  - Le receveur est une instance de cette classe ou d'une sous-classe, et une sous-classe ajoute ses champs après ceux de ses superclasses : l'indice reste valide.
+  - Le sens reste garanti par l'optimiseur, comme pour la version sans IR.
+  - Un changement de forme délie la version.
+- **Limite** : l'écriture (`SETFIELD`) reste refusée sans garde, faute d'un test qui l'exerce. Le blocage de `testRuntimeQueueTriggersTheOptimizer`, d'abord attribué à son admission, était l'avalanche de l'optimiseur au seuil 1 : un témoin sans la règle bloquait aussi, selon le rythme (entrée des envois spéciaux ci-dessous).
+- **Essai écarté** : généraliser la garde d'arête à un bloc vrai dont les autres prédécesseurs sont des sauts arrière. Les corps par classe de `self` gardent un bloc d'initialisation à prédécesseur unique, si bien que la forme ne s'est pas présentée.
+- **Tests** :
+  - `testIrInlinesUnguardedSelfAccessor` : pas de garde ; mêmes résultats ; une redéfinition dans une sous-classe créée ensuite délie la version. Il échoue sans la règle.
+  - `testIrInlinesSelfAccessor` (avec garde : sous-classe qui ajoute un champ, sous-classe qui redéfinit).
+  - `testIrCustomBodiesInlineSelfAccessor` (méthode héritée par deux sous-classes).
+- **Correction de test sur `ir-optim`** : `testRuntimeQueueTriggersTheOptimizer` attend la version par une boucle bornée à 2 s, au lieu de 10 ms fixes, trop courts sous `ST_GC_VERIFY`.
+
+**Optimisation de l'IR 5 (#463) : intervalles des entiers (2026-12-27).**
+- **Passe `SsaOptimizer>>narrowRanges`**, suivie de `fold`. Elle borne chaque valeur entière : `intk`, `unbox`, `iadd`, `isub`, `imul` et paramètres entiers des blocs.
+  - Les bornes sont affinées dans les blocs dominés par une arête conditionnelle `ilt`, `ile` ou `ieq`, quand cette arête est la seule entrée du bloc.
+  - Ces arêtes donnent aussi des faits relationnels (`a < b`, `a <= b`), qui décident `i > n` dans une boucle `1 to: n do:`.
+  - Point fixe sur les paramètres des boucles (au plus 8 tours), élargis aux bornes des SmallInteger à partir du troisième tour.
+  - Un résultat d'opération est borné par les SmallInteger : au-delà, l'opération désoptimise.
+  - Une branche dont la comparaison est décidée devient un saut. `fold` retire ensuite le bloc mort et la comparaison. Raison `#rangeBranch` comptée par branche.
+- **Pièges** : les types des paramètres de blocs valent 1 objet, 2 entier, 3 booléen dans `SsaBuilder` (0, 1, 2 dans le code de l'IR). Une table de faits copiée d'un bloc à ses dominés doit être une vraie copie.
+- **Portée mesurée** : faible pour l'instant.
+  - Aucune branche décidée sur une charge réaliste : 123 versions abaissées, collections, compilation.
+  - Les tests de bornes que visait l'issue sont dans `at:` et `at:put:`, qui restent des envois (`OrderedCollection>>at:` dépasse la taille des appelées inlinées, et l'IR n'a pas d'accès indexé).
+  - Les résultats de `\\`, `//` et `bitAnd:` sont des envois, donc des objets : pas d'intervalle sans opération entière de plus.
+  - Le retrait du test de débordement de `i + 1` demanderait une borne de `n` sous `SmallInteger maxVal`, qu'un argument n'a pas.
+  - Banc `irlowering` inchangé.
+- **Test** : `testIrRangesDecideLoopTests` (`i >= 1` et `i > n` dans `1 to: n do:` : deux branches de moins ; mêmes résultats pour n = 0, 1, 9 et 100). Les 387 méthodes de gvnhunt passent toutes les passes sans erreur.
+
+**Optimisation de l'IR 7 (#465) : pliage élargi (2026-12-27).**
+- **Changement** : `SsaOptimizer>>fold:…` plie aussi `\\`, `//`, `rem:`, `quo:`, `bitShift:`, `min:` et `max:` sur deux SmallInteger constants.
+  - Pas de pli sur un diviseur nul (l'erreur reste à l'exécution), ni sur un décalage de plus de 64.
+  - Le résultat doit être un SmallInteger ou un booléen.
+- **Dépendances** : ces sélecteurs, comme `bitAnd:`, `bitOr:` et `bitXor:` déjà pliés, se redéfinissent, contrairement à ceux du chemin rapide de `SEND_ARITH` (`sealedSelectors`).
+  - Un pli note donc le sélecteur dans les dépendances de la version (`depend:`), et une méthode installée sous ce sélecteur délie la version.
+  - Les trois sélecteurs bit à bit étaient pliés sans dépendance : une redéfinition de `SmallInteger>>bitAnd:` laissait une version liée fausse.
+- **Écarté** :
+  - Les variables de classe constantes : seules les associations d'un conteneur scellé sont gelées (#337). Côté hôte, plier une liaison demanderait une surveillance de ses écritures (`STORE_GLOBAL`, `value:`, `at:put:`).
+  - Le déroulement des petites boucles à bornes constantes : aucun cas mesuré ne le justifie, aucune boucle chaude de ce genre dans les bancs.
+- **Test** : `testIrFoldsSpecialSelectorsWithDependencies`. Plus aucun envoi, dépendances notées sauf pour `+`, mêmes résultats ; une méthode `max:` installée dans une autre classe délie la version.
+
+**Optimisation de l'IR 7b (#470) : version d'une méthode récursive à entiers (2026-12-27).**
+- **Constat** : `fib` n'avait pas de version. L'optimiseur refuse (`#recursive`, `#coldSite`) : il n'inline pas une méthode dans elle-même et n'a rien d'autre à gagner.
+- **Changement** : `Optimizer class>>intLowered:` est essayé après `plainLowered:` quand la construction échoue.
+  - Il ne vise que les méthodes qui envoient leur propre sélecteur et ont un profil. Une traduction de plus pour chacune des centaines de méthodes refusées alourdirait l'optimiseur : c'est l'avalanche du seuil 1.
+  - Il traduit la méthode elle-même par l'IR et lui applique les passes. `promoteInts` y met une garde d'entier sur le receveur (ou l'argument) à l'entrée, puis `ilt` et `isub` sans test d'étiquette.
+  - Il lie le résultat comme une version (dépendances de l'IR) si les passes y ont mis une opération entière (`hasIntOps:`). Un receveur qui n'est pas un SmallInteger désoptimise, ce qui délie la version.
+  - Compté par `#intLowered` (stats, événement, note de l'outil Optimiseur).
+- **Mesure** (banc `irlowering`, fib 24) : JIT seul 114,4 M instructions, version 109,8 M (−4 %). L'issue attendait 10 à 20 %.
+- **Écarté** :
+  - L'appel récursif direct. Le contrôle du cache en ligne de `stjit-send!` ne pèse qu'une vingtaine d'instructions sur les quelque 760 d'un appel : l'activation (contexte, entrée du code natif) domine. Un appel direct ne gagnerait qu'environ 2 %, pour une nouvelle entrée du runtime.
+  - Le niveau de récursion inliné.
+  - Le profilage sans coût quand aucune version n'est possible.
+- **Test** : `testIntLoweredRecursiveMethods`.
+  - fib, somme et débordement par l'envoi vers les grands entiers (`SmallInteger maxVal + 2`).
+  - Argument flottant : la garde échoue, le résultat 6.0 vient par la désoptimisation.
+  - Méthode non récursive refusée.
+- **Banc** : `bench/realtime/irlowering.st` mesure fib (`fib-0` puis `fib`).
+
+**Bilan de l'épique #467 (2026-12-27).**
+- **Étapes** : #458 à #465 et #470, plus des ajouts hors issues :
+  - profil des sites arithmétiques (#471) ;
+  - copie parallèle des arguments de saut ;
+  - validité laissée aux bytecodes ;
+  - paramètres de bloc morts ;
+  - envois spéciaux en ligne ;
+  - self sans garde.
+- **Mesures** (`bench/realtime/irlowering.st`, millions d'instructions) :
+
+  | | avant | après | sans passes |
+  |---|---|---|---|
+  | `sum:n:` | 46,5 | 22,8 | 51,6 |
+  | `pts:` | 782,7 | 775,5 | 783,1 |
+  | `inj:` | 264,3 | 50,4 | 55,2 |
+  | fib 24 | pas de version | 109,8 | 114,4 avec le JIT seul |
+
+- **Ce qui a porté** :
+  - les entiers bruts dans les boucles ;
+  - la sortie des invariants ;
+  - surtout les envois spéciaux en ligne (`at:`, `size`…). Ces derniers profitent aussi aux versions sans passes.
+- **Ce qui a peu porté** :
+  - les intervalles (#463) : `at:` reste un envoi, donc les tests de bornes ne se décident pas ;
+  - fib (#470) : l'activation domine le coût d'un appel.
+- **Pistes** :
+  - inliner `at:` d'un `Array` connu sous une garde de classe. Les tests de bornes deviendraient visibles des intervalles ;
+  - une activation moins chère pour les appels natifs entre versions.
+- **Guide** : section « Passes de l'IR SSA » de `docs/jit.md`.
+
+### Régressions des bancs corrigées avant la fusion (2026-12-27)
+La CI de la PR a signalé trois bancs en régression : `composite` +11 %, `gcpause` +22 %, `ocollection` +6 %. En local (instructions par unité) : 1868 → 2261, 4492 → 5694, 1426 → 1702. Une bisection donne deux causes. Dans les deux cas, c'est le coût de la traduction par l'IR, environ 150 millions d'instructions par méthode, compté dans le banc.
+- **`intLowered:` (#470) prenait pour récursive toute méthode qui envoie son propre sélecteur**, par exemple `OrderedCollection>>at:`, qui envoie `at:` à son `Array`.
+  - `Optimizer class >> isRecursive:` exige maintenant qu'un site du profil qui envoie ce sélecteur ait vu une classe où la recherche trouve la méthode elle-même (fib : `SmallInteger`).
+  - Test : `testIntLoweredRecursiveMethods`, avec une méthode `max:` qui envoie `max:` à un entier.
+- **Reprise par l'IR après `opt-countdown` activations de la version (environ 40 000)** : `Rows>>at:` (banc `composite`) y passait, ce qui est devenu possible depuis l'accesseur envoyé à self sans garde. Sa version de l'IR est plus rapide (1443 contre 1696 instructions par appel), mais le banc ne l'appelle que 100 000 fois, et l'équilibre est vers 600 000 appels.
+  - Le runtime ne met plus une version dans la file qu'à 8 × `opt-countdown` activations (`optSample:j:`). Une version se reconnaît à sa carte de désoptimisation (`optIsVersion:`). Une méthode d'origine entre toujours à `opt-countdown`.
+- **Après** : `composite` 1808, `gcpause` 4509, `ocollection` 1435 (master : 1868, 4492, 1426). Une boucle chaude assez longue est toujours reprise par l'IR (`#relowered`).

@@ -25,7 +25,7 @@ Crate `vm` (edition 2024, `publish = false`) ; dépendances : `memmap2`, `libc`,
 | Lieur, objet de l'amorçage, métadonnées | `src/lang/link.rs`, `bootobj.rs`, `metadata.rs`, `debug.rs` | [lisp](docs/journal/lisp.md) |
 | Runtime Smalltalk (modules `SysRt*` du Smalltalk système) | `st/kernel/99-xsystemzruntime.st`, `st/boot/runtime.sysobj` | [smalltalk](docs/journal/smalltalk.md), [performance](docs/journal/performance.md) |
 | GC, become, changement de forme, alerte de mémoire basse | `SysRtGc`, `SysRtReflect`, `st/kernel/81-lowspace.st` | [gc](docs/journal/gc.md), `docs/memoire.md` |
-| JIT des méthodes Smalltalk, optimiseur adaptatif (versions optimisées liées, désoptimisation) | `SysRtJit`, `SysRtLir` (LIR des deux étages, `docs/jit.md`), `st/kernel/85-optimizer.st` | [jit](docs/journal/jit.md), `docs/jit.md` |
+| JIT des méthodes Smalltalk, optimiseur adaptatif (versions optimisées liées, désoptimisation) | `SysRtJit`, `SysRtLir` (LIR des deux étages, `docs/jit.md`), `st/kernel/85-optimizer.st`, IR SSA et ses passes `85-optimizerssa.st` (`SsaOptimizer`, juge `SsaVerifier` ; un pliage d'un sélecteur non scellé note sa dépendance, `depend:`) | [jit](docs/journal/jit.md), `docs/jit.md` |
 | Hash des classes (forme, code, synchronisation) | `st/kernel/82-classhash.st`, `82-datareg.st`, `89-db.st`, `88-vmworld.st` | [registre](docs/journal/registre.md) |
 | Historique des classes, migrations entre formes | `st/kernel/89-classhistory.st`, `89-classmigrate.st`, `94-classversions.st` | [code](docs/journal/code.md), `docs/history.md` |
 | Classes par composition (composants, composites aplatis, portée de composant des deux compilateurs) | `st/kernel/83-composite.st`, `StCompiler>>scope:` | [composites](docs/journal/composites.md), `docs/composites.md` |

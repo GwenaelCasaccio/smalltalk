@@ -63,8 +63,12 @@ TestCase subclass: OptimizerBlocksTest [
     ^Optimizer optimize: m
   ]
   "un bloc a été inliné : un point de la carte (après un envoi de son corps) a un cadre de bloc"
+  "blocs inlinés : un point de reprise dans un bloc inliné (un cadre avec outer), dans la carte ou parmi
+   les littéraux (points des gardes de l'IR abaissée : un bloc sans envoi, dont l'arithmétique est
+   INT_ARITH, n'a plus de point dans la carte)"
   inlinesBlocks: opt [
-    ^(Deoptimizer mapOf: opt) points anySatisfy: [:p | p frames anySatisfy: [:f | f outer notNil]]
+    ^((Deoptimizer mapOf: opt) points , (opt literals select: [:l | l isKindOf: DeoptPoint]))
+      anySatisfy: [:p | p frames anySatisfy: [:f | f outer notNil]]
   ]
   check: sel [
     | b expected opt |

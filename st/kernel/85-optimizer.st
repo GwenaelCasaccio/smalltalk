@@ -364,7 +364,7 @@ Object subclass: OptimizerState [
   counts [ ^counts ifNil: [counts := Dictionary new] ]
   proc [ ^proc ] proc: p [ proc := p ]
   sem [ ^sem ] sem: s [ sem := s ]
-  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites #lowered #plain #relinked #relowered) do: [:k | stats at: k put: 0]. stats] ]
+  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted #typedSites #provenSites #lowered #plain #intLowered #relinked #relowered) do: [:k | stats at: k put: 0]. stats] ]
 ]
 
 StBytecodes subclass: Optimizer [
@@ -484,7 +484,7 @@ StBytecodes subclass: Optimizer [
    l'IR coûte de l'ordre de 0,2 s par méthode (SsaTranslator, juge, abaissement, en Smalltalk) : elle
    n'est payée que par une méthode qui reste chaude une fois optimisée. À sa première entrée dans la
    file, la version de l'optimiseur est liée telle quelle ; le compteur de sa traduction repart de
-   zéro, et le runtime met la version dans la file après opt-countdown de ses activations (la liaison
+   zéro, et le runtime met la version dans la file après 8 opt-countdown de ses activations (la liaison
    passe par la recherche : c'est la version qui est activée et comptée, opt-sample!) : elle est alors
    abaissée par l'IR et liée à la place. Un appel direct d'optimize: abaisse tout de suite"
   Optimizer class >> optimizeFromQueue: aMethod [
@@ -530,6 +530,7 @@ StBytecodes subclass: Optimizer [
     opt := o build: aMethod.
     opt isNil ifTrue: [
       (self plainLowered: aMethod) ifNotNil: [:low | ^low].
+      (self intLowered: aMethod) ifNotNil: [:low | ^low].
       self count: #refused.
       State note: (OptimizerEvent kind: #refused method: aMethod detail: o refusal).
       ^nil].
@@ -595,6 +596,47 @@ StBytecodes subclass: Optimizer [
     State note: ((OptimizerEvent kind: #plain method: aMethod detail: #()) version: low; dependencies: #(); yourself).
     ^low
   ]
+  "#470 : une méthode récursive (elle envoie son propre sélecteur, comme fib) que l'optimiseur refuse
+   faute de site à inliner, mais dont le profil a vu des envois : son IR, avec les passes (promoteInts :
+   garde d'entier sur self à l'entrée, comparaisons et opérations entières sans test d'étiquette ;
+   un receveur qui n'est pas un SmallInteger désoptimise), abaissée et liée comme une version si les
+   passes y ont mis une opération entière ; rend la version liée, ou nil. Seulement les méthodes
+   récursives : une traduction de plus pour chaque méthode refusée alourdirait l'optimiseur"
+  Optimizer class >> intLowered: aMethod [
+    | low ssa |
+    (State lowersThroughIr and: [State optimizesIr and: [(self ir: #SsaTranslator) notNil and: [aMethod sendProfile notNil
+      and: [(self isRecursive: aMethod) and: [(self new methodRefusalOf: aMethod) isNil]]]]]) ifFalse: [^nil].
+    low := [
+      ssa := (self ir: #SsaTranslator) translate: aMethod.
+      ssa setDependencies: #().
+      ssa verify.
+      ssa := (self ir: #SsaOptimizer) optimize: ssa.
+      (self hasIntOps: ssa) ifTrue: [ssa lowered] ifFalse: [nil]] on: Error do: [:e | nil].
+    low isNil ifTrue: [^nil].
+    [self mirror linkOptimized: low for: aMethod dependencies: ssa dependencies] on: Error do: [:e | self noteReason: #irRefused. ^nil].
+    self count: #lowered.
+    self count: #intLowered.
+    State note: ((OptimizerEvent kind: #intLowered method: aMethod detail: #()) version: low; dependencies: ssa dependencies; yourself).
+    ^low
+  ]
+"aMethod s'appelle-t-elle elle-même ? Un site de son profil qui envoie son sélecteur a vu une classe
+   où la recherche trouve aMethod (fib : (self - 1) fib, vu SmallInteger). Pas un envoi du même
+   sélecteur à un autre objet (OrderedCollection>>at: envoie at: à son Array) : sa traduction par l'IR
+   coûtait plus que ce qu'elle rapportait (bancs composite, ocollection, gcpause)"
+  Optimizer class >> isRecursive: aMethod [
+    | bc sel prof |
+    sel := aMethod selector.
+    bc := aMethod bytecodes.
+    prof := aMethod sendProfile.
+    prof isNil ifTrue: [^false].
+    ^prof anySatisfy: [:site | | pc |
+      pc := (site at: 1) - 3.
+      (pc >= 0 and: [pc + 2 <= bc size and: [(#(15 26 28 33) includes: (bc at: pc + 1))
+        and: [(aMethod literals at: (bc at: pc + 2) + 1) == sel]]])
+        and: [(site at: 2) anySatisfy: [:c | (c whichClassIncludesSelector: sel) ifNil: [false] ifNotNil: [:d | (d compiledMethodAt: sel) == aMethod]]]]
+  ]
+  "l'IR (avant abaissement) a-t-elle une opération entière (IADD … IEQ) ?"
+  Optimizer class >> hasIntOps: ssa [ ^ssa blocks anySatisfy: [:b | b instrs anySatisfy: [:i | i op between: 13 and: 18]] ]
   "aMethod : sans traduction ni profil, plus grande que ce que l'étage 2 traduit sans boucle, pas plus
    grande que ce que l'optimiseur accepte"
   Optimizer class >> isPlainCandidate: aMethod [
@@ -806,17 +848,25 @@ StBytecodes subclass: Optimizer [
   ]
   "classes vues par le site de m à pc (profil de sa traduction : 1 à MaxSiteClasses, pas mégamorphe),
    ou nil ; profil lu une fois par méthode et par optimisation"
-  profiledClassesOf: m at: pc [
-    | t |
+  profiledClassesOf: m at: pc [ ^(self profileTableOf: m) at: pc ifAbsent: [nil] ]
+  "table du profil de m : pc de l'envoi -> classes (1 à MaxSiteClasses, pas mégamorphe) ; sous #quiet,
+   les pc des sites sans aucune classe (un SEND_ARITH qui n'a jamais pris son chemin lent : deux
+   SmallInteger, sans débordement)"
+  profileTableOf: m [
     profileCache isNil ifTrue: [profileCache := IdentityDictionary new].
-    t := profileCache at: m ifAbsent: [ | d prof |
+    ^profileCache at: m ifAbsent: [ | d prof quiet |
       d := Dictionary new.
+      quiet := Set new.
       prof := self profileOf: m.
       prof isNil ifFalse: [prof do: [:site |
-        ((site at: 3) not and: [(site at: 2) size between: 1 and: MaxSiteClasses]) ifTrue: [d at: (site at: 1) - 3 put: (site at: 2)]]].
-      profileCache at: m put: d].
-    ^t at: pc ifAbsent: [nil]
+        ((site at: 3) not and: [(site at: 2) size between: 1 and: MaxSiteClasses]) ifTrue: [d at: (site at: 1) - 3 put: (site at: 2)].
+        ((site at: 3) not and: [(site at: 2) isEmpty]) ifTrue: [quiet add: (site at: 1) - 3]]].
+      d at: #quiet put: quiet.
+      profileCache at: m put: d]
   ]
+  "SEND_ARITH de m à pc dont le profil n'a vu que le chemin rapide : entiers attendus (INT_ARITH ; un
+   site jamais atteint en fait partie, son repli désoptimise s'il l'est un jour)"
+  isQuietArith: m at: pc [ ^((self profileTableOf: m) at: #quiet) includes: pc ]
   "aMethod peut-elle être optimisée ?"
   acceptsMethod: m [ ^(self methodRefusalOf: m) isNil ]
   "raison du refus d'une méthode (nil : acceptée)"
@@ -1211,7 +1261,9 @@ StBytecodes subclass: Optimizer [
     ((op = Send or: [op = SendSpecial]) and: [self emitStatic: i in: s depth: d]) ifTrue: [^self].
     (self passMarkOf: i in: s depth: d) ifTrue: [^self].
     (self isJump: op) ifTrue: [^self emitJumpInstruction: i in: s depth: d].
-    (op = SendArith and: [y <= 7 and: [(marks at: d - 1) == #int and: [(marks at: d) == #int]]]) ifTrue: [
+    "(entiers attendus par les marques : + - et comparaisons ; par le profil, aussi *)"
+    (op = SendArith and: [(y <= 7 and: [(marks at: d - 1) == #int and: [(marks at: d) == #int]])
+        or: [y <= 8 and: [self isQuietArith: s method at: pc]]]) ifTrue: [
       ^self emitIntArith: i in: s depth: d].
     s isRoot
       ifTrue: [
@@ -2217,7 +2269,8 @@ Object subclass: OptScope [
  vivantes, désoptimisations, méthodes mises en file par le runtime, seuil, comptes de l'optimiseur,
  et les méthodes optimisées"
 "un événement de l'optimiseur (outil « Optimiseur ») : #optimized, #warm (réoptimisée au démarrage),
- #plain (traduite par l'IR sans profil, étape 2c de l'épique #437), #image (version gardée par l'image,
+ #plain (traduite par l'IR sans profil, étape 2c de l'épique #437), #intLowered (méthode récursive traduite par
+ l'IR avec ses opérations entières, #470), #image (version gardée par l'image,
  liée au démarrage sans réoptimiser, étape 5), #refused, #exhausted, #failed ;
  detail : gardes (#optimized, #warm) ou raison"
 Object subclass: OptimizerEvent [
@@ -2232,7 +2285,7 @@ Object subclass: OptimizerEvent [
   dependencies [ ^deps ifNil: [#()] ]
   shape: anArray [ shape := anArray ]
   shape [ ^shape ifNil: [#()] ]
-  isOptimization [ ^#(#optimized #warm #plain #image #lowered) includes: kind ]
+  isOptimization [ ^#(#optimized #warm #plain #intLowered #image #lowered) includes: kind ]
   "la version est-elle encore liée à l'originale ?"
   isLive [ ^version notNil and: [method optimizedVersion == version] ]
   "pourquoi une version n'est plus liée : l'originale remplacée, ou un changement d'une dépendance

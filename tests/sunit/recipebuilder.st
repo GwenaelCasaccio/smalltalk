@@ -174,7 +174,9 @@ TestCase subclass: RecipeBuilderTest [
     r := ImageCommand capture: #('build' '/recette/base.st' '--snapshot' '--store' '/magasin' '--heap' '33554432').
     (self expect: (r at: 1)) to equal: 0.
     base := ((r at: 2) last copyFrom: 10 to: (r at: 2) last size).
-    r := ImageCommand capture: {'derive'. base. '--add'. 'Données'. '--snapshot'. '--store'. '/magasin'. '--heap'. '33554432'}.
+    "(48 Mo : avec Données et Système, 32 Mo sont pleins dès la genèse et l'écriture de l'image
+      échouait faute de place quand le noyau grandit)"
+    r := ImageCommand capture: {'derive'. base. '--add'. 'Données'. '--snapshot'. '--store'. '/magasin'. '--heap'. '50331648'}.
     (self expect: (r at: 1)) to equal: 0.
     child := ((r at: 2) last copyFrom: 10 to: (r at: 2) last size).
     st := ImageSnapshotStore on: '/magasin'.

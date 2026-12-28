@@ -374,8 +374,8 @@ vérifiée et leur placement (`SsaPlacement`), calculé à l'abaissement.
 - L'abaissement par l'IR (ouvert par défaut depuis #441 ; `Optimizer lowersThroughIr: false` le coupe) se
   fait en deux temps, car sa traduction coûte de l'ordre de 0,2 s par méthode (#440). À sa première entrée
   dans la file, une méthode reçoit la version de l'optimiseur sans l'IR. Si cette version reste
-  chaude, le runtime la remet dans la file après `opt-countdown` de ses activations (environ 40 000
-  aux seuils du binaire). Elle est alors abaissée (`Optimizer class >> lowered:dependencies:`) et
+  chaude, le runtime la remet dans la file après 8 × `opt-countdown` de ses activations (environ
+  320 000 aux seuils du binaire : la traduction, environ 150 millions d'instructions, doit s'amortir). Elle est alors abaissée (`Optimizer class >> lowered:dependencies:`) et
   liée à sa place (compte `#relowered`). Un appel direct d'`Optimizer optimize:` abaisse tout de
   suite. Une IR refusée, par le juge ou par le runtime, laisse la version telle quelle (raison
   `#irRefused`).
@@ -421,6 +421,47 @@ le calcul de la forme de la traduction (`SsaPlan`), rangée dans le placement.
 traduction, ou la raison du refus. L'outil Optimiseur range les versions `#plain` et `#image` avec les
 versions liées, avec leur note et la taille de leur IR. Cible de fuzz `irlink` : une IR forgée glissée
 dans une version abaissée, liée ; le runtime la refuse, ou sa traduction donne le résultat de la méthode.
+
+## Passes de l'IR SSA (épique #467)
+
+Entre la vérification et l'abaissement d'une version, `SsaOptimizer` transforme l'IR
+(`st/kernel/85-optimizerssa.st`, `Optimizer class >> lowered:dependencies:`). Le juge (`SsaVerifier`)
+revérifie le résultat. Une passe qui échoue, ou une IR refusée, rend l'IR d'entrée (raison
+`#irOptRefused`). `Optimizer optimizesIr: false` coupe les passes ; `SsaOptimizer optimize: ssa passes:
+#(…)` en choisit.
+
+Passes (`SsaOptimizer class >> passes`) :
+- `fold` : pliage et propagation des constantes, branches connues, fusion des blocs, code mort.
+  - Les envois de `+ - * < > <= >= = ~=` sur deux constantes se plient : leurs méthodes sont scellées.
+  - `bitAnd: bitOr: bitXor: \\ // rem: quo: bitShift: min: max:` se plient aussi (#465), mais la version
+    dépend alors du sélecteur et se délie si une méthode de ce nom est installée.
+  - Pas de pliage d'une division par zéro ni d'un décalage de plus de 64.
+- `promoteInts` : un envoi arithmétique dont le profil n'a vu que des SmallInteger devient une
+  opération entière (`iadd`…) gardée. Un paramètre de boucle reste brut d'un tour à l'autre (#464).
+- `hoistInvariants` : sortie des boucles des lectures et calculs invariants (#462).
+- `numberValues` : valeurs communes sur l'arbre des dominateurs. Une lecture de la mémoire n'est
+  partagée que dans un même bloc, et jusqu'au premier envoi.
+- `narrowRanges` : intervalles des entiers et faits entre valeurs (`a < b`) ; une branche décidée
+  devient un saut (#463, raison `#rangeBranch`).
+
+À l'abaissement, les envois des sélecteurs spéciaux (`at:`, `size`…) ont un chemin en ligne qui suit le
+cache du site, et un accesseur envoyé à self est inliné sans garde de classe.
+
+Une méthode récursive que l'optimiseur refuse (rien à inliner, comme `fib`) passe par l'IR avec ses
+passes quand elles y mettent des opérations entières (`Optimizer class >> intLowered:`, #470, compté
+`#intLowered`). Un receveur qui n'est pas un SmallInteger désoptimise.
+
+Mesures (`bench/realtime/irlowering.st`, millions d'instructions de la VM ; avant l'épique, puis avec
+les passes, puis sans elles) :
+
+| | avant #467 | passes | sans passes |
+|---|---|---|---|
+| `sum:n:` (boucle, `dot:` inliné) | 46,5 | 22,8 | 51,6 |
+| `pts:` (allocations) | 782,7 | 775,5 | 783,1 |
+| `inj:` (`inject:into:`) | 264,3 | 50,4 | 55,2 |
+| fib 24 | pas de version | 109,8 | 114,4 (JIT seul) |
+
+Le gain d'`inj:` vient surtout des envois spéciaux en ligne, qui servent aussi sans les passes.
 
 ## LIR : IR de bas niveau du JIT des méthodes (épique #455)
 

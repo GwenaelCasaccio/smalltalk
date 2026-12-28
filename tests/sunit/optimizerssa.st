@@ -43,6 +43,50 @@ SsaWide subclass: SsaWideSub [
 
 "versions de l'optimiseur traduites en IR (étape 1) : profils des envois tenus pour les traductions"
 Eval [ Optimizer profileSends ]
+"accesseur envoyé à self dans une boucle (testIrInlinesSelfAccessor) ; une sous-classe qui ajoute un
+ champ, une autre qui redéfinit l'accesseur"
+Object subclass: SsaSelfBox [
+  | v |
+  v [ ^v ]
+  v: x [ v := x ]
+  selfSpin: n [ | s | s := 0. 1 to: n do: [:i | s := s + self v]. ^s ]
+]
+"méthode héritée par deux sous-classes (testIrCustomBodiesInlineSelfAccessor), une troisième redéfinit
+ l'accesseur"
+Object subclass: SsaCustomBox [
+  | v |
+  v [ ^v ]
+  v: x [ v := x ]
+  selfSpin: n [ | s | s := 0. 1 to: n do: [:i | s := s + self v]. ^s ]
+]
+SsaCustomBox subclass: SsaCustomWider [
+  | z |
+]
+SsaCustomBox subclass: SsaCustomThird [
+]
+SsaCustomBox subclass: SsaCustomOther [
+  v [ ^100 ]
+]
+"la même, sans sous-classe : l'accesseur envoyé à self est inliné sans garde (testIrInlinesUnguardedSelfAccessor)"
+Object subclass: SsaSelfSolo [
+  | v |
+  v [ ^v ]
+  v: x [ v := x ]
+  selfSpin: n [ | s | s := 0. 1 to: n do: [:i | s := s + self v]. ^s ]
+]
+SsaSelfBox subclass: SsaSelfBoxWider [
+  | z |
+]
+SsaSelfBox subclass: SsaSelfBoxOther [
+  v [ ^100 ]
+]
+"boîte dont la forme change pendant une boucle optimisée (testIrValidityAfterReshapeInLoop)"
+Object subclass: SsaReshapeBox [
+  | v |
+  v [ ^v ]
+  v: x [ v := x ]
+  spin: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + p v]. ^s ]
+]
 Object subclass: SsaOptPoint [
   | x y |
   x [ ^x ] y [ ^y ]
@@ -68,9 +112,45 @@ Object subclass: SsaOptBench [
   bumps: p n: n [ 1 to: n do: [:i | p bump]. ^p x ]
   hooked: p n: n [ | s | s := 0. 1 to: n do: [:i | hook value: i. s := s + p x]. ^s ]
   doubling: p n: n [ | i | i := 1. 1 to: n do: [:k | i := i + i. p x]. ^i ]
+  "entiers bruts (#464) : somme, produit et différence, comparaisons brut contre étiqueté (<, <=, =)"
+  rawMix: p n: n [
+    | a c |
+    a := 0. c := 0.
+    1 to: n do: [:i |
+      a := a + (p x * i) - 7.
+      a < n ifTrue: [c := c + 1].
+      n <= a ifTrue: [c := c + 10].
+      i = p x ifTrue: [c := c + 100].
+      a = n ifTrue: [c := c + 1000]].
+    ^(a * 1000) + c
+  ]
+  "deux paramètres de boucle échangés à chaque tour : copie parallèle avec un cycle"
+  swaps: p n: n [ | a b t | a := 1. b := p x. 1 to: n do: [:i | t := a. a := b. b := t]. ^(a * 1000) + b ]
   "argument lu après des allocations qui collectent (registre relu), comparaison suivie d'un saut"
-  "(s < 0 : une comparaison par envoi rapide, s n'étant pas un entier prouvé ; i < 0 deviendrait ilt)"
-  argsAfterGc: p n: n [ | s | s := 0. 1 to: n do: [:i | Array new: 3000. s := s + p x. s < 0 ifTrue: [s := 0]]. ^s ]
+  "(s < 0.0 : une comparaison par envoi rapide ; SmallInteger < Float prend le chemin lent, son site n'est
+   pas un entier attendu ; i < 0 deviendrait ilt)"
+  argsAfterGc: p n: n [ | s | s := 0. 1 to: n do: [:i | Array new: 3000. s := s + p x. s < 0.0 ifTrue: [s := 0]]. ^s ]
+  "méthodes récursives à entiers (#470, Optimizer intLowered:)"
+  fib: n [ n < 2 ifTrue: [^n]. ^(self fib: n - 1) + (self fib: n - 2) ]
+  tri: n [ n < 1 ifTrue: [^0]. ^n + (self tri: n - 1) ]
+  top: n [ n < 1 ifTrue: [^SmallInteger maxVal - 1]. ^(self top: n - 1) + 1 ]
+  notRecursive: n [ ^n - 1 < 2 ]
+  "même sélecteur envoyé à un autre objet (comme OrderedCollection>>at: à son Array) : pas récursive"
+  max: n [ ^(n max: 3) + 1 ]
+  "pliage élargi (#465) : sélecteurs spéciaux et min:/max: sur des constantes"
+  folds: p n: n [
+    | s |
+    s := 0.
+    1 to: n do: [:i | s := s + (17 \\ 5) + (17 // 5) + (1 bitShift: 4) + (3 max: 9) + (7 bitAnd: 3) + p x].
+    ^s
+  ]
+  "intervalles (#463) : i >= 1 toujours vrai, i > n toujours faux dans la boucle"
+  rangeLoop: p n: n [
+    | s |
+    s := 0.
+    1 to: n do: [:i | i >= 1 ifTrue: [s := s + p x] ifFalse: [s := s - 1000]. i > n ifTrue: [s := 0]].
+    ^s
+  ]
   "sélecteurs spéciaux (size, at:, at:put:, \\, //, bitAnd:, bitOr:, bitXor:, bitShift:, class) dans
    une version abaissée par l'IR : primitive en ligne par le cache du site, envoi quand elle échoue
    (testIrSpecialSendsMatchOriginal)"
@@ -342,6 +422,73 @@ TestCase subclass: OptimizerSsaTest [
     ^ssa
   ]
   "résultat de l'envoi, IR abaissée puis interprétée liée à la place de l'originale"
+  "méthode récursive à entiers (#470) : refusée par l'optimiseur (rien à inliner), traduite par l'IR
+   avec ses opérations entières et liée ; mêmes résultats, débordement vers les grands entiers par
+   l'envoi ; un argument flottant fait échouer la garde d'entier (désoptimisation, version déliée) ; une
+   méthode non récursive n'est pas prise"
+  testIntLoweredRecursiveMethods [
+    <timeout: 120000>
+    | b m |
+    b := SsaOptBench new.
+    #(#fib: #tri: #top: #notRecursive: #max:) do: [:sel | | k |
+      m := SsaOptBench >> sel.
+      Optimizer mirror linkOptimized: nil for: m dependencies: #().
+      k := 0.
+      [m sendProfile isNil and: [k < 20000]] whileTrue: [b perform: sel with: 6. k := k + 1].
+      m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé']].
+    m := SsaOptBench >> #fib:.
+    (self expect: (Optimizer intLowered: m) notNil) to beTrue.
+    (self expect: (Optimizer hasIntOps: (SsaOptimizer optimize: (SsaTranslator translate: m)))) to beTrue.
+    (self expect: ((0 to: 20) collect: [:n | b fib: n]) last) to equal: 6765.
+    (self expect: (b fib: 1)) to equal: 1.
+    (self expect: m optimizedVersion notNil) to beTrue.
+    m := SsaOptBench >> #tri:.
+    (self expect: (Optimizer intLowered: m) notNil) to beTrue.
+    (self expect: (b tri: 100)) to equal: 5050.
+    (self expect: (b tri: 3.0)) to equal: 6.0.
+    m := SsaOptBench >> #top:.
+    (self expect: (Optimizer intLowered: m) notNil) to beTrue.
+    (self expect: (b top: 3)) to equal: SmallInteger maxVal + 2.
+    (self expect: (b top: 0)) to equal: SmallInteger maxVal - 1.
+    (self expect: (Optimizer intLowered: SsaOptBench >> #notRecursive:)) to beNil.
+    (self expect: (Optimizer intLowered: SsaOptBench >> #max:)) to beNil.
+    (self expect: (Optimizer isRecursive: SsaOptBench >> #max:)) to beFalse.
+    (self expect: (Optimizer isRecursive: SsaOptBench >> #fib:)) to beTrue
+  ]
+  "pliage élargi (#465) : \\, //, bitShift:, max:, bitAnd: sur des constantes pliés, chaque sélecteur
+   redéfinissable noté dans les dépendances ; une méthode max: installée ailleurs délie la version"
+  testIrFoldsSpecialSelectorsWithDependencies [
+    <timeout: 120000>
+    | b ssa out m |
+    b := SsaOptBench new.
+    m := SsaOptBench >> #folds:n:.
+    ssa := self irOf: #folds:n: warm: [b folds: (self pt: 3 y: 4) n: 5].
+    out := SsaOptimizer optimize: ssa.
+    (self expect: (self count: 'send' in: out disassembly)) to equal: 0.
+    #(#\\ #// #bitShift: #max: #bitAnd:) do: [:sel | (self expect: (out dependencies includes: sel)) to beTrue].
+    (self expect: (out dependencies includes: #+)) to beFalse.
+    (self expect: (self both: out do: [b folds: (self pt: 3 y: 4) n: 5])) to equal: 5 * (2 + 3 + 16 + 9 + 3 + 3).
+    out linkLowered.
+    (self expect: m optimizedVersion notNil) to beTrue.
+    [SsaOptPoint compile: 'max: x [ ^x ]'.
+     (self expect: m optimizedVersion) to beNil]
+      ensure: [SsaOptPoint removeSelector: #max:]
+  ]
+  "intervalles des entiers (#463) : dans 1 to: n do:, le compteur est au moins 1 et au plus n ; les
+   deux tests décidés deviennent des sauts, les blocs morts disparaissent ; mêmes résultats"
+  testIrRangesDecideLoopTests [
+    <timeout: 120000>
+    | b ssa out before after |
+    b := SsaOptBench new.
+    ssa := self irOf: #rangeLoop:n: warm: [b rangeLoop: (self pt: 3 y: 4) n: 9].
+    before := (SsaOptimizer optimize: ssa passes: (SsaOptimizer passes reject: [:x | x == #narrowRanges])) disassembly.
+    out := SsaOptimizer optimize: ssa.
+    after := out disassembly.
+    (self expect: (self count: 'branch' in: after) + 2) to equal: (self count: 'branch' in: before).
+    #(0 1 9 100) do: [:n |
+      (self expect: (self both: out do: [b rangeLoop: (self pt: 3 y: 4) n: n])) to equal: 3 * n]
+  ]
+  count: aString in: aText [ ^(aText splitLines select: [:l | l includesSubstring: aString]) size ]
   "envois des sélecteurs spéciaux dans la traduction native de l'IR : mêmes résultats et mêmes erreurs
    que la version en bytecodes, pour des receveurs qui passent par la primitive en ligne (SmallInteger,
    Array, String, ByteArray) et d'autres où elle échoue (grand entier, flottant, indice hors bornes,
@@ -709,6 +856,161 @@ TestCase subclass: OptimizerSsaTest [
     [#(10 61 62 63 64 70) do: [:n | r2 add: (b doubling: p n: n)]] ensure: [out unlink].
     (self expect: r1 asArray) to equal: (#(10 61 62 63 64 70) collect: [:n | 1 bitShift: n]).
     (self expect: r2 asArray) to equal: r1 asArray
+  ]
+  "entiers bruts dans le code natif (#464) : mêmes résultats que l'originale (calculés avant la
+   liaison) pour des valeurs négatives, des égalités aux bornes des comparaisons mixtes, et des sommes
+   et produits qui dépassent SmallInteger maxVal (désoptimisation, grand entier exact)"
+  testIrRawIntegersMatchOriginal [
+    <timeout: 120000>
+    | b ssa out cases |
+    b := SsaOptBench new.
+    ssa := self irOf: #rawMix:n: warm: [b rawMix: (self pt: 3 y: 4) n: 9].
+    out := SsaOptimizer optimize: ssa.
+    cases := {{self pt: 3 y: 4. 9}. {self pt: 3 y: 4. 0}. {self pt: 2 y: 0. 4}. {self pt: -5 y: 0. 30}. {self pt: 0 y: 0. 7}.
+      {self pt: SmallInteger maxVal // 3 y: 0. 5}. {self pt: SmallInteger maxVal y: 0. 2}. {self pt: SmallInteger minVal // 2 y: 0. 3}}.
+    cases do: [:c | | expected |
+      expected := b rawMix: (c at: 1) n: (c at: 2).
+      (self expect: (self both: out do: [b rawMix: (c at: 1) n: (c at: 2)])) to equal: expected]
+  ]
+  "paramètres de bloc morts (cases des envois inlinés, que la boucle ne fait que passer d'un tour à
+   l'autre) retirés avec leurs arguments : la tête de la boucle de loop:n: ne garde que s et i ; mêmes
+   résultats que l'originale"
+  testIrPrunesDeadBlockParams [
+    <timeout: 120000>
+    | b p ssa out params |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    ssa := self irOf: #loop:n: warm: [b loop: p n: 5].
+    out := SsaOptimizer optimize: ssa.
+    params := out blocks inject: 0 into: [:a :k | a + k params size].
+    (self expect: params) to equal: 2.
+    (self expect: (self both: out do: [b loop: p n: 500])) to equal: (b loop: p n: 500).
+    (self expect: (self both: out do: [b loop: p n: 0])) to equal: 0
+  ]
+  "arguments de saut qui s'échangent (a et b) : la copie parallèle rompt le cycle par un temporaire ;
+   version abaissée et IR interprétée donnent le résultat de l'originale"
+  testIrLoweringSwapsJumpArguments [
+    <timeout: 120000>
+    | b p ssa out expected |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    ssa := self irOf: #swaps:n: warm: [b swaps: p n: 4].
+    expected := b swaps: p n: 9.
+    out := SsaOptimizer optimize: ssa.
+    (self expect: (self both: out do: [b swaps: p n: 9])) to equal: expected.
+    (self expect: (self both: out do: [b swaps: p n: 0])) to equal: 1003
+  ]
+  "accesseur envoyé à self inliné : le champ du receveur se lit sans garde de classe (indice dans les
+   champs de la classe de la méthode, que toute sous-classe garde au même endroit) ; mêmes résultats
+   pour la classe, une sous-classe qui ajoute un champ, une sous-classe qui redéfinit l'accesseur"
+  testIrInlinesSelfAccessor [
+    <timeout: 120000>
+    | m box n ssa out |
+    m := SsaSelfBox >> #selfSpin:.
+    box := SsaSelfBox new v: 3; yourself.
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [box selfSpin: 4. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: [box selfSpin: 4].
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    ssa := SsaTranslator translateVersionOf: m.
+    (self expect: ssa notNil) to beTrue.
+    ssa verify.
+    out := SsaOptimizer optimize: ssa.
+    (self expect: (out disassembly includesSubstring: 'field 0 0')) to beTrue.
+    (self expect: (self both: out do: [box selfSpin: 1000])) to equal: 3000.
+    (self expect: (self both: out do: [(SsaSelfBoxWider new v: 5; yourself) selfSpin: 1000])) to equal: 5000.
+    (self expect: (self both: out do: [(SsaSelfBoxOther new v: 5; yourself) selfSpin: 10])) to equal: 1000
+  ]
+  "corps par classe de self (méthode héritée, envois à self qui ont vu deux sous-classes) : la garde en
+   tête choisit le corps, dont l'accesseur inliné lit le champ ; mêmes résultats pour les deux classes
+   et pour une sous-classe qui redéfinit l'accesseur"
+  testIrCustomBodiesInlineSelfAccessor [
+    <timeout: 120000>
+    | m a w n ssa out |
+    m := SsaCustomBox >> #selfSpin:.
+    a := SsaCustomThird new v: 3; yourself.
+    w := SsaCustomWider new v: 4; yourself.
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    n := 0.
+    [n < 3000] whileTrue: [a selfSpin: 4. w selfSpin: 4. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    ssa := SsaTranslator translateVersionOf: m.
+    (self expect: ssa notNil) to beTrue.
+    ssa verify.
+    out := SsaOptimizer optimize: ssa.
+    (self expect: (self both: out do: [a selfSpin: 100])) to equal: 300.
+    (self expect: (self both: out do: [w selfSpin: 100])) to equal: 400.
+    (self expect: (self both: out do: [(SsaCustomOther new v: 5; yourself) selfSpin: 10])) to equal: 1000
+  ]
+  "accesseur envoyé à self inliné sans garde (aucune sous-classe ne le redéfinit) : le juge admet la
+   lecture du champ du receveur ; mêmes résultats ; une redéfinition dans une sous-classe créée ensuite
+   délie la version (dépendance au sélecteur)"
+  testIrInlinesUnguardedSelfAccessor [
+    <timeout: 120000>
+    | m box n ssa out sub |
+    m := SsaSelfSolo >> #selfSpin:.
+    box := SsaSelfSolo new v: 3; yourself.
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [box selfSpin: 4. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: [box selfSpin: 4].
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    ssa := SsaTranslator translateVersionOf: m.
+    (self expect: ssa notNil) to beTrue.
+    ssa verify.
+    (self expect: (ssa disassembly includesSubstring: 'isclass 0')) to beFalse.
+    out := SsaOptimizer optimize: ssa.
+    (self expect: (self both: out do: [box selfSpin: 1000])) to equal: 3000.
+    out linkLowered.
+    sub := SsaSelfSolo subclass: #SsaSelfSoloSub.
+    sub compile: 'v [ ^100 ]'.
+    (self expect: m optimizedVersion) to beNil.
+    (self expect: ((sub new v: 5; yourself) selfSpin: 10)) to equal: 1000
+  ]
+  "version sans envoi : son contrôle de validité est laissé aux bytecodes (marque 4 du placement). Un
+   changement de forme fait par un autre processus pendant la boucle délie la version ; l'activation
+   reprend dans l'interpréteur (code natif mort), dont le contrôle désoptimise : résultat exact"
+  testIrValidityAfterReshapeInLoop [
+    <timeout: 120000>
+    | m box n ssa out done reshaped during r |
+    m := SsaReshapeBox >> #spin:n:.
+    box := SsaReshapeBox new v: 3; yourself.
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [box spin: box n: 4. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: [box spin: box n: 4].
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    ssa := SsaTranslator translateVersionOf: m.
+    out := SsaOptimizer optimize: ssa.
+    done := Semaphore new.
+    reshaped := false.
+    [[(Delay forMilliseconds: 20) wait.
+      SsaReshapeBox instanceVariableNames: 'w v'.
+      reshaped := true] ensure: [done signal]] forkAt: Processor activePriority + 1.
+    out linkLowered.
+    (self expect: (out placement fuses includes: 4)) to beTrue.
+    [r := box spin: box n: 400000. during := reshaped] ensure: [out unlink. done wait. SsaReshapeBox instanceVariableNames: 'v'].
+    (self expect: during) to beTrue.
+    (self expect: m optimizedVersion) to beNil.
+    (self expect: r) to equal: 1200000
+  ]
+  "sortie des invariants (#462) : la garde d'entier de n, testée à chaque tour, posée une fois à
+   l'entrée avec l'état d'entrée ; un n qui n'est pas un entier désoptimise dès l'entrée, même résultat"
+  testIrHoistsEntryGuards [
+    <timeout: 120000>
+    | b p ssa out expected r1 r2 |
+    b := SsaOptBench new. p := self pt: 3 y: 4.
+    ssa := self irOf: #doubling:n: warm: [b doubling: p n: 3].
+    expected := {b doubling: p n: 40. b doubling: p n: 70. b doubling: p n: 5.0}.
+    out := SsaOptimizer optimize: ssa.
+    (self expect: ((out blocks copyFrom: 2 to: out blocks size) allSatisfy: [:k | (k instrs anySatisfy: [:i | i op = 8]) not])) to beTrue.
+    (self expect: (out blocks first instrs anySatisfy: [:i | i op = 8])) to beTrue.
+    out linkLowered.
+    r1 := [{b doubling: p n: 40. b doubling: p n: 70. b doubling: p n: 5.0}] ensure: [out unlink].
+    out link.
+    r2 := [{b doubling: p n: 40. b doubling: p n: 70. b doubling: p n: 5.0}] ensure: [out unlink].
+    (self expect: r1) to equal: expected.
+    (self expect: r2) to equal: expected
   ]
   "a x + a x : la garde et la lecture du champ en double (épique #467, étape 2)"
   twiceIr [
