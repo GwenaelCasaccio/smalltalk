@@ -1659,3 +1659,47 @@ Changements :
 Pistes laissées : recompiler au démarrage un gros fichier changé coûte encore 30 à 60 s. L'objet du noyau pourrait aussi reprendre telles quelles les sections des fichiers inchangés, mais la compilation d'un fichier dépend des formes des classes définies ailleurs (indices des variables d'un `extend`) et des liaisons des variables de classe. Le gain (≈ 30 s) ne vaut pas ce risque.
 
 **Validation** : deux régénérations de suite laissent les deux objets inchangés (point fixe). Les points fixes de la CI (`kernel_object_is_a_fixed_point`, `boot_object_is_a_fixed_point`) restent le garde-fou.
+
+## Démarrage sans image sous JIT (#406)
+
+Mesures (`st --no-image` d'un programme d'une ligne, `ST_IMAGE_DIR` neuf ; machine partagée et processeur hybride : le temps réel varie du simple au triple, les comptes déterministes font foi). Avant-épique : 8e0a078, construit à part.
+
+| | 8e0a078 | master (23fe50b6) | après |
+|---|---:|---:|---:|
+| instructions de la VM (op `INSTR_COUNT`) | 4,24 G | 7,09 G | 3,94 G |
+| cycles du fil principal (`perf record`, cœurs P) | 4,97 G | 6,36 G | 3,34 G |
+| cycles par instruction de la VM | 1,17 | 0,90 | 0,85 |
+| temps réel, moments calmes | 4,7 s | 5,3 s | 2,0 à 2,5 s |
+
+**Diagnostic.** Le code du runtime produit par `SysCompiler` n'est pas moins bien traduit : le fil principal dépense moins de cycles par instruction de la VM qu'avant l'épique, et les fonctions chaudes (`run-fast!`, `do-return!`, `activate!`, `stjit-send!`) ont autant ou moins d'instructions qu'en Lisp. Les régions sont plus nombreuses (≈ 670 contre ≈ 460, pour le même nombre d'instructions compilées), parce que le compilateur inline moins, mais les appels natifs baissent (3,9 M contre 5,3 M). L'écart venait du travail : 67 % d'instructions de plus, et le fil principal passait 2,5 fois plus de cycles à exécuter du Smalltalk (interpréteur et traductions du JIT des méthodes).
+
+Ce travail, c'était la compilation des grammaires au chargement du noyau : `Eval [ X compileGrammar ]` dans 84-syntaxes, 84-types, 95-shellcmd, 99-xsystem, 99-xsystemcompile, 99-xunitgherkin et 99-xunitsteps. Les neuf grammaires coûtaient 4,07 G instructions (SysDialect 1,33 G, MetaGrammar 0,73 G, ShellLineGrammar 0,51 G, TypeGrammar 0,44 G…), soit 57 % du démarrage. Pour SysDialect, l'analyse du texte et la génération des sources font 0,25 G ; la compilation des 80 Ko de méthodes générées par le compilateur Smalltalk fait le reste. Avant le retrait du compilateur Lisp, cette compilation passait par le compilateur du runtime, traduit en code natif par le JIT de la VM. Depuis 7f, elle passe par `84-st*`, interprété puis traduit par le JIT des méthodes. Sans JIT, les deux coûtaient à peu près pareil, d'où les +5 % seulement avec `VM_JIT=0`.
+
+**Correctif.**
+- `KernelObject` écrit, avant chaque do-it qui compile une grammaire (instruction `X compileGrammar`), les méthodes générées de X comme une extension de la classe, avec leur source (`src x`).
+- `GrammarCompiler>>compile` ne recompile pas une méthode générée déjà en place avec la même source. `sources` rend des triplets {côté. source. sélecteur}. Au démarrage, le do-it ne paie plus que l'analyse et la génération des sources.
+- Sûreté : un fichier changé est chargé sans les sources de ses méthodes, donc tout y est recompilé. Un générateur changé (83-grammar.st) produit d'autres sources. Le rejeu des fichiers inchangés après un fichier changé remet les méthodes de l'objet, comme avant le rejeu remettait l'ancien état ; une grammaire dont le texte a changé est recompilée à son premier usage (`ensureCompiledChain`).
+- L'objet du noyau passe de 10,45 à 11,16 Mo. Ses sections des fichiers touchés sont un point fixe, vérifié en les refaisant avec le nouveau binaire.
+
+Le critère de l'issue est atteint : le démarrage sans image est plus rapide qu'avant l'épique (−7 % d'instructions, −33 % de cycles du fil principal). Les harnais des tests, qui chargent le noyau depuis l'objet, gagnent autant à chaque binaire de test.
+
+Tests : `grammar.st` (39, dont `testUnchangedGeneratedMethodsAreKept`), `grammarlangs.st`, `stgrammar.st`, `syscompile.st`, `kernelunits.st`, `inventory.st`, programmes `99-kernelobject-*` et `80-shell-*`.
+
+### Vitesse du compilateur (#325), deuxième passe : rien d'analysé deux fois
+
+Mesure en instructions de la VM (op `INSTR_COUNT`, déterministe), CLI démarrée sur l'image. Compiler `SysRtStats` (30 Ko de source) se répartit ainsi : analyse de `SysRtBase` 0,94 G, analyse du module 0,95 G, types 0,72 G, génération 0,94 G. Mais `SysRuntime moduleObjectOf:` coûtait 7,26 G, deux fois ce total :
+- chaque module était compilé par un `SysCompiler` neuf, qui analysait `SysRtBase` (23,6 Ko) pour lui seul. Le runtime en compte 22 qui l'incluent ;
+- les modules qui ont un `<invariant: >` (interp, jit, sched, stats, les plus gros) étaient recompilés en entier pour leurs versions désoptimisées : base, analyse et types refaits, alors que le pli des invariants ne touche que la génération.
+
+Changements :
+- `writeObjectOf:named:on:` resert le programme déjà analysé et vérifié au compilateur des versions désoptimisées (`compileProgram:named:`) ;
+- `SysRuntime moduleObjectsOf:` (une part de `objectTextJobs:`, et `objectText` d'un seul tenant) passe la base analysée par le premier module aux compilateurs des suivants (`SysCompiler>>baseProgram:`). Un même compilateur le faisait déjà pour tous les modules qu'il charge.
+
+Résultats, texte identique octet pour octet :
+- `moduleObjectOf: #SysRtStats` : 7,26 G → 4,70 G (−35 %) ;
+- `moduleObjectsOf: #(#SysRtStats #SysRtFuzz #SysRtScreen)` : 16,12 G → 10,05 G (−38 %) ;
+- `st/boot/regen.sh` refait l'objet du runtime par ce chemin réparti et le trouve inchangé : c'est la vérification que rien n'écrit dans le programme partagé.
+
+Reste pour le critère (runtime en 5 s, redéfinition à chaud en 50 ms) : par module, l'analyse, les types et la génération restent au même prix. Pistes, dans l'ordre du gain attendu : un analyseur du dialecte écrit pour la vitesse, sans `StParser` ni la grammaire `SysDialect` ; une analyse et une vérification par fonction pour la redéfinition à chaud ; des tableaux à la place des dictionnaires dans le vérificateur et le générateur.
+
+Tests : `syscompile.st`, `sysdialect.st`, `runtimeinvariants.st`, `kernelunits.st`, régénération (objet du runtime inchangé, sections de l'objet du noyau des fichiers touchés refaites à l'identique).

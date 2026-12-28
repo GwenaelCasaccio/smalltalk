@@ -273,3 +273,12 @@ Tests :
 - `a_delta_snapshot_resumes_on_a_copy_of_its_base` (reprise exacte à trois coupures, refus sans
   effet).
 
+## Compteur des changements du code (#393)
+
+`93-sharedscreen` reste bloqué sous `ST_GC_STEP=200 ST_GC_YOUNG=65536` selon le rythme : les vues ne bougent plus, les fils `vm-jit-*` compilent sans arrêt. L'hypothèse de l'issue (du code remplacé sans cesse dans les VM des répliques, donc le code natif jeté et refait) n'est pas vérifiée : toute sonde écrite dans le programme change le rythme et fait passer le test.
+
+Fait : `VM_CODE_STATS=1` (`src/vm/codestats.rs`). Chaque VM compte ses changements du code, sans instruction de la VM ni temps virtuel, donc sans rien changer au rythme : remplacements (`CODE_PATCH`), ajouts (`CODE_APPEND`, les traductions du JIT des méthodes), changements du service (`LISP_COMPILE`), reprises d'une image ou d'un instantané, fois où le code natif est jeté, et régions installées par le JIT de la VM. Une ligne sur la sortie d'erreur à 16, 32, 64… changements, et une à la destruction de la VM. Chaque VM a un numéro dans le processus, celui de son parent, et la marque « réplique ».
+
+Lecture attendue sur le cas bloqué : une réplique dont les remplacements et le code natif jeté doublent sans fin, avec des régions qui grimpent, confirme l'hypothèse ; des ajouts seuls, sans remplacement, désignent les traductions du JIT des méthodes et pas `CODE_PATCH`. La reproduction prend plus de 3 minutes : elle est laissée à la CI ou à une session dédiée (`VM_CODE_STATS=1 ST_GC_STEP=200 ST_GC_YOUNG=65536 STL_ONLY=93-sharedscreen cargo test --release --test smalltalk smalltalk_programs`).
+
+Test : `codestats::tests` (seuils des lignes, comptes, texte).

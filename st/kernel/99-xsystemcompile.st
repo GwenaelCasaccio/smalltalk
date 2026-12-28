@@ -288,12 +288,13 @@ Object subclass: SysCompiler [
     (u writtenNames asSortedCollection: [:a :b | a <= b]) do: [:n | w nextPutAll: 'written '; nextPutAll: n; nl].
     self writePieces: u names: names only: nil suffix: '' on: w.
     "versions désoptimisées des dépendants d'un invariant (nom@deopt), compilées sans le pli : la
-     rupture renvoie l'entrée de chaque dépendant vers elles, sans compiler (RuntimeInvariant>>break:)"
+     rupture renvoie l'entrée de chaque dépendant vers elles, sans compiler (RuntimeInvariant>>break:) ;
+     le pli ne touche que la génération : le programme déjà analysé et vérifié resservi (#325)"
     (aString includesSubstring: '<invariant: ') ifTrue: [| deps d du dnames |
       deps := Set new.
       self invariantDependents do: [:l | deps addAll: l].
       d := SysCompiler new assumeInvariantsBroken; yourself.
-      du := d compile: aString named: aName.
+      du := d compileProgram: program named: aName.
       dnames := Dictionary new.
       d compiledFunctions do: [:f | dnames at: (d lispName: f) put: (f lispName ifNil: [d lispName: f])].
       d writePieces: du names: dnames only: deps suffix: self class deoptSuffix on: w]
@@ -338,6 +339,11 @@ Object subclass: SysCompiler [
   globalName: g in: m [ ^m name asString , '.' , g asString ]
   "SysRtBase analysé une fois par compilateur (≈ 1,5 s), pour tous les modules qu'il charge"
   baseProgram [ ^baseProgram ifNil: [baseProgram := SysAnalyzer analyzeBase] ]
+  "celui d'un autre compilateur (modules de l'objet de l'amorçage, #325 : ≈ 0,9 G instructions par
+   module) ; lu seulement, comme pour plusieurs modules d'un même compilateur"
+  baseProgram: aProgram [ baseProgram := aProgram ]
+  "SysRtBase s'il a été analysé, sinon nil"
+  analyzedBase [ ^baseProgram ]
   "nom d'appel de g : celui de son unité (Module>>sélecteur), ou son nom Lisp s'il vient d'un module inclus"
   callNameOf: g [
     (program isIncluded: g module) ifFalse: [^self lispName: g].

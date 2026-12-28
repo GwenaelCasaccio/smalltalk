@@ -866,6 +866,9 @@ impl Vm {
 
     /// Nouvel enfant : lien, capacités, placement.
     fn adopt(&mut self, mut child: Box<Vm>, words: &[&str], kind: Kind, budget: Option<u64>, priority: u8) -> i64 {
+        if let (Some(c), Some(p)) = (&mut child.code_stats, &self.code_stats) {
+            c.parent = p.id;
+        }
         // quota de VM : une place de plus sous nous et nos ancêtres ; le nœud de l'enfant porte sa
         // propre limite éventuelle
         let maxvms = match maxvms_word(words) {

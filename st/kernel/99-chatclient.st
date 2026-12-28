@@ -136,11 +136,11 @@ Object subclass: ChatConversation [
 ]
 
 Object subclass: ChatClient [
-  | host port nick password tls create channel state lastError conversations joined online listeners trust reader active reconnect stopping delays serverName fingerprint |
+  | host port nick password tls create channel state lastError conversations joined online listeners trust reader active reconnect stopping delays serverName fingerprint convLock |
   ChatClient class >> host: h port: p nick: n password: pw [ ^self new setHost: h port: p nick: n password: pw ]
   setHost: h port: p nick: n password: pw [
     host := h. port := p. nick := n. password := pw. tls := true. create := false.
-    state := #disconnected. conversations := Dictionary new. joined := #(). online := SortedCollection new.
+    state := #disconnected. conversations := Dictionary new. convLock := Semaphore forMutualExclusion. joined := #(). online := SortedCollection new.
     listeners := OrderedCollection new. reconnect := true. stopping := false.
     delays := #(1000 2000 4000 8000 15000 30000 60000).
     "empreinte inconnue : par défaut refusée (l'outil du bureau demande confirmation)"
@@ -167,14 +167,19 @@ Object subclass: ChatClient [
   isOnline: aNick [ ^online includes: aNick ]
   "canaux rejoints ('#nom'), triés"
   channels [ ^joined ]
-  conversations [ ^conversations ]
-  conversation: target [ ^conversations at: target ifAbsent: [conversations at: target put: (ChatConversation target: target)] ]
+  "conversations : créées par conversation: dans le processus qui la demande (outil, do-it) et dans le
+   lecteur ; le dictionnaire n'est touché que sous convLock, et les autres le parcourent par une copie
+   (un parcours pendant un ajout d'un autre processus rendait autre chose qu'une conversation)"
+  conversations [ | d | d := Dictionary new. convLock critical: [conversations keysAndValuesDo: [:k :v | d at: k put: v]]. ^d ]
+  conversation: target [
+    ^convLock critical: [conversations at: target ifAbsent: [conversations at: target put: (ChatConversation target: target)]]
+  ]
   "messages directs (ceux annoncés à la connexion et ceux ouverts ici), le plus récemment actif
    d'abord ; une conversation ouverte ici sans message encore en tête"
   directs [
     | big |
     big := SmallInteger maxVal.
-    ^(conversations values select: [:c | (c target at: 1) = $@]) asArray
+    ^(self conversations values select: [:c | (c target at: 1) = $@]) asArray
       sort: [:a :b | | x y |
         x := a lastActivity ifNil: [big]. y := b lastActivity ifNil: [big].
         x = y ifTrue: [a target <= b target] ifFalse: [x > y]];
@@ -186,7 +191,7 @@ Object subclass: ChatClient [
   notify: event with: data [ listeners do: [:b | [b value: event value: data] on: Error do: [:e | nil]] ]
   setState: s [
     "connexion perdue : les demandes en cours n'auront pas de réponse"
-    s == #connected ifFalse: [conversations do: [:c | c pendingOlder: false]].
+    s == #connected ifFalse: [self conversations do: [:c | c pendingOlder: false]].
     state := s.
     self notify: #state with: s
   ]
@@ -364,5 +369,5 @@ Object subclass: ChatClient [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array CDelete CEdit CHistory CJoin CLeave CList CLogin CPassword CPost CReact CTopic ChatError
   ChatProtocol Delay Dictionary Error Fs Mkdir Object OrderedCollection SChannel SChannels SDeleted SEdited
-  SError SHistory SLeft SMention SMessage SOk SPresence SReactions SRefused SWelcome Set SmallInteger Socket
+  SError SHistory SLeft SMention SMessage SOk SPresence SReactions SRefused SWelcome Semaphore Set SmallInteger Socket
   SortedCollection String WriteStream"

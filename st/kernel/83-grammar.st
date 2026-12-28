@@ -779,7 +779,7 @@ Object subclass: GrammarCompiler [
   "un guillemet double fermerait le commentaire"
   commentSafe: aString [ ^aString collect: [:c | c = $" ifTrue: [$'] ifFalse: [c]] ]
 
-  "sources générées : Array de {côté (#instance #class). source}"
+  "sources générées : Array de {côté (#instance #class). source. sélecteur}"
   sources [
     | r first slot |
     self check.
@@ -792,33 +792,39 @@ Object subclass: GrammarCompiler [
     def rules do: [:aRule | | sel |
       (leftRecursive includes: aRule name)
         ifTrue: [
-          r add: {#instance. self sourceOf: aRule selector: ('lr_' , aRule name) asSymbol}.
+          sel := ('lr_' , aRule name) asSymbol.
+          r add: {#instance. self sourceOf: aRule selector: sel. sel}.
           slot := slot + 1.
-          r add: {#instance. 'r_' , aRule name , ' [ ^self growLeft: #lr_' , aRule name , ' slot: ' , slot printString , ' ]'}]
+          r add: {#instance. 'r_' , aRule name , ' [ ^self growLeft: #lr_' , aRule name , ' slot: ' , slot printString , ' ]'. ('r_' , aRule name) asSymbol}]
         ifFalse: [
           sel := self selectorFor: aRule name args: aRule params size.
-          r add: {#instance. self sourceOf: aRule selector: sel}.
+          r add: {#instance. self sourceOf: aRule selector: sel. sel}.
           (voidRules includes: aRule name) ifTrue: [
-            r add: {#instance. self sourceOf: aRule selector: (self selectorFor: aRule name args: aRule params size prefix: 'v_') discarding: true}]]].
+            sel := self selectorFor: aRule name args: aRule params size prefix: 'v_'.
+            r add: {#instance. self sourceOf: aRule selector: sel discarding: true. sel}]]].
     first := def rules isEmpty ifTrue: [nil] ifFalse: [def rules first name].
     "règle par défaut : la première de la grammaire la plus haute (une sous-grammaire garde celle héritée)"
     (first notNil and: [self inheritsRules not]) ifTrue: [
-      r add: {#class. 'defaultRule [ ^' , first asSymbol symbolLiteral , ' ]'}.
-      r add: {#class. 'defaultRuleSelector [ ^' , (self selectorFor: first args: 0) symbolLiteral , ' ]'}].
-    slot > target superclass lrSlotCount ifTrue: [r add: {#class. 'lrSlotCount [ ^' , slot printString , ' ]'}].
+      r add: {#class. 'defaultRule [ ^' , first asSymbol symbolLiteral , ' ]'. #defaultRule}.
+      r add: {#class. 'defaultRuleSelector [ ^' , (self selectorFor: first args: 0) symbolLiteral , ' ]'. #defaultRuleSelector}].
+    slot > target superclass lrSlotCount ifTrue: [r add: {#class. 'lrSlotCount [ ^' , slot printString , ' ]'. #lrSlotCount}].
     ^r asArray
   ]
   "installe les méthodes générées (sans journal : elles dérivent du texte), retire celles de la
-   compilation précédente qui n'existent plus ; rend les sélecteurs générés"
+   compilation précédente qui n'existent plus ; rend les sélecteurs générés. Une méthode déjà en place
+   de même source n'est pas recompilée : celles que l'objet du noyau donne au démarrage (KernelObject,
+   #406), ou celles d'une règle inchangée"
   compile [
     | old srcs |
     srcs := self sources.
     generated := OrderedCollection new.
     srcs do: [:pair | | cls m |
       cls := (pair at: 1) == #class ifTrue: [target class] ifFalse: [target].
-      m := cls primCompile: (pair at: 2).
-      (m isKindOf: CompiledMethod) ifFalse: [
-        self fail: 'generated method does not compile (' , (m at: 2) printString , '): ' , (pair at: 2)].
+      m := cls compiledMethodAt: (pair at: 3) ifAbsent: [nil].
+      (m notNil and: [m source = (pair at: 2)]) ifFalse: [
+        m := cls primCompile: (pair at: 2).
+        (m isKindOf: CompiledMethod) ifFalse: [
+          self fail: 'generated method does not compile (' , (m at: 2) printString , '): ' , (pair at: 2)]].
       generated add: {pair at: 1. m selector}].
     old := target generatedRuleSelectors.
     old do: [:pair |

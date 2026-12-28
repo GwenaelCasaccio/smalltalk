@@ -447,6 +447,7 @@ impl Vm {
         if let Some(d) = debug {
             self.debug_info = std::sync::Arc::new(d.to_vec());
             self.jit_flush();
+            self.code_note(super::codestats::CodeEvent::Restore);
         }
         self.apply_regs(regs);
         Ok(())
@@ -476,6 +477,7 @@ impl Vm {
         if !debug.is_empty() {
             self.debug_info = std::sync::Arc::new(debug.to_vec());
             self.jit_flush();
+            self.code_note(super::codestats::CodeEvent::Restore);
         }
         self.apply_regs(regs);
         Ok(())
