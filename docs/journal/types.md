@@ -1283,3 +1283,35 @@ Le tableau des branches, avec leurs blocs, est reconstruit à chaque appel : env
 **Non fait** (à reprendre dans une épique d'outils) :
 - les commandes du shell et les entrées du bureau propres à chaque usage. Les formulaires ont leur dialogue, le tableur ses colonnes typées, l'inspecteur son refus ; il n'y a pas de menu dédié ;
 - le tutoriel dans l'image.
+
+## Le nil, étape 0 (#495, épique #280) : recensement de l'initialisation
+
+**Ce qui a été fait.**
+- `InitCensus` (`st/kernel/84-typeszinit.st`) classe chaque variable d'instance du système d'après les bytecodes, sans inférence :
+  - `#constructed` : écrite par l'initialisation de tous les constructeurs de la classe ;
+  - `#partly` : par certains constructeurs seulement ;
+  - `#lazy` : par son accesseur sans argument, qui la lit aussi (`^x ifNil: [x := …]`) ;
+  - `#optional` : par d'autres méthodes seulement, donc nil après la construction ;
+  - `#neverWritten` : par aucune méthode (runtime, réflexion, décodage).
+- Un constructeur est une méthode de classe qui envoie `new`, `basicNew`, `new:` ou `basicNew:` à `self` ou à `super`, puis envoie des messages à l'objet neuf ou le rend. Le parcours suit la pile et les temporaires, donc il voit `^self new setX: x`, la cascade `self new a: x; b: y; yourself` et `| o | o := self new. o a: x. ^o`. Une création qui atteint un autre constructeur (`new` redéfini, `super new` d'une superclasse) en reprend les entrées. L'initialisation est faite des méthodes d'entrée et, en remontant, de leurs envois à `self` et à `super`.
+- Une classe qui définit ses propres constructeurs n'est jugée que sur eux. Sinon, `Collection class>>with:` rendait `Interval` « partiellement initialisée ».
+- Le banc `bench/realtime/initcensus.st` donne le rapport par paquet (`INIT_DETAIL=Paquet` : les variables nil après construction de ce paquet). La suite `tests/sunit/initcensus.st` a une petite classe par catégorie et par forme de constructeur.
+
+**Mesure** (master d66103f2, environ 17 s en temps réel). Sur 4557 variables d'instance :
+
+| Catégorie | Nombre | Part |
+|---|---:|---:|
+| `#constructed` | 2614 | 57 % |
+| `#partly` | 443 | 10 % |
+| `#lazy` | 91 | 2 % |
+| `#optional` | 1340 | 29 % |
+| `#neverWritten` | 69 | 1,5 % |
+
+- 387 variables sont dans des classes sans constructeur reconnu : `Process` et les classes du runtime, ou des objets décodés et créés par `basicNew` ailleurs.
+- Le constat de l'épique (1074 variables sur 3654, 29 %, « écrites mais ni à l'initialisation ni paresseusement ») correspond à `#optional` : 1340 sur 4557, encore 29 %.
+- Nil après la construction (`#optional` + `#partly`) : 1783 variables, 39 %. Les paquets les plus touchés : Discussion 129 sur 205, Compilateur-Optimiseur 116 sur 235, Base objet 114 sur 336, Bureau-Composants 104 sur 225, Plans 101 sur 156, Système-Images 95 sur 291.
+
+**Limites, pour les étapes suivantes.**
+- Le classement ne regarde pas les chemins : une variable écrite dans une seule branche de l'initialisation compte comme écrite. C'est l'affectation définie de l'étape 2 (#497).
+- `#partly` mélange deux cas : un constructeur commode qui laisse une variable à nil, et un état vraiment optionnel.
+- Une écriture de nil compte comme une écriture.
