@@ -63,6 +63,8 @@ Application subclass: SharedChat [
     ^self
   ]
   link [ ^link ]
+  "la session répliquée (moniteur de session), nil avant l'arrivée"
+  sharedSession [ ^link isNil ifTrue: [nil] ifFalse: [link session] ]
   window [ ^window ]
   input [ ^input ]
   "lignes affichées (texte de chaque message)"

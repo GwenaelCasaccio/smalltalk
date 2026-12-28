@@ -110,3 +110,33 @@ Dans la page, le réflecteur est celui du relais (`node wasm/relay.mjs`, adresse
 et les répliques vont dans la file déterministe de la page. Un `st` natif peut rejoindre le même
 réflecteur que les pages (celui du relais), et retrouver les pages dans la même salle. Voir
 `docs/web.md`.
+
+## Observer une session
+
+L'application « Moniteur de session » (catégorie Conteneurs, `st/kernel/99-sessionmonitor.st`) s'ouvre depuis le lanceur, ou depuis le menu Session de la fenêtre d'une application partagée.
+
+À gauche, les sessions de la VM. À droite, pour la session choisie :
+- la salle (chiffrée ou en clair), l'état et les participants ;
+- l'heure du réflecteur et le numéro du flot ;
+- le débit en événements par seconde ;
+- l'âge de la réplique et la période des empreintes ;
+- les divergences et les reprises ;
+- les **empreintes côte à côte** : la nôtre et celles des autres participants, par numéro du flot. `≠` marque une empreinte différente de la nôtre.
+
+Touches :
+- `c` comparer maintenant ;
+- `p` prendre un instantané de la réplique (`savedData`, gardé par l'outil) ;
+- `q` quitter la session ;
+- `l` relire ;
+- `?` aide.
+
+L'outil se relit chaque seconde et à chaque divergence.
+
+« Comparer maintenant » est une entrée du flot (`ReplicatedSession>>checkNow`, Wire de `#(#check)`). Chaque participant prend l'empreinte de sa réplique juste après, donc au même point du flot, même avec `digestEvery: 0`. La comparaison suit la règle habituelle : la référence est le plus ancien présent.
+
+Pour un script, la session donne :
+- `room`, `participants`, `eventCount`, `reflectorTime`, `digestEvery` ;
+- `peerDigests` (les 8 dernières empreintes de chaque autre participant) ;
+- `resyncs`, `replicaAgeMs`.
+
+Une application partagée nouvelle dit sa session par `sharedSession` : l'action du moniteur s'ajoute alors à son menu.

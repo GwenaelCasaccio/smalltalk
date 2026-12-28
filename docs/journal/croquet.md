@@ -136,3 +136,22 @@ Cause : chaque morceau de 200 Ko est recopié environ cinq fois (lecture, trame,
 Correctif : morceaux de 32 Ko (`chunk`), dont les copies meurent dans la nursery. L'instantané arrive en 5,6 s, sans alerte. Les autres tests de la page et les programmes `89-reflector` et `89-replica-*` passent.
 
 Puis 64 Ko : à 32 Ko, la variante à petits pas du GC (`ST_GC_STEP=200 ST_GC_YOUNG=65536`, jamais lancée sur #297) ne finissait plus. `89-replica-secret` attendait plus de 30 s virtuelles l'arrivée par instantané, et `93-sharedscreen`, `93-sharedworkspace`, `99-sharedchat`, `99-sharedeck` et `99-sharedoutline` bloquaient : le job était coupé à 2 h. À 64 Ko, sous la variante, `89-replica-secret` passe en 23 s et `93-sharedworkspace` en 13 s (22 s et 9 s à 200 Ko). Dans la page, l'instantané arrive en 4,9 s, sans alerte.
+
+## Outils réseau, étape 2 (#145) : moniteur de session (2026-12-28)
+- **Application « Moniteur de session ».** `st/kernel/99-sessionmonitor.st` définit `SessionMonitor` (catégorie Répliques, une seule instance).
+  - Contenu : liste des sessions ouvertes et rapport de la session choisie, avec les empreintes côte à côte.
+  - Actions `c p q l ?`. L'instantané est pris dans un `ToolJob`, car la réplique s'arrête le temps de la copie ; il est gardé par l'outil (`snapshotOf:`) pour le voyage dans le temps (#147).
+  - Relecture : une minuterie du bureau à 1 s et `#divergence` de `NetWatch`, toutes deux par `post:`.
+  - L'outil ne montre jamais le contenu des entrées.
+- **Session.**
+  - Nouveaux accesseurs : `room` (posée par `join:` et `resume:`), `peerDigests` (notées à l'arrivée des `#digest` des autres, 8 par participant, oubliées au départ), `resyncs`, `eventCount` et `reflectorTime` (dans `handle:`), `participants`, `digestEvery`.
+  - `checkNow` / `digestNow` : l'empreinte prise après l'entrée `#check` sert la comparaison forcée. Sans période, les 8 dernières empreintes sont gardées.
+- **Depuis les applications partagées.** `Application class>>defineActions:` ajoute `#sessionMonitor` (catégorie Session) aux classes qui répondent à `sharedSession` :
+  - Workspace, discussion, présentation et plan partagés, ainsi que l'écran partagé ;
+  - l'agenda, avec la session de son premier calendrier partagé.
+- **Test.** `tests/stl/99-sessionmonitor.st` couvre :
+  - deux répliques et la comparaison forcée, avec des empreintes égales au même numéro ;
+  - une réplique faussée hors du flot puis une comparaison : l'outil voit une divergence et une reprise ;
+  - de nouveau d'accord après la reprise ;
+  - l'instantané pris par `p`, et la session quittée par `q` ;
+  - l'action présente dans les six applications partagées et absente du Workspace.

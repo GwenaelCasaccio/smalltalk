@@ -1,0 +1,26 @@
+true
+('moni' 2 false )
+'Moniteur de session'
+true
+true
+true
+true
+'Comparaison demandée au numéro suivant du flot'
+true
+(true true )
+true
+false
+true
+true
+true
+moni  prête  ≠ 1
+true
+true
+true
+true
+true
+true
+false
+true
+false
+fin

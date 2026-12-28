@@ -30,7 +30,7 @@
 
 Object subclass: ReplicatedSession [
   | client replica lock state lastSeq buffer candidates snapKey snapFrom snapGot chunk lastError
-    others digestEvery digests divergences sending key asks initial readyAt |
+    others digestEvery digests divergences sending key asks initial readyAt room peerDigests resyncs events lastTime |
   "aRoom : 'salle', ou 'salle#secret' (étape 9) : tout ce qui passe par le réflecteur est alors
    chiffré par une clé tirée du secret (le réflecteur ne voit que le nom de la salle)"
   ReplicatedSession class >> join: aRoom at: anAddress [ ^self join: aRoom at: anAddress digestEvery: nil ]
@@ -43,6 +43,7 @@ Object subclass: ReplicatedSession [
     s := self new.
     n isNil ifFalse: [s digestEvery: n].
     i = 0 ifFalse: [s key: (Crypto keyFor: (aRoom copyFrom: i + 1 to: aRoom size) room: name)].
+    s room: name.
     ^s setClient: (ReflectorClient connect: anAddress room: name)
   ]
   "persistance (étape 9) : la salle reprend la session gardée aString (savedData, gardé où l'on
@@ -56,6 +57,7 @@ Object subclass: ReplicatedSession [
     s := self new.
     i = 0 ifFalse: [s key: (Crypto keyFor: (aRoom copyFrom: i + 1 to: aRoom size) room: name)].
     s initial: aString.
+    s room: name.
     ^s setClient: (ReflectorClient connect: anAddress room: name)
   ]
   initial: aString [
@@ -118,6 +120,7 @@ Object subclass: ReplicatedSession [
     digestEvery isNil ifTrue: [digestEvery := 600].
     digests := Dictionary new.
     divergences := 0.
+    peerDigests := Dictionary new. resyncs := 0. events := 0. lastTime := client time.
     lastSeq := client nextSeq - 1.
     "les autres présents, du plus ancien au plus récent"
     others := (client members reject: [:p | p = client id]) asOrderedCollection.
@@ -142,6 +145,7 @@ Object subclass: ReplicatedSession [
   chunkSize: n [ chunk := n ]
   "période des empreintes, en événements du flot (0 : aucune ; la même pour tous les participants)"
   digestEvery: n [ digestEvery := n ]
+  digestEvery [ ^digestEvery ]
   "nombre de divergences constatées (chacune suivie d'une reprise)"
   divergences [ ^divergences ]
   "âge de la réplique en ms (depuis sa création ou la reprise de son instantané ; outils réseau,
@@ -149,6 +153,23 @@ Object subclass: ReplicatedSession [
   replicaAgeMs [ ^readyAt isNil ifTrue: [nil] ifFalse: [Delay millisecondClock - readyAt] ]
   "empreintes de la réplique : numéro -> empreinte (les dernières)"
   digests [ ^digests ]
+  "--- pour les outils (outils réseau, #145)"
+  "nom de la salle (nil pour une session faite par on:)"
+  room [ ^room ]
+  room: aString [ room := aString ]
+  "empreintes des autres participants : numéro du participant -> (numéro du flot -> empreinte), les
+   8 dernières de chacun"
+  peerDigests [ ^peerDigests ]
+  "reprises de la réplique (après une divergence)"
+  resyncs [ ^resyncs ]
+  "événements du flot reçus (débit), heure du réflecteur du dernier (µs)"
+  eventCount [ ^events ]
+  reflectorTime [ ^lastTime ]
+  "les participants présents, du plus ancien au plus récent (celui-ci compris)"
+  participants [ ^(others asArray , (Array with: client id)) asSortedCollection asArray ]
+  "comparaison des empreintes tout de suite : une entrée du flot ({#check}, un top pour la réplique)
+   après laquelle chaque participant prend l'empreinte de sa réplique, au même point du flot"
+  checkNow [ self post: (Wire encode: #(#check)) ]
   "--- entrées"
   submit: anInput [ client submit: (self seal: (Wire encode: {#in. anInput})) ]
   load: aString [ self submit: {#load. aString} ]
@@ -191,6 +212,8 @@ Object subclass: ReplicatedSession [
     (#(#message #tick #arrived #departed) includes: k) ifFalse: [^self].
     k = #arrived ifTrue: [(e at: 4) = client id ifFalse: [others addLast: (e at: 4)]].
     k = #departed ifTrue: [self departed: (e at: 4)].
+    events := events + 1.
+    lastTime := e at: 3.
     state = #joining ifTrue: [^buffer add: e].
     self apply: e
   ]
@@ -205,17 +228,34 @@ Object subclass: ReplicatedSession [
       ifTrue: [replica input: (m at: 2) at: (e at: 3)]
       ifFalse: [replica tick: (e at: 3)].
     "une divergence reprend la réplique : plus d'empreinte à prendre"
-    ((m isKindOf: Array) and: [m size = 3 and: [m first = #digest]])
-      ifTrue: [(self compare: (m at: 3) at: (m at: 2) from: (e at: 4)) ifFalse: [^self]].
+    ((m isKindOf: Array) and: [m size = 3 and: [m first = #digest]]) ifTrue: [
+      self note: (m at: 3) at: (m at: 2) from: (e at: 4).
+      (self compare: (m at: 3) at: (m at: 2) from: (e at: 4)) ifFalse: [^self]].
+    ((m isKindOf: Array) and: [m size = 1 and: [m first = #check]]) ifTrue: [^self digestNow].
     self checkpoint
+  ]
+  "empreinte d'un autre participant (outils) : les 8 dernières de chacun"
+  note: d at: k from: p [
+    | t |
+    (p = client id or: [(k isKindOf: Integer) not]) ifTrue: [^self].
+    t := peerDigests at: p ifAbsent: [peerDigests at: p put: Dictionary new].
+    t at: k put: d.
+    t size > 8 ifTrue: [t removeKey: (t keys inject: k into: [:a :b | a min: b])]
   ]
   "après l'événement lastSeq : empreinte si c'est un multiple de la période"
   checkpoint [
-    | d |
     (digestEvery > 0 and: [lastSeq \\ digestEvery = 0]) ifFalse: [^self].
+    self digestNow
+  ]
+  "empreinte de la réplique après l'événement lastSeq, gardée et mise dans le flot (les 8 dernières
+   périodes ; sans période, les 8 dernières)"
+  digestNow [
+    | d |
     d := replica digest.
     digests at: lastSeq put: d.
-    digests keys do: [:k | k < (lastSeq - (8 * digestEvery)) ifTrue: [digests removeKey: k]].
+    digestEvery > 0
+      ifTrue: [digests keys do: [:k | k < (lastSeq - (8 * digestEvery)) ifTrue: [digests removeKey: k]]]
+      ifFalse: [[digests size > 8] whileTrue: [digests removeKey: (digests keys inject: lastSeq into: [:a :b | a min: b])]].
     self post: (Wire encode: {#digest. lastSeq. d})
   ]
   "le lecteur du flot n'attend jamais un envoi : un autre processus envoie (sinon, sous une forte
@@ -238,6 +278,7 @@ Object subclass: ReplicatedSession [
   ]
   "réplique jetée ; instantané demandé aux autres, comme un arrivant"
   resync [
+    resyncs := resyncs + 1.
     replica isNil ifFalse: [replica kill. replica := nil].
     digests := Dictionary new.
     buffer := OrderedCollection new.
@@ -263,6 +304,7 @@ Object subclass: ReplicatedSession [
   ]
   departed: p [
     others remove: p ifAbsent: [nil].
+    peerDigests removeKey: p ifAbsent: [nil].
     candidates isNil ifFalse: [candidates remove: p ifAbsent: [nil]].
     "réplique à l'heure du premier événement gardé (jamais après ceux qu'elle va recevoir)"
     (state = #joining and: [others isEmpty])
@@ -341,5 +383,5 @@ Object subclass: ReplicatedSession [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Crypto Delay Dictionary Error NetWatch Object OrderedCollection ReflectorClient ReflectorFrame
+"requires: Array Crypto Delay Dictionary Error Integer NetWatch Object OrderedCollection ReflectorClient ReflectorFrame
   ReplicaWorld Semaphore String Wire WireError WorldError"

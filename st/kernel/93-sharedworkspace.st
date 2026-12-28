@@ -196,6 +196,8 @@ Application subclass: SharedWorkspace [
     ^self
   ]
   link [ ^link ]
+  "la session répliquée (moniteur de session), nil avant l'arrivée"
+  sharedSession [ ^link isNil ifTrue: [nil] ifFalse: [link session] ]
   window [ ^window ]
   editor [ ^editor ]
   output [ ^output ]

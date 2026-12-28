@@ -189,6 +189,8 @@ OutlineTool subclass: SharedOutlineTool [
     ^self
   ]
   link [ ^link ]
+  "la session répliquée (moniteur de session), nil avant l'arrivée"
+  sharedSession [ ^link isNil ifTrue: [nil] ifFalse: [link session] ]
   isReady [ ^known notNil ]
   knownVersion [ ^known ]
   "une modification part au modèle ; elle sera faite à son retour"
