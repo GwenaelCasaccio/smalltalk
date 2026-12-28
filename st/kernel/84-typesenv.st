@@ -17,7 +17,7 @@
 
 "une classe connue de l'environnement"
 Object subclass: TyClassInfo [
-  | name superRef params ivars instSigs classSigs liveClass bounds strict |
+  | name superRef params ivars instSigs classSigs liveClass bounds strict initStrict lateInits |
   TyClassInfo class >> named: aString [ ^self new setName: aString ]
   setName: aString [
     name := aString asString. params := #(). ivars := Dictionary new.
@@ -43,6 +43,13 @@ Object subclass: TyClassInfo [
   "mode strict (<typeStrict> dans classTypes, ou env strict:) : pas de any implicite"
   strict [ ^strict == true ]
   strict: aBoolean [ strict := aBoolean ]
+  "le nil (épique #280) : <initStrict> dans classTypes (ou le mode strict) : les variables déclarées
+   sans | nil sont affectées par tous les constructeurs, et une variable qui ne l'est pas peut être
+   nil quand on la lit ; <lateInit: #x> : x est affectée ailleurs que par les constructeurs (comme
+   x!: T en TypeScript, lateinit en Kotlin) et lue comme son type"
+  initStrict [ ^initStrict == true ]
+  initStrict: aBoolean [ initStrict := aBoolean ]
+  lateInits [ ^lateInits ifNil: [lateInits := Set new] ]
   declaredSigFor: aSymbol meta: meta [ ^(self sigs: meta) at: aSymbol asSymbol ifAbsent: [nil] ]
   printOn: aStream [ aStream nextPutAll: 'TyClassInfo('; nextPutAll: name; nextPutAll: ')' ]
 ]
@@ -84,7 +91,7 @@ Object subclass: TyContext [
 ]
 
 Object subclass: TypeEnvironment [
-  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats checks depFrames changeLog changeSerial loadingAnnotations cacheOff keyMemo declaredOnly typeFacts strictPackages undeclaredSig refreshingFacts |
+  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats checks depFrames changeLog changeSerial loadingAnnotations cacheOff keyMemo declaredOnly typeFacts strictPackages undeclaredSig refreshingFacts initCensus initStrictPackages |
   Standard := nil.
   TypeEnvironment class >> new [ ^super new init ]
   "environnement sur le système qui tourne (hiérarchie, messages compris) ; sans déclarations"
@@ -125,6 +132,33 @@ Object subclass: TypeEnvironment [
   strict: aName [ (self ensureClass: aName asString) strict: true. self declarationsChanged ]
   strictPackage: aString [ self strictPackages add: aString asString. self declarationsChanged ]
   strictPackages [ ^strictPackages ifNil: [strictPackages := Set new] ]
+  "le nil : vérifications de l'initialisation (épique #280) pour la classe ; le mode strict les comprend"
+  isInitStrict: aName [
+    | info c |
+    info := self classInfo: aName asString.
+    (info notNil and: [info initStrict]) ifTrue: [^true].
+    (initStrictPackages notNil and: [initStrictPackages notEmpty]) ifTrue: [
+      c := self liveClassNamed: aName asString.
+      (c notNil and: [initStrictPackages includes: (c category ifNil: [''])]) ifTrue: [^true]].
+    ^self isStrict: aName
+  ]
+  initStrict: aName [ (self ensureClass: aName asString) initStrict: true. self declarationsChanged ]
+  "toutes les classes d'un paquet (catégorie), comme strictPackage: pour le mode strict"
+  initStrictPackage: aString [ self initStrictPackages add: aString asString. self declarationsChanged ]
+  initStrictPackages [ ^initStrictPackages ifNil: [initStrictPackages := Set new] ]
+  "x est-elle déclarée affectée plus tard (<lateInit:>) dans aName ou une superclasse ?"
+  isLateInit: x in: aName [
+    | cur seen |
+    cur := aName asString.
+    seen := Set new.
+    [cur notNil and: [(seen includes: cur) not]] whileTrue: [| info |
+      seen add: cur.
+      info := self classInfo: cur.
+      info isNil ifTrue: [^false].
+      (info lateInits includes: x asString) ifTrue: [^true].
+      cur := info superRef isNil ifTrue: [nil] ifFalse: [info superRef name]].
+    ^false
+  ]
   isStrict: aName [
     | info c |
     info := self classInfo: aName asString.
@@ -311,10 +345,33 @@ Object subclass: TypeEnvironment [
       info isNil ifTrue: [^self anySigFor: aSymbol].
       b := self bindings: info params to: cur args.
       s := info declaredSigFor: aSymbol meta: meta.
-      s isNil ifFalse: [^self substSig: s with: b selfType: selfRef].
+      s isNil ifFalse: [^self substSig: (self constructorSig: s onClass: ref) with: b selfType: selfRef].
       cur := info superRef isNil ifTrue: [nil] ifFalse: [self subst: info superRef with: b]].
     (self understands: aSymbol class: ref subclasses: allowSubclasses) ifFalse: [^nil].
     ^self inferredSigFor: aSymbol onClass: ref subclasses: allowSubclasses selfAs: selfRef
+  ]
+  "le nil, étape 1 (#496) : un constructeur reconnu (InitCensus, 84-typeszinit.st) dont le résultat
+   n'est pas écrit (any) rend une instance du receveur, comme InstanceType en TypeScript : son
+   résultat devient instance (substitué : la classe receveuse, une sous-classe pour self). Classes
+   vivantes seulement ; la méthode est une dépendance de la vérification (cache)"
+  constructorSig: s onClass: ref [
+    | info c m |
+    (ref isMeta and: [s result isAny]) ifFalse: [^s].
+    info := self classInfo: ref instanceType name.
+    (info isNil or: [info liveClass isNil]) ifTrue: [^s].
+    c := info liveClass.
+    m := self initCensus classSide: s selector of: c.
+    m isNil ifTrue: [^s].
+    self noteDep: m.
+    (self initCensus returnsInstance: m for: c) ifFalse: [^s].
+    ^TySig params: s params selector: s selector args: s args result: TyType instanceType
+  ]
+  "recensement gardé tant qu'aucune méthode ne change (changeSerial) : ses conclusions dépendent des
+   méthodes d'initialisation"
+  initCensus [
+    (initCensus isNil or: [(initCensus at: 1) ~= self changeSerial]) ifTrue: [
+      initCensus := Array with: self changeSerial with: (InitCensus classes: #())].
+    ^initCensus at: 2
   ]
   "message compris mais non déclaré : arguments any, résultat inféré du code (84-typesverify :
    union des implémentations possibles), sinon any"
@@ -326,7 +383,12 @@ Object subclass: TypeEnvironment [
     info := self classInfo: (ref isMeta ifTrue: [ref instanceType name] ifFalse: [ref name]).
     (info isNil or: [info liveClass isNil]) ifTrue: [^self anySigFor: aSymbol].
     c := info liveClass.
-    ref isMeta ifTrue: [c := c class].
+    ref isMeta ifTrue: [| cs |
+      "constructeur reconnu : instance du receveur, même si l'inférence voit la classe qui le
+       définit (Window class>>on:title: envoyé à RemoteWindow)"
+      cs := self constructorSig: (self anySigFor: aSymbol) onClass: ref.
+      cs result isInstanceType ifTrue: [^self substSig: cs with: Dictionary new selfType: selfRef].
+      c := c class].
     r := self inferredResultOf: aSymbol class: c subclasses: allowSubclasses.
     (r isNil or: [r isAny]) ifTrue: [^self anySigFor: aSymbol].
     ^self substSig: (TySig selector: aSymbol args: ((1 to: aSymbol numArgs) collect: [:i | TyType any]) result: r)
@@ -521,5 +583,5 @@ Object subclass: TypeEnvironment [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Behavior Dictionary Object OrderedCollection Set Smalltalk Symbol TyBlock TyMeta TyParam TyProtocol
-  TyRef TySig TyTuple TyType TypeParser TypeSyntaxError"
+"requires: Array Behavior Dictionary InitCensus Object OrderedCollection Set Smalltalk Symbol TyBlock TyMeta
+  TyParam TyProtocol TyRef TySig TyTuple TyType TypeParser TypeSyntaxError"

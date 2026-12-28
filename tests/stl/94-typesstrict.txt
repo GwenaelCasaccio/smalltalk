@@ -1,7 +1,11 @@
 SxLoose>>bump: : strict : argument n sans type (any implicite) (strict)
+SxLoose>>bump: : #+ envoyé à une valeur peut-être nil (Integer | nil) (maybeNil)
+SxLoose>>inferred : #+ envoyé à une valeur peut-être nil (Integer | nil) (maybeNil)
 SxLoose>>init : strict : variable d'instance name sans type (any implicite) (strict)
 SxLoose>>label : strict : résultat sans type (any implicite) (strict)
 SxLoose>>label : strict : variable d'instance name sans type (any implicite) (strict)
+SxLoose>>typed: : argument 1 de #+ : Integer | nil au lieu de Number (argument)
+SxLoose>>typed: : résultat Number : Integer attendu (result)
 tight
 ()
 0
@@ -13,10 +17,10 @@ SxPlain>>v: : strict : argument x sans type (any implicite) (strict)
 SxPlain>>v: : strict : variable d'instance v sans type (any implicite) (strict)
 false
 Sx-Loose : méthodes 29 % (2/7), variables 50 % (1/2)
-Sx-Strict : méthodes 17 % (1/6), variables 50 % (1/2)
-total : méthodes 23 % (3/13), variables 50 % (2/4)
+Sx-Strict : méthodes 29 % (2/7), variables 50 % (1/2)
+total : méthodes 29 % (4/14), variables 50 % (2/4)
 
-25
+40
     env class: 'SxGen' ivars: #(
       'items'
       'OrderedCollection').

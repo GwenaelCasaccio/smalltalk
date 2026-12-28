@@ -43,7 +43,8 @@ Object subclass: TypeProblem [
   "genre du problème, d'après son message : #notUnderstood (message non compris), #maybeNil
    (envoi à une valeur peut-être nil), #argument (argument d'un envoi ou d'un bloc), #assignment,
    #result (résultat d'une méthode ou d'un bloc), #condition (condition, to:do:), #annotation
-   (type écrit invalide ou inconnu, pragma mal placé), #syntax"
+   (type écrit invalide ou inconnu, pragma mal placé), #syntax, #strict, #init (le nil, épique
+   #280 : variable déclarée que les constructeurs n'affectent pas)"
   kind [
     | m |
     m := message ifNil: [''].
@@ -54,6 +55,7 @@ Object subclass: TypeProblem [
     ((m startsWith: 'résultat ') or: [(m startsWith: 'bloc : résultat') or: [m startsWith: 'la méthode rend self']]) ifTrue: [^#result].
     ((m startsWith: 'condition ') or: [m startsWith: 'to:do:']) ifTrue: [^#condition].
     (m startsWith: 'strict : ') ifTrue: [^#strict].
+    (m startsWith: 'initialisation : ') ifTrue: [^#init].
     ((m startsWith: 'type ') or: [(m startsWith: 'pas de temporaire') or: [m startsWith: 'pas d''argument']]) ifTrue: [^#annotation].
     (m includesSubstring: ' := ') ifTrue: [^#assignment].
     ^#other
@@ -233,6 +235,7 @@ TypeEnvironment extend [
     e := TypeEnvironment new useLiveClasses: live; yourself.
     classes keysAndValuesDo: [:k :info | e installInfo: info copyInfo].
     self strictPackages do: [:p | e strictPackages add: p].
+    self initStrictPackages do: [:p | e initStrictPackages add: p].
     protocols keysAndValuesDo: [:k :p | e installProtocol: p].
     ^e
   ]
@@ -797,7 +800,8 @@ TyClassInfo extend [
   copyInfo [
     | c |
     c := TyClassInfo named: name.
-    c superRef: superRef; params: self paramParams; liveClass: liveClass; strict: strict.
+    c superRef: superRef; params: self paramParams; liveClass: liveClass; strict: strict; initStrict: initStrict.
+    self lateInits do: [:x | c lateInits add: x].
     ivars keysAndValuesDo: [:k :v | c ivars at: k put: v].
     #(false true) do: [:m | (self sigs: m) keysAndValuesDo: [:k :v | (c sigs: m) at: k put: v]].
     ^c
@@ -805,7 +809,7 @@ TyClassInfo extend [
 ]
 
 Object subclass: TypeChecker [
-  | env ctx selfType className meta returnType problems bindings facts assigned methodName returns received receivedMemo spans decls liveValues liveGlobals strict strictIvars exactNext quiet |
+  | env ctx selfType className meta returnType problems bindings facts assigned methodName returns received receivedMemo spans decls liveValues liveGlobals strict strictIvars exactNext quiet provenIvars |
   "vérification au Ctrl-S du Browser (TypeChecker enabled:, 94-typestools.st)"
   Enabled := true.
   "--- entrées"
@@ -923,6 +927,8 @@ Object subclass: TypeChecker [
       d := self partsOf: p.
       ((d includesKey: 'ivar:') and: [d includesKey: 'type:']) ifTrue: [anEnv declareIvar: (d at: 'ivar:') asString type: (d at: 'type:') in: aName].
       p selector == #typeStrict ifTrue: [(anEnv ensureClass: aName) strict: true. anEnv declarationsChanged].
+      p selector == #initStrict ifTrue: [(anEnv ensureClass: aName) initStrict: true. anEnv declarationsChanged].
+      (d includesKey: 'lateInit:') ifTrue: [(anEnv ensureClass: aName) lateInits add: (d at: 'lateInit:') asString. anEnv declarationsChanged].
       (d includesKey: 'typeParams:') ifTrue: [(anEnv ensureClass: aName) params: (TypeParser parseParams: (d at: 'typeParams:'))].
       (d includesKey: 'superclass:') ifTrue: [(anEnv ensureClass: aName) superRef: (TypeParser parse: (d at: 'superclass:'))]]
   ]
@@ -1009,6 +1015,7 @@ Object subclass: TypeChecker [
      l'inférence d'un résultat)"
     strict := returns isNil and: [env isStrict: aName].
     strict ifTrue: [self checkStrict: m sig: sig meta: aBoolean].
+    (returns isNil and: [aBoolean and: [env isInitStrict: aName]]) ifTrue: [self checkInitOf: m].
     returnType := (sig isNil or: [sig result isAny]) ifTrue: [nil] ifFalse: [sig result].
     "méthode à primitive : le type déclaré est celui de la primitive ; son code de repli (primitive
      refusée : mauvais receveur ou arguments) n'est pas vérifié contre lui"
@@ -1155,6 +1162,7 @@ Object subclass: TypeChecker [
     env stats isNil ifFalse: [
       (b notNil and: [b kind == #ivar]) ifTrue: [env stats note: #ivar type: b type].
       (b isNil and: [self isUntypedIvar: n]) ifTrue: [env stats note: #ivar type: TyType any]].
+    (b notNil and: [b kind == #ivar]) ifTrue: [^self ivarReadType: b].
     b isNil ifFalse: [^(b kind == #inferred and: [b declared isNil]) ifTrue: [TyType any] ifFalse: [b type]].
     n == #Transcript ifTrue: [^TyType named: 'TextCollector'].
     "do-it du Workspace : variables de la session, type de leur valeur"
@@ -1173,7 +1181,64 @@ Object subclass: TypeChecker [
       m argumentNames do: [:a | self problem: 'strict : argument ' , a asString , ' sans type (any implicite)' at: m].
       c := self liveClass.
       r := c isNil ifTrue: [nil] ifFalse: [env inferredResultOf: m selector in: c].
-      (r isNil or: [r isAny]) ifTrue: [self problem: 'strict : résultat sans type (any implicite)' at: m]]
+      "un constructeur reconnu rend une instance (le nil, #496)"
+      ((r isNil or: [r isAny]) and: [(aBoolean and: [self isInstanceConstructor: m]) not]) ifTrue: [
+        self problem: 'strict : résultat sans type (any implicite)' at: m]]
+  ]
+  isInstanceConstructor: m [
+    | c cm |
+    c := env liveClassNamed: className.
+    c isNil ifTrue: [^false].
+    cm := c class compiledMethodAt: m selector ifAbsent: [nil].
+    cm isNil ifTrue: [^false].
+    ^env initCensus returnsInstance: cm for: c
+  ]
+  "le nil, étapes 3 et 4 (#498, #499) : dans une classe <initStrict>, une variable déclarée sans
+   | nil que les constructeurs n'affectent pas tous (ou une classe sans constructeur reconnu), ou
+   paresseuse (lue ici directement, pas par son accesseur), peut être nil quand on la lit : T | nil
+   (une affectation ou un test plus haut dans la méthode la rétrécit, comme pour un temporaire) ;
+   <lateInit:> la fait lire comme T"
+  ivarReadType: b [
+    | t |
+    t := b type.
+    (meta == true or: [t isAny or: [t includesNil]]) ifTrue: [^t].
+    (env isInitStrict: className) ifFalse: [^t].
+    (self ivarProven: b name) ifTrue: [^t].
+    ^TyType union: {t. TyType nilType}
+  ]
+  ivarProven: n [
+    | c census |
+    provenIvars isNil ifTrue: [provenIvars := Dictionary new].
+    ^provenIvars at: n asString ifAbsentPut: [
+      (env isLateInit: n in: className)
+        ifTrue: [true]
+        ifFalse: [
+          c := env liveClassNamed: className.
+          c isNil
+            ifTrue: [true]
+            ifFalse: [
+              census := env initCensus.
+              census depEnv: env.
+              [(census isLazy: n in: c) not and: [(census provenOf: c) includes: n asString]] ensure: [census depEnv: nil]]]]
+  ]
+  "le nil, étape 2 (#497) : un constructeur (méthode de classe reconnue, InitCensus) d'une classe
+   <initStrict> affecte sur tous ses chemins chaque variable déclarée sans | nil, sauf <lateInit:> et
+   les variables paresseuses (lues par leur accesseur) ; classe vivante, méthode compilée en place"
+  checkInitOf: m [
+    | c k census cm |
+    c := env liveClassNamed: className.
+    c isNil ifTrue: [^self].
+    k := c class.
+    cm := k compiledMethodAt: m selector ifAbsent: [nil].
+    cm isNil ifTrue: [^self].
+    census := env initCensus.
+    census depEnv: env.
+    [(census isConstructor: cm for: c) ifFalse: [^self].
+     (census unassignedBy: cm for: c) do: [:x | | t |
+       t := env declaredIvarType: x in: c.
+       (t notNil and: [t isAny not and: [t includesNil not and: [(env isLateInit: x in: className) not and: [(census isLazy: x in: c) not]]]]) ifTrue: [
+         self problem: 'initialisation : ' , x , ' n''est pas affecté par ' , c name , ' class>>' , m selector at: m]]]
+      ensure: [census depEnv: nil]
   ]
   strictIvar: n at: node [
     strict == true ifFalse: [^self].
@@ -1691,6 +1756,27 @@ Object subclass: TypeChecker [
     f := (sel == #ifTrue: or: [sel == #ifTrue:ifFalse:]) ifTrue: [#(1 2)] ifFalse: [#(2 1)].
     node arguments size = 2 ifTrue: [
       ^TyType union: (self branches: node arguments do: [:a :i | self typeOfInlined: a facts: (cond at: (f at: i))])].
+    "une seule branche (le nil, #498) : l'autre est vide et part des faits de la condition inverse ;
+     après, l'union des deux fins, comme pour ifTrue:ifFalse: (x isNil ifTrue: [x := e] : x vaut
+     l'union de e et de x sans nil)"
+    (node arguments size = 1 and: [node arguments first isBlock]) ifTrue: [| start ends |
+      start := self copyOf: facts.
+      ends := OrderedCollection new.
+      exactNext := true.
+      ts add: (self typeOfInlined: node arguments first facts: (cond at: (f at: 1))).
+      exactNext := false.
+      (self alwaysExits: node arguments first) ifFalse: [ends add: facts].
+      facts := self copyOf: start.
+      (cond at: (f at: 2)) keysAndValuesDo: [:k :v | facts at: k put: v].
+      ends add: facts.
+      facts := ends first.
+      (ends copyFrom: 2 to: ends size) do: [:e |
+        facts keys do: [:k |
+          (e includesKey: k)
+            ifTrue: [facts at: k put: (TyType union: {facts at: k. e at: k})]
+            ifFalse: [facts removeKey: k]]].
+      ts add: TyType nilType.
+      ^TyType union: ts].
     node arguments doWithIndex: [:a :i | ts add: (self typeOfInlined: a facts: (cond at: (f at: i)))].
     node arguments size = 1 ifTrue: [ts add: TyType nilType].
     ^TyType union: ts
@@ -2079,6 +2165,6 @@ SequenceableCollection extend [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Behavior BlockClosure Character CompiledMethod Dictionary Error IdentityDictionary
-  IdentitySet LiveObjectMirror Object OrderedCollection SequenceableCollection Set Smalltalk StClassNode StEvalNode
-  StParseError StParser TyBlock TyClassInfo TyContext TyMeta TyNil TyRef TySig TyTuple TyType TypeDeclarations
-  TypeEnvironment TypeParser TypeSyntaxError UndefinedObject"
+  IdentitySet LiveObjectMirror Object OrderedCollection SequenceableCollection Set Smalltalk StClassNode
+  StEvalNode StParseError StParser TyBlock TyClassInfo TyContext TyMeta TyNil TyRef TySig TyTuple TyType
+  TypeDeclarations TypeEnvironment TypeParser TypeSyntaxError UndefinedObject"

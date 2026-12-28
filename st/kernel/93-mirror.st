@@ -110,6 +110,9 @@ Object subclass: ClassMirror [
   compositeDefinition [ ^nil ]
   "vues déclarées (89-views.st), en commentaire ; vide : aucune, ou classe d'un autre monde"
   viewsComment [ ^'' ]
+  "initialisation des variables d'instance (84-typeszinit.st), en commentaire ; vide : aucune
+   variable, ou classe d'un autre monde"
+  initComment [ ^'' ]
   compositeProvenanceOf: aSymbol [ ^nil ]
   "module lié (82-units.st) : d'où vient la méthode, et si son sélecteur est privé ; nil sinon"
   moduleProvenanceOf: aSymbol [ ^nil ]
@@ -298,6 +301,7 @@ ClassMirror subclass: LiveClassMirror [
   fileOutString [ ^environment run: [reflectee fileOutString] ]
   compositeDefinition [ ^reflectee isMeta ifTrue: [nil] ifFalse: [reflectee compositeDefinitionString] ]
   viewsComment [ ^reflectee isMeta ifTrue: [''] ifFalse: [reflectee viewsComment] ]
+  initComment [ ^reflectee isMeta ifTrue: [''] ifFalse: [InitCensus commentFor: reflectee] ]
   compositeProvenanceOf: aSymbol [ ^reflectee compositeProvenanceOf: aSymbol ]
   moduleProvenanceOf: aSymbol [ ^reflectee moduleProvenanceOf: aSymbol ]
   fileOut [ ^environment modify: [reflectee fileOut] ]
@@ -327,4 +331,5 @@ CompiledMethod extend [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Behavior Capability CapabilityError CategoryError ChangeLog Changes ClassRegistry CodeChanges
-  CompiledMethod DeployError Deployer Dictionary MirrorError Object ObjectMirror Smalltalk SystemOrganizer"
+  CompiledMethod DeployError Deployer Dictionary InitCensus MirrorError Object ObjectMirror Smalltalk
+  SystemOrganizer"

@@ -41,6 +41,7 @@ false
 false
 'Object subclass: Pt [
   | x y |
+  "initialisation : x construite, y construite"
 ]'
 '  Pt'
 'Object'

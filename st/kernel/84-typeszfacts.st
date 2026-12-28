@@ -1576,6 +1576,9 @@ Object subclass: TypeFacts [
         (sel notNil and: [(UndefinedObject canUnderstand: sel) not]) ifTrue: [r add: {f method. pc. sel}]]]].
     ^r asArray
   ]
+  "le nil, étape 4 (#499) : envois à une variable d'instance qui peut être nil après la construction
+   (InitCensus>>possibleNilReceivers : {méthode. pc. sélecteur. variable})"
+  possibleIvarNils [ ^(InitCensus classes: classes) possibleNilReceivers ]
   selectorAt: pc in: m [
     | code op |
     code := m instVarAt: 5.
@@ -1754,6 +1757,6 @@ Object subclass: TypeFacts [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array BlockClosure Character CompiledMethod Delay Dictionary Error HeapWalkError HeapWalker
-  IdentityDictionary IdentitySet Object OrderedCollection ReadStream Set Smalltalk StParser String
+  IdentityDictionary IdentitySet InitCensus Object OrderedCollection ReadStream Set Smalltalk StParser String
   TyBytecodeInferrer TyContext TyRef TySig TyType TypeConformance TypeEnvironment TypeParser TypeStats
   TypecheckCommand UndefinedObject WriteStream"

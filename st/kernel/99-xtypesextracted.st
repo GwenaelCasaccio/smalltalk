@@ -1546,7 +1546,8 @@ TypeDeclarations subclass: DonneesRegistreTypes [
       'setClasses: (Array | Array<any>) subclasses: Boolean -> self').
     env class: 'DataOptional' sigs: #('signature -> String').
     env class: 'DataRegistry' ivars: #('entries' 'Dictionary'
-      'roots' 'Dictionary<any, any>').
+      'roots' 'Dictionary<any, any>'
+      'initRequirement' 'InitRequirement | nil').
     env class: 'DataRegistry' sigs: #('classes -> OrderedCollection<any>'
       'encode: any as: any -> Array'
       'encode: any root: any -> Array'

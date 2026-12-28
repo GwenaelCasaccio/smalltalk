@@ -283,7 +283,7 @@ Object subclass: DataClassEntry [
 ]
 
 Object subclass: DataRegistry [
-  | entries roots |
+  | entries roots initRequirement |
   "registres nommés : le producteur (un conteneur) et le consommateur (l'hôte) ont chacun le leur,
    sous le même nom ; celui du consommateur fait autorité"
   Named := nil.
@@ -293,6 +293,8 @@ Object subclass: DataRegistry [
   init [ entries := Dictionary new. roots := Dictionary new ]
   "types racines nommés (désignés de part et d'autre par leur nom)"
   root: aSymbol put: aType [ roots at: aSymbol put: aType. ^aType ]
+  "variables requises des objets décodés (le nil, #500), gardées pour le registre"
+  initRequirement [ <returns: 'InitRequirement'> ^initRequirement ifNil: [initRequirement := InitRequirement new] ]
   rootNamed: aSymbol [ ^roots at: aSymbol ifAbsent: [DataError signal: 'no root type ' , aSymbol printString] ]
   encode: anObject root: aSymbol [ ^self encode: anObject as: (self rootNamed: aSymbol) ]
   decode: data root: aSymbol [ ^self decode: data as: (self rootNamed: aSymbol) ]
@@ -349,17 +351,23 @@ Object subclass: DataRegistry [
       n asSymbol -> (self dataTypeOf: t field: n asString resolver: aBlock)]
   ]
   "déclarations <ivar: #nom type: 'T'> du texte de classTypes de la classe elle-même"
-  DataRegistry class >> ivarTypesIn: aClass into: aDictionary [
-    | m src i t |
-    "par des miroirs en lecture seule (81-objectmirror.st, dans le noyau réduit des conteneurs) :
-     table des méthodes de la métaclasse (champ 2 du runtime, paires sélecteur, méthode), texte de la
-     méthode trouvée"
+  "texte de la méthode classTypes de la classe elle-même, nil sans elle. Par des miroirs en lecture
+   seule (81-objectmirror.st, dans le noyau réduit des conteneurs) : table des méthodes de la
+   métaclasse (champ 2 du runtime, paires sélecteur, méthode), texte de la méthode trouvée"
+  DataRegistry class >> classTypesSourceOf: aClass [
+    <args: #('Behavior') returns: 'String | nil'>
+    | m src t |
     m := nil.
     t := (LiveObjectMirror readOnlyOn: aClass class) fieldAt: 2.
     t isNil ifFalse: [1 to: t size - 1 by: 2 do: [:x | (t at: x) == #classTypes ifTrue: [m := t at: x + 1]]].
-    m isNil ifTrue: [^self].
+    m isNil ifTrue: [^nil].
     src := (LiveObjectMirror readOnlyOn: m) fieldNamed: 'source'.
-    src isString ifFalse: [^self].
+    ^src isString ifTrue: [src] ifFalse: [nil]
+  ]
+  DataRegistry class >> ivarTypesIn: aClass into: aDictionary [
+    | src i |
+    src := self classTypesSourceOf: aClass.
+    src isNil ifTrue: [^self].
     i := 1.
     [(i := src indexOfSubstring: '<ivar: #' startingAt: i) > 0] whileTrue: [| j name q e |
       j := i + 8.
@@ -530,6 +538,11 @@ Object subclass: DataDecoder [
     root := aType decode: (data at: 2) with: self.
     records do: [:r | (r at: 3) after isNil ifFalse: [(r at: 3) after value: (r at: 4)]].
     records do: [:r | (r at: 3) validator isNil ifFalse: [(r at: 3) validator value: (r at: 4)]].
+    "le nil (#500) : variables déclarées sans nil d'une classe <initStrict> (aucun constructeur ne
+     les a affectées)"
+    records do: [:r | | n |
+      n := registry initRequirement missingIn: (r at: 4).
+      n isNil ifFalse: [^self fail: 'field ' , n , ' of ' , (r at: 4) class name , ' is nil']].
     ^root
   ]
   "plafond du nombre de valeurs (champs et éléments), compté pendant le décodage"
@@ -654,5 +667,118 @@ Object subclass: DataDecoder [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array ClassShape Collection Dictionary Error IdentityDictionary LiveObjectMirror MigrationError
-  Object ObjectMirror OrderedCollection Set ShapeMigrator SmallInteger String Symbol WriteStream"
+"le nil, étape 5 (épique #280, #500) : un objet décodé (registre de données, donc Wire et les
+ conteneurs ; base objet) ne passe par aucun constructeur. Pour une classe qui demande les
+ vérifications de l'initialisation (<initStrict> ou <typeStrict> dans son classTypes), chaque variable
+ déclarée sans nil (<ivar: #x type: 'T'>, T sans nil, any ni unknown), hors <lateInit:>, variables
+ paresseuses (lues et écrites par leur accesseur) et champs exclus par l'appelant (transitoires de la
+ base objet), doit être non nil une fois l'objet décodé et migré. Lu dans le texte de classTypes
+ (comme registerTyped:), sans le vérificateur : marche aussi dans le noyau réduit des conteneurs.
+ Gardé par classe pour la durée de l'objet (un décodage, une session)."
+Object subclass: InitRequirement [
+  | cache |
+  InitRequirement class >> classTypes [ <ivar: #cache type: 'IdentityDictionary'> ]
+  InitRequirement class >> new [ ^super new setCache ]
+  setCache [ cache := IdentityDictionary new ]
+  "indices (à partir de 1) des variables requises de aClass ; vide si la classe ne le demande pas"
+  requiredOf: aClass [ <args: #('Behavior') returns: 'Array<Integer>'> ^cache at: aClass ifAbsentPut: [self computeRequiredOf: aClass] ]
+  computeRequiredOf: aClass [
+    <args: #('Behavior') returns: 'Array<Integer>'>
+    | own decl late chain k r |
+    own := DataRegistry classTypesSourceOf: aClass.
+    (own notNil and: [(own indexOfSubstring: '<initStrict>') > 0 or: [(own indexOfSubstring: '<typeStrict>') > 0]]) ifFalse: [^#()].
+    decl := Dictionary new.
+    late := Set new.
+    chain := OrderedCollection new.
+    k := aClass.
+    [k notNil] whileTrue: [chain addFirst: k. k := k superclass].
+    chain do: [:c | | src |
+      DataRegistry ivarTypesIn: c into: decl.
+      src := DataRegistry classTypesSourceOf: c.
+      src isNil ifFalse: [self lateInitsIn: src into: late]].
+    r := OrderedCollection new.
+    aClass allInstVarNames doWithIndex: [:n :i | | t |
+      t := decl at: n asString ifAbsent: [nil].
+      (t notNil and: [(self class allowsNil: t) not and: [(late includes: n asString) not and: [(self isLazy: n in: aClass) not]]])
+        ifTrue: [r add: i]].
+    ^r asArray
+  ]
+  lateInitsIn: src into: aSet [
+    <args: #('String' 'Set<String>')>
+    | i |
+    i := 1.
+    [(i := src indexOfSubstring: '<lateInit: #' startingAt: i) > 0] whileTrue: [| j e |
+      j := i + 12.
+      e := j.
+      [e <= src size and: [(src at: e) isLetter or: [(src at: e) isDigit or: [(src at: e) = $_]]]] whileTrue: [e := e + 1].
+      aSet add: (src copyFrom: j to: e - 1).
+      i := e]
+  ]
+  "le type écrit admet-il nil ? (| nil au premier niveau, any, unknown ; pas celui des arguments de
+   type : Array<T | nil>)"
+  InitRequirement class >> allowsNil: aString [
+    <args: #('String') returns: 'Boolean'>
+    | depth start parts |
+    parts := OrderedCollection new.
+    depth := 0. start := 1.
+    1 to: aString size do: [:i | | ch |
+      ch := aString at: i.
+      ('<([{' includes: ch) ifTrue: [depth := depth + 1].
+      ('>)]}' includes: ch) ifTrue: [depth := depth - 1].
+      (ch = $| and: [depth = 0]) ifTrue: [parts add: (aString copyFrom: start to: i - 1) trimSeparators. start := i + 1]].
+    parts add: (aString copyFrom: start to: aString size) trimSeparators.
+    ^parts anySatisfy: [:p | p = 'nil' or: [p = 'any' or: [p = 'unknown' or: [p = 'UndefinedObject']]]]
+  ]
+  "accesseur paresseux : méthode de même nom, sans argument, qui lit et écrit la variable
+   (PUSH_IVAR et STORE_IVAR de son indice, dans son code ou ses blocs)"
+  isLazy: aName in: aClass [
+    <args: #('String | Symbol' 'Behavior') returns: 'Boolean'>
+    | m x |
+    x := (aClass allInstVarNames collect: [:v | v asString]) indexOf: aName asString.
+    x = 0 ifTrue: [^false].
+    m := self lookup: aName asSymbol in: aClass.
+    (m isNil or: [m numArgs ~= 0]) ifTrue: [^false].
+    ^(self method: m uses: 6 on: x - 1) and: [self method: m uses: 10 on: x - 1]
+  ]
+  lookup: aSymbol in: aClass [
+    <args: #('Symbol' 'Behavior') returns: 'CompiledMethod | nil'>
+    | k |
+    k := aClass.
+    [k notNil] whileTrue: [(k includesSelector: aSymbol) ifTrue: [^k compiledMethodAt: aSymbol]. k := k superclass].
+    ^nil
+  ]
+  method: m uses: anOp on: x [
+    <args: #('CompiledMethod' 'Integer' 'Integer') returns: 'Boolean'>
+    | code n pc |
+    code := m instVarAt: 5. n := code size. pc := 1.
+    [pc < n] whileTrue: [| op |
+      op := code at: pc.
+      (op = anOp and: [(code at: pc + 1) = x]) ifTrue: [^true].
+      (op = 23 and: [| b | b := m literals at: (code at: pc + 1) + 1 ifAbsent: [nil]. b class == CompiledMethod and: [self method: b uses: anOp on: x]]) ifTrue: [^true].
+      pc := pc + (self class lengthOf: op)].
+    ^false
+  ]
+  "longueur d'une instruction (opcode et opérandes ; StBytecodes Kinds : 0 aucun, 1 un octet, 2
+   deux, 3 adresse sur 16 bits)"
+  InitRequirement class >> lengthOf: op [
+    <args: #('Integer') returns: 'Integer'>
+    op < 34 ifTrue: [^#(1 1 1 1 2 2 2 2 3 2 2 2 3 1 1 3 3 1 1 1 3 3 3 2 1 1 3 1 3 2 3 3 1 3) at: op + 1].
+    ^3
+  ]
+  "première variable requise restée nil dans anObject (son nom), nil s'il n'y en a pas ; exclude :
+   noms à ne pas exiger"
+  missingIn: anObject except: exclude [
+    <args: #('any' 'Collection<String>') returns: 'String | nil'>
+    | c |
+    c := anObject class.
+    (self requiredOf: c) do: [:i | | n |
+      n := (c allInstVarNames at: i) asString.
+      ((anObject instVarAt: i) isNil and: [(exclude includes: n) not]) ifTrue: [^n]].
+    ^nil
+  ]
+  missingIn: anObject [ <args: #('any') returns: 'String | nil'> ^self missingIn: anObject except: #() ]
+]
+
+"requires: Array ClassShape Collection CompiledMethod Dictionary Error IdentityDictionary LiveObjectMirror
+  MigrationError Object ObjectMirror OrderedCollection Set ShapeMigrator SmallInteger String Symbol
+  WriteStream"

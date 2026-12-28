@@ -12,6 +12,7 @@ ViewError : no view #inconnue in VuCompte
 Object subclass: VuCompte [
   | solde historique |
   "vues : gerant (depose: retire:) ; guichet (depose:) ; lecteur (historique solde)"
+  "initialisation : solde construite, historique construite"
 ]
 --- une méthode compilée ensuite : la vue se relit
 (#historique #plafond #solde )

@@ -1283,3 +1283,190 @@ Le tableau des branches, avec leurs blocs, est reconstruit à chaque appel : env
 **Non fait** (à reprendre dans une épique d'outils) :
 - les commandes du shell et les entrées du bureau propres à chaque usage. Les formulaires ont leur dialogue, le tableur ses colonnes typées, l'inspecteur son refus ; il n'y a pas de menu dédié ;
 - le tutoriel dans l'image.
+
+## Le nil, étape 0 (#495, épique #280) : recensement de l'initialisation
+
+**Ce qui a été fait.**
+- `InitCensus` (`st/kernel/84-typeszinit.st`) classe chaque variable d'instance du système d'après les bytecodes, sans inférence :
+  - `#constructed` : écrite par l'initialisation de tous les constructeurs de la classe ;
+  - `#partly` : par certains constructeurs seulement ;
+  - `#lazy` : par son accesseur sans argument, qui la lit aussi (`^x ifNil: [x := …]`) ;
+  - `#optional` : par d'autres méthodes seulement, donc nil après la construction ;
+  - `#neverWritten` : par aucune méthode (runtime, réflexion, décodage).
+- Un constructeur est une méthode de classe qui envoie `new`, `basicNew`, `new:` ou `basicNew:` à `self` ou à `super`, puis envoie des messages à l'objet neuf ou le rend. Le parcours suit la pile et les temporaires, donc il voit `^self new setX: x`, la cascade `self new a: x; b: y; yourself` et `| o | o := self new. o a: x. ^o`. Une création qui atteint un autre constructeur (`new` redéfini, `super new` d'une superclasse) en reprend les entrées. L'initialisation est faite des méthodes d'entrée et, en remontant, de leurs envois à `self` et à `super`.
+- Une classe qui définit ses propres constructeurs n'est jugée que sur eux. Sinon, `Collection class>>with:` rendait `Interval` « partiellement initialisée ».
+- Le banc `bench/realtime/initcensus.st` donne le rapport par paquet (`INIT_DETAIL=Paquet` : les variables nil après construction de ce paquet). La suite `tests/sunit/initcensus.st` a une petite classe par catégorie et par forme de constructeur.
+
+**Mesure** (master d66103f2, environ 17 s en temps réel). Sur 4557 variables d'instance :
+
+| Catégorie | Nombre | Part |
+|---|---:|---:|
+| `#constructed` | 2614 | 57 % |
+| `#partly` | 443 | 10 % |
+| `#lazy` | 91 | 2 % |
+| `#optional` | 1340 | 29 % |
+| `#neverWritten` | 69 | 1,5 % |
+
+- 387 variables sont dans des classes sans constructeur reconnu : `Process` et les classes du runtime, ou des objets décodés et créés par `basicNew` ailleurs.
+- Le constat de l'épique (1074 variables sur 3654, 29 %, « écrites mais ni à l'initialisation ni paresseusement ») correspond à `#optional` : 1340 sur 4557, encore 29 %.
+- Nil après la construction (`#optional` + `#partly`) : 1783 variables, 39 %. Les paquets les plus touchés : Discussion 129 sur 205, Compilateur-Optimiseur 116 sur 235, Base objet 114 sur 336, Bureau-Composants 104 sur 225, Plans 101 sur 156, Système-Images 95 sur 291.
+
+**Limites, pour les étapes suivantes.**
+- Le classement ne regarde pas les chemins : une variable écrite dans une seule branche de l'initialisation compte comme écrite. C'est l'affectation définie de l'étape 2 (#497).
+- `#partly` mélange deux cas : un constructeur commode qui laisse une variable à nil, et un état vraiment optionnel.
+- Une écriture de nil compte comme une écriture.
+
+## Le nil, étape 1 (#496) : constructeurs reconnus et typés
+
+**Ce qui a été fait.**
+- La reconnaissance des constructeurs (`InitCensus`) suit :
+  - l'atteignabilité : le code après un retour ou un saut n'est atteint que par un saut, et la pile y est reprise à la cible. Sans elle, le `RETURN_SELF` que le compilateur laisse après un `^…` final comptait comme un retour de la classe ;
+  - les appels d'un autre constructeur de la classe : `with: e [ ^self withAll: {e} ]` reprend les entrées de `withAll:` et y ajoute les messages envoyés à son résultat ;
+  - le pragma `<constructor>`, lu dans le source, pour les formes qu'elle ne voit pas : sous lui, une création envoyée à n'importe quel receveur (`IcWith basicNew`) donne l'objet neuf.
+- Ce que rend chaque retour est noté : l'objet neuf, `self`, le résultat d'un message à l'objet neuf, ou celui d'un appel. `returnsInstance:for:` dit si un constructeur rend toujours l'objet construit. C'est le cas quand chaque retour rend :
+  - l'objet créé ;
+  - ou le résultat d'un message dont la méthode rend toujours `self` (`setX:y:` sans `^`, `yourself`) ;
+  - ou celui d'un constructeur de la classe qui l'est aussi.
+- **Type du résultat** : un constructeur reconnu dont le résultat n'est pas écrit (`any`, même quand ses arguments sont déclarés) rend `instance` (`TypeEnvironment>>constructorSig:onClass:`), comme `InstanceType` en TypeScript. `instance` est substitué par la classe receveuse, donc aussi par une classe passée en argument et typée `Foo class` (le `typeof Foo` de TypeScript, qui existait déjà).
+  - Avant, `(FbPoint x: 3) x zork` n'était pas vérifié dès que `x:` avait `<args: #('Integer')>` sans `returns:`.
+  - Seules les classes vivantes sont concernées. Les méthodes lues sont des dépendances de la vérification (cache), et le recensement de l'environnement est refait à chaque changement de code (`changeSerial`).
+- **Arguments des constructeurs vers les variables** : `argumentFlowOf:` relève qu'un constructeur passe son argument tel quel à une méthode d'entrée qui le range dans une variable. `constructorTypesOf:env:` en tire des types proposés, d'après les signatures déclarées des constructeurs.
+
+**Mesure.** Tout le système (`st typecheck --all --jobs 8`, environ 2 min) : 11 problèmes, comme la ligne de base, aucun nouveau.
+- Un premier essai en avait cinq nouveaux, tous sur `LiveObjectMirror class>>isProxy:` (`^(self on: x) isProxy`). Le résultat d'un message au résultat d'un constructeur était pris pour l'objet construit. Il est maintenant étiqueté à part (`#callSent`), et compte comme l'objet seulement si la méthode du message rend `self`.
+
+**Tests** : `tests/sunit/initcensus.st` couvre les formes de constructeurs, le résultat instance, le type vu par le vérificateur et le flot des arguments.
+
+## Le nil, étape 2 (#497) : affectation définie dans les constructeurs
+
+**Ce qui a été fait.**
+- `InitCensus>>definiteIn:for:` : les variables affectées sur tous les chemins qui finissent normalement une méthode, comme le *definite assignment* de Java. C'est une analyse en avant sur les bytecodes :
+  - à une jonction, l'intersection des chemins ; un saut arrière ne retire rien ;
+  - un envoi à `self` (côté instance), ou à l'objet construit (côté classe), ajoute ce qu'affecte la méthode trouvée ;
+  - une création qui atteint un `new` redéfini, ou un appel d'un autre constructeur, ajoute ce qu'affecte ce constructeur ;
+  - une affectation dans un bloc qui n'est pas en ligne ne compte pas ;
+  - une méthode qui ne finit jamais normalement affecte tout.
+  
+  Le résultat est gardé par méthode et par classe. Les méthodes lues sont des dépendances du cache des vérifications. TypeScript (`strictPropertyInitialization`) ne regarde que le corps du constructeur ; ici, l'initialisation passe presque toujours par des méthodes (`^super new init`, `setX:y:`).
+- **Pragmas de classe**, dans `classTypes` :
+  - `<initStrict>` : vérifications de l'initialisation pour la classe. Le mode strict (`<typeStrict>`, `env strict:`) les comprend aussi.
+  - `<lateInit: #x>` : `x` est affectée ailleurs que par les constructeurs, l'équivalent de `x!: T` en TypeScript ou de `lateinit` en Kotlin.
+- **Problème du genre `#init`** : chaque constructeur de la classe (méthode de classe reconnue) doit affecter chaque variable déclarée sans `| nil`. Sont exemptées les variables `<lateInit:>`, les variables paresseuses (lues et écrites par leur accesseur) et `any`. Le message est « initialisation : b n'est pas affecté par IdBranches class>>on: », sur le constructeur.
+- **Résultat des constructeurs (suite de l'étape 1)** : un constructeur reconnu rend `instance` même quand l'inférence voit la classe qui le définit. Avant, `Window class>>on:title:` envoyé à `RemoteWindow`, et `ImageRewriter class>>on:` envoyé à `ImageEditor`, rendaient la superclasse, et l'inférence rendait selon l'ordre `any` ou la classe qui définit. Quatre faux positifs de la ligne de base disparaissent : elle passe de 11 à 7 problèmes.
+- Piège rencontré : `Set>>copy` partage son stockage (piège connu). Les états gardés aux sauts se copient par `Set withAll:`.
+
+**Tests** : `tests/sunit/initdefinite.st` (9 tests) couvre les branches, le retour anticipé, l'envoi à `self`, le bloc non en ligne, la chaîne `super new init`, les variables prouvées, les problèmes, l'exemption de `<lateInit:>` et des paresseuses, et une classe non stricte.
+
+## Le nil, étapes 3 et 4 (#498, #499) : optionnel, paresseux, nil initial des variables lues
+
+Les deux étapes partagent leur code (`TypeChecker>>ivarReadType:`), d'où un seul commit.
+
+**Ce qui a été fait.**
+- **Lecture d'une variable d'instance déclarée** dans une classe `<initStrict>`, ou stricte (`<typeStrict>`) :
+  - elle vaut `T` si tous les constructeurs l'affectent (`InitCensus>>provenOf:`, affectation définie de l'étape 2) ou si elle est `<lateInit:>` ;
+  - sinon elle vaut `T | nil` : classe sans constructeur reconnu, variable affectée par certains constructeurs seulement, ou variable paresseuse lue directement plutôt que par son accesseur ;
+  - une affectation ou un test plus haut dans la méthode la rétrécit, comme un temporaire ;
+  - `T | nil` déclaré est l'optionnel explicite, et `any` reste `any`.
+  
+  Avant, une variable déclarée `T` valait `T` partout et son nil initial était ignoré. Les classes qui ne demandent rien ne changent pas.
+- **Initialisation paresseuse** : l'accesseur (même nom, sans argument, qui lit et écrit la variable) est reconnu (`InitCensus>>isLazy:in:`). Par lui, la variable vaut son type déclaré ou inféré ; ailleurs, une lecture directe peut être nil.
+- **Rétrécissement après un `ifTrue:` à une branche** (vaut pour tout le vérificateur) : l'autre branche est vide et part des faits de la condition inverse ; après, c'est l'union des deux fins.
+  - `x isNil ifTrue: [x := #()]. ^x` vaut maintenant `Array`, au lieu de `Array | nil`. C'est la forme paresseuse la plus courante après `ifNil:`, et la cause des rejets « résultat Array | nil » des propositions de types (#279).
+  - Tout le système : aucun problème nouveau ni corrigé.
+- **Base de faits** : `TypeFacts>>possibleIvarNils` (`InitCensus>>possibleNilReceivers`) relève les envois unaires à une variable d'instance qui peut être nil après la construction, quand nil ne comprend pas le message : `{méthode. pc. sélecteur. variable}`. `possibleNils` garde son sens, et écarte toujours les variables d'instance.
+- **Mode strict** : il comprend les vérifications de l'initialisation. `94-typesstrict` réécrit : `SxLoose`, sans constructeur, signale `count` peut-être nil ; `SxTight` gagne un constructeur et reste sans problème. Un constructeur reconnu ne compte plus pour « résultat sans type » en mode strict, puisqu'il rend `instance`.
+
+**Tests** : `tests/sunit/initnil.st` (4 tests, une classe stricte par cas de lecture : prouvée, jamais affectée, rétrécie par une affectation ou un test, `<lateInit:>`, paresseuse par l'accesseur ou directe, optionnelle ; une classe non stricte inchangée ; `possibleIvarNils`). Familles `38-types*`, `69-type*`, `94-types*` passées, tout le système à 7 problèmes.
+
+## Le nil, étape 5 (#500) : objets créés sans constructeur, validés au décodage
+
+**Ce qui a été fait.**
+- `InitRequirement` (`82-datareg.st`) donne, pour une classe qui demande les vérifications de l'initialisation (`<initStrict>` ou `<typeStrict>` dans son `classTypes`), les variables requises. Ce sont celles déclarées sans nil, hors :
+  - `<lateInit:>` ;
+  - les variables paresseuses ;
+  - les champs exclus par l'appelant.
+  
+  Elle est lue dans le texte de `classTypes`, comme `registerTyped:`, sans le vérificateur : elle marche donc aussi dans le noyau réduit des conteneurs. Le nil admis se lit au premier niveau seulement (`String | nil`, `any`, `unknown`), pas dans les arguments de type (`Array<Integer | nil>`). Le résultat est gardé par classe.
+- **Registre de données** (et donc Wire, les conteneurs, les nœuds) : après les validateurs, un objet décodé dont une variable requise est nil est refusé par l'erreur du format, `DataError` « invalid data: field x of IvPoint is nil ». `registerTyped:` refusait déjà nil à l'encodage pour un champ `Integer` ; le contrôle sert aux champs qui l'admettent (`DataType optional:`) et aux registres écrits à la main. La table est gardée par le registre.
+- **Base objet** : un objet chargé d'une telle classe est vérifié, hors champs transitoires (`dbTransientFieldNames`), et refusé par `DbError` « db: field x of IvPoint is nil ».
+  - L'objet demandé est refusé.
+  - Un voisin invalide du lot reste un stub et n'est refusé que quand on l'atteint, comme un voisin illisible. Le premier essai refusait le chargement d'un objet valide à cause d'un voisin.
+  - Un objet à migrer est vérifié après sa migration, et un objet relu (`reload:from:`) aussi.
+  - Une classe qui ne demande rien ne coûte qu'une recherche dans la table, sans allocation.
+- **Non fait** : les images préservées. Leurs objets sont repris tels quels, et leur migration est faite par l'outil hors ligne, pas par un décodeur d'octets non fiables reçus. À reprendre si un import d'objets d'une autre image le demande.
+- Types déclarés d'`InitRequirement` : le paquet Données-Registre restait sous ses planchers de couverture. Les commentaires `requires:` des fichiers touchés par les étapes 1 à 5 sont refaits ; le cliquet `kernelunits` échouait depuis l'étape 1 (`InitCensus` employé par `84-typesenv` et `84-typeszfacts`).
+
+**Tests** : `tests/sunit/initdecode.st` (6 tests : variables requises, `<lateInit:>` et paresseuses exemptées, nil admis au premier niveau seulement, objet manquant, registre qui accepte un objet construit et refuse un objet sans constructeur, base objet qui charge le valide et refuse le voisin invalide). Familles `60-datareg*`, `64-db*`, `65-db*`, `66-db*`, `81-wire*` et la suite `fuzzregressions` passées.
+
+## Le nil, étape 6 (#501) : le noyau en initStrict
+
+**Ce qui a été fait.**
+- `env initStrictPackage: 'P'` met en `<initStrict>` toutes les classes d'un paquet (catégorie), comme `strictPackage:` pour le mode strict. Il est copié par `fork`.
+- `KernelInitTypes` (`84-typeszinit.st`) le déclare pour les 54 paquets du noyau (catégories de `BindingInventory kernelClasses`), sauf six :
+  - Tableur ;
+  - Discussion ;
+  - Bureau-Composants ;
+  - Données-Registre ;
+  - Agenda ;
+  - Plans.
+  
+  Une classe nouvelle d'un de ces 54 paquets passe donc les vérifications de l'initialisation, et le job CI `types` refuse un problème nouveau. Le premier essai nommait `SystemOrganizer`, un service : cela faisait monter le cliquet `#serviceMethods` d'`inventory`.
+- **Mesure** : tout le système en `initStrict` donnait 492 problèmes nouveaux, tous dans ces six paquets :
+
+  | Paquet | Problèmes |
+  |---|---|
+  | Tableur | 262 |
+  | Discussion | 69 |
+  | Bureau-Composants | 63 |
+  | Données-Registre | 41 |
+  | Agenda | 41 |
+  | Plans | 16 |
+
+  Leur état de travail est posé après la construction : encodeur et décodeur du registre, cellules, vues. Ils restent à reprendre, en constructeurs ou en `| nil` explicite. Les dix paquets `Noyau-*` seuls donnaient 51 problèmes, dans `Date`, `ExceptionSet` et `PMapNode` ; il y a eu deux corrections :
+  - `ExceptionSet` créait `items` au premier `add:`, donc `ExceptionSet new handles: e` envoyait `anySatisfy:` à nil. Elle a maintenant un constructeur.
+  - Le recensement comptait comme sortie d'un constructeur côté classe tout retour, `^nil` ou `^self error:` compris : `Date class >> fromString:` et `year:month:day:`, ainsi que `PMapNode class >> merge:…` qui rend une collision, passaient pour ne pas affecter leurs variables. Côté classe, seul le retour de l'objet construit compte maintenant.
+- **Recensement** (`bench/realtime/initcensus.st`), avant et après les étapes 1 à 6 :
+
+  | | Avant | Après |
+  |---|---|---|
+  | Variables | 4557 | 4570 |
+  | Construites | 2614 | 2724 |
+  | En partie | 443 | 260 |
+  | Paresseuses | 91 | 96 |
+  | Optionnelles | 1340 | 1421 |
+  | Nil après la construction | 1783 (39 %) | 1681 (37 %) |
+
+  L'essentiel de l'écart vient de la règle des retours côté classe : des variables passent de « en partie » à « construites », et d'autres de « en partie » à « optionnelles » quand le seul constructeur rend une erreur.
+- Ligne de base des types inchangée : 7 problèmes, aucun nouveau.
+
+**Tests** : `tests/sunit/initnil.st` (constructeur qui peut rendre nil ou une erreur, paquet entier, paquets du noyau et exemptions, `ExceptionSet` sans `add:`) ; suites `initcensus`, `initdefinite`, `exception`, `kernelunits`, `inventory`, `typecoverage` ; programmes `94-types*`, `38-types*`, `69-type*`, `80-exc*`, `13-exc*` ; vérification de tout le système contre la ligne de base.
+
+## Le nil, étape 7 (#502) : outils, guide et bilan de l'épique #280
+
+**Ce qui a été fait.**
+- **Browser** : la définition d'une classe porte un commentaire d'initialisation, `"initialisation (vérifiée) : owner construite, cache paresseuse, label optionnelle"`, sous celui des vues.
+  - Il vient de `InitCensus class >> commentFor:`, par `ClassMirror>>initComment`. Il est vide pour une classe sans variable propre, et pour une classe d'un autre monde.
+  - « (vérifiée) » : la classe est en `<initStrict>`, directement ou par son paquet. Le test passe par l'environnement standard seulement s'il est déjà construit (`TypeEnvironment standardIfBuilt`), sinon par les pragmas et le paquet. Le premier essai construisait l'environnement à l'ouverture d'un Browser, et le test de l'assistant (qui en ouvre un) dépassait son délai de 20 s.
+  - Les textes attendus de `69-tools` et `89-views` ont gagné cette ligne.
+- **`st typecheck --init`** (`TypecheckCommand class >> initReportOf:detail:`) donne le rapport du recensement par paquet, sans vérifier. Avec `--class` ou `--package`, il ajoute une ligne par variable : classe, variable, catégorie, `*` si la classe est vérifiée. L'aide de `st` est mise à jour.
+- **Guide** : section « Le nil des variables d'instance » de `docs/types.md` (constructeurs, affectation définie, `<initStrict>`, exemptions, paquets du noyau, décodage, recensement et outils).
+
+**Bilan de l'épique** :
+
+| Étape | Résultat |
+|---|---|
+| 0 | Recensement : 4557 variables, 39 % nil après la construction. |
+| 1 | Constructeurs reconnus, résultat instance : la ligne de base passe de 11 à 7 problèmes (4 faux positifs retirés). |
+| 2 | Affectation définie, `<initStrict>`. |
+| 3 et 4 | Lectures `T \| nil`, `<lateInit:>`, paresseuses. |
+| 5 | Objets décodés validés (registre, Wire, base objet). |
+| 6 | 54 paquets du noyau en `initStrict` sans problème nouveau ; 492 problèmes restent dans les six paquets exemptés. Nil après la construction : 37 % (1681 variables sur 4570). |
+| 7 | Outils. |
+
+La vérification de tout le système prend toujours environ 2 min (8 VM enfants). Le recensement de tout le système prend 9 s.
+
+**Restes** :
+- reprendre les six paquets exemptés (`KernelInitTypes exempt`), en constructeurs ou en `| nil` explicite ;
+- les images préservées, dont les objets ne sont pas validés à l'import.
+
+**Tests** : `tests/sunit/initnil.st` (commentaire du Browser, définition, `typecheck --init`) ; programmes `69-tools`, `89-views`, `69-browser-nav`, `93-model`, `82-categories`, `83-composite-syntax`, `81-fileout`, `95-diff` ; cliquets `kernelunits`, `typecoverage`, `inventory`.

@@ -766,7 +766,7 @@ Object subclass: ObjectDB [
 Object subclass: DbSession [
   | db process codec shells objects oids saved versionOf snapshot inTx dirty touched fullScan
     encodedCount loading loadTouched hooked loadSeq tick loadedN maxLoaded serializable
-    key locks lockTimeout merged notes signals notifyOids indexed |
+    key locks lockTimeout merged notes signals notifyOids indexed initRequirement |
   "facette (plan des applications en vats légers, étape 4) : le chargement et l'éviction remplacent
    des stubs par become (primitives du tas, refusées dans un vat) ; une capacité à la session, servie
    seulement pour ses propres remplacements : la base marche dans une application placée dans un vat"
@@ -922,6 +922,18 @@ Object subclass: DbSession [
     batch doWithIndex: [:o :k |
       fill fill: (reals at: k) from: (bytes at: o) resolve: [:r | self resolve: r].
       fill migrationData isNil ifFalse: [migrations at: o put: fill migrationData]].
+    "le nil (#500) : un objet d'une classe <initStrict> dont une variable déclarée sans nil l'est
+     (aucun constructeur ne l'a faite) est refusé s'il est celui demandé ; un voisin du lot reste un
+     stub (refusé quand on l'atteint) ; un objet à migrer est vérifié après sa migration"
+    batch size > 0 ifTrue: [| keep |
+      keep := (1 to: batch size) select: [:k | | o |
+        o := batch at: k.
+        (migrations includesKey: o) or: [(self initMissingIn: (reals at: k)) isNil or: [
+          o = oid ifTrue: [self checkInitOf: (reals at: k)].
+          false]]].
+      keep size < batch size ifTrue: [
+        batch := keep collect: [:k | batch at: k].
+        reals := keep collect: [:k | reals at: k]]].
     stubs := batch collect: [:o | objects at: o ifAbsent: [self stubFor: o]].
     DbSession granted: [stubs asArray primBecomeForward: reals asArray].
     "désormais objects, oids et toutes les références désignent les objets chargés ; formes
@@ -929,6 +941,7 @@ Object subclass: DbSession [
     migrators := IdentityDictionary new.
     migrations keysAndValuesDo: [:o :d | (objects at: o) dbMigrateLoaded: d migrators: migrators].
     reals do: [:o | o class dbLoadsReferences ifTrue: [hooked add: o]. o dbAfterLoad].
+    migrations keysDo: [:o | self checkInitOf: (objects at: o)].
     batch do: [:o | | x |
       x := objects at: o.
       versionOf at: o put: (recs at: o) commit.
@@ -1084,6 +1097,21 @@ Object subclass: DbSession [
         ifFalse: [db bytesOf: (db recordFor: oid at: last)]).
       self watch: o]
   ]
+  "le nil (épique #280, #500) : un objet chargé (puis migré) d'une classe <initStrict> a ses variables
+   déclarées sans nil non nil, hors champs transitoires (dbTransientFieldNames) ; sinon DbError"
+  checkInitOf: anObject [
+    | n |
+    n := self initMissingIn: anObject.
+    n isNil ifFalse: [^DbError signal: 'db: field ' , n , ' of ' , anObject class name , ' is nil']
+  ]
+  initMissingIn: anObject [
+    (anObject isNil or: [anObject dbIsStub]) ifTrue: [^nil].
+    anObject class == MembraneRef ifTrue: [^nil].
+    initRequirement isNil ifTrue: [initRequirement := InitRequirement new].
+    "classe qui ne demande rien : sans rien allouer"
+    (initRequirement requiredOf: anObject class) isEmpty ifTrue: [^nil].
+    ^initRequirement missingIn: anObject except: (anObject class dbTransientFieldNames collect: [:x | x asString])
+  ]
   "objet de l'oid relu depuis la version r (sur place, ou remplacé si sa taille a changé)"
   reload: oid from: r [
     | o b c fresh |
@@ -1095,6 +1123,7 @@ Object subclass: DbSession [
       fresh := c decode: b resolve: [:x | self resolve: x].
       DbSession granted: [o becomeForward: fresh]].
     c migrationData isNil ifFalse: [(objects at: oid) dbMigrateLoaded: c migrationData migrators: nil].
+    self checkInitOf: (objects at: oid).
     versionOf at: oid put: r commit.
     ^objects at: oid
   ]
@@ -1295,5 +1324,6 @@ Eval [ DbSession initCapability ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Capability Character DbClassInfo DbCodec DbError DbFrame DbLog DbLogRecord DbOidTable
-  DbPageStore DbReader DbSchema DbStoneLog DbStonePages DbWriter Dictionary Error FileError Fs IdentityDictionary IdentitySet MembraneRef Object
-  OrderedCollection Process Processor Proxy ProxyHandler Semaphore Set Smalltalk String TypedBoundary"
+  DbPageStore DbReader DbSchema DbStoneLog DbStonePages DbWriter Dictionary Error FileError Fs
+  IdentityDictionary IdentitySet InitRequirement MembraneRef Object OrderedCollection Process Processor Proxy
+  ProxyHandler Semaphore Set Smalltalk String TypedBoundary"
