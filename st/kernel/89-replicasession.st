@@ -139,7 +139,10 @@ Object subclass: ReplicatedSession [
      buf primReplaceFrom: 1 to: 16 with: 'croquet-session1' startingAt: 1.
      off := 0.
      [off < n] whileTrue: [| bytes |
-       bytes := r snapshotAt: off size: 65536.
+       "(morceaux de 16 Ko : plus gros, ils vont droit dans l'ancien tas et s'y accumulent jusqu'à
+        la fin du marquage, en plus des deux copies de la session : tas plein sous le JIT dans les
+        harnais)"
+       bytes := r snapshotAt: off size: 16384.
        buf primReplaceFrom: 17 + off to: 16 + off + bytes size with: bytes startingAt: 1.
        off := off + bytes size]]
       ensure: [r dropSnapshot].
@@ -228,7 +231,7 @@ Object subclass: ReplicatedSession [
       [buf := String new: n.
        off := 0.
        [off < n] whileTrue: [| bytes |
-         bytes := replica snapshotAt: off size: 65536.
+         bytes := replica snapshotAt: off size: 16384.
          buf primReplaceFrom: 1 + off to: off + bytes size with: bytes startingAt: 1.
          off := off + bytes size]]
         ensure: [replica dropSnapshot].
