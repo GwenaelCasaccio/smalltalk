@@ -1168,7 +1168,8 @@ TypeDeclarations subclass: DiscussionTypes [
       'trust' 'BlockClosure'
       'reconnect' 'Boolean'
       'stopping' 'Boolean'
-      'delays' 'Array').
+      'delays' 'Array'
+      'convLock' 'Semaphore').
     env class: 'ChatClient' sigs: #('active: any -> self'
       'connect -> self'
       'conversation: String -> any'
