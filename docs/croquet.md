@@ -78,7 +78,12 @@ Pour un modèle à soi, avec des vues locales, sous-classer `SharedModel` (décl
 ## Arrivée, divergences, départ
 
 - Le premier participant crée la réplique. Un arrivant reprend l'**instantané** de la réplique du
-  plus ancien présent (compressé, ≈ 9 Mo), puis le flot qui le suit.
+  plus ancien présent, puis le flot qui le suit. L'instantané est **en delta** : seulement ce qui
+  diffère du modèle des conteneurs dont la réplique est la copie (≈ 270 Ko compressés au lieu de
+  18 Mo pour toute la mémoire du système). Il ne se reprend que sur un modèle de même empreinte :
+  l'arrivant envoie la sienne avec sa demande, et un pair d'un autre modèle (page web et binaire,
+  autre version) reçoit l'instantané complet. Une session gardée (`savedData`) est toujours un
+  instantané complet.
 - Toutes les 600 entrées (`join:at:digestEvery:`), chaque participant met l'empreinte de sa
   réplique dans le flot. Celui dont l'empreinte diffère de celle du plus ancien présent reprend un
   instantané (`divergences`, `lastError`).
@@ -103,6 +108,11 @@ s := ReplicatedSession resume: 'atelier' at: adr data: (Fs read: '/home/moi/atel
 La session gardée reprend si l'on arrive le premier dans la salle ; sinon on rejoint les présents
 comme d'habitude. Une salle chiffrée est gardée scellée par sa clé, et ne se reprend que sous le
 même nom avec le même secret (`WorldError` sinon, comme pour un fichier altéré ou étranger).
+Depuis le format `croquet-session2`, elle est scellée **par morceaux** de 32 Ko. Chaque morceau
+porte son numéro et leur nombre : un morceau retiré, ajouté ou déplacé rend la session illisible.
+Ni l'écriture ni la reprise ne tiennent alors le clair entier en mémoire à côté du scellé.
+Une session gardée chiffrée dans l'ancien format (`croquet-session1`, scellée d'un bloc) se lit
+toujours.
 
 ## Page web
 

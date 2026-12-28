@@ -108,45 +108,104 @@ Object subclass: ReplicatedSession [
   ]
   initial: aString [
     | d |
-    d := (aString isString and: [aString size > 16]) ifTrue: [self open: aString] ifFalse: [nil].
+    (aString isString and: [aString size > 16]) ifFalse: [^WorldError signal: 'session gardée illisible'].
+    "chiffrée par morceaux (croquet-session2) : gardée scellée, chaque morceau ouvert en la versant"
+    (key notNil and: [(self sealedChunksIn: aString) notNil]) ifTrue: [^initial := aString].
+    d := self open: aString.
     (d notNil and: [(d copyFrom: 1 to: 16) = 'croquet-session1']) ifFalse: [
       ^WorldError signal: 'session gardée illisible'].
     "en-tête compris : versé à la VM par morceaux (pas de seconde copie de plusieurs Mo)"
     initial := d
   ]
-  "l'instantané gardé (après ses 16 octets d'en-tête), versé à la VM : son numéro"
+  "l'instantané gardé, versé à la VM : son numéro ; en clair (croquet-session1) après ses 16 octets
+   d'en-tête, sinon chaque morceau scellé ouvert à son tour (croquet-session2)"
   initialSnapshot [
-    | k off |
+    | k off full |
     k := ReplicaWorld snapshotNew.
-    off := 17.
-    [off <= initial size] whileTrue: [| e |
-      e := off + 1048575 min: initial size.
-      ReplicaWorld snapshotAppend: k data: (initial copyFrom: off to: e).
-      off := e + 1].
+    (initial copyFrom: 1 to: 16) = 'croquet-session1' ifTrue: [
+      off := 17.
+      [off <= initial size] whileTrue: [| e |
+        e := off + 1048575 min: initial size.
+        ReplicaWorld snapshotAppend: k data: (initial copyFrom: off to: e).
+        off := e + 1].
+      ^k].
+    full := self sealedChunkSize.
+    off := 1.
+    [off <= initial size] whileTrue: [| p |
+      p := self open: (initial copyFrom: off to: (off + full - 1 min: initial size)).
+      ReplicaWorld snapshotAppend: k data: (p copyFrom: 33 to: p size).
+      off := off + full].
     ^k
   ]
-  "l'état de la réplique à garder : instantané compressé, scellé par la clé de la salle s'il y en a
-   une (Fs write: chemin with: session savedData)"
-  "(un instantané fait des Mo : une seule chaîne de la taille exacte, remplie par morceaux, sans
-   flux qui double ni copie de son contenu ; chiffrée, une seconde pour le scellé)"
+  "--- session gardée chiffrée (croquet-session2) : l'instantané coupé en morceaux de savedChunk
+   octets, chacun scellé à part avec un en-tête de 32 octets (croquet-session2, son numéro, leur
+   nombre : un morceau déplacé, retiré ou ajouté ne s'ouvre pas à sa place) ; ni le clair entier
+   ni une seconde copie de la session en mémoire, à l'écriture comme à la reprise (sceller d'un
+   bloc tenait deux copies de 19 Mo : tas des harnais plein sous le JIT). Morceaux sous 64 Ko :
+   ils restent dans la jeune génération"
+  savedChunk [ ^32768 ]
+  "taille d'un morceau scellé plein (le dernier peut être plus court)"
+  sealedChunkSize [ ^self savedChunk + 32 + ((self seal: 'x') size - 1) ]
+  chunkDigits: n [ | t | t := n printString. ^(String new: 8 - t size withAll: $0) , t ]
+  "nombre de morceaux d'une session gardée croquet-session2 dont chacun s'ouvre à sa place, nil sinon"
+  sealedChunksIn: aString [
+    | full off k count |
+    full := self sealedChunkSize.
+    off := 1.
+    k := 0.
+    [off <= aString size] whileTrue: [| p |
+      p := self open: (aString copyFrom: off to: (off + full - 1 min: aString size)).
+      (p notNil and: [p size >= 32 and: [(p copyFrom: 1 to: 16) = 'croquet-session2'
+        and: [(p copyFrom: 17 to: 24) = (self chunkDigits: k)
+        and: [count isNil or: [(p copyFrom: 25 to: 32) = count]]]]]) ifFalse: [^nil].
+      count := p copyFrom: 25 to: 32.
+      off := off + full.
+      k := k + 1].
+    ^(count notNil and: [count = (self chunkDigits: k)]) ifTrue: [k] ifFalse: [nil]
+  ]
+  "l'état de la réplique à garder : instantané compressé ; scellé par la clé de la salle s'il y en a
+   une, par morceaux (Fs write: chemin with: session savedData)"
   savedData [
-    | n buf off r |
+    | n r |
     lock critical: [
       state = #ready ifFalse: [^WorldError signal: 'pas de réplique à garder'].
-      n := replica takeSnapshot.
+      "(complet : repris par un autre processus, dont le modèle n'est pas le même)"
+      n := replica takeFullSnapshot.
       r := replica].
-    [buf := String new: 16 + n.
-     buf primReplaceFrom: 1 to: 16 with: 'croquet-session1' startingAt: 1.
-     off := 0.
-     [off < n] whileTrue: [| bytes |
-       "(morceaux de 16 Ko : plus gros, ils vont droit dans l'ancien tas et s'y accumulent jusqu'à
-        la fin du marquage, en plus des deux copies de la session : tas plein sous le JIT dans les
-        harnais)"
-       bytes := r snapshotAt: off size: 16384.
-       buf primReplaceFrom: 17 + off to: 16 + off + bytes size with: bytes startingAt: 1.
-       off := off + bytes size]]
-      ensure: [r dropSnapshot].
-    ^self seal: buf
+    ^[key isNil ifTrue: [self plainSaved: r size: n] ifFalse: [self sealedSaved: r size: n]]
+      ensure: [r dropSnapshot]
+  ]
+  "(un instantané fait des Mo : une seule chaîne de la taille exacte, remplie par morceaux, sans
+    flux qui double ni copie de son contenu)"
+  plainSaved: r size: n [
+    | buf off |
+    buf := String new: 16 + n.
+    buf primReplaceFrom: 1 to: 16 with: 'croquet-session1' startingAt: 1.
+    off := 0.
+    [off < n] whileTrue: [| bytes |
+      "(morceaux de 16 Ko : plus gros, ils vont droit dans l'ancien tas et s'y accumulent jusqu'à
+       la fin du marquage, en plus de la session : tas plein sous le JIT dans les harnais)"
+      bytes := r snapshotAt: off size: 16384.
+      buf primReplaceFrom: 17 + off to: 16 + off + bytes size with: bytes startingAt: 1.
+      off := off + bytes size].
+    ^buf
+  ]
+  sealedSaved: r size: n [
+    | count out off pos k |
+    count := (n + self savedChunk - 1) quo: self savedChunk.
+    count := count max: 1.
+    out := String new: n + (count * (self sealedChunkSize - self savedChunk)).
+    off := 0.
+    pos := 1.
+    k := 0.
+    [k < count] whileTrue: [| bytes sealed |
+      bytes := r snapshotAt: off size: self savedChunk.
+      sealed := self seal: 'croquet-session2' , (self chunkDigits: k) , (self chunkDigits: count) , bytes.
+      out primReplaceFrom: pos to: pos + sealed size - 1 with: sealed startingAt: 1.
+      pos := pos + sealed size.
+      off := off + bytes size.
+      k := k + 1].
+    ^out
   ]
   "clé de la salle (hexadécimal, 32 octets), posée avant setClient: ; nil : rien de chiffré"
   key: aHex [ key := aHex ]
@@ -444,7 +503,8 @@ Object subclass: ReplicatedSession [
     candidates addLast: snapFrom.
     asks := (asks ifNil: [0]) + 1.
     mine := asks.
-    self send: 'w' to: snapFrom.
+    "(avec l'empreinte de notre modèle : un pair de même modèle envoie un instantané en delta)"
+    self send: 'w' , (ReplicaWorld baseFingerprint ifNil: ['']) to: snapFrom.
     [(Delay forMilliseconds: 10000) wait.
      lock critical: [(state = #joining and: [asks = mine and: [snapKey isNil]]) ifTrue: [self askNext]]] fork
   ]
@@ -455,7 +515,7 @@ Object subclass: ReplicatedSession [
   direct: aString from: p [
     aString isEmpty ifTrue: [^self].
     aString first = $v ifTrue: [^self presence: aString from: p].
-    aString first = $w ifTrue: [^self sendSnapshotTo: p].
+    aString first = $w ifTrue: [^self sendSnapshotTo: p want: (aString copyFrom: 2 to: aString size)].
     (aString first = $b and: [state = #joining and: [p = snapFrom]]) ifTrue: [
       self abandonSnapshot.
       ^[(Delay forMilliseconds: 20) wait. lock critical: [state = #joining ifTrue: [self askNext]]] fork].
@@ -466,10 +526,15 @@ Object subclass: ReplicatedSession [
   ]
   "l'instantané est pris ici, entre deux événements (au numéro lastSeq) ; ses morceaux partent d'un
    autre processus (le lecteur n'attend pas un envoi), un seul envoi à la fois (sinon : occupé)"
-  sendSnapshotTo: p [
+  sendSnapshotTo: p [ ^self sendSnapshotTo: p want: '' ]
+  "want : l'empreinte du modèle du demandeur (32 octets, ou vide : pair plus ancien) ; la même que celle
+   du nôtre, l'instantané part en delta (quelques centaines de Ko au lieu de 18 Mo), sinon complet"
+  sendSnapshotTo: p want: aString [
     | n seq r |
     (state = #ready and: [sending ~~ true]) ifFalse: [^[self send: 'b' to: p] fork].
-    n := replica takeSnapshot.
+    n := (aString size = 32 and: [aString = ReplicaWorld baseFingerprint])
+      ifTrue: [replica takeSnapshot]
+      ifFalse: [replica takeFullSnapshot].
     seq := lastSeq.
     r := replica.
     sending := true.

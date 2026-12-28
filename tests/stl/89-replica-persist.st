@@ -45,13 +45,15 @@ Eval [
   s1 close.
   "la salle vide (le départ vu par le réflecteur) : la reprise y arrivera la première"
   (waitFor value: [r rooms allSatisfy: [:x | x name ~= 'coffre' or: [x isEmpty]]]) printNl.
+  "lue une seule fois (19 Mo ; trois lectures en tenaient deux copies, tas des harnais plein sous le JIT)"
   f := Fs read: '/coffre.croquet'.
   "scellé : pas d'en-tête en clair (nonce, puis chiffré)"
-  ((f copyFrom: 1 to: 16) = 'croquet-session1' or: [(f copyFrom: 13 to: 28) = 'croquet-session1']) printNl.
-  f := nil.
-  ([ReplicatedSession resume: 'coffre#autre' at: 'localhost:47647' data: (Fs read: '/coffre.croquet')] on: WorldError do: [:e | e messageText]) printNl.
+  (#('croquet-session1' 'croquet-session2') anySatisfy: [:h |
+    (f copyFrom: 1 to: 16) = h or: [(f copyFrom: 13 to: 28) = h]]) printNl.
+  ([ReplicatedSession resume: 'coffre#autre' at: 'localhost:47647' data: f] on: WorldError do: [:e | e messageText]) printNl.
   ([ReplicatedSession resume: 'coffre-3' at: 'localhost:47647' data: 'pas une session du tout'] on: WorldError do: [:e | e messageText]) printNl.
-  s4 := [ReplicatedSession resume: 'coffre#sésame' at: 'localhost:47647' data: (Fs read: '/coffre.croquet')] value.
+  s4 := ReplicatedSession resume: 'coffre#sésame' at: 'localhost:47647' data: f.
+  f := nil.
   s4 eval: 'tresor , ''!'''.
   (has value: s4 value: '''or!''') printNl.
   "un arrivant dont le seul présent part avant de lui donner l'instantané reste seul : il crée la

@@ -223,7 +223,9 @@ pub const EXIT_STATUS: u64 = 75;
 /// `REPLICA_CLOCK` ; pas pour un enfant d'un Web Worker) ; ou `snap=K [native|pool] …` : reprise
 /// de l'instantané reçu K (`VM_SNAPSHOT`) d'une réplique, dans une VM du même programme (code de
 /// départ d'origine), scellée et sans enfants ; `-EINVAL` si ce n'est pas l'instantané valide
-/// d'une réplique de la même taille de mémoire ; sinon = fork de la VM : l'enfant est une copie
+/// d'une réplique de la même taille de mémoire ; `snap=K base=T` : un instantané en delta
+/// se reprend sur une copie de l'enfant T (qui doit attendre), si son empreinte est celle de la
+/// base de l'instantané (sinon `-EINVAL`), un instantané complet sans T ; sinon = fork de la VM : l'enfant est une copie
 /// exacte (mémoire `[0, fin)` sauf les zones sautées, pile `[début-de-pile, 8 sp)`, registres,
 /// code, interruptions, horloge) qui revient du même `Sys` avec 0 ; le parent reçoit son numéro
 /// (≥ 1), `-EINVAL` si les zones sont fausses. L'enfant n'a ni terminal, ni système de fichiers,
@@ -321,7 +323,11 @@ pub const REPLICA_CLOCK: u64 = 92;
 /// instantané reçu), `append K` (`p2` = octets suivants → taille reçue ; `-EFBIG` au-delà de la
 /// mémoire plus 64 Mio, l'instantané est alors oublié), `forget K`. Un instantané reçu se reprend
 /// par `VM_SPAWN snap=K` (décompressé ; seulement celui d'une réplique : la VM reprise est
-/// toujours scellée et sans enfants ; flot invalide : `-EINVAL`). Traitée par la VM.
+/// toujours scellée et sans enfants ; flot invalide : `-EINVAL`). `take ID base=T` : en
+/// delta, seulement ce qui diffère de l'enfant T (le modèle des conteneurs, dont ID est la copie),
+/// s'il attend (garé ou en pause) et que ID en dérive, sinon complet ; `fp T` : empreinte de T
+/// comme base (32 octets par `FETCH`, gardée tant que T ne change pas ; `-EAGAIN` si T tourne).
+/// Traitée par la VM.
 pub const VM_SNAPSHOT: u64 = 93;
 /// Tampons d'octets partagés entre VM (multicœur, étape 7 : `vm::shared`), sans pointeurs
 /// d'objets : `p1` = commande, `p2` = octets pour `write`. `new N` (N octets à zéro, au plus
