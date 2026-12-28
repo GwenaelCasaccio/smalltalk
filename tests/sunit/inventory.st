@@ -106,10 +106,12 @@ TestCase subclass: InventoryTest [
    #serviceMethods 828 -> 829 (2026-12-26) : Optimizer class >> ir:, qui cherche par leur nom les
    classes de l'IR SSA, absentes du noyau des conteneurs (épique #437) ; #stateClassVariables
    21 -> 22 (2026-12-28) : NetWatch Hub, les abonnés des outils réseau (partagée : un outil ouvert suit
-   tout le système ; épique #149, étape 0)"
+   tout le système ; épique #149, étape 0) ; #writtenClassVariables 209 -> 210 : VatConnection Tracer,
+   le traceur des messages CapTP (partagée ; lue sans envoi de message : coupée, la sonde ne coûte
+   qu'un test par message ; épique #149, étape 5)"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 829) #(#stateMethods 18)
-       #(#writtenClassVariables 209) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
+       #(#writtenClassVariables 210) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
     | s |

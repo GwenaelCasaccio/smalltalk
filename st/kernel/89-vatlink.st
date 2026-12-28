@@ -80,6 +80,12 @@ Object subclass: VatConnection [
   PeerIds := nil.
   Handoffs := true.
   NextNonce := 0.
+  "traceur des messages (outils réseau, #143 : 89-captrace.st) ; nil : trace coupée, un test par
+   message et rien d'autre"
+  Tracer := nil.
+  VatConnection class >> sharedVariables [ ^#(#Tracer) ]
+  VatConnection class >> tracer [ ^Tracer ]
+  VatConnection class >> tracer: aCapTracer [ Tracer := aCapTracer ]
   "passage d'une référence à un frère par un lien direct (sinon : relais seulement)"
   VatConnection class >> handoffs: aBoolean [ Handoffs := aBoolean ]
   VatConnection class >> handoffs [ ^Handoffs ]
@@ -182,7 +188,8 @@ Object subclass: VatConnection [
     msg at: 2 put: q.
     r promise promiseState remote: {self. q}.
     "lien mort, ou message refusé par le transport (trop grand) : la question n'attend plus"
-    [self send: msg] on: Error do: [:e | lock critical: [questions removeKey: q ifAbsent: [nil]]. r break: e]
+    [self send: msg] on: Error do: [:e | lock critical: [questions removeKey: q ifAbsent: [nil]]. ^r break: e].
+    Tracer isNil ifFalse: [Tracer sent: msg on: self]
   ]
   "message à une réponse qui n'est pas encore arrivée (PromiseState>>pipe:…) : envoyé à la réponse
    lointaine ; si elle vient d'arriver (sous pipeLock : la résolution et l'oubli {#f} se font sous
@@ -448,8 +455,9 @@ Object subclass: VatConnection [
     m first == #pick ifTrue: [^self handlePick: m]
   ]
   handleDeliver: m [
-    | q target sel args r |
+    | q target sel args r cause |
     q := m at: 2. sel := m at: 4.
+    Tracer isNil ifFalse: [cause := Tracer received: m on: self].
     r := PromiseResolver new.
     [target := self exportAt: (m at: 3).
      ((m at: 3) = 0 and: [target isNil]) ifTrue: [VatError new messageText: 'no object offered to this vat'; signal].
@@ -462,7 +470,11 @@ Object subclass: VatConnection [
       ifFalse: [r isDone ifFalse: [
       Vat local enqueue: [| v |
         "la pile se relève dans le gestionnaire : ses contextes seront recyclés ensuite"
-        v := [Vat local typedPerform: sel arguments: args to: target] on: Error do: [:e |
+        v := [cause isNil
+                ifTrue: [Vat local typedPerform: sel arguments: args to: target]
+                ifFalse: [Tracer isNil
+                  ifTrue: [Vat local typedPerform: sel arguments: args to: target]
+                  ifFalse: [Tracer cause: cause during: [Vat local typedPerform: sel arguments: args to: target]]]] on: Error do: [:e |
           r break: (RemoteError new setClass: ((e isKindOf: RemoteError) ifTrue: [e remoteClass] ifFalse: [e class name asString])
             text: e messageText asString frames: (self framesTextOf: e)).
           nil].
@@ -476,7 +488,8 @@ Object subclass: VatConnection [
     msg := aPromise isFulfilled
       ifTrue: [[{#r. q. true. self encode: aPromise value depth: 0}] on: Error do: [:e | {#r. q. false. self encodeReason: e}]]
       ifFalse: [{#r. q. false. self encodeReason: aPromise reason}].
-    [self send: msg] on: VatGone do: [:e | nil]
+    [self send: msg] on: VatGone do: [:e | ^nil].
+    Tracer isNil ifFalse: [Tracer answered: msg on: self]
   ]
   "réponse : la promesse est résolue, puis l'autre côté peut oublier la réponse (les messages qui
    lui ont été envoyés avant sont passés : le lien garde l'ordre)"
@@ -484,6 +497,7 @@ Object subclass: VatConnection [
     | r v ok |
     r := lock critical: [questions removeKey: (m at: 2) ifAbsent: [nil]].
     r isNil ifTrue: [^self].
+    Tracer isNil ifFalse: [Tracer resolved: m on: self].
     ok := true.
     v := [self decode: (m at: 4)] on: Error do: [:e | ok := false. e].
     pipeLock critical: [

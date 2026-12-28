@@ -145,6 +145,20 @@ Application « Carte des nœuds » (`st/kernel/99-nodemap.st`) :
   - `f` fermer (RST) ;
   - `n` nouvelle connexion.
 
+Application « Traceur CapTP » (`st/kernel/99-captracetool.st`, traceur `CapTracer` dans `89-captrace.st`) :
+- **Le diagramme.** Un diagramme de séquence : une colonne par participant (ici, puis les pairs), une ligne par message.
+  - `─▶` envoi lointain, `┄▶` envoi à une promesse avant sa résolution, `◀─` message reçu ;
+  - réponse résolue ou rompue ;
+  - `●` pair vu, `✕` pair perdu ;
+  - `← #n` : la cause, c'est-à-dire le message reçu dont le traitement a fait cet envoi.
+- **Les touches.**
+  - Filtres : `p` pair, `m` sélecteur, `q` question, `c` chaîne de causalité, `t` tout montrer.
+  - `s` suspendre ou reprendre la trace ;
+  - `v` montrer les valeurs des arguments : par défaut, seulement leur forme et leur taille, car ils peuvent porter des secrets ;
+  - `r` repartir de zéro ;
+  - `e` exporter le texte.
+- **Le coût.** La trace est un anneau de 512 entrées. La sonde de `VatConnection` (variable de classe `Tracer`) n'est posée que tant que l'outil trace : coupée, elle coûte un test par message.
+
 Composant réutilisable : `Tree` (`st/kernel/92-wxdata.st`) suit des données relues. Avec `keyBlock:`, l'état (dépliage, nœud courant) suit une clé et non l'identité des objets recréés. `roots:` remplace les racines, `attrBlock:` colore un nœud, et `selectNode:`, `expandAll` et `expandToDepth:` complètent l'interface.
 
 ## Ce que lisent les outils

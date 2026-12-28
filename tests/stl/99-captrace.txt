@@ -1,0 +1,29 @@
+nil
+true
+#pong
+true
+(#send #recv #answer #resolve )
+#pong
+true
+(#send #recv #send #recv #answer #resolve #answer #resolve )
+true
+(#recv #send #resolve #answer )
+(#forward )
+true
+true
+#pong
+true
+10
+true
+'String(10)'
+10
+true
+''motdepasse''
+true
+true
+nil
+true
+true
+(8 20 13 20 )
+nil
+fin

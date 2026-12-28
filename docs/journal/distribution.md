@@ -164,3 +164,25 @@ Différence voulue avec Erlang : pas de pid global ni d'accès total au nœud d'
   - `f` : perdu (`closed`) ;
   - second lien coupé sur la carte (`┄`, le premier `·`) ;
   - désabonnement à la fermeture.
+
+### Étape 5 (#143) : traceur CapTP (2026-12-28)
+- **Sonde.** `VatConnection` a une variable de classe `Tracer`, partagée et lue sans envoi de message (cliquet `#writtenClassVariables` de 209 à 210). Les points de sonde :
+  - `ask:resolver:`, après l'envoi réussi : `#send`, ou `#pipe` quand la cible est une réponse `{#q. n}` ;
+  - `handleDeliver:` : `#recv`. Le traitement du message (`typedPerform:`) se fait sous la cause, dans l'environnement du processus du vat ;
+  - `answer:with:` : `#answer` ;
+  - `handleResolve:` : `#resolve`.
+- **Coût.** Coupée, la sonde coûte un test de `nil` par message ; le seul ajout du chemin chaud est un local `cause` nul. Aucun banc ne passe par CapTP : le job bench de la CI vérifie le reste.
+- **`CapTracer`** (`st/kernel/89-captrace.st`).
+  - Anneau borné ; entrées `{n. ms. genre. connexion. q. sélecteur. résumé. cause}`.
+  - Causes : celle d'un envoi est l'entrée reçue en cours dans le processus (`Process active environment`, pour ne pas nommer `Processor`, un service compté) ; celle d'une réponse est la question correspondante, retrouvée par `(connexion, q)` dans une table bornée.
+  - Arguments résumés depuis leur forme déjà codée pour le lien (`String(10)`, `<ref>`…), donc sans aucun message à un objet lointain. Les valeurs ne sont montrées que sur demande.
+  - `#up` et `#down` viennent de `NetWatch`. Le nom du pair d'une connexion est retrouvé parmi les pairs des nœuds.
+  - Filtres et chaîne de causalité : un message et, de proche en proche, ce dont il est la cause.
+- **Application** (`st/kernel/99-captracetool.st`) : diagramme texte, actions `s e p m q c t v r l ?`, relu chaque seconde si de nouvelles entrées sont arrivées (`postQuiet:`). La sonde est retirée à la suspension et à la fermeture.
+- **Test.** `tests/stl/99-captrace.st` couvre :
+  - un envoi et sa réponse ;
+  - un relais `alpha → beta → gamma`, où l'envoi `ping` de beta a pour cause le `forward` reçu, et la chaîne `recv, send, resolve, answer` ;
+  - les filtres par sélecteur et par pair, puis l'envoi à une promesse (`#pipe`) ;
+  - l'argument montré `String(10)`, puis sa valeur sur demande ;
+  - la suspension, sans plus rien noter ; l'anneau de 8 entrées après 20 ajouts ;
+  - la sonde retirée à la fermeture.
