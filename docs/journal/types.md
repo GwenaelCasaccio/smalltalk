@@ -1397,3 +1397,46 @@ Les deux étapes partagent leur code (`TypeChecker>>ivarReadType:`), d'où un se
 - Types déclarés d'`InitRequirement` : le paquet Données-Registre restait sous ses planchers de couverture. Les commentaires `requires:` des fichiers touchés par les étapes 1 à 5 sont refaits ; le cliquet `kernelunits` échouait depuis l'étape 1 (`InitCensus` employé par `84-typesenv` et `84-typeszfacts`).
 
 **Tests** : `tests/sunit/initdecode.st` (6 tests : variables requises, `<lateInit:>` et paresseuses exemptées, nil admis au premier niveau seulement, objet manquant, registre qui accepte un objet construit et refuse un objet sans constructeur, base objet qui charge le valide et refuse le voisin invalide). Familles `60-datareg*`, `64-db*`, `65-db*`, `66-db*`, `81-wire*` et la suite `fuzzregressions` passées.
+
+## Le nil, étape 6 (#501) : le noyau en initStrict
+
+**Ce qui a été fait.**
+- `env initStrictPackage: 'P'` met en `<initStrict>` toutes les classes d'un paquet (catégorie), comme `strictPackage:` pour le mode strict. Il est copié par `fork`.
+- `KernelInitTypes` (`84-typeszinit.st`) le déclare pour les 54 paquets du noyau (catégories de `BindingInventory kernelClasses`), sauf six :
+  - Tableur ;
+  - Discussion ;
+  - Bureau-Composants ;
+  - Données-Registre ;
+  - Agenda ;
+  - Plans.
+  
+  Une classe nouvelle d'un de ces 54 paquets passe donc les vérifications de l'initialisation, et le job CI `types` refuse un problème nouveau. Le premier essai nommait `SystemOrganizer`, un service : cela faisait monter le cliquet `#serviceMethods` d'`inventory`.
+- **Mesure** : tout le système en `initStrict` donnait 492 problèmes nouveaux, tous dans ces six paquets :
+
+  | Paquet | Problèmes |
+  |---|---|
+  | Tableur | 262 |
+  | Discussion | 69 |
+  | Bureau-Composants | 63 |
+  | Données-Registre | 41 |
+  | Agenda | 41 |
+  | Plans | 16 |
+
+  Leur état de travail est posé après la construction : encodeur et décodeur du registre, cellules, vues. Ils restent à reprendre, en constructeurs ou en `| nil` explicite. Les dix paquets `Noyau-*` seuls donnaient 51 problèmes, dans `Date`, `ExceptionSet` et `PMapNode` ; il y a eu deux corrections :
+  - `ExceptionSet` créait `items` au premier `add:`, donc `ExceptionSet new handles: e` envoyait `anySatisfy:` à nil. Elle a maintenant un constructeur.
+  - Le recensement comptait comme sortie d'un constructeur côté classe tout retour, `^nil` ou `^self error:` compris : `Date class >> fromString:` et `year:month:day:`, ainsi que `PMapNode class >> merge:…` qui rend une collision, passaient pour ne pas affecter leurs variables. Côté classe, seul le retour de l'objet construit compte maintenant.
+- **Recensement** (`bench/realtime/initcensus.st`), avant et après les étapes 1 à 6 :
+
+  | | Avant | Après |
+  |---|---|---|
+  | Variables | 4557 | 4570 |
+  | Construites | 2614 | 2724 |
+  | En partie | 443 | 260 |
+  | Paresseuses | 91 | 96 |
+  | Optionnelles | 1340 | 1421 |
+  | Nil après la construction | 1783 (39 %) | 1681 (37 %) |
+
+  L'essentiel de l'écart vient de la règle des retours côté classe : des variables passent de « en partie » à « construites », et d'autres de « en partie » à « optionnelles » quand le seul constructeur rend une erreur.
+- Ligne de base des types inchangée : 7 problèmes, aucun nouveau.
+
+**Tests** : `tests/sunit/initnil.st` (constructeur qui peut rendre nil ou une erreur, paquet entier, paquets du noyau et exemptions, `ExceptionSet` sans `add:`) ; suites `initcensus`, `initdefinite`, `exception`, `kernelunits`, `inventory`, `typecoverage` ; programmes `94-types*`, `38-types*`, `69-type*`, `80-exc*`, `13-exc*` ; vérification de tout le système contre la ligne de base.

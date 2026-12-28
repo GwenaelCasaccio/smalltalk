@@ -251,7 +251,11 @@ Process extend [
 
 Object subclass: ExceptionSet [
   | items |
-  add: c [ items isNil ifTrue: [items := OrderedCollection new]. items add: c ]
+  "le nil (épique #280) : items est créée par le constructeur, pas au premier add: (sans quoi
+   ExceptionSet new handles: e envoyait anySatisfy: à nil)"
+  ExceptionSet class >> new [ ^super new init ]
+  init [ items := OrderedCollection new ]
+  add: c [ items add: c ]
   , other [ self add: other. ^self ]
   handles: anException [ ^items anySatisfy: [:c | c handles: anException] ]
 ]

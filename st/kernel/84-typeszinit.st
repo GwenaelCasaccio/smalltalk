@@ -380,7 +380,9 @@ Object subclass: InitCensus [
           stack addLast: res].
         (op = 26 or: [op = 33]) ifTrue: [
           2 timesRepeat: [stack isEmpty ifFalse: [stack removeLast]]. stack addLast: #other].
-        (op = 17 or: [op = 18]) ifTrue: [
+        "côté classe, seuls les retours de l'objet construit comptent (^nil, ^self error:, un objet
+         d'une autre classe ne construisent pas celui-ci)"
+        ((op = 17 or: [op = 18]) and: [classSide not or: [op = 17 and: [stack notEmpty and: [stack last == obj]]]]) ifTrue: [
           exits := exits isNil ifTrue: [(Set withAll: state)] ifFalse: [Set withAll: (exits select: [:v | state includes: v])]].
         (op = 17 or: [op = 19 or: [op = 21 or: [op = 22 or: [op = 27]]]]) ifTrue: [stack isEmpty ifFalse: [stack removeLast]].
         (op between: 20 and: 22) ifTrue: [| t |
@@ -391,7 +393,7 @@ Object subclass: InitCensus [
               ifFalse: [saved at: t put: {(Set withAll: state). stack copy}]]].
         ((op between: 17 and: 20) or: [op = 27]) ifTrue: [live := false]].
       pc := pc + len].
-    live ifTrue: [exits := exits isNil ifTrue: [(Set withAll: state)] ifFalse: [Set withAll: (exits select: [:v | state includes: v])]].
+    (live and: [classSide not]) ifTrue: [exits := exits isNil ifTrue: [(Set withAll: state)] ifFalse: [Set withAll: (exits select: [:v | state includes: v])]].
     ^{exits ifNil: [all]. used asArray}
   ]
   "x (nom) est-elle paresseuse dans aClass : son accesseur (même nom, sans argument) la lit et l'écrit"
@@ -582,5 +584,25 @@ Object subclass: InitCensus [
   ]
 ]
 
-"requires: Array CompiledMethod Dictionary Error IdentityDictionary IdentitySet Object OrderedCollection Set
-  String TyType TypeFacts TypeStats UndefinedObject WriteStream"
+"le nil, étape 6 (#501) : les paquets du noyau (BindingInventory kernelClasses) passent les
+ vérifications de l'initialisation (affectation définie dans les constructeurs, variable non
+ prouvée lue T | nil) ; une classe nouvelle d'un de ces paquets les passe aussi (job CI types :
+ la ligne de base ne grandit pas). Restent hors (exempt) : les paquets dont l'état est posé après la
+ construction, à reprendre (journal des types, étape 6)"
+TypeDeclarations subclass: KernelInitTypes [
+  KernelInitTypes class >> exempt [
+    ^#('Tableur' 'Discussion' 'Bureau-Composants' 'Données-Registre' 'Agenda' 'Plans')
+  ]
+  KernelInitTypes class >> packages [
+    | s |
+    s := Set new.
+    BindingInventory kernelClasses do: [:c | | p |
+      p := c category.
+      (p isNil or: [self exempt includes: p]) ifFalse: [s add: p]].
+    ^s asSortedCollection asArray
+  ]
+  declareIn: env [ self class packages do: [:p | env initStrictPackage: p] ]
+]
+
+"requires: Array BindingInventory CompiledMethod Dictionary Error IdentityDictionary IdentitySet Object
+  OrderedCollection Set String TyType TypeDeclarations TypeFacts TypeStats UndefinedObject WriteStream"

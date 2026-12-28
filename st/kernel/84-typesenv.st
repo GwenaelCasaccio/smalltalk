@@ -91,7 +91,7 @@ Object subclass: TyContext [
 ]
 
 Object subclass: TypeEnvironment [
-  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats checks depFrames changeLog changeSerial loadingAnnotations cacheOff keyMemo declaredOnly typeFacts strictPackages undeclaredSig refreshingFacts initCensus |
+  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex indexStamps indexGeneration subtreeSizes stats checks depFrames changeLog changeSerial loadingAnnotations cacheOff keyMemo declaredOnly typeFacts strictPackages undeclaredSig refreshingFacts initCensus initStrictPackages |
   Standard := nil.
   TypeEnvironment class >> new [ ^super new init ]
   "environnement sur le système qui tourne (hiérarchie, messages compris) ; sans déclarations"
@@ -134,12 +134,18 @@ Object subclass: TypeEnvironment [
   strictPackages [ ^strictPackages ifNil: [strictPackages := Set new] ]
   "le nil : vérifications de l'initialisation (épique #280) pour la classe ; le mode strict les comprend"
   isInitStrict: aName [
-    | info |
+    | info c |
     info := self classInfo: aName asString.
     (info notNil and: [info initStrict]) ifTrue: [^true].
+    (initStrictPackages notNil and: [initStrictPackages notEmpty]) ifTrue: [
+      c := self liveClassNamed: aName asString.
+      (c notNil and: [initStrictPackages includes: (c category ifNil: [''])]) ifTrue: [^true]].
     ^self isStrict: aName
   ]
   initStrict: aName [ (self ensureClass: aName asString) initStrict: true. self declarationsChanged ]
+  "toutes les classes d'un paquet (catégorie), comme strictPackage: pour le mode strict"
+  initStrictPackage: aString [ self initStrictPackages add: aString asString. self declarationsChanged ]
+  initStrictPackages [ ^initStrictPackages ifNil: [initStrictPackages := Set new] ]
   "x est-elle déclarée affectée plus tard (<lateInit:>) dans aName ou une superclasse ?"
   isLateInit: x in: aName [
     | cur seen |

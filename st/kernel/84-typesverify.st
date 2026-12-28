@@ -235,6 +235,7 @@ TypeEnvironment extend [
     e := TypeEnvironment new useLiveClasses: live; yourself.
     classes keysAndValuesDo: [:k :info | e installInfo: info copyInfo].
     self strictPackages do: [:p | e strictPackages add: p].
+    self initStrictPackages do: [:p | e initStrictPackages add: p].
     protocols keysAndValuesDo: [:k :p | e installProtocol: p].
     ^e
   ]
