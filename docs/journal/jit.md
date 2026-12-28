@@ -2920,3 +2920,14 @@ La CI de la PR a signalé trois bancs en régression : `composite` +11 %, `gcpau
   - `optimizerssa testIrInlineAllocation` : `new` et sortie rare présents, dépendance, mêmes résultats en ligne et par l'envoi ; 60 000 objets, donc l'eden se remplit et la version sort vers l'envoi ; une autre classe délie la version.
   - `optimizer*`, `deoptimization`, `lir`, `stl/85` ; `optimizerssa` au seuil 1.
   - Un programme à part sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` (30 000 objets chaînés) : aucune barrière manquante, tas vérifié.
+
+### Étape 5 : écriture d'un champ de self sans garde (#478, 2026-12-28)
+- **Constat** : depuis la fin de #467, le juge admet la lecture d'un champ de self sans garde (accesseur envoyé à self, inliné sans garde quand aucune sous-classe ne le redéfinit). Un setter envoyé à self, inliné de la même façon, donnait un `setfield` sans garde. Le juge le refusait, donc toute l'IR de la méthode était refusée et la version restait en bytecodes.
+- **Changement** : `SsaVerifier>>isSelf:field:` sert aussi à SETFIELD.
+  - Le champ est dans ceux de la classe de la méthode, donc au même endroit dans toute sous-classe.
+  - Une redéfinition délie la version, puisqu'elle dépend du sélecteur.
+  - Le code natif (`ssaStoreField:p:o:`) sort vers l'interpréteur pour un objet gelé ou surveillé, comme avec une garde.
+- **Tests** : `optimizerssa testIrInlinesUnguardedSelfSetter`.
+  - `setfield 0 0` sans `isclass 0`, mêmes résultats en ligne et par les bytecodes.
+  - Une sous-classe créée ensuite qui redéfinit `v:` délie la version, et son résultat est exact.
+  - Suite au seuil 1.

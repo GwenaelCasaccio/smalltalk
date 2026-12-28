@@ -506,8 +506,8 @@ Object subclass: SsaVerifier [
    méthode ou d'une sous-classe, qui ajoute ses champs après ceux de ses superclasses : un champ de la
    classe de la méthode se lit sans garde. Cas d'un accesseur envoyé à self que l'optimiseur inline sans
    garde (aucune sous-classe ne le redéfinit ; la version dépend de son sélecteur) ; un changement de
-   forme délie la version. Lecture seulement (FIELD) : l'écriture (SETFIELD) reste refusée sans garde,
-   faute d'un test qui l'exerce"
+   forme délie la version. L'écriture (SETFIELD, setter envoyé à self) aussi (#478) : le code natif sort
+   vers l'interpréteur pour un receveur gelé ou surveillé, comme avec une garde"
   isSelf: v field: f [
     | i |
     (v isInteger and: [v >= 0 and: [v < types size and: [(defPos at: v + 1) notNil and: [(defPos at: v + 1) > 0]]]]) ifFalse: [^false].
@@ -571,7 +571,7 @@ Object subclass: SsaVerifier [
     (op = 11 or: [op = 12]) ifTrue: [| f |
       self use: (a at: 1) type: 0 at: k pos: j.
       f := a at: 2.
-      ((op = 11 and: [self isSelf: (a at: 1) field: f]) or: [self guarded: (a at: 1) by: [:g | g ~~ #int and: [f < g allInstVarNames size]] at: k pos: j])
+      ((self isSelf: (a at: 1) field: f) or: [self guarded: (a at: 1) by: [:g | g ~~ #int and: [f < g allInstVarNames size]] at: k pos: j])
         ifFalse: [^self fail: 'champ ' , f printString , ' sans garde de classe qui le domine'].
       op = 12 ifTrue: [self use: (a at: 3) type: 0 at: k pos: j]].
     (op between: 13 and: 18) ifTrue: [self use: (a at: 1) type: 1 at: k pos: j. self use: (a at: 2) type: 1 at: k pos: j].

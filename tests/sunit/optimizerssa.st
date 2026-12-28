@@ -74,6 +74,13 @@ Object subclass: SsaSelfSolo [
   v: x [ v := x ]
   selfSpin: n [ | s | s := 0. 1 to: n do: [:i | s := s + self v]. ^s ]
 ]
+"setter et accesseur envoyés à self, sans sous-classe (testIrInlinesUnguardedSelfSetter, #478)"
+Object subclass: SsaSelfCounter [
+  | v |
+  v [ ^v ]
+  v: x [ v := x ]
+  count: n [ 1 to: n do: [:i | self v: self v + 1]. ^v ]
+]
 SsaSelfBox subclass: SsaSelfBoxWider [
   | z |
 ]
@@ -1047,6 +1054,33 @@ TestCase subclass: OptimizerSsaTest [
     sub compile: 'v [ ^100 ]'.
     (self expect: m optimizedVersion) to beNil.
     (self expect: ((sub new v: 5; yourself) selfSpin: 10)) to equal: 1000
+  ]
+  "setter envoyé à self inliné sans garde (#478) : le juge admet l'écriture du champ du receveur ; mêmes
+   résultats ; une sous-classe qui ajoute un champ ; une redéfinition du setter dans une sous-classe créée
+   ensuite délie la version"
+  testIrInlinesUnguardedSelfSetter [
+    <timeout: 120000>
+    | m box n ssa out sub |
+    m := SsaSelfCounter >> #count:.
+    box := SsaSelfCounter new v: 0; yourself.
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [box count: 4. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: [box count: 4].
+    Optimizer mirror linkOptimized: nil for: m dependencies: #().
+    ssa := SsaTranslator translateVersionOf: m.
+    (self expect: ssa notNil) to beTrue.
+    ssa verify.
+    (self expect: (ssa disassembly includesSubstring: 'setfield 0 0')) to beTrue.
+    (self expect: (ssa disassembly includesSubstring: 'isclass 0')) to beFalse.
+    out := SsaOptimizer optimize: ssa.
+    box v: 0.
+    (self expect: (self both: out do: [box v: 0. box count: 1000])) to equal: 1000.
+    out linkLowered.
+    sub := SsaSelfCounter subclass: #SsaSelfCounterSub.
+    sub compile: 'v: x [ super v: x * 2 ]'.
+    (self expect: m optimizedVersion) to beNil.
+    (self expect: ((sub new v: 1; yourself) count: 2)) to equal: 14
   ]
   "version sans envoi : son contrôle de validité est laissé aux bytecodes (marque 4 du placement). Un
    changement de forme fait par un autre processus pendant la boucle délie la version ; l'activation
