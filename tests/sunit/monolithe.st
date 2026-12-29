@@ -256,6 +256,29 @@ TestCase subclass: NativeDesktopTest [
     (self expect: (move value: 60 value: 18)) to equal: #arrow.
     (self expect: (move value: 5 value: 0)) to equal: #arrow
   ]
+  "saisie composée : le texte en composition se montre souligné au curseur de texte, sans toucher
+   aux cellules du bureau ; fini, l'image revient à celle d'avant ; la place du curseur part vers
+   l'assistant (fenêtre de l'IME)"
+  testPreeditIsShownAtTheCaret [
+    | tv w before cx cy cell r |
+    tv := TextView new text: 'bonjour'; yourself.
+    w := desktop open: tv title: 'Texte'.
+    desktop refresh. desktop refresh.
+    before := DisplaySimulator checksumOf: device painter form.
+    cx := desktop screen cursorX. cy := desktop screen cursorY.
+    cell := desktop screen cells at: cy * desktop screen width + cx + 1.
+    (self expect: desktop screen isCursorShown) to beTrue.
+    r := device painter pixelsOf: (Rect x: cx y: cy width: 1 height: 1).
+    (self expect: device session lastCaret) to equal: {r left. r top. r width. r height}.
+    device handle: #(#preedit 'é' 1).
+    (self expect: device preedit) to equal: 'é'.
+    desktop refresh.
+    (self expect: (DisplaySimulator checksumOf: device painter form) = before) to beFalse.
+    (self expect: (desktop screen cells at: cy * desktop screen width + cx + 1)) to equal: cell.
+    device handle: #(#preedit '' 0).
+    desktop refresh.
+    (self expect: (DisplaySimulator checksumOf: device painter form)) to equal: before
+  ]
   "un déplacement de moins d'une demi-cellule ne bouge pas la fenêtre ; au terminal, rien n'est soulevé"
   testWindowLiftRoundsToTheNearestCell [
     | w d |

@@ -34,6 +34,8 @@
  *                                          rangée du bord) ; dy = 0 : fin ; l'image et son empreinte
  *                                          restent celles de la VM
  *   {#shown}                               (version 3) → {#shown. empreinte de ce qui est montré, calques compris}
+ *   {#caret. x. y. l. h}                   (version 5) place du curseur de texte (pixels de l'image) : la
+ *                                          fenêtre de l'IME se met là
  *   {#cursor. nom}                         (version 4) forme du pointeur : #arrow #text #hand #resize
  *                                          #resizeH #resizeV #move #wait #forbidden (un autre nom est ignoré)
  *   {#close}                               ferme la fenêtre et finit
@@ -42,6 +44,9 @@
  *   {#key. nom. point de code|0. modificateurs. appuyée?}
  *   {#mouse. #down|#up|#move. x. y. bouton. modificateurs}
  *   {#wheel. dx. dy. x. y. modificateurs}  (dx, dy en crans × 100 ; un pavé tactile en donne des parts)
+ *   {#preedit. texte. curseur}             (VM de version 5) texte en composition (touche morte, IME),
+ *                                          vide à la fin ; curseur en caractères
+ *   {#commit. texte}                       (VM de version 5) texte composé, à insérer
  *   {#focus. bool}   {#close}   {#synced. n}   {#checksum. n}   {#clipboard. texte}
  * modificateurs : 1 Maj, 2 Ctrl, 4 Alt, 8 Super. */
 #include "display-core.h"
@@ -88,6 +93,13 @@ static struct {
   guint (*gdk_keyval_to_unicode)(guint);
   const char *(*gdk_keyval_name)(guint);
   void (*gdk_clipboard_set_text)(gp, const char *);
+  gp (*gtk_im_multicontext_new)(void);
+  void (*gtk_event_controller_key_set_im_context)(gp, gp);
+  void (*gtk_im_context_set_client_widget)(gp, gp);
+  void (*gtk_im_context_get_preedit_string)(gp, char **, gp *, int *);
+  void (*gtk_im_context_set_cursor_location)(gp, const int *);
+  void (*gtk_im_context_focus_in)(gp);
+  void (*gtk_im_context_focus_out)(gp);
   void (*gdk_clipboard_read_text_async)(gp, gp, void (*)(gp, gp, gp), gp);
   char *(*gdk_clipboard_read_text_finish)(gp, gp, gp *);
   gulong (*g_signal_connect_data)(gp, const char *, gp, gp, gp, int);
@@ -103,7 +115,7 @@ static struct {
   void (*cairo_paint)(gp);
 } G;
 
-static gp window, area;
+static gp window, area, im; /* im : contexte de saisie composée, avec une VM de version 5 */
 
 static int mods_of(guint state) {
   /* GdkModifierType : SHIFT 1, CONTROL 4, ALT 8, SUPER 1 << 26 */
@@ -192,13 +204,37 @@ static gboolean on_scroll(gp c, double dx, double dy, gp data) {
 static void on_focus_in(gp c, gp data) {
   (void)c;
   (void)data;
+  if (im) G.gtk_im_context_focus_in(im);
   display_send_focus(1);
 }
 
 static void on_focus_out(gp c, gp data) {
   (void)c;
   (void)data;
+  if (im) G.gtk_im_context_focus_out(im);
   display_send_focus(0);
+}
+
+/* saisie composée : l'IME (ou la touche morte) a fini un texte ; ou le texte en cours a changé */
+static void on_im_commit(gp ctx, const char *str, gp data) {
+  (void)ctx;
+  (void)data;
+  display_send_commit(str);
+}
+
+static void on_im_preedit(gp ctx, gp data) {
+  (void)data;
+  char *str = NULL;
+  int cursor = 0;
+  G.gtk_im_context_get_preedit_string(ctx, &str, NULL, &cursor);
+  display_send_preedit(str, cursor);
+  if (str) G.g_free(str);
+}
+
+static void on_im_preedit_end(gp ctx, gp data) {
+  (void)ctx;
+  (void)data;
+  display_send_preedit("", 0);
 }
 
 static gboolean on_close_request(gp w, gp data) {
@@ -232,6 +268,16 @@ void backend_open(const char *title, int w, int h) {
   gp k = G.gtk_event_controller_key_new();
   sig_connect(k, "key-pressed", (gp)on_key_pressed);
   sig_connect(k, "key-released", (gp)on_key_released);
+  /* une VM de version 5 sait la saisie composée : les caractères passent par l'IME (commit), les
+     raccourcis et touches spéciales restent des touches */
+  if (display_vm_version >= 5) {
+    im = G.gtk_im_multicontext_new();
+    G.gtk_im_context_set_client_widget(im, area);
+    sig_connect(im, "commit", (gp)on_im_commit);
+    sig_connect(im, "preedit-changed", (gp)on_im_preedit);
+    sig_connect(im, "preedit-end", (gp)on_im_preedit_end);
+    G.gtk_event_controller_key_set_im_context(k, im);
+  }
   G.gtk_widget_add_controller(area, k);
   gp m = G.gtk_event_controller_motion_new();
   sig_connect(m, "motion", (gp)on_motion);
@@ -255,6 +301,14 @@ void backend_open(const char *title, int w, int h) {
 void backend_title(const char *title) { G.gtk_window_set_title(window, title); }
 
 void backend_present(void) { G.gtk_widget_queue_draw(area); }
+
+/* la fenêtre de l'IME suit le curseur de texte (coordonnées du widget, en pixels logiques) */
+void backend_caret(void) {
+  if (!im) return;
+  int r[4] = {(int)(display_caret[0] / display_scale), (int)(display_caret[1] / display_scale), (int)(display_caret[2] / display_scale),
+              (int)(display_caret[3] / display_scale)};
+  G.gtk_im_context_set_cursor_location(im, r);
+}
 
 /* noms CSS des curseurs (gdk_cursor_new_from_name), dans l'ordre de display_cursor_names */
 void backend_cursor(const char *name) {
@@ -322,6 +376,13 @@ static void load(void) {
   SYM(gdk_keyval_to_unicode);
   SYM(gdk_keyval_name);
   SYM(gdk_clipboard_set_text);
+  SYM(gtk_im_multicontext_new);
+  SYM(gtk_event_controller_key_set_im_context);
+  SYM(gtk_im_context_set_client_widget);
+  SYM(gtk_im_context_get_preedit_string);
+  SYM(gtk_im_context_set_cursor_location);
+  SYM(gtk_im_context_focus_in);
+  SYM(gtk_im_context_focus_out);
   SYM(gdk_clipboard_read_text_async);
   SYM(gdk_clipboard_read_text_finish);
   SYM(g_signal_connect_data);

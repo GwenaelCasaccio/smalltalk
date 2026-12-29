@@ -125,6 +125,15 @@ côte dans `target/ihm-ref/`) : un outil de travail, jamais un test.
   `gtk_widget_set_cursor_from_name` (noms CSS), Cocoa par `NSCursor` (rectangle de curseur sur toute
   la vue ; AppKit n'a ni flèche oblique ni sablier publics : croix et flèche à la place), la page par
   `canvas.style.cursor`. Au terminal, rien n'est calculé.
+- **Touches mortes et méthodes de saisie (IME)** (version 5 de la VM et de l'assistant). Pendant une
+  composition, l'assistant envoie `{#preedit. texte. curseur}`, puis `{#commit. texte}` à la fin.
+  `NativeCellDevice` montre le texte en cours souligné au curseur de texte, le temps d'une peinture
+  (les cellules du bureau ne changent pas). Le texte composé arrive en touches, comme tapé au
+  clavier. Le curseur de texte part vers l'assistant (`{#caret. x. y. l. h}`, en pixels) pour placer
+  la fenêtre de l'IME. GTK passe par un `GtkIMContext` (multicontexte) attaché au contrôleur des
+  touches, Cocoa par `NSTextInputClient` (`interpretKeyEvents:`), la page par une zone de texte
+  cachée posée au curseur (`compositionupdate`, `compositionend`). Les raccourcis et les touches
+  spéciales restent des touches. Avec une VM plus ancienne, rien ne change.
 - **Avec un assistant de version 1, déplacer une fenêtre ne la repeint pas** : `Desktop>>moved:from:` décale l'image déjà peinte
   (`CellPainter>>scroll:dx:dy:on:` : `Form>>scroll:dx:dy:` sur l'englobant des deux positions, le
   même `#scroll` dans l'image de l'écran, sans renvoyer de pixels) et le rendu précédent des cellules

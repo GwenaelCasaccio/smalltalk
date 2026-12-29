@@ -36,6 +36,7 @@ static uint8_t *nudge_under;
 static int nudge_on, nudge_drawn;
 static int64_t nudge_x, nudge_y, nudge_w, nudge_h, nudge_dy;
 int display_vm_version = 1;
+int64_t display_caret[4];
 const char *const display_cursor_names[9] = {"arrow", "text", "hand", "resize", "resizeH", "resizeV", "move", "wait", "forbidden"};
 
 /* rangées [r0, r1) du rectangle soulevé à sa place courante, coupées à l'image ; save : garde
@@ -230,6 +231,30 @@ void display_send_focus(int in) {
   wbuf_free(&b);
 }
 
+/* saisie composée (version 5) : texte en cours de composition (vide : fin) et place du curseur dedans
+ * (en caractères), puis texte final */
+void display_send_preedit(const char *text, int64_t cursor) {
+  wbuf b;
+  wbuf_init(&b);
+  wire_array(&b, 3);
+  wire_sym(&b, "preedit");
+  wire_str(&b, text ? text : "");
+  wire_int(&b, cursor);
+  send_buf(&b);
+  wbuf_free(&b);
+}
+
+void display_send_commit(const char *text) {
+  if (!text || !*text) return;
+  wbuf b;
+  wbuf_init(&b);
+  wire_array(&b, 2);
+  wire_sym(&b, "commit");
+  wire_str(&b, text);
+  send_buf(&b);
+  wbuf_free(&b);
+}
+
 void display_send_clipboard(const char *text) {
   wbuf b;
   wbuf_init(&b);
@@ -344,7 +369,7 @@ static void serve(const wval *m) {
     int vm = 1;
     int64_t v = int_arg(m, 1, &vm);
     if (vm) display_vm_version = (int)v;
-    wire_int(&b, 4); /* 2 : lift, drop, pointer ; 3 : nudge, shown, molette fine ; 4 : cursor */
+    wire_int(&b, 5); /* 2 : lift, drop, pointer ; 3 : nudge, shown, molette fine ; 4 : cursor ; 5 : saisie composée */
     wire_str(&b, "st-display");
     send_buf(&b);
     wbuf_free(&b);
@@ -418,6 +443,13 @@ static void serve(const wval *m) {
     for (size_t i = 0; n && i < sizeof display_cursor_names / sizeof display_cursor_names[0]; i++)
       if (strcmp(n->s, display_cursor_names[i]) == 0) known = 1;
     if (known && !display_headless && opened) backend_cursor(n->s);
+  } else if (strcmp(s, "caret") == 0) {
+    int64_t x = int_arg(m, 1, &ok), y = int_arg(m, 2, &ok), w = int_arg(m, 3, &ok), h = int_arg(m, 4, &ok);
+    if (ok && w >= 0 && h >= 0 && w <= DISPLAY_MAX_SIDE && h <= DISPLAY_MAX_SIDE && x >= -DISPLAY_MAX_SIDE && x <= DISPLAY_MAX_SIDE &&
+        y >= -DISPLAY_MAX_SIDE && y <= DISPLAY_MAX_SIDE) {
+      display_caret[0] = x, display_caret[1] = y, display_caret[2] = w, display_caret[3] = h;
+      if (!display_headless && opened) backend_caret();
+    }
   } else if (strcmp(s, "clipboardSet") == 0) {
     const wval *t = arg(m, 1, WV_STR);
     if (t && !display_headless && opened) backend_clipboard_set(t->s);

@@ -26,6 +26,11 @@ void display_send_key(const char *name, int64_t codepoint, int mods, int down);
 void display_send_mouse(const char *what, int64_t x, int64_t y, int button, int mods);
 void display_send_focus(int in);
 void display_send_clipboard(const char *text); /* NULL : rien */
+/* saisie composée (version 5 de la VM) : texte en composition et curseur dedans (caractères), texte final */
+void display_send_preedit(const char *text, int64_t cursor);
+void display_send_commit(const char *text);
+/* place du curseur de texte (x, y, l, h en pixels de l'image), donnée par la VM : fenêtre de l'IME */
+extern int64_t display_caret[4];
 
 /* une trame lue sur l'entrée standard et servie : 1 servie, 0 fin, -1 invalide */
 int display_serve_next(void);
@@ -41,6 +46,8 @@ void backend_clipboard_set(const char *text);
  * forbidden), déjà vérifié */
 void backend_cursor(const char *name);
 extern const char *const display_cursor_names[9];
+/* le curseur de texte a bougé (display_caret) */
+void backend_caret(void);
 /* répond plus tard par display_send_clipboard */
 void backend_clipboard_get(void);
 

@@ -334,7 +334,8 @@ export class CanvasDisplay {
   }
   serve(m) {
     const k = m[0].name;
-    if (k === "hello") { if (Number.isInteger(m[1])) this.vmVersion = m[1]; return this.reply([sym("hello"), 4, "st-display (page)"]); }
+    if (k === "hello") { if (Number.isInteger(m[1])) this.vmVersion = m[1]; return this.reply([sym("hello"), 5, "st-display (page)"]); }
+    if (k === "caret") return this.caret(m[1], m[2], m[3], m[4]);
     if (k === "cursor") { const c = m[1] instanceof Sym ? CURSORS[m[1].name] : undefined; if (c) this.canvas.style.cursor = c; return; }
     if (k === "open") {
       this.open = true;
@@ -361,6 +362,18 @@ export class CanvasDisplay {
     if (k === "echo") return this.reply(m[1]);
     if (k === "close") return this.close();
   }
+  // place du curseur de texte (pixels de l'image) : la zone de saisie cachée s'y met, la fenêtre de
+  // l'IME aussi
+  caret(x, y, w, h) {
+    if (![x, y, w, h].every(Number.isInteger)) return;
+    this.caretAt = [x, y, w, h];
+    const t = this.input;
+    if (!t) return;
+    const r = this.canvas.getBoundingClientRect();
+    t.style.left = `${r.left + x / this.scale}px`;
+    t.style.top = `${r.top + y / this.scale}px`;
+    t.style.height = `${Math.max(1, h / this.scale)}px`;
+  }
   close() {
     if (!this.open) return;
     this.open = false;
@@ -384,6 +397,33 @@ export class CanvasDisplay {
     };
     c.addEventListener("keydown", (e) => key(e, true));
     c.addEventListener("keyup", (e) => key(e, false));
+    // saisie composée (VM de version 5) : seule une zone éditable reçoit l'IME et les touches mortes ;
+    // une zone de texte cachée, posée au curseur de texte, prend le focus du canvas. Ses touches
+    // passent comme celles du canvas, sauf pendant une composition (et la touche morte qui l'ouvre)
+    if (globalThis.document?.createElement && document.body) {
+      const t = document.createElement("textarea");
+      t.setAttribute("aria-hidden", "true");
+      t.autocapitalize = "off"; t.spellcheck = false;
+      Object.assign(t.style, { position: "fixed", left: "0px", top: "0px", width: "1px", height: "1px", opacity: "0",
+        border: "0", padding: "0", resize: "none", overflow: "hidden", pointerEvents: "none" });
+      document.body.appendChild(t);
+      this.input = t;
+      const ime = (e) => e.isComposing || e.keyCode === 229 || e.key === "Dead";
+      t.addEventListener("keydown", (e) => { if (!ime(e)) key(e, true); });
+      t.addEventListener("keyup", (e) => { if (!ime(e)) key(e, false); });
+      t.addEventListener("compositionupdate", (e) => { if (this.open) this.reply([sym("preedit"), e.data ?? "", [...(e.data ?? "")].length]); });
+      t.addEventListener("compositionend", (e) => {
+        if (!this.open) return;
+        this.reply([sym("preedit"), "", 0]);
+        if (e.data) this.reply([sym("commit"), e.data]);
+        t.value = "";
+      });
+      t.addEventListener("input", (e) => { if (!e.isComposing) t.value = ""; });
+      t.addEventListener("focus", () => { if (this.open) this.reply([sym("focus"), true]); });
+      t.addEventListener("blur", () => { if (this.open && document.activeElement !== c) this.reply([sym("focus"), false]); });
+      t.addEventListener("paste", (e) => c.dispatchEvent(new ClipboardEvent("paste", { clipboardData: e.clipboardData })));
+      c.addEventListener("focus", () => { if (this.vmVersion >= 5) t.focus({ preventScroll: true }); });
+    }
     c.addEventListener("mousedown", (e) => { if (!this.open) return; c.focus(); e.preventDefault(); this.pressAt = pos(e); this.reply([sym("mouse"), sym("down"), ...pos(e), e.button + 1, mods(e)]); });
     c.addEventListener("mouseup", (e) => { if (this.open) this.reply([sym("mouse"), sym("up"), ...pos(e), e.button + 1, mods(e)]); });
     c.addEventListener("mousemove", (e) => { if (!this.open) return; this.pointer(...pos(e)); this.reply([sym("mouse"), sym("move"), ...pos(e), 0, mods(e)]); });

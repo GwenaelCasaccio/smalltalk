@@ -23,7 +23,7 @@
 
 static int cmd_is_super;
 
-@interface StView : NSView
+@interface StView : NSView <NSTextInputClient>
 @end
 
 @interface StDelegate : NSObject <NSWindowDelegate>
@@ -34,6 +34,10 @@ static StView *view;
 static StDelegate *delegate;
 static double wheel_x, wheel_y;
 static NSCursor *cursor;
+/* saisie composée (VM de version 5) : texte en composition, et l'événement en cours (une commande
+ * que l'IME ne prend pas, comme Retour ou Effacement, repart en touche) */
+static NSString *marked;
+static NSEvent *current_key;
 
 static int mods_of(NSEventModifierFlags f) {
   int m = 0;
@@ -237,7 +241,76 @@ static int gtk_button(NSEvent *e) {
 }
 
 - (void)keyDown:(NSEvent *)e {
+  NSEventModifierFlags f = e.modifierFlags;
+  /* une VM de version 5 : les caractères passent par l'IME (touches mortes, composition) ; raccourcis
+     et touches spéciales restent des touches */
+  if (display_vm_version >= 5 && !(f & (NSEventModifierFlagControl | NSEventModifierFlagCommand)) &&
+      (marked.length > 0 || !special_name(e.keyCode, f))) {
+    current_key = e;
+    [self interpretKeyEvents:@[ e ]];
+    current_key = nil;
+    return;
+  }
   send_key(e, 1);
+}
+
+/* --- NSTextInputClient : saisie composée */
+
+static NSString *plain_string(id s) { return [s isKindOfClass:[NSAttributedString class]] ? [(NSAttributedString *)s string] : (NSString *)s; }
+
+- (void)insertText:(id)s replacementRange:(NSRange)r {
+  NSString *t = plain_string(s);
+  if (marked.length > 0) display_send_preedit("", 0);
+  marked = nil;
+  if (t.length > 0) display_send_commit(t.UTF8String);
+}
+
+- (void)setMarkedText:(id)s selectedRange:(NSRange)sel replacementRange:(NSRange)r {
+  marked = [plain_string(s) copy];
+  display_send_preedit(marked.UTF8String ?: "", (int64_t)sel.location);
+}
+
+- (void)unmarkText {
+  if (marked.length > 0) display_send_commit(marked.UTF8String);
+  marked = nil;
+  display_send_preedit("", 0);
+}
+
+- (BOOL)hasMarkedText {
+  return marked.length > 0;
+}
+
+- (NSRange)markedRange {
+  return marked.length > 0 ? NSMakeRange(0, marked.length) : NSMakeRange(NSNotFound, 0);
+}
+
+- (NSRange)selectedRange {
+  return NSMakeRange(marked.length, 0);
+}
+
+- (NSArray<NSAttributedStringKey> *)validAttributesForMarkedText {
+  return @[];
+}
+
+- (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)r actualRange:(NSRangePointer)actual {
+  return nil;
+}
+
+- (NSUInteger)characterIndexForPoint:(NSPoint)p {
+  return NSNotFound;
+}
+
+/* la fenêtre de l'IME se place sous le curseur de texte de la VM (display_caret, pixels de l'image) */
+- (NSRect)firstRectForCharacterRange:(NSRange)r actualRange:(NSRangePointer)actual {
+  double s = display_scale;
+  NSRect v = NSMakeRect(display_caret[0] / s, self.bounds.size.height - (display_caret[1] + display_caret[3]) / s, display_caret[2] / s,
+                        display_caret[3] / s);
+  return [self.window convertRectToScreen:[self convertRect:v toView:nil]];
+}
+
+/* une commande que l'IME ne prend pas (Retour, Effacement, flèches…) : la touche telle quelle */
+- (void)doCommandBySelector:(SEL)sel {
+  if (current_key) send_key(current_key, 1);
 }
 
 - (void)keyUp:(NSEvent *)e {
@@ -304,6 +377,9 @@ void backend_open(const char *title, int w, int h) {
 void backend_title(const char *title) { window.title = [NSString stringWithUTF8String:title] ?: @""; }
 
 void backend_present(void) { view.needsDisplay = YES; }
+
+/* l'IME redemande sa place (firstRectForCharacterRange) */
+void backend_caret(void) { [view.inputContext invalidateCharacterCoordinates]; }
 
 /* NSCursor d'après le nom (ordre de display_cursor_names) ; ni oblique ni attente publics dans AppKit :
  * croix et flèche */

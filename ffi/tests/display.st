@@ -110,6 +110,18 @@ TestCase subclass: DisplayHelperTest [
     session send: #(#cursor #zorglub); send: #(#cursor 'text'); send: #(#cursor).
     (self expect: session sync) to beAtLeast: 0
   ]
+  "saisie composée (version 5) : place du curseur de texte acceptée, même mal formée ; les événements
+   de composition reviennent par le chemin retour"
+  testComposedInputMessages [
+    session sync.
+    (self expect: session canCompose) to beTrue.
+    session caret: (Rect x: 10 y: 20 width: 2 height: 17).
+    session send: #(#caret 1 2 -3 4); send: #(#caret 1 2 99999999 4); send: #(#caret 'x').
+    session echo: #(#preedit 'e' 1); echo: #(#commit 'é').
+    session sync.
+    (self expect: session nextEvent) to equal: #(#preedit 'e' 1).
+    (self expect: session nextEvent) to equal: 233
+  ]
   "un message inconnu ou mal formé est ignoré, l'assistant continue"
   testBadMessagesAreIgnored [
     session send: #(#zorglub 1 2); send: #(#damage 0 0 10 10 'pas des pixels'); send: #(#damage 0 0 -1 99999999 #[1 2 3]); send: #(#scroll 1 2).

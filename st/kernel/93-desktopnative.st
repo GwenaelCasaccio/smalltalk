@@ -3,7 +3,7 @@
  (DisplaySession), peint l'écran de cellules aux couleurs du thème Monolithe (CellPainter) et
  traduit les événements en ceux du terminal : touches telles quelles, souris en cellules."
 Object subclass: NativeCellDevice [
-  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize lastSubY pressAt releaseAt nudgeTarget nudgeStamp |
+  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize lastSubY pressAt releaseAt nudgeTarget nudgeStamp preedit |
   "fenêtre de 100 × 32 cellules aux réglages de ~/.st/ui-settings"
   NativeCellDevice class >> open [
     | d |
@@ -94,6 +94,7 @@ Object subclass: NativeCellDevice [
     ev isArray ifFalse: [^true].
     ev first == #size ifTrue: [self resize: ev. queue nextPut: Key signal].
     ev first == #close ifTrue: [queue nextPut: -1. ^false].
+    ev first == #preedit ifTrue: [preedit := (ev at: 2) isEmpty ifTrue: [nil] ifFalse: [ev at: 2]. queue nextPut: Key signal].
     ev first == #wheelRest ifTrue: [self wheelRest: (ev at: 3) atX: (ev at: 4) y: (ev at: 5)].
     "page web : le texte collé, comme un collage du terminal (au plus 1 Mo)"
     (ev first == #paste and: [(ev at: 2) isString]) ifTrue: [
@@ -167,8 +168,11 @@ Object subclass: NativeCellDevice [
    revient à la grille d'avant au lieu de s'arrêter : le reste de la fenêtre reste vide jusqu'au
    prochain changement de taille"
   present: aScreen [
-    | rects |
+    | rects saved |
+    saved := self showPreeditOn: aScreen.
     rects := painter paint: aScreen.
+    saved isNil ifFalse: [saved do: [:p | aScreen cells at: p first put: p last]].
+    self noteCaretOf: aScreen.
     rects isNil ifTrue: [
       columns := painter columns max: 1. rows := painter rows max: 1.
       queue nextPut: Key signal.
@@ -176,6 +180,32 @@ Object subclass: NativeCellDevice [
     rects isEmpty ifTrue: [^self].
     session show: painter form rects: rects.
     session present
+  ]
+  "saisie composée : le texte en composition (touche morte, IME), montré souligné au curseur de
+   texte le temps d'une peinture, dans les cellules de l'écran (les cellules d'avant sont rendues :
+   le rendu suivant les repeint) ; nil sans composition"
+  preedit [ ^preedit ]
+  showPreeditOn: aScreen [
+    | x y w saved cells base |
+    (preedit isNil or: [aScreen isCursorShown not]) ifTrue: [^nil].
+    x := aScreen cursorX. y := aScreen cursorY. w := aScreen width.
+    (y between: 0 and: aScreen height - 1) ifFalse: [^nil].
+    cells := aScreen cells. base := y * w.
+    saved := OrderedCollection new.
+    preedit codePoints do: [:cp | | cw a |
+      cw := (String fromCodePoints: {cp}) displayWidth max: 1.
+      x + cw <= w ifTrue: [
+        a := ((cells at: base + x + 1) bitShift: -24) bitOr: Attr underline.
+        saved add: {base + x + 1. cells at: base + x + 1}.
+        cells at: base + x + 1 put: (a bitShift: 24) + cp.
+        cw = 2 ifTrue: [saved add: {base + x + 2. cells at: base + x + 2}. cells at: base + x + 2 put: (a bitShift: 24)].
+        x := x + cw]].
+    ^saved
+  ]
+  "la place du curseur de texte, pour la fenêtre de l'IME (assistant de version 5)"
+  noteCaretOf: aScreen [
+    aScreen isCursorShown ifFalse: [^self].
+    session caret: (painter pixelsOf: (Rect x: aScreen cursorX y: aScreen cursorY width: 1 height: 1))
   ]
   leave [ ]
   close [
@@ -206,4 +236,4 @@ Tabs extend [ cursorWhenEnabled [ ^#hand ] ]
 Collapsible extend [ cursorWhenEnabled [ ^#hand ] ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Button CellPainter Checkbox Collapsible Color Delay Desktop DisplaySession Key MonolitheTheme MouseEvent Object RadioSet Screen Select SharedQueue Tabs TextView UiSettings View Widget"
+"requires: Array Attr Button CellPainter Checkbox Collapsible Color Delay Desktop DisplaySession Key MonolitheTheme MouseEvent Object RadioSet Rect Screen Select SharedQueue String Tabs TextView UiSettings View Widget"

@@ -16,7 +16,7 @@
 Error subclass: DisplayError [ ]
 
 Object subclass: DisplaySession [
-  | transport events reader syncs syncCount sizeInfo clipboard checksums buttons version wheelRest lastNudge lastCursor |
+  | transport events reader syncs syncCount sizeInfo clipboard checksums buttons version wheelRest lastNudge lastCursor lastCaret |
   "octets de pixels par message de dommages (sous la limite d'une trame)"
   ChunkBytes := 196608.
   DisplaySession class >> on: aTransport [ ^self basicNew setTransport: aTransport ]
@@ -24,8 +24,9 @@ Object subclass: DisplaySession [
   DisplaySession class >> open [ ^self open: #() ]
   DisplaySession class >> open: options [ ^self on: (Platform current displayTransport: options) ]
   "un assistant simulé en mémoire"
-  DisplaySession class >> simulated [ ^self simulated: 4 ]
-  "un assistant simulé qui se dit de cette version (1 : sans lift ni drop ; 2 : sans nudge ; 3 : sans cursor)"
+  DisplaySession class >> simulated [ ^self simulated: 5 ]
+  "un assistant simulé qui se dit de cette version (1 : sans lift ni drop ; 2 : sans nudge ; 3 : sans
+   cursor ; 4 : sans saisie composée)"
   DisplaySession class >> simulated: version [
     | pair |
     pair := RpcMemoryTransport pair.
@@ -37,8 +38,9 @@ Object subclass: DisplaySession [
     transport := t. events := SharedQueue new. syncs := Dictionary new. syncCount := 0.
     checksums := SharedQueue new. clipboard := SharedQueue new. buttons := 0. wheelRest := #(0 0).
     reader := [self readLoop] fork.
-    "3 : la VM cumule les parts de cran de la molette (l'assistant les envoie sans les arrondir)"
-    self send: #(#hello 3)
+    "3 : la VM cumule les parts de cran de la molette (l'assistant les envoie sans les arrondir) ;
+     5 : elle sait la saisie composée (preedit, commit)"
+    self send: #(#hello 5)
   ]
   send: anArray [ transport send: (Wire encode: anArray) ]
 
@@ -84,6 +86,18 @@ Object subclass: DisplaySession [
     self send: {#cursor. aSymbol}
   ]
   lastCursor [ ^lastCursor ]
+  "saisie composée (version 5) : place du curseur de texte (Rect en pixels), pour la fenêtre de
+   l'IME ; envoyée quand elle change"
+  canCompose [ ^self version >= 5 ]
+  caret: aRect [
+    | c |
+    self canCompose ifFalse: [^self].
+    c := {aRect left. aRect top. aRect width. aRect height}.
+    c = lastCaret ifTrue: [^self].
+    lastCaret := c.
+    self send: {#caret} , c
+  ]
+  lastCaret [ ^lastCaret ]
   DisplaySession class >> cursorNames [ ^#(#arrow #text #hand #resize #resizeH #resizeV #move #wait #forbidden) ]
   "parts de cran de la molette pas encore rendues en crans {dx. dy} (crans × 100)"
   wheelRest [ ^wheelRest ]
@@ -135,6 +149,8 @@ Object subclass: DisplaySession [
     k == #size ifTrue: [sizeInfo := msg copyFrom: 2 to: 4. ^events nextPut: msg].
     k == #key ifTrue: [^(self keyEvent: msg) ifNotNil: [:ev | events nextPut: ev]].
     k == #mouse ifTrue: [^events nextPut: (self mouseEvent: msg)].
+    k == #preedit ifTrue: [^(self preeditEvent: msg) ifNotNil: [:ev | events nextPut: ev]].
+    k == #commit ifTrue: [^(self commitKeys: msg) do: [:cp | events nextPut: cp]].
     k == #wheel ifTrue: [^(self wheelEvents: msg) do: [:ev | events nextPut: ev]].
     events nextPut: msg
   ]
@@ -151,6 +167,23 @@ Object subclass: DisplaySession [
     "une touche imprimable porte déjà Maj dans son caractère"
     (special isNil and: [cp > 32]) ifTrue: [mods := mods bitAnd: 14].
     ^code + ((mods bitAnd: 1) * 16777216) + ((mods // 2 bitAnd: 1) * 67108864) + ((mods // 4 bitAnd: 1) * 33554432) + ((mods // 8 bitAnd: 1) * 134217728)
+  ]
+  "{#preedit. texte. curseur} : le texte en composition (au plus 256 caractères), le curseur borné ;
+   nil s'il est mal formé"
+  preeditEvent: msg [
+    | t |
+    (msg size = 3 and: [(msg at: 2) isString and: [(msg at: 3) isInteger]]) ifFalse: [^nil].
+    t := (msg at: 2) codePoints.
+    t := t copyFrom: 1 to: (t size min: 256).
+    ^{#preedit. String fromCodePoints: t. ((msg at: 3) max: 0) min: t size}
+  ]
+  "{#commit. texte} : le texte composé, tapé comme au clavier (au plus 4096 caractères ; les
+   caractères de contrôle sont ignorés)"
+  commitKeys: msg [
+    | cps |
+    (msg size = 2 and: [(msg at: 2) isString]) ifFalse: [^#()].
+    cps := (msg at: 2) codePoints.
+    ^(cps copyFrom: 1 to: (cps size min: 4096)) select: [:cp | cp >= 32 and: [cp ~= 127]]
   ]
   DisplaySession class >> specialKeys [
     | d |
@@ -205,7 +238,7 @@ Object subclass: DisplaySession [
  gardée, empreinte FNV-1a, écho), sans fenêtre. Les événements se jouent par echo:."
 Object subclass: DisplaySimulator [
   | transport image version |
-  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 4 ]
+  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 5 ]
   DisplaySimulator class >> serve: aTransport version: v [ | s | s := self basicNew setTransport: aTransport version: v. [s loop] fork. ^s ]
   setTransport: t version: v [ transport := t. version := v ]
   image [ ^image ]
@@ -232,7 +265,7 @@ Object subclass: DisplaySimulator [
     k == #checksum ifTrue: [^self reply: {#checksum. DisplaySimulator checksumOf: image}].
     k == #clipboardGet ifTrue: [^self reply: #(#clipboard nil)].
     k == #echo ifTrue: [^self reply: (msg at: 2)]
-    "lift, drop, pointer, nudge, cursor : la fenêtre soulevée et la bande décalée ne sont pas dans l'image (ni
+    "lift, drop, pointer, nudge, cursor, caret : la fenêtre soulevée et la bande décalée ne sont pas dans l'image (ni
      dans l'empreinte ; le simulateur ne les montre pas)"
   ]
   "FNV-1a 32 bits des octets B G R de chaque pixel (comme l'assistant)"

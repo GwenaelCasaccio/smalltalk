@@ -108,6 +108,19 @@ TestCase subclass: DisplayTest [
     old := DisplaySession simulated: 3.
     [old sync. old cursor: #text. (self expect: old lastCursor) to beNil] ensure: [old close]
   ]
+  "saisie composée (version 5) : le texte en composition passe tel quel (borné), le texte composé
+   arrive en touches (sans caractères de contrôle) ; le curseur de texte n'est envoyé que s'il bouge"
+  testComposedInput [
+    | evs |
+    session echo: #(#preedit 'e' 1); echo: #(#preedit 'ab' 99); echo: #(#preedit 42 1); echo: #(#commit 'été'); echo: (Array with: #commit with: (String with: (Character value: 7) with: $x)); echo: #(#commit 3).
+    session sync.
+    evs := OrderedCollection new.
+    [session hasEvents] whileTrue: [evs add: session nextEvent].
+    (self expect: evs asArray) to equal: {#(#preedit 'e' 1). #(#preedit 'ab' 2). 233. 116. 233. 120}.
+    (self expect: session canCompose) to beTrue.
+    session caret: (Rect x: 14 y: 34 width: 2 height: 17).
+    (self expect: session lastCaret) to equal: #(14 34 2 17)
+  ]
   testOtherEventsPassThrough [
     session echo: #(#focus true); echo: #(#close).
     session sync.

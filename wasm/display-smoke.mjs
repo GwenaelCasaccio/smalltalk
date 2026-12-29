@@ -58,8 +58,8 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
     return h;
   };
   const check = (what) => { if (sum() !== expected()) quit(1, `lift : empreinte fausse après ${what}`); };
-  d.serve([S("hello"), 4]);
-  if (replies.pop()[1] !== 4) quit(1, "lift : l'écran de la page n'annonce pas la version 4");
+  d.serve([S("hello"), 5]);
+  if (replies.pop()[1] !== 5) quit(1, "lift : l'écran de la page n'annonce pas la version 5");
   fill(0, 0, W, H, 40); fill(10, 10, 60, 40, 200);
   d.serve([S("lift"), 10, 10, 60, 40, 15, 12]);
   check("lift");
@@ -112,6 +112,11 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
   d.serve([S("cursor"), S("resizeH")]);
   if (d.canvas.style.cursor !== "ew-resize") quit(1, "cursor : resizeH");
   console.log("cursor : ok");
+  // place du curseur de texte (caret, version 5) : gardée, mal formée ignorée
+  d.serve([S("caret"), 14, 34, 2, 17]);
+  d.serve([S("caret"), 1, "x", 2, 3]); d.serve([S("caret"), 1]);
+  if (String(d.caretAt) !== "14,34,2,17") quit(1, "caret : place du curseur de texte");
+  console.log("caret : ok");
 }
 
 let vm = null, screenId = null, woken = false, opened = 0, closed = 0;

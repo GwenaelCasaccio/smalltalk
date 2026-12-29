@@ -1114,3 +1114,26 @@ Une touche ne repeint qu'une rangée, du caractère tapé à la fin de la ligne 
 - `tests/sunit/monolithe.st` : `testPointerShapeFollowsTheViewUnderIt` (texte, bouton, bouton désactivé, titre, coin, fond, barre).
 - `ffi/tests/display.st` : `testCursorMessagesAreAccepted` (le vrai assistant, noms connus, inconnus et mal formés).
 - `wasm/display-smoke.mjs` : `style.cursor` posé, nom inconnu sans effet.
+
+### Saisie composée : touches mortes et IME (#528, étape 5 de l'épique #522, 2026-12-29)
+
+**Constat** : l'assistant envoyait chaque touche avec son point de code. Une touche morte (`^` puis `e`) ou une méthode de saisie (pinyin, kana) ne donnait rien, ou des caractères isolés. Sous Cocoa, une touche morte était ignorée (`cp == 0`).
+
+**Ce qui est fait** (version 5 ; la VM l'annonce dans `hello`, l'assistant n'agit autrement qu'avec une VM de version 5) :
+- Événements : `{#preedit. texte. curseur}` (texte en composition, vide à la fin, curseur en caractères) et `{#commit. texte}` (texte composé). Message de la VM : `{#caret. x. y. l. h}`, la place du curseur de texte en pixels (`display_caret`).
+- GTK : un `gtk_im_multicontext_new()` attaché au contrôleur des touches (`gtk_event_controller_key_set_im_context`), signaux `commit`, `preedit-changed` et `preedit-end`, focus transmis au contexte, `gtk_im_context_set_cursor_location` au déplacement du curseur. Les caractères passent alors par `commit`. Les raccourcis (Ctrl, Alt) et les touches spéciales restent des touches : le contexte simple ne les prend pas.
+- Cocoa : `StView` implémente `NSTextInputClient`. `keyDown:` passe par `interpretKeyEvents:` pour les caractères sans ⌘ ni Ctrl, et pour tout pendant une composition. `insertText:`, `setMarkedText:`, `unmarkText` donnent `commit` et `preedit`. `doCommandBySelector:` renvoie la touche telle quelle (Retour, Effacement, flèches). `firstRectForCharacterRange:` place la fenêtre de l'IME sous `display_caret`.
+- Page : une zone de texte cachée prend le focus du canvas quand la VM est de version 5. Elle est posée au curseur de texte par `caret`, car seule une zone éditable reçoit l'IME. Ses touches partent comme celles du canvas, sauf pendant une composition (`isComposing`, code 229) et sur la touche morte qui l'ouvre. `compositionupdate` donne `preedit`, `compositionend` donne `preedit` vide puis `commit`.
+- VM :
+  - `DisplaySession` borne le texte en composition à 256 caractères et le curseur à sa taille ; un message mal formé est ignoré.
+  - Le texte composé devient des touches, sans les caractères de contrôle, au plus 4096.
+  - `caret:` n'envoie que les changements.
+  - `NativeCellDevice>>present:` écrit le texte en composition, souligné (attribut de la cellule plus `Attr underline`, caractères larges sur deux cellules), dans les cellules de l'écran au curseur de texte. Il peint, puis remet les cellules : le rendu suivant repeint ce qui a changé. Il envoie ensuite la place du curseur.
+
+**Tests** :
+- `tests/sunit/display.st` : `testComposedInput` (bornes, contrôles, curseur de texte).
+- `tests/sunit/monolithe.st` : `testPreeditIsShownAtTheCaret` (texte montré sans changer les cellules, image d'avant au retour, curseur envoyé).
+- `ffi/tests/display.st` : `testComposedInputMessages`.
+- `wasm/display-smoke.mjs` : `caret`.
+
+Les dorsaux GTK et Cocoa ne sont pas essayés avec une vraie méthode de saisie : la CI construit Cocoa (`ffi-macos`) et ouvre une fenêtre, sans IME.
