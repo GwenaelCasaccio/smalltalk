@@ -233,6 +233,20 @@ void display_send_event(const char *kind, int n, const int64_t *ints) {
   wbuf_free(&b);
 }
 
+/* réglage du système « réduire les animations » (version 9) : envoyé après hello et à chaque
+ * changement ; en --headless, ST_DISPLAY_REDUCED_MOTION=1 */
+int display_reduced_motion = -1;
+static void send_motion(void) {
+  int64_t v[1] = {display_reduced_motion > 0};
+  if (display_vm_version >= 9) display_send_event("motion", 1, v);
+}
+void display_send_motion(int reduced) {
+  reduced = reduced != 0;
+  if (reduced == display_reduced_motion) return;
+  display_reduced_motion = reduced;
+  send_motion();
+}
+
 void display_send_size(void) {
   int64_t v[3] = {display_iw, display_ih, display_scale};
   display_send_event("size", 3, v);
@@ -511,11 +525,16 @@ static void serve(const wval *m) {
     int vm = 1;
     int64_t v = int_arg(m, 1, &vm);
     if (vm) display_vm_version = (int)v;
-    wire_int(&b, 8); /* 2 : lift, drop, pointer ; 3 : nudge, shown, molette fine ; 4 : cursor ; 5 : saisie composée ; 6 : fichiers
-                        déposés ; 7 : fenêtres du système ; 8 : arbre d'accessibilité */
+    wire_int(&b, 9); /* 2 : lift, drop, pointer ; 3 : nudge, shown, molette fine ; 4 : cursor ; 5 : saisie composée ; 6 : fichiers
+                        déposés ; 7 : fenêtres du système ; 8 : arbre d'accessibilité ; 9 : réduire les animations */
     wire_str(&b, "st-display");
     send_buf(&b);
     wbuf_free(&b);
+    if (display_reduced_motion < 0) {
+      const char *e = getenv("ST_DISPLAY_REDUCED_MOTION");
+      display_reduced_motion = display_headless ? (e && strcmp(e, "1") == 0) : 0;
+    }
+    send_motion();
   } else if (strcmp(s, "open") == 0) {
     const wval *t = arg(m, 1, WV_STR);
     int64_t w = int_arg(m, 2, &ok), h = int_arg(m, 3, &ok);

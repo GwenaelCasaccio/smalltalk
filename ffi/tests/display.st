@@ -140,6 +140,13 @@ TestCase subclass: DisplayHelperTest [
     session echo: #(#preedit '' 0).
     (self expect: session nextEvent) to equal: #(#preedit '' 0)
   ]
+  "réglage « réduire les animations » (version 9) : annoncé après hello (en --headless :
+   ST_DISPLAY_REDUCED_MOTION, absent ici) ; l'assistant réel n'est pas simulé"
+  testMotionSettingFollowsHello [
+    session sync.
+    (self expect: session reducedMotion) to beFalse.
+    (self expect: session isSimulated) to beFalse
+  ]
   "arbre d'accessibilité (version 8) : nœuds posés, changés, retirés ; nœud mal formé, rôle inconnu
    (#group), textes bornés"
   testAccessibilityTree [

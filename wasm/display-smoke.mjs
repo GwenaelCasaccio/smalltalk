@@ -58,9 +58,12 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
     return h;
   };
   const check = (what) => { if (sum() !== expected()) quit(1, `lift : empreinte fausse après ${what}`); };
-  d.serve([S("hello"), 8]);
+  d.serve([S("hello"), 9]);
+  // version 9 : le réglage « réduire les animations » suit le hello (jamais réduit sous Node)
+  const motion = replies.pop();
   const hello = replies.pop();
-  if (hello[1] !== 8 || hello[3]?.[0]?.name !== "oneWindow") quit(1, "lift : l'écran de la page n'annonce pas la version 8 avec une seule fenêtre");
+  if (hello[1] !== 9 || hello[3]?.[0]?.name !== "oneWindow") quit(1, "lift : l'écran de la page n'annonce pas la version 9 avec une seule fenêtre");
+  if (motion?.[0]?.name !== "motion" || motion[1] !== 0) quit(1, "motion : réglage absent après hello");
   fill(0, 0, W, H, 40); fill(10, 10, 60, 40, 200);
   d.serve([S("lift"), 10, 10, 60, 40, 15, 12]);
   check("lift");
@@ -141,6 +144,9 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
   d.serve([S("a11y"), [], [2], 1]);
   if (d.a11y.size !== 1 || d.a11yFocus !== 1) quit(1, "a11y : nœud retiré");
   console.log("a11y : ok");
+  d.serve([S("hello"), 8]);
+  if (replies.length && replies[replies.length - 1]?.[0]?.name === "motion") quit(1, "motion : envoyé à une VM de version 8");
+  console.log("motion : ok");
 }
 
 let vm = null, screenId = null, woken = false, opened = 0, closed = 0;

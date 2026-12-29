@@ -1697,6 +1697,21 @@ TypeDeclarations subclass: BureauWidgetsTypes [
     env class: 'Label' sigs: #('a11yRole -> Symbol' 'a11yName -> any').
     env class: 'ListView' sigs: #('a11yRole -> Symbol' 'a11yValue -> any').
     env class: 'ProgressBar' sigs: #('a11yRole -> Symbol' 'a11yValue -> any').
+    "animations courtes (épique #522, étape 11)"
+    env class: 'NativeCellDevice' sigs: #('motionFrames -> Integer'
+      'animates -> Boolean'
+      'forceMotion: Boolean -> self'
+      'framesShown -> Integer'
+      'noteMotion: Array -> self'
+      'motionArea: Array -> Rect'
+      'play: any areas: any before: any -> any'
+      'motion: Array frame: Integer of: Integer before: Form after: Form area: Rect -> Form'
+      'lastPointerPixels -> Array | nil').
+    env class: 'DisplaySession' sigs: #('beSimulated -> self' 'isSimulated -> Boolean' 'reducedMotion -> Boolean').
+    env class: 'UiSettings' sigs: #('motion -> Symbol' 'motion: any -> self').
+    env classSide: 'UiSettings' sigs: #('motionModes -> Array').
+    env class: 'Desktop' sigs: #('motion: Array -> self' 'dockTileOf: any -> Rect' 'toastRectOf: String -> Rect').
+    env class: 'Switch' sigs: #('toggle -> Boolean').
     env class: 'PixelRecorder' ivars: #('width' 'Integer'
       'height' 'Integer'
       'ops' 'OrderedCollection').

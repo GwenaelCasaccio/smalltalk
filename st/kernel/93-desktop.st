@@ -1024,8 +1024,10 @@ View subclass: Desktop [
   "réduit w en tuile du Dock (écran natif) : ni dessinée ni touchée, en dessous des autres ; activer
    la fenêtre (tuile, menu) la rend"
   minimize: w [
+    | from |
     self isCompositor ifFalse: [^self syncUI: [self minimize: w]].
     (windows includes: w) ifFalse: [^self].
+    from := w bounds.
     w minimized: true.
     w active: false.
     self tileRemove: w.
@@ -1033,7 +1035,9 @@ View subclass: Desktop [
     windows addFirst: w.
     zoomed := false.
     self activate: self active.
-    self relayout
+    self relayout.
+    "écran natif : des cadres de la fenêtre vers sa tuile du Dock (épique #522, étape 11)"
+    self motion: {#zoom. from. self dockTileOf: w}
   ]
   "fenêtres dans l'ordre d'ouverture (barre du haut)"
   opened [ ^opened ]
@@ -1317,7 +1321,9 @@ View subclass: Desktop [
     m fitAtX: x y: y in: screen bounds.
     m onClose: [:e | overlay == m ifTrue: [overlay := nil]. damage := #all].
     damage := #all.
-    overlay := m
+    overlay := m.
+    "écran natif : le menu se dévoile de haut en bas (épique #522, étape 11)"
+    self motion: {#reveal. m bounds}
   ]
   "menu ≡ (allégé) : lanceur, applications (sous-menu : une initiale choisit), fenêtres ouvertes,
    disposition, zoom, aide, quitter"

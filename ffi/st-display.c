@@ -112,6 +112,8 @@ static struct {
   /* facultatives (GTK ≥ 4.14 pour l'annonce) : sans elles, rien n'est dit au lecteur d'écran */
   void (*gtk_accessible_update_property)(gp, int, ...);
   void (*gtk_accessible_announce)(gp, const char *, int);
+  gp (*gtk_settings_get_default)(void);
+  void (*g_object_get)(gp, const char *, ...);
   gp (*gtk_drop_target_new)(unsigned long, int);
   unsigned long (*gdk_file_list_get_type)(void);
   gp (*gdk_file_list_get_files)(gp);
@@ -365,9 +367,26 @@ static void make_window(int id, const char *title, int w, int h) {
   G.gtk_widget_grab_focus(area);
 }
 
+/* « réduire les animations » (version 9) : gtk-enable-animations des réglages de GTK, suivi */
+static void send_gtk_motion(void) {
+  if (!G.gtk_settings_get_default || !G.g_object_get) return;
+  gp st = G.gtk_settings_get_default();
+  if (!st) return;
+  gboolean on = 1;
+  G.g_object_get(st, "gtk-enable-animations", &on, NULL);
+  display_send_motion(!on);
+}
+static void on_motion_setting(gp obj, gp pspec, gp data) {
+  (void)obj, (void)pspec, (void)data;
+  send_gtk_motion();
+}
+
 void backend_open(const char *title, int w, int h) {
   make_window(0, title, w, h);
   window = wwin[0], area = warea[0];
+  send_gtk_motion();
+  if (G.gtk_settings_get_default && G.gtk_settings_get_default())
+    sig_connect(G.gtk_settings_get_default(), "notify::gtk-enable-animations", (gp)on_motion_setting);
 }
 
 void backend_open_window(int id, const char *title, int w, int h) { make_window(id, title, w, h); }
@@ -480,6 +499,8 @@ static void load(void) {
   SYM(gtk_im_multicontext_new);
   *(void **)&G.gtk_accessible_update_property = dlsym(h, "gtk_accessible_update_property");
   *(void **)&G.gtk_accessible_announce = dlsym(h, "gtk_accessible_announce");
+  *(void **)&G.gtk_settings_get_default = dlsym(h, "gtk_settings_get_default");
+  *(void **)&G.g_object_get = dlsym(h, "g_object_get");
   SYM(gtk_drop_target_new);
   SYM(gdk_file_list_get_type);
   SYM(gdk_file_list_get_files);

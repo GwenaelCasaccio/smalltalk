@@ -1282,3 +1282,46 @@ Les dorsaux GTK et Cocoa ne sont pas essayés avec une vraie méthode de saisie 
 - sélection à la souris et au clavier, copie ;
 - décoration vérifiée, avec la sélection sur son fond ;
 - repli en cellules.
+
+### Animations courtes sans transparence (#534, étape 11 de l'épique #522, 2026-12-29)
+
+**Principe.** Une animation est une transition entre deux images composées par le bureau, pas un état des vues : le bureau en cellules ne change pas.
+- Le bureau note une transition au périphérique natif (`Desktop>>motion:`). Au terminal, rien n'est noté.
+- À l'image suivante, `NativeCellDevice>>present:` garde les pixels d'avant de la zone, peint l'image, puis montre cinq images intermédiaires (16 ms chacune). Chacune est composée de pixels d'avant et de pixels d'après (fond connu, sans mélange). L'image finale est la même qu'animations coupées.
+
+**Genres** :
+- `#reveal` : dévoilée de haut en bas (menu, `openMenu:atX:y:`) ;
+- `#wipe` : balayée vers la droite ou la gauche (`Switch>>toggle`) ;
+- `#slide` : glisse depuis la droite (`notify:`) ;
+- `#zoom` : cadres de 2 pixels de la fenêtre vers sa tuile du Dock (`minimize:`).
+
+Au plus quatre transitions sont notées par image.
+
+**Coupures** :
+- préférence `UiSettings motion` (`on`/`off`, ligne « Animations » des Préférences, écrite dans `ui-settings`) ;
+- réglage du système, message nouveau `{#motion. 0|1}` de l'assistant (version 9), envoyé après `hello` et à chaque changement :
+  - GTK : `gtk-enable-animations` (par `dlsym`, facultatif), suivi par `notify::` ;
+  - Cocoa : `accessibilityDisplayShouldReduceMotion`, et la notification de changement ;
+  - page : `matchMedia('(prefers-reduced-motion: reduce)')` ;
+  - `--headless` : `ST_DISPLAY_REDUCED_MOTION=1` ;
+- assistant simulé (`DisplaySession simulated` : `isSimulated`), sauf `forceMotion:` dans les tests.
+
+Le simulateur répond aussi `{#motion. 0}` après `hello` en version 9. `DisplaySession simulated` vaut maintenant 9.
+
+**Coût.** Rien au terminal : seuls l'ouverture d'un menu, une notification, une réduction et une bascule appellent `motion:`, qui répond sans rien faire hors de l'écran natif.
+
+| Banc | Mesure | Ligne de base |
+|---|---|---|
+| `desktop` | 1,717 M | 1,744 M |
+| `decorations` | 49,8 M | 54,6 M |
+
+**Tests** :
+- `display.st` : réglage suivi, rien avant la version 9.
+- `monolithe.st` :
+  - un menu animé montre `motionFrames - 1` images, et son image finale a la même empreinte que sans animation ;
+  - aucune image avec le réglage du système ;
+  - chaque genre compose une image qui n'est ni l'avant ni l'après ;
+  - préférence écrite et relue ;
+  - terminal.
+- `ffi/tests/display.st` : réglage après `hello`.
+- `wasm/display-smoke.mjs` : `motion` (version 9 annoncée, rien pour une VM de version 8).

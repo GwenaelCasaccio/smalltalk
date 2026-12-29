@@ -49,6 +49,21 @@ TestCase subclass: DisplayTest [
   ]
   testSyncMeasuresARoundTrip [ (self expect: session sync) to beAtLeast: 0 ]
 
+  "réglage « réduire les animations » (version 9) : annoncé après hello, suivi ; rien avant la 9"
+  testReducedMotionComesFromTheAssistant [
+    | old |
+    session sync.
+    (self expect: session reducedMotion) to beFalse.
+    session echo: #(#motion 1).
+    session sync.
+    (self expect: session reducedMotion) to beTrue.
+    session echo: #(#motion 0).
+    session sync.
+    (self expect: session reducedMotion) to beFalse.
+    (self expect: session isSimulated) to beTrue.
+    old := DisplaySession simulated: 8.
+    [old sync. (self expect: old reducedMotion) to beFalse] ensure: [old close]
+  ]
   "touches de l'assistant -> entiers du terminal"
   testKeysAreTranslated [
     | keys |

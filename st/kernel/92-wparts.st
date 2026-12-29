@@ -103,6 +103,14 @@ Widget subclass: Checkbox [
 Checkbox subclass: Switch [
   styleKind [ ^#switch ]
   mark [ ^self value ifTrue: ['━━● '] ifFalse: ['●━━ '] ]
+  "écran natif : la bascule balaie l'interrupteur dans le sens du bouton (épique #522, étape 11)"
+  toggle [
+    | d |
+    super toggle ifFalse: [^false].
+    d := Desktop current.
+    d isNil ifFalse: [d motion: {#wipe. Rect x: self absoluteX y: self absoluteY width: 3 height: 1. self value ifTrue: [#right] ifFalse: [#left]}].
+    ^true
+  ]
   drawOn: c [
     | a on |
     a := self style attr.
@@ -461,5 +469,5 @@ View subclass: Footer [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Action Array Attr BadgeView Character Key LineInput Object OrderedCollection Rect String TextView Theme
+"requires: Action Array Attr BadgeView Character Desktop Key LineInput Object OrderedCollection Rect String TextView Theme
   Utf8 View WriteStream"

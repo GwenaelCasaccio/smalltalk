@@ -12,7 +12,7 @@ Error subclass: UiSettingsError [
  mode des menus, échelle, taille du code. Lus d'un texte non fiable : une ligne inconnue ou une
  valeur invalide est ignorée (la valeur par défaut reste)."
 Object subclass: UiSettings [
-  | variant desk scrollSide menus scale codeSize icons |
+  | variant desk scrollSide menus scale codeSize icons motion |
   UiSettings class >> new [ ^self basicNew setDefaults ]
   UiSettings class >> fromString: aString [ ^self new readFrom: aString ]
   "réglages du fichier de préférences (défauts s'il n'existe pas)"
@@ -22,6 +22,8 @@ Object subclass: UiSettings [
   UiSettings class >> scrollSides [ ^#(#right #left) ]
   UiSettings class >> menuModes [ ^#(#both #bar #vertical) ]
   UiSettings class >> iconModes [ ^#(#grid #free) ]
+  "animations courtes de l'écran natif (épique #522, étape 11) : #on, ou #off (aucune)"
+  UiSettings class >> motionModes [ ^#(#on #off) ]
   "thèmes nommés : préréglages de la variante, des menus et du fond (maquettes design/ihm-native/
    cibles) ; chaque réglage reste modifiable ensuite"
   UiSettings class >> themes [ ^#(#platine #nuit) ]
@@ -31,8 +33,8 @@ Object subclass: UiSettings [
   UiSettings class >> theme: aSymbol [ ^self new theme: aSymbol; yourself ]
   "échelles proposées : {texte. valeur}"
   UiSettings class >> scales [ ^{{'1'. 1}. {'1.25'. 5 / 4}. {'1.5'. 3 / 2}. {'1.75'. 7 / 4}. {'2'. 2}. {'2.5'. 5 / 2}. {'3'. 3}. {'4'. 4}} ]
-  UiSettings class >> keys [ ^#('variant' 'desk' 'scrollSide' 'menus' 'icons' 'scale' 'codeSize') ]
-  setDefaults [ variant := #platine. desk := #gris. scrollSide := #right. menus := #both. icons := #grid. scale := 1. codeSize := 12 ]
+  UiSettings class >> keys [ ^#('variant' 'desk' 'scrollSide' 'menus' 'icons' 'scale' 'codeSize' 'motion') ]
+  setDefaults [ variant := #platine. desk := #gris. scrollSide := #right. menus := #both. icons := #grid. scale := 1. codeSize := 12. motion := #on ]
   variant [ ^variant ]
   desk [ ^desk ]
   scrollSide [ ^scrollSide ]
@@ -42,6 +44,8 @@ Object subclass: UiSettings [
   icons: aSymbol [ icons := self pick: aSymbol in: self class iconModes ]
   scale [ ^scale ]
   codeSize [ ^codeSize ]
+  motion [ ^motion ifNil: [#on] ]
+  motion: aSymbol [ motion := self pick: aSymbol in: self class motionModes ]
   variant: aSymbol [ variant := self pick: aSymbol in: self class variants ]
   "applique le préréglage du thème nommé (variante, menus, fond)"
   theme: aSymbol [
@@ -74,6 +78,7 @@ Object subclass: UiSettings [
     key = 'scrollSide' ifTrue: [^self scrollSide: text].
     key = 'menus' ifTrue: [^self menus: text].
     key = 'icons' ifTrue: [^self icons: text].
+    key = 'motion' ifTrue: [^self motion: text].
     key = 'scale' ifTrue: [^self scale: ((self class scales detect: [:e | e first = text] ifNone: [{nil. nil}]) last)].
     key = 'codeSize' ifTrue: [^self codeSize: ((text size between: 1 and: 2) & (text allSatisfy: [:c | c isDigit]) ifTrue: [text asInteger] ifFalse: [nil])].
     ^UiSettingsError signal: 'réglage inconnu : ' , key
@@ -98,6 +103,7 @@ Object subclass: UiSettings [
     s nextPutAll: 'icons '; nextPutAll: icons; nl.
     s nextPutAll: 'scale '; nextPutAll: (self class scales detect: [:e | e last = scale]) first; nl.
     s nextPutAll: 'codeSize '; print: codeSize; nl.
+    s nextPutAll: 'motion '; nextPutAll: self motion; nl.
     ^s contents
   ]
   "écrit le fichier de préférences ; faux sans répertoire de préférences"

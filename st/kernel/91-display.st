@@ -16,7 +16,7 @@
 Error subclass: DisplayError [ ]
 
 Object subclass: DisplaySession [
-  | transport events reader syncs syncCount sizeInfo clipboard checksums buttons version wheelRest lastNudge lastCursor lastCaret from target limits |
+  | transport events reader syncs syncCount sizeInfo clipboard checksums buttons version wheelRest lastNudge lastCursor lastCaret from target limits reducedMotion simulated |
   "octets de pixels par message de dommages (sous la limite d'une trame)"
   ChunkBytes := 196608.
   DisplaySession class >> on: aTransport [ ^self basicNew setTransport: aTransport ]
@@ -24,14 +24,15 @@ Object subclass: DisplaySession [
   DisplaySession class >> open [ ^self open: #() ]
   DisplaySession class >> open: options [ ^self on: (Platform current displayTransport: options) ]
   "un assistant simulé en mémoire"
-  DisplaySession class >> simulated [ ^self simulated: 8 ]
+  DisplaySession class >> simulated [ ^self simulated: 9 ]
   "un assistant simulé qui se dit de cette version (1 : sans lift ni drop ; 2 : sans nudge ; 3 : sans
-   cursor ; 4 : sans saisie composée ; 5 : sans fichiers déposés ; 6 : sans fenêtres du système ; 7 : sans accessibilité)"
+   cursor ; 4 : sans saisie composée ; 5 : sans fichiers déposés ; 6 : sans fenêtres du système ; 7 : sans accessibilité ;
+   8 : sans réglage des animations)"
   DisplaySession class >> simulated: version [
     | pair |
     pair := RpcMemoryTransport pair.
     DisplaySimulator serve: pair last version: version.
-    ^self on: pair first
+    ^(self on: pair first) beSimulated
   ]
 
   setTransport: t [
@@ -40,10 +41,16 @@ Object subclass: DisplaySession [
     reader := [self readLoop] fork.
     "3 : la VM cumule les parts de cran de la molette (l'assistant les envoie sans les arrondir) ;
      5 : elle sait la saisie composée (preedit, commit) ; 6 : les fichiers déposés (files, fileData) ;
-     7 : les fenêtres du système (événements après from) ; 8 : l'arbre d'accessibilité"
-    self send: #(#hello 8)
+     7 : les fenêtres du système (événements après from) ; 8 : l'arbre d'accessibilité ; 9 : le
+     réglage « réduire les animations » (motion)"
+    self send: #(#hello 9)
   ]
   send: anArray [ transport send: (Wire encode: anArray) ]
+  "assistant simulé en mémoire (harnais) : pas d'animation (empreintes stables)"
+  beSimulated [ simulated := true ]
+  isSimulated [ ^simulated == true ]
+  "réglage « réduire les animations » du système (version 9)"
+  reducedMotion [ ^reducedMotion == true ]
 
   "--- fenêtre et image"
   openTitle: aString width: w height: h [ self send: {#open. aString. w. h} ]
@@ -172,6 +179,7 @@ Object subclass: DisplaySession [
       "limites de l'assistant : #oneWindow (la page) ; au plus 16 noms"
       limits := (msg size >= 4 and: [(msg at: 4) isArray]) ifTrue: [((msg at: 4) copyFrom: 1 to: ((msg at: 4) size min: 16)) select: [:x | x isSymbol]] ifFalse: [#()].
       ^self].
+    k == #motion ifTrue: [reducedMotion := msg size = 2 and: [(msg at: 2) = 1]. ^self].
     k == #from ifTrue: [from := (msg size = 2 and: [(msg at: 2) isInteger and: [(msg at: 2) between: 1 and: 15]]) ifTrue: [msg at: 2] ifFalse: [nil]. ^self].
     k == #size ifTrue: [from isNil ifTrue: [sizeInfo := msg copyFrom: 2 to: 4]. ^self post: msg].
     k == #key ifTrue: [^(self keyEvent: msg) ifNotNil: [:ev | self post: ev]].
@@ -295,7 +303,7 @@ Object subclass: DisplaySession [
  gardée, empreinte FNV-1a, écho), sans fenêtre. Les événements se jouent par echo:."
 Object subclass: DisplaySimulator [
   | transport image version forms current a11y a11yFocus |
-  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 8 ]
+  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 9 ]
   DisplaySimulator class >> serve: aTransport version: v [ | s | s := self basicNew setTransport: aTransport version: v. [s loop] fork. ^s ]
   setTransport: t version: v [ transport := t. version := v ]
   image [ ^image ]
@@ -326,7 +334,9 @@ Object subclass: DisplaySimulator [
   serve: msg [
     | k |
     k := msg first.
-    k == #hello ifTrue: [^self reply: {#hello. version. 'st-display (simulé)'}].
+    k == #hello ifTrue: [
+      self reply: {#hello. version. 'st-display (simulé)'}.
+      ^version >= 9 ifTrue: [self reply: #(#motion 0)]].
     k == #shown ifTrue: [^self reply: {#shown. DisplaySimulator checksumOf: image}].
     k == #open ifTrue: [image := Form width: (msg at: 3) height: (msg at: 4). ^self reply: {#size. msg at: 3. msg at: 4. 1}].
     k == #openWindow ifTrue: [

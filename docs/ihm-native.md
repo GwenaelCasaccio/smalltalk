@@ -179,6 +179,17 @@ côte dans `target/ihm-ref/`) : un outil de travail, jamais un test.
   - Sélection à la souris : le glyphe sous le pointeur, d'après sa position en pixels.
   - Clavier : flèches, début et fin (Maj étend la sélection), Ctrl-A, Ctrl-C.
   - Au terminal, le même texte est coupé en cellules. Le code reste en chasse fixe (`TextView`).
+- **Animations courtes.** L'écran natif en joue quatre, chacune en ~100 ms (cinq images
+  intermédiaires composées entre les pixels d'avant et ceux d'après, sans transparence) :
+  - l'ouverture d'un menu, qui se dévoile ;
+  - la réduction d'une fenêtre dans le Dock (cadres vers sa tuile) ;
+  - une notification, qui glisse depuis la droite ;
+  - la bascule d'un interrupteur, balayée dans le sens du bouton.
+
+  Pour les couper : Préférences → Animations → aucune (`motion off` dans `~/.st/ui-settings`). Le
+  réglage « réduire les animations » du système les coupe aussi : GTK `gtk-enable-animations`,
+  macOS « Réduire les animations », page `prefers-reduced-motion`. Elles sont coupées dans les
+  harnais (assistant simulé).
 - **Avec un assistant de version 1, déplacer une fenêtre ne la repeint pas** : `Desktop>>moved:from:` décale l'image déjà peinte
   (`CellPainter>>scroll:dx:dy:on:` : `Form>>scroll:dx:dy:` sur l'englobant des deux positions, le
   même `#scroll` dans l'image de l'écran, sans renvoyer de pixels) et le rendu précédent des cellules

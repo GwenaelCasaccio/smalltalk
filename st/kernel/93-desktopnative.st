@@ -3,7 +3,7 @@
  (DisplaySession), peint l'écran de cellules aux couleurs du thème Monolithe (CellPainter) et
  traduit les événements en ceux du terminal : touches telles quelles, souris en cellules."
 Object subclass: NativeCellDevice [
-  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize lastSubY pressAt releaseAt nudgeTarget nudgeStamp preedit incoming filesTarget systemWindows windowTarget a11yTarget a11yIds a11yNext a11yLast a11yFocus a11yStamp lastPixel |
+  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize lastSubY pressAt releaseAt nudgeTarget nudgeStamp preedit incoming filesTarget systemWindows windowTarget a11yTarget a11yIds a11yNext a11yLast a11yFocus a11yStamp lastPixel motions motionForced framesShown |
   "fenêtre de 100 × 32 cellules aux réglages de ~/.st/ui-settings"
   NativeCellDevice class >> open [
     | d |
@@ -181,7 +181,12 @@ Object subclass: NativeCellDevice [
    revient à la grille d'avant au lieu de s'arrêter : le reste de la fenêtre reste vide jusqu'au
    prochain changement de taille"
   present: aScreen [
-    | rects saved |
+    | rects saved ms areas befores |
+    "animations notées depuis l'image précédente : la zone d'avant gardée"
+    ms := motions. motions := nil.
+    (ms notNil and: [painter form notNil]) ifTrue: [
+      areas := ms collect: [:m | self motionArea: m].
+      befores := areas collect: [:r | painter form copyRect: r]].
     saved := self showPreeditOn: aScreen.
     rects := painter paint: aScreen.
     saved isNil ifFalse: [saved do: [:p | aScreen cells at: p first put: p last]].
@@ -192,8 +197,78 @@ Object subclass: NativeCellDevice [
       queue nextPut: Key signal.
       ^self].
     rects isEmpty ifTrue: [^self].
+    befores isNil ifFalse: [rects := rects , (self play: ms areas: areas before: befores)].
     session show: painter form rects: rects.
     session present
+  ]
+  "--- animations courtes (épique #522, étape 11) : quelques images intermédiaires composées entre
+   les pixels d'avant et ceux d'après d'une zone (fond connu, sans transparence), montrées en
+   ~100 ms ; coupées par la préférence (UiSettings motion), par le réglage du système (version 9)
+   et avec un assistant simulé (harnais : empreintes stables), sauf forceMotion: (tests).
+   {#reveal. cellules} : dévoilée de haut en bas (menu) ; {#wipe. cellules. #right|#left} :
+   balayée (interrupteur) ; {#slide. cellules} : glisse depuis la droite (notification) ;
+   {#zoom. de. vers} : cadres de la fenêtre vers sa tuile (réduction dans le Dock)"
+  motionFrames [ ^6 ]
+  animates [
+    session isNil ifTrue: [^false].
+    (session respondsTo: #reducedMotion) ifFalse: [^false].
+    session reducedMotion ifTrue: [^false].
+    (settings notNil and: [settings motion == #off]) ifTrue: [^false].
+    ^session isSimulated not or: [motionForced == true]
+  ]
+  forceMotion: aBoolean [ motionForced := aBoolean ]
+  "images intermédiaires montrées (tests)"
+  framesShown [ ^framesShown ifNil: [0] ]
+  noteMotion: anArray [
+    self animates ifFalse: [^self].
+    motions isNil ifTrue: [motions := OrderedCollection new].
+    motions size < 4 ifTrue: [motions add: anArray]
+  ]
+  motionArea: m [
+    | r |
+    r := painter pixelsOf: (m at: 2).
+    m first == #zoom ifTrue: [r := r merge: (painter pixelsOf: (m at: 3))].
+    ^r intersect: painter form bounds
+  ]
+  play: ms areas: areas before: befores [
+    | afters n |
+    afters := areas collect: [:r | painter form copyRect: r].
+    n := self motionFrames.
+    1 to: n - 1 do: [:k |
+      ms doWithIndex: [:m :i | | b a |
+        b := befores at: i. a := afters at: i.
+        (b width = a width and: [b height = a height and: [a width > 0 and: [a height > 0]]]) ifTrue: [ | f |
+          f := self motion: m frame: k of: n before: b after: a area: (areas at: i).
+          painter form copy: f rect: f bounds toX: (areas at: i) x y: (areas at: i) y]].
+      session show: painter form rects: areas.
+      session present.
+      framesShown := self framesShown + 1.
+      (Delay forMilliseconds: 16) wait].
+    areas doWithIndex: [:r :i | | a | a := afters at: i. painter form copy: a rect: a bounds toX: r x y: r y].
+    ^areas
+  ]
+  motion: m frame: k of: n before: b after: a area: r [
+    | f w h kind |
+    w := b width. h := b height. kind := m first.
+    kind == #zoom ifTrue: [ | from to lerp z |
+      f := a copyRect: a bounds.
+      from := painter pixelsOf: (m at: 2). to := painter pixelsOf: (m at: 3).
+      lerp := [:p :q | p + ((q - p) * k quo: n)].
+      z := Rect x: (lerp value: from x value: to x) - r x y: (lerp value: from y value: to y) - r y
+        width: ((lerp value: from width value: to width) max: 2) height: ((lerp value: from height value: to height) max: 2).
+      (PixelCanvas on: f) frame: z color: ((theme respondsTo: #color:) ifTrue: [theme color: #ink] ifFalse: [0]) width: 2.
+      ^f].
+    f := b copyRect: b bounds.
+    kind == #reveal ifTrue: [f copy: a rect: (Rect x: 0 y: 0 width: w height: ((h * k quo: n) max: 1)) toX: 0 y: 0].
+    kind == #wipe ifTrue: [ | cw |
+      cw := (w * k quo: n) max: 1.
+      (m size >= 3 and: [(m at: 3) == #left])
+        ifTrue: [f copy: a rect: (Rect x: w - cw y: 0 width: cw height: h) toX: w - cw y: 0]
+        ifFalse: [f copy: a rect: (Rect x: 0 y: 0 width: cw height: h) toX: 0 y: 0]].
+    kind == #slide ifTrue: [ | off |
+      off := w * (n - k) quo: n.
+      f copy: a rect: (Rect x: 0 y: 0 width: w - off height: h) toX: off y: 0].
+    ^f
   ]
   "--- arbre d'accessibilité (version 8) : tiré des vues du bureau au plus tous les 250 ms (pendant
    la frappe, l'arbre ne coûte qu'une lecture d'horloge par image), envoyé par différences"
@@ -511,4 +586,17 @@ Application extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Attr Button Capability CellPainter Checkbox Collapsible Color Delay Desktop Dictionary DisplaySession Fs IdentityDictionary Key Label ListView Mkdir MonolitheTheme MouseEvent Object OrderedCollection ProgressBar RadioSet Rect Screen Select SharedQueue String Tabs TextEditor TextView UiSettings View Widget Window"
+"animations courtes (épique #522, étape 11) : notées au périphérique natif, qui les joue à l'image
+ suivante ; rien au terminal"
+Desktop extend [
+  motion: anArray [ (device notNil and: [device respondsTo: #noteMotion:]) ifTrue: [device noteMotion: anArray] ]
+  "tuile du Dock d'une fenêtre réduite (bas de l'écran, à droite, sans Dock)"
+  dockTileOf: w [
+    | t |
+    t := (self respondsTo: #dockTiles) ifTrue: [self dockTiles detect: [:e | (e at: 6) == w] ifNone: [nil]] ifFalse: [nil].
+    t isNil ifTrue: [^Rect x: (screen width - 4 max: 0) y: (screen height - 2 max: 0) width: 4 height: 2].
+    ^Rect x: screen width - self dockColumns y: t first width: self dockColumns height: self dockTileRows
+  ]
+]
+
+"requires: Application Array Attr Button Capability CellPainter Checkbox Collapsible Color Delay Desktop Dictionary DisplaySession Fs IdentityDictionary Key Label ListView Mkdir MonolitheTheme MouseEvent Object OrderedCollection PixelCanvas ProgressBar RadioSet Rect Screen Select SharedQueue String Tabs TextEditor TextView UiSettings View Widget Window"

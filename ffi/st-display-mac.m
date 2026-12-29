@@ -440,6 +440,16 @@ void backend_open(const char *title, int w, int h) {
   [NSApp activateIgnoringOtherApps:YES];
   wwin[0] = window, wview[0] = view;
   update_size();
+  /* « réduire les animations » (version 9), suivi */
+  NSWorkspace *ws = [NSWorkspace sharedWorkspace];
+  display_send_motion(ws.accessibilityDisplayShouldReduceMotion);
+  [ws.notificationCenter addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
+                                     object:nil
+                                      queue:[NSOperationQueue mainQueue]
+                                 usingBlock:^(NSNotification *note) {
+                                   (void)note;
+                                   display_send_motion([NSWorkspace sharedWorkspace].accessibilityDisplayShouldReduceMotion);
+                                 }];
 }
 
 void backend_open_window(int id, const char *title, int w, int h) {

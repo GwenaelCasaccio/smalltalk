@@ -471,7 +471,8 @@ Application subclass: PreferencesTool [
       {'Menus'. 'menus'. UiSettings menuModes. #('barre et verticaux' 'barre du GEM' 'verticaux de NeXT')}.
       {'Icônes'. 'icons'. UiSettings iconModes. #('sur une grille' 'libres')}.
       {'Échelle'. 'scale'. UiSettings scales collect: [:e | e first]. UiSettings scales collect: [:e | e first]}.
-      {'Code'. 'codeSize'. #('10' '11' '12' '13' '14' '16' '18' '20'). #('10' '11' '12' '13' '14' '16' '18' '20')}}
+      {'Code'. 'codeSize'. #('10' '11' '12' '13' '14' '16' '18' '20'). #('10' '11' '12' '13' '14' '16' '18' '20')}.
+      {'Animations'. 'motion'. UiSettings motionModes. #('courtes' 'aucune')}}
   ]
   settings [ ^settings ]
   choices [ ^choices ]

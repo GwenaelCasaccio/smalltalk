@@ -161,6 +161,14 @@ export class CanvasDisplay {
     this.listen();
   }
   reply(v) { this.sendBytes(frame(wireEncode(v))); }
+  // « réduire les animations » (version 9) : prefers-reduced-motion, envoyé après hello et à chaque
+  // changement ; sans matchMedia (Node), jamais réduit
+  watchMotion() {
+    const q = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const send = () => { if ((this.vmVersion || 1) >= 9) this.reply([sym("motion"), q && q.matches ? 1 : 0]); };
+    if (q && !this.motionQuery) { this.motionQuery = q; if (q.addEventListener) q.addEventListener("change", send); }
+    send();
+  }
   // octets venus de la VM
   receive(bytes) {
     let frames;
@@ -336,7 +344,11 @@ export class CanvasDisplay {
   }
   serve(m) {
     const k = m[0].name;
-    if (k === "hello") { if (Number.isInteger(m[1])) this.vmVersion = m[1]; return this.reply([sym("hello"), 8, "st-display (page)", [sym("oneWindow")]]); }
+    if (k === "hello") {
+      if (Number.isInteger(m[1])) this.vmVersion = m[1];
+      this.reply([sym("hello"), 9, "st-display (page)", [sym("oneWindow")]]);
+      return this.watchMotion();
+    }
     if (k === "a11y") return this.accessibility(m[1], m[2], m[3]);
     if (k === "caret") return this.caret(m[1], m[2], m[3], m[4]);
     // fenêtres du système (version 7) : la page garde une seule fenêtre (limite #oneWindow du hello) ;

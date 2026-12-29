@@ -65,6 +65,11 @@ int display_serve_next(void);
 /* boucle du mode --headless (sans fenêtre) : rend le code de sortie */
 int display_run_headless(void);
 
+/* réglage « réduire les animations » du système (version 9) : le dorsal l'envoie à l'ouverture et
+ * à chaque changement */
+void display_send_motion(int reduced);
+extern int display_reduced_motion;
+
 /* fournis par le dorsal (jamais appelés en --headless) */
 void backend_open(const char *title, int w, int h);
 /* titre, présentation, forme du pointeur : pour la fenêtre display_target */

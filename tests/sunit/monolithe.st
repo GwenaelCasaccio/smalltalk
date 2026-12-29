@@ -39,6 +39,61 @@ TestCase subclass: NativeDesktopTest [
     desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: x y: y mods: 0)).
     desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 1 x: x y: y mods: 0))
   ]
+  "animations courtes (épique #522, étape 11) : images intermédiaires entre l'avant et l'après d'une
+   zone, puis l'image finale, la même qu'animations coupées ; coupées par le réglage du système, par
+   la préférence et avec un assistant simulé"
+  testMenuOpeningIsAnimatedWithTheSameFinalImage [
+    | plain animated n |
+    desktop refresh.
+    desktop openMenu: {'Un' -> [nil]. 'Deux' -> [nil]} atX: 10 y: 5.
+    desktop refresh.
+    (self expect: device framesShown) to equal: 0.
+    plain := device session remoteChecksum.
+    self click: 60 y: 20.
+    desktop refresh.
+    device forceMotion: true.
+    desktop openMenu: {'Un' -> [nil]. 'Deux' -> [nil]} atX: 10 y: 5.
+    desktop refresh.
+    n := device framesShown.
+    (self expect: n) to equal: device motionFrames - 1.
+    animated := device session remoteChecksum.
+    (self expect: animated) to equal: plain.
+    self click: 60 y: 20.
+    desktop refresh.
+    device session echo: #(#motion 1).
+    device session sync.
+    desktop openMenu: {'Un' -> [nil]. 'Deux' -> [nil]} atX: 10 y: 5.
+    desktop refresh.
+    (self expect: device framesShown) to equal: n
+  ]
+  "chaque genre compose une image qui n'est ni l'avant ni l'après ; la dernière est l'après"
+  testMotionFramesBlendBeforeAndAfter [
+    | b a |
+    b := Form width: 40 height: 20 color: 16r000000.
+    a := Form width: 40 height: 20 color: 16rFFFFFF.
+    {{#reveal. Rect x: 0 y: 0 width: 5 height: 1}. {#wipe. Rect x: 0 y: 0 width: 5 height: 1. #right}.
+     {#wipe. Rect x: 0 y: 0 width: 5 height: 1. #left}. {#slide. Rect x: 0 y: 0 width: 5 height: 1}} do: [:m | | f s |
+      f := device motion: m frame: 3 of: 6 before: b after: a area: (Rect x: 0 y: 0 width: 40 height: 20).
+      s := DisplaySimulator checksumOf: f.
+      (self expect: s = (DisplaySimulator checksumOf: b)) to beFalse.
+      (self expect: s = (DisplaySimulator checksumOf: a)) to beFalse].
+    (self expect: (DisplaySimulator checksumOf: (device motion: {#reveal. Rect x: 0 y: 0 width: 5 height: 1} frame: 6 of: 6 before: b after: a area: b bounds)))
+      to equal: (DisplaySimulator checksumOf: a)
+  ]
+  testMotionPreferenceAndTerminal [
+    | s d |
+    s := UiSettings new.
+    (self expect: s motion) to equal: #on.
+    s motion: 'off'.
+    (self expect: (UiSettings fromString: s asText) motion) to equal: #off.
+    d := NativeCellDevice on: DisplaySession simulated settings: s.
+    [d forceMotion: true. (self expect: d animates) to beFalse] ensure: [d close].
+    "au terminal : rien n'est noté"
+    d := Desktop on: (Screen width: 30 height: 8).
+    d motion: {#reveal. Rect x: 0 y: 0 width: 3 height: 3}.
+    d notify: 'note'.
+    (self expect: true) to beTrue
+  ]
   "au terminal, aucune décoration et ni Dock ni icônes"
   testTerminalDesktopIsUnchanged [
     | d |
