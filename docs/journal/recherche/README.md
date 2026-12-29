@@ -1,0 +1,55 @@
+# Pistes d'innovation : état de l'art et ordre de travail (épique #93, étape 0, #94)
+
+Les dix pistes de l'épique #93 viennent d'une réflexion, pas d'une revue. Cette étape vérifie pour chacune ce qui est déjà fait, garde, reformule ou abandonne, et propose un ordre de travail.
+
+Le dossier [runtime-vivant/](runtime-vivant/README.md) est l'étape 0 d'une autre épique (#115) ; il n'est pas repris ici.
+
+## Méthode
+
+- Recherche sur le web, piste par piste, à partir des points de départ de l'issue (Worlds, rr, back-in-time debugger, PCC, object spaces, Emerald, GemStone, Croquet, Truffle/Graal).
+- Sources : PLDI, POPL, OOPSLA/Onward!, ECOOP, DLS, MPLR, VMIL, ICSE, SOSP, OSDI, EuroSys, USENIX ATC, ISCA, CGO, ISMM, *Programming*, et des préprints récents.
+- Chaque référence porte son statut dans sa fiche : **[lu]** page ouverte, **[notice]** titre, auteurs, lieu et lien vus dans un résultat de recherche, **[doc]** documentation d'un outil, **non vérifié** sinon.
+- Les briques du projet citées ont été vérifiées dans le code et les guides.
+
+Limites :
+- Pour presque tous les travaux, seuls la notice et le résumé ont été lus. Ce qu'une fiche dit qu'un travail « laisse de côté » est une lecture du résumé.
+- VMIL, MPLR, DLS et IWST n'ont pas été dépouillés numéro par numéro.
+- Avant toute publication, relire en entier les travaux marqués « le plus proche » dans chaque fiche.
+
+## Verdicts
+
+| Piste | Ticket | Verdict | Point de nouveauté retenu | Plus proche | Coût | Risque |
+|---|---|---|---|---|---|---|
+| [1. Système vivant versionné](piste-95-systeme-versionne.md) | #95 | **Gardée, reformulée** | Fusion à trois voies d'un **tas vivant entier** : identités (objets créés des deux côtés), cycles, classes qui changent de forme, code et état ensemble ; théorie des conflits sur un graphe, conflits réifiés. « CRDT pour objets arbitraires » abandonné. | Worlds (pas de fusion de frères), MRDT, Irmin, versionnement de modèles | Élevé | Élevé |
+| [2. Exécution spéculative](piste-96-execution-speculative.md) | #96 | **Reformulée, base des pistes 1 et 5** | Copie à l'écriture des pages **d'un tas ramassé** à coût constant, différence de pages → différence d'objets, effets externes par **capacités atténuées**. Le principe est connu ; la contribution est d'ingénierie. | Worlds, Speculator, TxOS | Moyen | Moyen |
+| [3. Débogage omniscient](piste-97-debogage-omniscient.md) | #97 | **Reformulée** | Requêtes **objet** sur le rejeu du **système hôte entier** (bureau compris), observateur dans le même système sans perturber l'observé, points de reprise persistants adressés par contenu. Aucun mécanisme isolé n'est nouveau. | TTVM (système, sans objets), requêtes de Pharo (objets, sans système), TARDIS | Moyen | Moyen (non-déterminisme de l'hôte) |
+| [4. Optimiseur avec certificat](piste-98-optimiseur-certifie.md) | #98 | **Gardée, recentrée** | Le juge `SsaVerifier` existe déjà pour la sûreté mémoire. Reste : un certificat d'intervalles attaché aux gardes, contrôlé en une passe, pour **retirer des contrôles** ; et des états de désoptimisation **justes**, validés en ligne. Aucun PCC trouvé pour un JIT spéculatif. | Besson-Jensen-Pichardie (PCC par interprétation abstraite), Béra et al. 2016 (validation hors ligne), CoreJIT | Moyen | Moyen |
+| [5. Code proposé sous confinement](piste-99-code-propose.md) | #99 | **Gardée, reformulée sur les garanties** | Chaîne complète dans un système vivant (déclencheur DNU ou test, vat sans autorité dans un monde copié, tests et types, différence, adoption réversible) et surtout l'**adoption atténuée** : quelle autorité garde le code adopté. | LACUNA, CaMeL, réparation par LLM | Moyen | Moyen (dépend du générateur) |
+| [6. Cœurs hybrides](piste-100-coeurs-hybrides.md) | #100 | **Reformulée, en dernier** | Indices du runtime au grain des VM (isolats, services), WASH au grain des isolats ; variantes de code par microarchitecture d'un même jeu seulement si un modèle montre > 5 %. Les processus Smalltalk d'une VM sont sur un seul fil : l'unité est la VM. | WASH, PIE, bias scheduling | Moyen | Élevé (gain incertain, matériel, bruit) |
+| [7. Disposition des objets](piste-101-disposition-objets.md) | #101 | **Reformulée** | Le passage automatique en colonnes à l'exécution existe (GraalVM JS, MPLR 2022). Reste la **réversibilité sous réflexion totale** : matérialisation à la demande (`become:`, `instVarAt:`, débogueur, base objet), unifiée avec la migration de forme. | Makor et al. 2022-2023, stratégies de PyPy | Élevé | Élevé (éléments qui s'échappent) |
+| [8. Image répartie](piste-102-image-repartie.md) | #102 | **Reformulée** | **Le vat comme unité de migration**, guidée par le graphe CapTP, en préservant les capacités, l'ordre E et les promesses ; choix migrer / répliquer / rester distant. « Une seule image logique » abandonnée. | ActOp, Emerald | Élevé | Élevé |
+| [9. JIT collectif](piste-103-jit-collectif.md) | #103 | **Fusionnée dans la 4** | Code optimisé reçu d'un pair **non fiable**, accepté parce qu'il passe le juge et son certificat. Les profils seuls ne sont pas nouveaux (et sûrs par construction). | Jump-Start, JITServer, Bruening 2008 | Faible après la 4 | Faible |
+| [10. Contrats de performance](piste-104-contrats-performance.md) | #104 | **Gardée** | Contrats de l'utilisateur vérifiés sur la **version optimisée**, sous ses gardes, revérifiés à chaque réoptimisation, et expliqués. Commencer par les propriétés structurelles (`#noAllocation`). | Truffle `CompilerAsserts`, Optimization Coaching, Swift `@_noAllocation`, AllocCheck.jl | Faible | Faible |
+
+Chaque piste gardée ou reformulée a au moins un point de nouveauté justifié par sa revue. Aucune n'est abandonnée en entier ; trois formules le sont : « CRDT pour objets arbitraires » (1), « une seule image logique » (8), « AoS→SoA dynamique » comme nouveauté en soi (7).
+
+## Ordre de travail
+
+1. **Piste 2 (#96), monde jetable et différence d'objets.** Base des pistes 1 et 5. Les briques sont presque toutes là (copie à l'écriture, segment commun du GC, capacités atténuées et doubles). Risque moyen, résultat utilisable même si la recherche s'arrête là. Le premier critère tranche vite : coût de création constant quand la source est l'hôte.
+2. **Piste 10 (#104), contrats de performance.** Peu coûteuse, nouveauté nette, briques prêtes (IR vérifiée, objets remplacés par des cases, événements et raisons de l'optimiseur, table des portées). Indépendante : peut avancer en même temps que la 2. Elle outille la 4 et la 7 (preuve qu'un contrôle a disparu, qu'une allocation n'existe plus).
+3. **Piste 3 (#97), débogage omniscient.** Le rejeu d'une réplique, la dichotomie sur les empreintes et les snapshots existent. La première tâche est l'inventaire du non-déterminisme de l'hôte (groupe de fils, JIT en arrière-plan) : il décide de la suite. Elle partage avec la 2 la notion d'objet nommé d'un état à l'autre.
+4. **Piste 1 (#95), fusion du système vivant.** Le cœur scientifique le plus fort et le plus risqué. Elle réutilise la différence d'objets de la 2 et l'identité stable de la 3. La placer après elles évite de construire deux fois l'infrastructure.
+5. **Piste 4 avec la 9 (#98, #103), certificats.** Le juge existe ; le certificat d'intervalles est un travail borné. Mesure attendue : contrôles retirés sur les boucles d'octets (`bench/realtime/fallbacks.st`). La 9 suit en quelques étapes (IR d'un pair jugée comme celle de l'image).
+6. **Piste 5 (#99), code proposé.** Elle a besoin du monde jetable (2), et gagne au juge (4) et aux types. Sa question propre, l'adoption atténuée, demande les deux.
+7. **Piste 7 (#101), disposition.** Lire d'abord Makor et al. en entier ; mesurer si les éléments des collections du noyau s'échappent. Continuer seulement si la fenêtre utile existe.
+8. **Piste 8 (#102), migration des vats.** Coût élevé, touche CapTP et la supervision ; valeur surtout pour la distribution, moins centrale pour l'épique.
+9. **Piste 6 (#100), cœurs hybrides.** Gain incertain, matériel et mesures en temps réel, hors du comptage déterministe qui est l'outil de mesure de l'épique.
+
+Cet ordre garde la priorité de l'épique (le temps comme dimension du système : 2, 3, 1), y glisse la 10 pour son rapport coût/nouveauté, et repousse les pistes dont la nouveauté s'est réduite ou dont la mesure sort du comptage déterministe.
+
+## Liens
+
+- Épique #70 et snapshots #80 : base des pistes 1, 2 et 3.
+- Épiques #60, #69 et IR SSA (#437, #467) : base des pistes 4, 9 et 10.
+- Épique #224 (multicœur) : base des pistes 2 (copie à l'écriture) et 6.
+- Recherche [runtime-vivant](runtime-vivant/README.md) : sondes (instrumentation du rejeu, piste 3), validation par rejeu dans des VM enfants.
