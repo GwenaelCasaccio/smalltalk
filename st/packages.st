@@ -142,10 +142,12 @@
   #('Tutoriels' 'tutoriels, assistant, galerie'
     #('Noyau' 'Plans' 'Système' 'Tests' 'Types')
     #('99-xtutorial' '99-ztutorials2-collections' '99-ztutorials3-language' '99-ztutorials4-tools'
-      '99-ztutorials6-reference'))
+      '99-ztutorials6-reference' '99-ztutorials7-reflanguage'
+      '99-ztutorials8-refcollections'))
   #('Tutoriels-outils' 'outils du bureau : tutoriels, assistant, galerie'
-    #('Base objet' 'Bureau' 'Code' 'Conteneurs' 'Noyau' 'Outils' 'Système' 'Tutoriels' 'Vats')
-    #('99-xtutorialtools' '99-zassistant' '99-zgallery' '99-ztutorials' '99-ztutorials5-system'))
+    #('Agenda' 'Base objet' 'Bureau' 'Code' 'Conteneurs' 'Distribution' 'Noyau' 'Outils' 'Présentations' 'Répliques' 'Système' 'Tableur' 'Tutoriels' 'Vats')
+    #('99-xtutorialtools' '99-zassistant' '99-zgallery' '99-ztutorials' '99-ztutorials5-system'
+      '99-ztutorials9-apps' '99-ztutorials9-system'))
   #('Tests-outils' 'outils du bureau : framework de tests'
     #('Bureau' 'Outils')
     #('99-xunittool'))

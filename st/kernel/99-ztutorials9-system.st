@@ -664,8 +664,163 @@ is ever removed automatically; every page is checked against its hash when read.
   page prerequisites: #(#classHistory #files). TutorialLibrary register: page
 ]
 
+"Supervisors: starting the system on Linux and macOS, then restart strategies, intensity and
+ supervisors of remote VMs, step by step"
+Eval [
+  | prepare waitFor one strategies intensity remote page |
+  prepare := [:session | VmWorld template isNil ifTrue: [VmWorld makeTemplate]].
+  waitFor := 'waitFor := [:condition | | tries |
+  tries := 0.
+  [condition value or: [tries >= 300]] whileFalse: [(Delay forMilliseconds: 10) wait. tries := tries + 1].
+  condition value].
+'.
+  one := TutorialExample id: #supervisorOneForOne title: 'Step 1: a supervisor restarts a VM that dies'
+    source: '| waitFor sup counter cache answer |
+' , waitFor , 'sup := Supervisor strategy: #oneForOne maxRestarts: 3 inMs: 10000.
+sup child: #counter start: [VmWorld fromTemplate].
+sup child: #cache start: [VmWorld fromTemplate].
+sup start.
+[counter := sup childAt: #counter.
+ cache := sup childAt: #cache.
+ counter kill.
+ answer := {waitFor value: [(sup childAt: #counter) notNil and: [(sup childAt: #counter) ~~ counter]].
+   (sup childAt: #counter) isAlive.
+   (sup childAt: #cache) == cache.
+   sup restartCount}]
+  ensure: [sup stop].
+answer , {sup state. cache isAlive}'
+    check: [:value :session | value = #(true true true 1 #stopped false)].
+  one prepare: prepare.
+  one browse: Supervisor selector: #child:died:generation:.
+  strategies := TutorialExample id: #supervisorStrategies title: 'Step 2: one for one, one for all, rest for one'
+    source: '| waitFor |
+' , waitFor , '#(#oneForOne #oneForAll #restForOne) collect: [:strategy | | sup old |
+  sup := Supervisor strategy: strategy maxRestarts: 5 inMs: 10000.
+  #(#a #b #c) do: [:id | sup child: id start: [VmWorld fromTemplate]].
+  sup start.
+  [old := sup children collect: [:id | sup childAt: id].
+   (sup childAt: #b) kill.
+   waitFor value: [(sup childAt: #b) notNil and: [(sup childAt: #b) ~~ (old at: 2)]].
+   waitFor value: [sup children allSatisfy: [:id | (sup childAt: id) notNil]].
+   "true: the same VM as before; false: a restarted one"
+   (1 to: 3) collect: [:i | (sup childAt: (sup children at: i)) == (old at: i)]]
+    ensure: [sup stop]]'
+    check: [:value :session | value = #(#(true false true) #(false false false) #(true false false))].
+  strategies prepare: prepare.
+  strategies browse: Supervisor selector: #start.
+  intensity := TutorialExample id: #supervisorIntensity title: 'Step 3: too many restarts stop the supervisor'
+    source: '| waitFor sup reasons starts |
+' , waitFor , 'reasons := OrderedCollection new.
+starts := 0.
+sup := Supervisor strategy: #oneForOne maxRestarts: 2 inMs: 10000.
+sup child: #ok start: [VmWorld fromTemplate].
+sup child: #broken start: [starts := starts + 1. Error signal: ''cannot start''].
+sup whenDead: [:reason | reasons add: reason].
+sup start.
+waitFor value: [reasons notEmpty].
+{reasons asArray. starts. sup state. sup childAt: #ok.
+ (sup history collect: [:event | event last]) asArray}'
+    check: [:value :session | value = #(#(#shutdown) 3 #stopped nil #(#restarted #restarted #shutdown))].
+  intensity prepare: prepare.
+  intensity browse: Supervisor selector: #noteRestart.
+  remote := TutorialExample id: #supervisorRemote title: 'Step 4: supervise VMs spawned on another node'
+    source: '| waitFor alpha beta peer sup first answer |
+' , waitFor , 'alpha := Node named: ''tutorial-alpha''.
+beta := Node named: ''tutorial-beta''.
+[beta service: [:client | NodeService new maxVms: 4; yourself].
+ peer := SimNetwork new connect: alpha to: beta.
+ sup := Supervisor strategy: #oneForOne maxRestarts: 3 inMs: 10000.
+ sup child: #worker start: [peer root spawn].
+ sup start.
+ waitFor value: [(sup childAt: #worker) notNil].
+ first := sup childAt: #worker.
+ answer := {(first evaluate: ''20 + 1'') wait}.
+ first kill.
+ waitFor value: [(sup childAt: #worker) notNil and: [(sup childAt: #worker) ~~ first]].
+ answer := answer , {((sup childAt: #worker) evaluate: ''20 + 2'') wait. sup restartCount}.
+ sup stop]
+  ensure: [alpha close. beta close].
+answer'
+    check: [:value :session | value = #(21 22 1)].
+  remote prepare: prepare.
+  remote browse: NodeService selector: #spawn.
+  page := TutorialPage id: #supervisors title: 'Supervisors: VMs that restart by themselves' topic: 'Concurrency'
+    text: 'A Supervisor, as in Erlang/OTP, starts child VMs and restarts them when they die, so that a
+service survives the crash of one of its parts. Each child is a block that answers a VM: a local
+container (VmWorld fromTemplate), a VM spawned on another node (peer root spawn, a promise), or
+another Supervisor, which builds trees. A VmMonitor watches each child; everything happens in turns
+of the vat, so a callback must never wait.
+
+## Starting the system
+
+Build st once, then the display helper for the native desktop (or use --gui for the desktop in the
+terminal, which needs no helper).
+
+On Linux, the helper loads GTK 4 at run time: install its runtime library (libgtk-4-1 on Debian and
+Ubuntu, gtk4 on Fedora and Arch), no headers needed.
+
+```
+cargo build --release --bin st
+make -C ffi st-display
+./target/release/st --gui=native
+```
+
+On macOS, the helper uses Cocoa: nothing to install besides Xcode command-line tools (Command is
+Ctrl in the desktop).
+
+```
+cargo build --release --bin st
+make -C ffi st-display
+./target/release/st --gui=native
+```
+
+Open this page in the Assistant (Help menu, Tutorials entry, or Shift-F1) and run the examples in order; the
+Supervisors application (category Containers) shows the tree of live supervisors, their children,
+restarts and deaths while they run.
+
+To supervise VMs on another machine (Linux or macOS alike), start a second st with a REPL and make
+it a node that lends VMs. Make the container template first, before any secret or data, then set a
+secret and listen:
+
+```
+./target/release/st -i
+st> VmWorld makeTemplate.
+st> beta := (Node named: ''beta'') secret: ''change-me''; yourself.
+st> beta service: [:peer | NodeService new maxVms: 4; timeLimitMs: 60000; yourself].
+st> beta listenOn: 7000.
+```
+
+On the first machine, in a Workspace, connect with the same secret and replace the simulated peer
+of step 4 by the real one: peer := ((Node named: ''alpha'') secret: ''change-me''; yourself) connect:
+''other-host:7000''. Open port 7000 in the firewall of the second machine, or use
+listenOn:host:options: with ''tls cert=… key=…'' outside a trusted network.
+
+## Step by step
+
+- Step 1, one child dies: kill one VM; the supervisor sees its death through its monitor and starts
+  a new VM in its place, the other child keeps running. childAt: answers the current VM of a child,
+  restartCount the restarts so far, stop ends the children (in reverse order) and the supervisor.
+- Step 2, strategies: #oneForOne restarts only the dead child, #oneForAll stops and restarts every
+  child, #restForOne the dead child and those declared after it. Choose #oneForAll when the
+  children depend on each other, #restForOne when each depends on the ones before it.
+- Step 3, intensity: maxRestarts: n inMs: ms bounds the restarts in a sliding window. A child that
+  fails at once (its block raises an error) counts as a death; past the limit the supervisor stops
+  its children and dies with #shutdown, which whenDead: reports and its own supervisor sees. history
+  lists the last events {clock. child. reason. action}.
+- Step 4, remote VMs: with a NodeService as the service of a node, peer root spawn starts a sealed,
+  bounded VM there; the supervisor waits for the promise, then watches that VM across the network.
+  If the peer itself goes down, the monitor reports #nodedown and the child is restarted like any
+  other.
+
+Each child has a restart mode: #permanent (the default, always restarted), #transient (not after a
+#normal end) or #temporary (never restarted): child:start:restart:. A running supervisor also
+accepts addChild:start:restart:, restartChild: and terminateChild:.'
+    examples: {one. strategies. intensity. remote}.
+  page prerequisites: #(#distribution #containers). TutorialLibrary register: page
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array BlockClosure Component Composite Domain DomainSpec Edge ImageMigrationChain
-  ImageSnapshotStore Object OrderedCollection Proxy ProxyHandler ReplicatedSession SharedBuffer SimNetwork
-  Smalltalk String SysAnalyzer SysCompiler SystemDictionary TutorialExample TutorialLibrary TutorialPage Unit
-  VmWorld WeakRef Workers"
+  ImageSnapshotStore NodeService Object OrderedCollection Proxy ProxyHandler ReplicatedSession SharedBuffer
+  SimNetwork Smalltalk String Supervisor SysAnalyzer SysCompiler SystemDictionary TutorialExample
+  TutorialLibrary TutorialPage Unit VmWorld WeakRef Workers"
