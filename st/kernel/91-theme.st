@@ -574,9 +574,11 @@ Object subclass: CellPainter [
       k := d at: 3.
       k top to: k bottom - 1 do: [:y | self addSpan: {k left. y. k right} to: spans]].
     spans := self proportionalSpans: spans of: aScreen.
-    "les cellules cachées par une décoration ordinaire dessinée en entier ici ne se peignent pas"
+    "les cellules cachées par un menu dessiné en entier ici ne se peignent pas : le texte sous un
+     menu qui s'ouvre se rastérisait pour rien. Seulement les menus : couper les rangées sous toute
+     décoration fraîche faisait manquer le cache des rangées entières (banc decorations, +8 %)"
     fresh isEmpty ifFalse: [ | covers |
-      covers := (fresh reject: [:d | Screen isOverlay: d first]) collect: [:d | d at: 3].
+      covers := (fresh select: [:d | d first == #menu]) collect: [:d | d at: 3].
       covers isEmpty ifFalse: [spans := self spans: spans without: covers asArray on: aScreen]].
     damage := OrderedCollection new.
     "englobant des plages (cellules) : une décoration qui ne le touche pas n'a rien de repeint"

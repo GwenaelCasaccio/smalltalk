@@ -3000,3 +3000,5 @@ Le bug date d'avant #539 et #540 (même blocage aux deux révisions). Le bureau 
 - `testDeoptMapPointsByPc` : la carte rend ses points par pc.
 - Le scénario des trois Navigateurs passe 3 fois sur 3 ; avant, il bloquait à chaque fois.
 - Suites de l'optimiseur et de la désoptimisation, point fixe de l'objet du noyau.
+
+Correctif suivant (2026-12-29) : `mapOf:` parcourait d'abord les littéraux depuis la fin. Une méthode peut porter plus d'une carte : il prenait alors une autre carte que celle d'avant, et un conteneur du groupe de fils tombait sur « Index value 79 out of range » (trap 9 de `99-vmworld-nested.st` sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, 3 lancements sur 14). Il les parcourt maintenant dans l'ordre (16 lancements sur 16 passent).

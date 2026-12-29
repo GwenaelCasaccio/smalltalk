@@ -1438,7 +1438,7 @@ La partie transparente n'appartient pourtant pas à la fenêtre. Là où les cel
 - La VM n'envoie `liftHole` qu'à un assistant de version 10 ou plus (`DisplaySession>>canLiftHole`).
 
 **Tests** :
-- `NativeDesktopTest>>testDroppedWindowRepaintsItsSeeThroughPart` : des pixels barbouillés dans la zone à l'appui ne la suivent pas au lâcher ; le test échoue sans le correctif.
+- `NativeGlitchesTest>>testDroppedWindowRepaintsItsSeeThroughPart` : des pixels barbouillés dans la zone à l'appui ne la suivent pas au lâcher ; le test échoue sans le correctif.
 - `ffi/tests/display.st` `testLiftHoleShowsTheImageBelow` : image montrée (avec la fenêtre soulevée) et empreinte, zones mal formées.
 - `wasm/display-smoke.mjs` : la zone montre l'image dessous, le reste du soulevé est dessiné.
 
@@ -1446,11 +1446,14 @@ La partie transparente n'appartient pourtant pas à la fenêtre. Là où les cel
 
 ## Fenêtre qui s'ouvre, menus surgissants rapides et à la NeXT (2026-12-29)
 
-**Fenêtre ouverte avec une rangée de titre blanche.** Tant que l'application n'a pas dessiné son tampon à la taille de la fenêtre (un Navigateur qui s'ouvre), `Window>>compositeOn:clip:` remplissait de blanc toute la fenêtre, y compris la rangée du titre hors de l'onglet, qui est transparente. Quand le tampon arrive, seule la fenêtre est recomposée, et cette partie n'est jamais recopiée : le blanc restait. Maintenant, à l'écran natif, seuls l'onglet et le corps sont remplis. Test : `NativeDesktopTest>>testWindowWithoutBufferKeepsItsSeeThroughPart` (il échoue sans le correctif).
+**Fenêtre ouverte avec une rangée de titre blanche.** Tant que l'application n'a pas dessiné son tampon à la taille de la fenêtre (un Navigateur qui s'ouvre), `Window>>compositeOn:clip:` remplissait de blanc toute la fenêtre, y compris la rangée du titre hors de l'onglet, qui est transparente. Quand le tampon arrive, seule la fenêtre est recomposée, et cette partie n'est jamais recopiée : le blanc restait. Maintenant, à l'écran natif, seuls l'onglet et le corps sont remplis. Test : `NativeGlitchesTest>>testWindowWithoutBufferKeepsItsSeeThroughPart` (il échoue sans le correctif).
 
 **Menus surgissants lents.** Profil de l'ouverture du menu d'un Navigateur (clic droit, bureau en marche, assistant simulé) : 2,6 milliards d'instructions, dont la moitié dans `PopupMenu>>mnemonics`.
 - `labelOf:` les demandait pour chaque entrée dessinée, et elles étaient recalculées à chaque fois : un dessin quadratique, en locale anglaise. Elles sont maintenant gardées pour le tableau d'entrées montré (propriété `#mnemonics`, clé : l'identité du tableau).
-- À la première ouverture, près de la moitié du reste allait au texte des cellules sous le menu, que son image cache ensuite. Une décoration ordinaire (pas un calque) est opaque sur tout son rectangle : `PixelLook>>imageOf:…` part d'une forme remplie du fond. Quand elle est dessinée en entier dans l'image (`fresh`), `CellPainter>>spans:without:on:` retire ses cellules des plages à peindre. Une plage n'est coupée qu'au bord d'une suite de texte proportionnel (`isRunEdge:row:cells:width:`) ; sinon elle reste entière.
+- À la première ouverture, près de la moitié du reste allait au texte des cellules sous le menu, que son image cache ensuite. Une décoration ordinaire (pas un calque) est opaque sur tout son rectangle : `PixelLook>>imageOf:…` part d'une forme remplie du fond.
+  - Quand un menu est dessiné en entier dans l'image (`fresh`), `CellPainter>>spans:without:on:` retire ses cellules des plages à peindre.
+  - Une plage n'est coupée qu'au bord d'une suite de texte proportionnel (`isRunEdge:row:cells:width:`) ; sinon elle reste entière.
+  - Limitée aux menus : sous toute décoration fraîche, les morceaux de rangées coupées manquaient le cache des rangées entières (banc `decorations` +8 %).
 
 Mesures, deux Navigateurs ouverts, clic droit dans le second (temps de composition et de peinture du bureau, horloge réelle) :
 
@@ -1459,6 +1462,8 @@ Mesures, deux Navigateurs ouverts, clic droit dans le second (temps de compositi
 | Première (instructions, profil) | 2,4 milliards | 1,3 milliard (puis environ 260 ms) |
 | Suivantes | 397 ms | 60 ms |
 
-Le banc `desktop` (terminal) ne bouge pas (-0,7 %). Test : `testMenuOverTextPaintsLikeAFullRepaint` (thèmes Platine et Nuit : ouverture, changement d'entrée, fermeture identiques à un repeint complet).
+Bancs : `desktop` -1,3 %, `decorations` -3,3 %, `stcompile` -3,3 % par rapport à la ligne de base. `gc` est à +3,7 % : les sélecteurs ajoutés font grandir la table des symboles, que chaque collecte mineure parcourt en entier (`gc-map-roots!` : 43 M → 72 M d'instructions pour 40 collectes ; le travail de copie ne change pas). C'est un effet de seuil, comme `stcompile` après la PR #540 ; à corriger dans le GC. Test : `testMenuOverTextPaintsLikeAFullRepaint` (thèmes Platine et Nuit : ouverture, changement d'entrée, fermeture identiques à un repeint complet).
 
 **Menus surgissants à la NeXT.** Quand les menus sont ceux de NeXT seulement (`menus vertical`, préréglage du thème Nuit), `Desktop>>openMenu:atX:y:` donne au menu surgissant le style `#vertical` : titre noir (l'application active, sinon « Bureau » : `popupMenuTitle`), rangées en relief, sous-menus en cascade, sans traits entre les groupes, comme le menu ≡. Test : `testPopupMenuFollowsTheNextMenus`.
+
+Les tests de ces correctifs sont dans `tests/sunit/nativeglitches.st` : avec eux, `monolithe.st` arrivait au bout du tas du harnais (64 Mo ; caches des polices et des rangées gardés d'un test à l'autre, dans leur budget), et une variante de la peinture tombait sur un trap 2.
