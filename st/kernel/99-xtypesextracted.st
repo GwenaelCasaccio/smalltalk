@@ -1714,6 +1714,7 @@ TypeDeclarations subclass: BureauWidgetsTypes [
       'frame: Rect color: Integer -> self'
       'frame: Rect color: Integer width: Integer -> self'
       'text: String x: Integer y: Integer role: Symbol size: Integer color: Integer -> self'
+      'text: String x: Integer y: Integer role: Symbol size: Integer color: Integer paper: Integer -> self'
       'draw: Form atX: Integer y: Integer -> self').
     env classSide: 'PixelRecorder' sigs: #('width: Integer height: Integer -> PixelRecorder').
     env class: 'PixelView' ivars: #('drawBlock' 'BlockClosure | nil'
@@ -1737,6 +1738,37 @@ TypeDeclarations subclass: BureauWidgetsTypes [
       'cellPixels -> Array'
       'color: Symbol -> Integer'
       'dataFor: Rect drawing: any -> Array').
+    env class: 'ProseView' ivars: #('text' 'String'
+      'caret' 'Integer'
+      'anchor' 'Integer'
+      'layout' 'Array | nil'
+      'layoutKey' 'Array | nil').
+    env class: 'ProseView' sigs: #('initView -> self'
+      'text -> String'
+      'text: String -> self'
+      'canFocus -> Boolean'
+      'focused: any -> self'
+      'caret -> Integer'
+      'selection -> Array'
+      'selectedText -> String'
+      'select: Integer to: Integer -> self'
+      'lineHeight -> Integer'
+      'bodyFont -> any'
+      'headingFont -> any'
+      'layout -> Array'
+      'layoutWidth: Integer -> Array'
+      'wrap: Integer to: Integer font: any width: Integer do: any -> any'
+      'xOf: Integer in: Array -> Integer'
+      'indexAtX: Integer y: Integer -> Integer'
+      'paintOn: PixelRecorder -> self'
+      'drawOn: any -> any'
+      'cellLines: Integer -> OrderedCollection'
+      'pointOf: any -> Array'
+      'handleMouse: any -> Boolean'
+      'handleKey: Integer -> Boolean'
+      'lineOf: Integer -> Array'
+      'moveTo: Integer extend: Boolean -> Boolean').
+    env classSide: 'ProseView' sigs: #('text: String -> ProseView').
     env class: 'FormLayout' ivars: #('fields' 'OrderedCollection'
       'labelAlign' 'Symbol'
       'rowGap' 'Integer').

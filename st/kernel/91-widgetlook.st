@@ -96,7 +96,7 @@ Object subclass: PixelLook [
     op first == #fill ifTrue: [^n = 6 and: [((2 to: 5) allSatisfy: [:i | int value: (op at: i)]) and: [rgb value: (op at: 6)]]].
     op first == #frame ifTrue: [^n = 7 and: [((2 to: 5) allSatisfy: [:i | int value: (op at: i)]) and: [(rgb value: (op at: 6)) and: [(op at: 7) isInteger and: [(op at: 7) between: 1 and: 64]]]]].
     op first == #text ifTrue: [
-      ^n = 7 and: [(int value: (op at: 2)) and: [(int value: (op at: 3)) and: [((op at: 4) isString and: [(op at: 4) size <= 1000]) and: [
+      ^(n = 7 or: [n = 8 and: [rgb value: (op at: 8)]]) and: [(int value: (op at: 2)) and: [(int value: (op at: 3)) and: [((op at: 4) isString and: [(op at: 4) size <= 1000]) and: [
         (#(#sans #sansBold #code #codeBold) includes: (op at: 5)) and: [((op at: 6) isInteger and: [(op at: 6) between: 4 and: 256]) and: [rgb value: (op at: 7)]]]]]]].
     op first == #image ifTrue: [
       ^n = 6 and: [(int value: (op at: 2)) and: [(int value: (op at: 3)) and: [((op at: 4) isInteger and: [(op at: 4) between: 1 and: 256]) and: [
@@ -249,7 +249,8 @@ Object subclass: PixelLook [
       op first == #frame ifTrue: [c frame: r color: (op at: 6) width: (op at: 7)].
       op first == #image ifTrue: [self image: (c sub: r) width: r width height: r height data: {(op at: 6) at: 1. (op at: 6) at: 2. (op at: 6) at: 3. #fill}].
       op first == #text ifTrue: [
-        (Fonts named: (op at: 5) size: ((sy value: (op at: 6)) max: 4)) draw: (op at: 4) on: c atX: (sx value: (op at: 2)) y: (sy value: (op at: 3)) ink: (op at: 7) paper: paper]]
+        (Fonts named: (op at: 5) size: ((sy value: (op at: 6)) max: 4)) draw: (op at: 4) on: c atX: (sx value: (op at: 2)) y: (sy value: (op at: 3)) ink: (op at: 7)
+          paper: (op size = 8 ifTrue: [op at: 8] ifFalse: [paper])]]
   ]
   chart: c width: w height: h kind: kind values: vs [
     | n bw gap base top ink bar prev |

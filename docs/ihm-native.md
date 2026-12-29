@@ -173,6 +173,12 @@ côte dans `target/ihm-ref/`) : un outil de travail, jamais un test.
   cellules (`fallback:`). Les graphiques du Tableur (fenêtre `ChartView`) et les titres des
   diapositives passent par elle ; `PixelView dataFor:drawing:` le fait pour une vue qui garde son
   dessin en cellules.
+- **Texte proportionnel** (`ProseView text: '…'`). Le texte courant est écrit en police de
+  l'interface, avec les vraies largeurs des glyphes et coupé en pixels, dans une zone qui garde sa
+  taille en cellules. La vue reconnaît les titres `# …`, les puces `- …` et les paragraphes.
+  - Sélection à la souris : le glyphe sous le pointeur, d'après sa position en pixels.
+  - Clavier : flèches, début et fin (Maj étend la sélection), Ctrl-A, Ctrl-C.
+  - Au terminal, le même texte est coupé en cellules. Le code reste en chasse fixe (`TextView`).
 - **Avec un assistant de version 1, déplacer une fenêtre ne la repeint pas** : `Desktop>>moved:from:` décale l'image déjà peinte
   (`CellPainter>>scroll:dx:dy:on:` : `Form>>scroll:dx:dy:` sur l'englobant des deux positions, le
   même `#scroll` dans l'image de l'écran, sans renvoyer de pixels) et le rendu précédent des cellules

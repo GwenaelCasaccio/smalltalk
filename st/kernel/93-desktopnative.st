@@ -3,7 +3,7 @@
  (DisplaySession), peint l'écran de cellules aux couleurs du thème Monolithe (CellPainter) et
  traduit les événements en ceux du terminal : touches telles quelles, souris en cellules."
 Object subclass: NativeCellDevice [
-  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize lastSubY pressAt releaseAt nudgeTarget nudgeStamp preedit incoming filesTarget systemWindows windowTarget a11yTarget a11yIds a11yNext a11yLast a11yFocus a11yStamp |
+  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize lastSubY pressAt releaseAt nudgeTarget nudgeStamp preedit incoming filesTarget systemWindows windowTarget a11yTarget a11yIds a11yNext a11yLast a11yFocus a11yStamp lastPixel |
   "fenêtre de 100 × 32 cellules aux réglages de ~/.st/ui-settings"
   NativeCellDevice class >> open [
     | d |
@@ -75,6 +75,8 @@ Object subclass: NativeCellDevice [
       32 to: 126 do: [:cp | f glyphFor: cp]]
   ]
   pumpLoop [ [self handle: session nextEvent] whileTrue. pump := nil ]
+  "dernier point du pointeur en pixels (texte proportionnel, ProseView : le glyphe sous la souris)"
+  lastPointerPixels [ ^lastPixel ]
   "un événement de l'assistant -> la file du bureau (codage du terminal) ; faux à la fermeture"
   handle: ev [
     | m cx cy |
@@ -86,6 +88,7 @@ Object subclass: NativeCellDevice [
       m action = 1 ifTrue: [releaseAt := {m x. m y}].
       cx := m x // painter cellWidth min: columns - 1. cy := m y // painter cellHeight min: rows - 1.
       lastSubY := m y \\ painter cellHeight.
+      lastPixel := {m x. m y}.
       "un mouvement qui reste dans la même cellule ne dit rien de plus au bureau"
       (m action = 2 and: [lastCell = {cx. cy. m button}]) ifTrue: [^true].
       lastCell := {cx. cy. m button}.

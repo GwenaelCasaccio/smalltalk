@@ -481,6 +481,8 @@ Object subclass: PixelRecorder [
   frame: r color: c width: n [ r isEmpty ifFalse: [self add: {#frame. r x. r y. r width. r height. c. n}] ]
   "texte dans une police du thème (#sans #sansBold #code #codeBold), taille en pixels"
   text: aString x: x y: y role: aRole size: px color: c [ self add: {#text. x. y. aString. aRole. px. c} ]
+  "… sur un fond connu (sélection) : le texte se compose sur lui"
+  text: aString x: x y: y role: aRole size: px color: c paper: p [ self add: {#text. x. y. aString. aRole. px. c. p} ]
   "image (au plus 256 × 256, sinon réduite) : octets RGB"
   draw: aForm atX: x y: y [
     | th |
@@ -553,5 +555,164 @@ View subclass: PixelView [
   ]
 ]
 
-"requires: Array Attr ByteArray ColorPicker DataColumn Desktop Dictionary Error Form Key OrderedCollection PixelCanvas
-  MonolitheTheme Object Rect Set String Theme Tree Utf8 View WriteStream"
+
+"Texte proportionnel (épique #522, étape 10) : paragraphes, titres (# …) et puces (- …) en police
+ de l'interface, coupés en pixels d'après les largeurs des glyphes, dans une zone qui garde sa
+ taille en cellules (PixelView) ; sélection à la souris et au clavier, curseur, copie. Le code
+ reste en chasse fixe (TextView). Au terminal, le même texte coupé en cellules"
+PixelView subclass: ProseView [
+  | text caret anchor layout layoutKey |
+  ProseView class >> text: aString [ ^self new text: aString; yourself ]
+  initView [ super initView. text := ''. caret := 0. anchor := 0. self drawBlock: [:p | self paintOn: p] ]
+  text [ ^text ]
+  text: aString [ text := aString. caret := caret min: text size. anchor := anchor min: text size. layout := nil. self redraw ]
+  canFocus [ ^true ]
+  focused: aBoolean [ super focused: aBoolean. self redraw ]
+  caret [ ^caret ]
+  "sélection : indices [début, fin) dans le texte"
+  selection [ ^{caret min: anchor. caret max: anchor} ]
+  selectedText [ | s | s := self selection. ^text copyFrom: s first + 1 to: s last ]
+  select: start to: stop [ anchor := (start max: 0) min: text size. caret := (stop max: 0) min: text size. self redraw ]
+
+  "--- mise en page : lignes {début. fin. y. hauteur. x. police. puce} (indices dans le texte, fin
+   exclue), refaite quand la largeur ou le texte changent"
+  lineHeight [ ^self class cellPixels last ]
+  bodyFont [ ^Fonts named: #sans size: ((self lineHeight * 11 quo: 16) max: 8) ]
+  headingFont [ ^Fonts named: #sansBold size: ((self lineHeight * 15 quo: 16) max: 10) ]
+  layout [
+    | w key |
+    w := self pixelWidth.
+    key := {w. text. self lineHeight}.
+    (layout notNil and: [layoutKey = key]) ifTrue: [^layout].
+    layoutKey := key.
+    ^layout := self layoutWidth: w
+  ]
+  layoutWidth: w [
+    | out y start |
+    out := OrderedCollection new.
+    y := 0. start := 0.
+    [start <= text size] whileTrue: [ | stop para font x0 h bullet first |
+      stop := start.
+      [stop < text size and: [(text at: stop + 1) ~= (Character value: 10)]] whileTrue: [stop := stop + 1].
+      para := text copyFrom: start + 1 to: stop.
+      font := self bodyFont. h := self lineHeight. x0 := 4. bullet := false. first := start.
+      (para startsWith: '# ') ifTrue: [font := self headingFont. h := self lineHeight * 3 quo: 2. first := start + 2].
+      (para startsWith: '- ') ifTrue: [x0 := 4 + (font widthOf: '•  '). bullet := true. first := start + 2].
+      self wrap: first to: stop font: font width: w - x0 - 4 do: [:a :b |
+        out add: {a. b. y. h. x0. font. bullet and: [a = first]}.
+        y := y + h].
+      start := stop + 1].
+    ^out asArray
+  ]
+  "coupe [a, stop) en lignes de moins de w pixels, aux espaces si possible"
+  wrap: a to: stop font: f width: w do: aBlock [
+    | s |
+    s := a.
+    s >= stop ifTrue: [^aBlock value: s value: s].
+    [s < stop] whileTrue: [ | e sp |
+      e := s + 1.
+      [e < stop and: [(f widthOf: (text copyFrom: s + 1 to: e + 1)) <= w]] whileTrue: [e := e + 1].
+      e < stop ifTrue: [
+        sp := e.
+        [sp > s and: [(text at: sp) ~= $ ]] whileTrue: [sp := sp - 1].
+        sp > s ifTrue: [e := sp]].
+      aBlock value: s value: e.
+      s := e.
+      [s < stop and: [(text at: s + 1) = $ ]] whileTrue: [s := s + 1]]
+  ]
+  "abscisse (pixels) de la position i dans la ligne l"
+  xOf: i in: l [ ^(l at: 5) + ((l at: 6) widthOf: (text copyFrom: (l at: 1) + 1 to: ((i max: (l at: 1)) min: (l at: 2)))) ]
+  "position du texte la plus proche du point (pixels)"
+  indexAtX: px y: py [
+    | lines l best bx |
+    lines := self layout.
+    lines isEmpty ifTrue: [^0].
+    l := lines detect: [:x | py < ((x at: 3) + (x at: 4))] ifNone: [lines last].
+    best := l at: 1. bx := nil.
+    (l at: 1) to: (l at: 2) do: [:i | | d |
+      d := ((self xOf: i in: l) - px) abs.
+      (bx isNil or: [d < bx]) ifTrue: [bx := d. best := i]].
+    ^best
+  ]
+
+  "--- dessin (PixelRecorder) : fond, sélection, texte par segments sur leur fond, puce, curseur"
+  paintOn: p [
+    | paper ink sel selInk sl |
+    paper := self class color: #paper. ink := self class color: #text.
+    sel := self class color: #sel. selInk := self class color: #selText.
+    sl := self selection.
+    p clear: paper.
+    self layout do: [:l | | a b f y cuts |
+      a := l at: 1. b := l at: 2. f := l at: 6. y := l at: 3.
+      (l at: 7) ifTrue: [p text: '•' x: 4 y: y role: #sans size: f size color: ink].
+      cuts := (({a. sl first. sl last. b} select: [:c | c between: a and: b]) asSet asArray sort: [:u :v | u <= v]; yourself).
+      1 to: cuts size - 1 do: [:k | | s e x0 x1 on |
+        s := cuts at: k. e := cuts at: k + 1.
+        x0 := self xOf: s in: l. x1 := self xOf: e in: l.
+        on := s >= sl first and: [e <= sl last and: [sl first < sl last]].
+        on ifTrue: [p fill: (Rect x: x0 y: y width: (x1 - x0 max: 1) height: (l at: 4)) color: sel].
+        p text: (text copyFrom: s + 1 to: e) x: x0 y: y + ((l at: 4) - f height quo: 2) role: (f == self headingFont ifTrue: [#sansBold] ifFalse: [#sans]) size: f size
+          color: (on ifTrue: [selInk] ifFalse: [ink]) paper: (on ifTrue: [sel] ifFalse: [paper])].
+      (self hasFocus == true and: [caret between: a and: b]) ifTrue: [
+        p fill: (Rect x: (self xOf: caret in: l) y: y + 1 width: 1 height: (l at: 4) - 2) color: ink]]
+  ]
+  "au terminal : le texte coupé en cellules"
+  drawOn: c [
+    c isDecorating ifTrue: [^super drawOn: c].
+    c fill: c bounds attr: self theme normal.
+    (self cellLines: c width) doWithIndex: [:l :i | i <= c height ifTrue: [c text: l x: 0 y: i - 1 width: c width attr: self theme normal]]
+  ]
+  cellLines: w [
+    | out |
+    out := OrderedCollection new.
+    text splitLines do: [:para | | s |
+      s := para.
+      [s size > w] whileTrue: [out add: (s copyFrom: 1 to: w). s := s copyFrom: w + 1 to: s size].
+      out add: s].
+    ^out
+  ]
+
+  "--- souris (point en pixels si l'écran natif le donne, sinon le centre de la cellule) et clavier"
+  pointOf: m [
+    | cp d lp px py |
+    cp := self class cellPixels.
+    px := m x * cp first + (cp first quo: 2). py := m y * cp last + (cp last quo: 2).
+    d := Desktop current.
+    (d notNil and: [d device notNil and: [d device respondsTo: #lastPointerPixels]]) ifFalse: [^{px. py}].
+    lp := d device lastPointerPixels.
+    lp isNil ifTrue: [^{px. py}].
+    lp := {lp first - (self absoluteX * cp first). lp last - (self absoluteY * cp last)}.
+    "le dernier point du pointeur n'est pas dans la cellule de l'événement : il a bougé depuis"
+    ((lp first quo: cp first) = m x and: [(lp last quo: cp last) = m y]) ifFalse: [^{px. py}].
+    ^lp
+  ]
+  handleMouse: m [
+    | pt i |
+    pt := self pointOf: m.
+    i := self indexAtX: pt first y: pt last.
+    m isPress ifTrue: [anchor := i. caret := i. self redraw. ^true].
+    (m isDrag or: [m isRelease]) ifTrue: [caret := i. self redraw. ^true].
+    ^false
+  ]
+  handleKey: ev [
+    | k shift |
+    k := Key code: ev. shift := Key shift: ev.
+    (k = 3 or: [(Key ctrl: ev) and: [k = $c value]]) ifTrue: [TextView clipboard: self selectedText. ^true].
+    (k = 1 or: [(Key ctrl: ev) and: [k = $a value]]) ifTrue: [self select: 0 to: text size. ^true].
+    k = Key left ifTrue: [^self moveTo: caret - 1 extend: shift].
+    k = Key right ifTrue: [^self moveTo: caret + 1 extend: shift].
+    k = Key home ifTrue: [^self moveTo: (self lineOf: caret) first extend: shift].
+    k = Key end ifTrue: [^self moveTo: ((self lineOf: caret) at: 2) extend: shift].
+    ^false
+  ]
+  lineOf: i [ ^self layout detect: [:l | i between: (l at: 1) and: (l at: 2)] ifNone: [{0. text size}] ]
+  moveTo: i extend: aBoolean [
+    caret := (i max: 0) min: text size.
+    aBoolean ifFalse: [anchor := caret].
+    self redraw.
+    ^true
+  ]
+]
+
+"requires: Array Attr ByteArray Character ColorPicker DataColumn Desktop Dictionary Error Fonts Form Key OrderedCollection PixelCanvas
+  MonolitheTheme Object Rect Set String TextView Theme Tree Utf8 View WriteStream"

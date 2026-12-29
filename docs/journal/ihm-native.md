@@ -1264,3 +1264,21 @@ Les dorsaux GTK et Cocoa ne sont pas essayés avec une vraie méthode de saisie 
 **Tests** :
 - `tests/sunit/widgetlook.st`, `PixelZoneTest` : enregistrement à la taille des cellules, rejeu en pixels (couleur au bon endroit, cadre), repli au terminal, données vérifiées, graphique du Tableur.
 - `tests/sunit/deck.st` : le titre devient une décoration `#pixels`.
+
+### Texte proportionnel avec les vraies métriques (#533, étape 10 de l'épique #522, 2026-12-29)
+
+**`ProseView`** (`92-wyviews.st`) hérite de `PixelView` : une `PixelView` n'enregistre que du dessin, et la sélection doit le refaire à chaque changement.
+- **Mise en page en pixels.** La police est celle de l'interface (`Fonts named: #sans`, et `#sansBold` pour les titres), à une taille tirée de la hauteur d'une cellule. Les largeurs viennent de `Font>>widthOf:`. La coupure se fait aux espaces quand c'est possible, et les espaces du début d'une ligne sont sautés. Les titres `# …` sont 1,5 fois plus hauts, et une puce `- …` met son texte en retrait. La mise en page est gardée tant que la largeur et le texte ne changent pas.
+- **Sélection et curseur.** `xOf:in:` donne l'abscisse d'une position, et `indexAtX:y:` la position la plus proche d'un point. Le texte sélectionné est un segment à part, posé sur son fond (opération `#text` à 8 éléments : fond connu, comme le veut le rendu sans transparence). Le curseur est une barre d'un pixel.
+- **Souris.** Le périphérique natif garde le dernier point du pointeur en pixels (`NativeCellDevice>>lastPointerPixels`). La vue s'en sert quand il est dans la cellule de l'événement, sinon elle prend le centre de la cellule (VM enfant, terminal, fenêtre détachée). Un mouvement qui reste dans la même cellule n'est pas envoyé au bureau : pendant un glissé, la sélection peut retarder d'un glyphe.
+- **Terminal.** Le texte est coupé en cellules.
+- **Ce qui reste en cellules.** `MarkdownViewer` (liens, blocs de code, défilement) n'est pas porté. `ProseView` couvre le sous-ensemble titres, puces et paragraphes. Les libellés du thème gardent leurs styles proportionnels (`Attr ui`, `system`, `mark`).
+
+**Tests** (`tests/sunit/widgetlook.st`, `ProseViewTest`) :
+- largeurs propres à chaque glyphe ;
+- coupure dans la largeur, sans espace en tête ;
+- titres et puces ;
+- aller-retour position → point → position pour chaque position ;
+- sélection à la souris et au clavier, copie ;
+- décoration vérifiée, avec la sélection sur son fond ;
+- repli en cellules.
