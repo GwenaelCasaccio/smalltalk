@@ -217,7 +217,8 @@ await ask("r := Rect x: 0 y: 10 width: 300 height: 180. d scroll: r dx: 5 dy: -7
 fire("keydown", { key: "a" });
 fire("keydown", { key: "ArrowUp" });
 fire("mousedown", { clientX: 12, clientY: 7, button: 0 });
-fire("wheel", { clientX: 1, clientY: 1, deltaX: 0, deltaY: 3 });
+// trois lignes = un cran entier (version 3 : la page envoie des parts de cran, 3 pixels n'en font pas un)
+fire("wheel", { clientX: 1, clientY: 1, deltaX: 0, deltaY: 3, deltaMode: 1 });
 // (traduits par DisplaySession : Key, MouseEvent ; l'annonce de taille passe avant)
 await ask("evs := OrderedCollection new. n := 0. [evs size >= 4 or: [n > 500]] whileFalse: [d hasEvents ifTrue: [| e | e := d nextEvent. e isArray ifFalse: [evs add: e]] ifFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]]. evs asArray = {97. Key up. MouseEvent encode: 0 action: 0 x: 24 y: 14 mods: 0. MouseEvent encode: 5 action: 0 x: 2 y: 2 mods: 0}", /=> true/);
 // collage du navigateur : un événement à part, que le bureau natif fait collage du terminal
