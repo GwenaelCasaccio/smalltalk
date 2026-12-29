@@ -332,8 +332,9 @@ TutorialAssistant class extend [
     | mirror |
     (anApplication isKindOf: Browser) ifFalse: [^nil].
     mirror := anApplication current.
-    (mirror isNil or: [anApplication environment ~~ LiveEnvironment default]) ifTrue: [^nil].
-    ^Smalltalk at: mirror name asSymbol ifAbsent: [nil]
+    "only a mirror on the live system holds its class"
+    (mirror isKindOf: LiveClassMirror) ifFalse: [^nil].
+    ^mirror reflectee
   ]
   pageIdFor: anApplication [
     | c |
@@ -409,5 +410,5 @@ Eval [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array Browser Desktop Error Fs I18n IdentityDictionary Input Label ListView
-  LiveEnvironment MarkdownViewer Object OrderedCollection Platform ReferencePage Set Smalltalk SplitView String ToolJob
+  LiveClassMirror MarkdownViewer Object OrderedCollection Platform ReferencePage Set SplitView String ToolJob
   TutorialError TutorialLibrary TutorialLinks TutorialTools UserInterrupt WriteStream"

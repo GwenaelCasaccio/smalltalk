@@ -291,3 +291,37 @@ noyau. `tests/tui.rs` `a_busy_application_does_not_freeze_the_desktop` : la prem
 Workspace, en partage avec la boucle, s'allonge avec les déclarations de types ; échéance de 40 à
 60 s. Tests : `tests/sunit/widgetslayout.st`, `widgetsinputs.st`, `widgetsnav.st`,
 `widgetsviews.st` (90 tests).
+
+## Assistant: class reference and pages on the remaining topics (2026-12-29)
+
+**Reference pages.** The new **Reference** topic (`ReferencePage`, `st/kernel/99-ztutorials6-reference.st`) has one page per class, like the class reference of other Smalltalk assistants.
+- **Written by hand:** a summary, the main messages (one sentence each, class or instance side) and runnable examples.
+- **Computed when shown:** the superclass chain and the undocumented messages the class defines, as Browser links. A page can therefore never cite a message that no longer exists.
+- **Shift-F1 in a Browser** on the live system opens the page of the selected class. With no written page, it is built from reflection (`ReferencePage class>>forClass:`, through the `LiveClassMirror` of the Browser, so it names no service).
+
+Written pages:
+- language: `99-ztutorials7-reflanguage.st`, 21 classes, Boolean to Class;
+- collections, dates and regular expressions: `99-ztutorials8-refcollections.st`, 20 classes.
+
+**New tutorial pages** on topics that had none:
+- `99-ztutorials9-system.st`: data parallelism, distribution, supervisors, replicated sessions, proxies, edges, composites, domains, memory, system Smalltalk, images;
+- `99-ztutorials9-apps.st`: grammars, regular expressions, JSON and CSV, dates and calendars, spreadsheet, slides, interface texts, widgets, native GUI, object database server.
+
+The supervisors page explains how to start `st` on Linux (GTK 4 runtime) and macOS (Cocoa), and how to make a second machine a node that lends VMs. Its four steps are examples run in the harness: one for one, the three strategies, intensity, and remote VMs through `SimNetwork`.
+
+**Checks and choices:**
+- Every example was checked by running it, and `TutorialTest` runs each one twice.
+- `testReferenceMessagesExist` fails when a described message is no longer understood.
+- The replicated-session example listens on 127.0.0.1 only.
+- The package `Tutoriels-outils` now depends on Agenda, Distribution, Présentations, Répliques and Tableur.
+
+Tests: `tests/sunit/tutorial.st`, 115 tests.
+
+**Behaviours found while checking**, to fix or document elsewhere:
+- `Dictionary copy` shares its arrays but not its count (an addition to the copy is seen by the original, whose size does not change).
+- `True new` and `UndefinedObject new` make second instances.
+- `(1/2) = 0.5`, but their hashes differ.
+- `'x' , 3` answers `'x'`.
+- `Interval>>at:` does not check its bounds.
+- `ReadStream>>skip:` does not check its bounds.
+- Several error texts, and `Date dayName`, are still in French.
