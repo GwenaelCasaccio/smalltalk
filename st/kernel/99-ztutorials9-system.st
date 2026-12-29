@@ -562,8 +562,8 @@ Eval [
     source: '{SysCompiler evaluate: ''^3 + 4''.
  SysCompiler evaluate: ''| total | total := 0. 1 to: 10 do: [:i | total := total + i]. ^total''.
  SysCompiler evaluate: ''^(16rFFFF bitAnd: 255) << 2''.
- Lisp call: ''heap-verify''}'
-    check: [:value :session | value = #(7 55 1020 0)].
+ Lisp call: ''max'' with: #(3 9)}'
+    check: [:value :session | value = #(7 55 1020 9)].
   example browse: SysCompiler class selector: #evaluate:.
   other := TutorialExample id: #sysAnalyze title: 'What the dialect accepts and refuses'
     source: '| program |
@@ -599,8 +599,8 @@ an object kept in a variable across a safe point, where it may move, is refused.
 SysCompiler evaluate: compiles the body of a method of the dialect, runs it and answers its word;
 it costs a compilation (about 13 million instructions). For a single call to an existing runtime
 function, Lisp call: ''name'' with: arguments (0 to 4 small integers) is far cheaper: runtime
-functions keep the Lisp names under which they are linked, such as heap-verify, which answers 0
-when the heap is consistent.
+functions keep the Lisp names under which they are linked, such as max. Debugging functions such as
+heap-verify are not for ordinary code: they allocate runtime memory that is never given back.
 
 Changing the runtime of a running system goes through RuntimeUpdate (validated in two child VMs
 before being applied); runtime invariants fold facts until they are broken. Read
