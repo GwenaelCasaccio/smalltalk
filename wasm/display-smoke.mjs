@@ -150,6 +150,7 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
   // échelle par moniteur (étape 12) : devicePixelRatio change, size porte l'échelle, même quand la
   // taille en pixels ne change pas
   d.open = true;
+  const dpr = globalThis.devicePixelRatio;
   const r = d.canvas.getBoundingClientRect();
   globalThis.devicePixelRatio = 1;
   d.resize();
@@ -163,6 +164,7 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
   d.resize();
   const back = replies.pop();
   if (back?.[0]?.name !== "size" || back[1] !== Math.floor(r.width) || back[3] !== 1) quit(1, "scale : retour à 1");
+  globalThis.devicePixelRatio = dpr;
   console.log("scale : ok");
 }
 
