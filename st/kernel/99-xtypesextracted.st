@@ -1581,13 +1581,13 @@ TypeDeclarations subclass: BureauWidgetsTypes [
     env class: 'Adaptive' sigs: #('breakpoint: any -> self'
       'children -> OrderedCollection<any>'
       'layout -> self').
-    env class: 'Badge' ivars: #('text' 'String'
+    env class: 'BadgeView' ivars: #('text' 'String'
       'kind' 'Symbol').
-    env class: 'Badge' sigs: #('drawOn: any -> self'
+    env class: 'BadgeView' sigs: #('drawOn: any -> self'
       'initView -> self'
       'text: any -> self').
-    env classSide: 'Badge' sigs: #('attrFor: (Symbol | nil) -> any'
-      'text: any -> Badge').
+    env classSide: 'BadgeView' sigs: #('attrFor: (Symbol | nil) -> any'
+      'text: any -> BadgeView').
     env class: 'Breadcrumb' sigs: #('drawOn: any -> self'
       'handleKey: any -> Boolean'
       'handleMouse: any -> Boolean'

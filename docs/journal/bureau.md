@@ -267,7 +267,7 @@ rechargement comme à `st/boot/regen.sh`) : réglages nouveaux en propriétés (
   prend toutes les touches, alors que le champ doit continuer à recevoir la frappe. La surimpression
   marche aussi au-dessus d'un dialogue (dessin et souris de `Dialog`).
 - **Navigation** (`92-wynav.st`, `93-dialogswizard.st`) : `Toolbar` (menu » de débordement,
-  décoration `#toolbutton` avec icône), `Breadcrumb`, `Pagination`, `Badge` et `badge:` des boutons
+  décoration `#toolbutton` avec icône), `Breadcrumb`, `Pagination`, `BadgeView` et `badge:` des boutons
   et onglets, `LinkButton` (pas `Link` : c'est un élément des plans, `99-outline.st`) et liens du
   texte riche (`[link:nom]`), `Wizard`.
 - **Vues** (`92-wyviews.st`) : `ScrollBar` commune (`ScrollView` passe par elle, mêmes ascenseur et

@@ -66,7 +66,7 @@ Widget subclass: Button [
     x := (c width - tw) // 2 max: 0.
     c text: t x: x y: c height // 2 width: c width - x attr: a.
     self mnemonicSpot ifNotNil: [:p | c text: (self label copyFrom: p last to: p last) x: x + 1 + p first y: c height // 2 attr: a + Attr underline].
-    bg isNil ifFalse: [c text: bg x: x + (Utf8 columnsOf: t) y: c height // 2 attr: (Badge attrFor: #accent)].
+    bg isNil ifFalse: [c text: bg x: x + (Utf8 columnsOf: t) y: c height // 2 attr: (BadgeView attrFor: #accent)].
     c isDecorating ifTrue: [c decorate: #button rect: c bounds data: {self shownLabel. self styleState. self styleKind}]
   ]
 ]
@@ -461,5 +461,5 @@ View subclass: Footer [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Action Array Attr Badge Character Key LineInput Object OrderedCollection Rect String TextView Theme
+"requires: Action Array Attr BadgeView Character Key LineInput Object OrderedCollection Rect String TextView Theme
   Utf8 View WriteStream"

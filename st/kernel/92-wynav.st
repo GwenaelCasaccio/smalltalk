@@ -1,6 +1,6 @@
 "Barre d'outils et navigation (épique #504, étapes 7, 11 et 12) : barre d'outils (Toolbar, élément
  ToolItem), fil d'Ariane (Breadcrumb), pagination (Pagination), accordéon (Accordion), pastille
- (Badge, et badge: des boutons et des onglets), lien (LinkButton, et liens du texte riche :
+ (BadgeView, et badge: des boutons et des onglets), lien (LinkButton, et liens du texte riche :
  [link:nom]texte[/link] dans un RichLabel). L'assistant en étapes (Wizard) est un dialogue :
  93-dialogswizard.st."
 
@@ -316,9 +316,9 @@ Vertical subclass: Accordion [
 
 "pastille : un compteur ou un état court, en couleur (genre de style : #accent par défaut, #error,
  #success, #warning)"
-View subclass: Badge [
+View subclass: BadgeView [
   | text kind |
-  Badge class >> text: aString [ ^self new text: aString; yourself ]
+  BadgeView class >> text: aString [ ^self new text: aString; yourself ]
   initView [ super initView. text := ''. kind := #accent ]
   text [ ^text ]
   text: anObject [ text := anObject displayString. self invalidate ]
@@ -327,10 +327,10 @@ View subclass: Badge [
   preferredHeight [ ^1 ]
   preferredWidth [ ^(Utf8 columnsOf: text) + 2 ]
   "attribut d'une pastille d'un genre (aussi pour celles des boutons et des onglets)"
-  Badge class >> attrFor: aKind [ ^(Theme current styleFor: aKind state: #normal) attr + Attr inverse + Attr bold ]
+  BadgeView class >> attrFor: aKind [ ^(Theme current styleFor: aKind state: #normal) attr + Attr inverse + Attr bold ]
   drawOn: c [
     c fill: c bounds attr: self theme normal.
-    text isEmpty ifFalse: [c text: ' ' , text , ' ' x: 0 y: 0 width: c width attr: (Badge attrFor: kind)]
+    text isEmpty ifFalse: [c text: ' ' , text , ' ' x: 0 y: 0 width: c width attr: (BadgeView attrFor: kind)]
   ]
 ]
 

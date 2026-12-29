@@ -177,7 +177,7 @@ Plein écran : `desktop fullScreen: aWindow` montre une seule fenêtre sur tout 
 | `DatePicker`, `ColorPicker` | date AAAA-MM-JJ avec calendrier, couleur des 256 avec palette et `#rrggbb` |
 | `Toolbar` | `add:icon:do:`, `addToggle:do:`, `addAction:target:` (une `Action`), `addSeparator` ; ce qui ne tient pas passe dans le menu » |
 | `Breadcrumb`, `Pagination` | chemin cliquable (`onSelect:`), pages `‹ 1 … 4 [5] 6 … 20 ›` (`#changed`) |
-| `Badge`, `badge:` | pastille seule, ou sur un `Button` et un onglet de `Tabs` (`badge:at:`) |
+| `BadgeView`, `badge:` | pastille seule, ou sur un `Button` et un onglet de `Tabs` (`badge:at:`) |
 | `LinkButton`, liens du texte riche | lien souligné ; `[link:nom]…[/link]` dans un `RichLabel` avec `onLink:` (clic, Tab puis Entrée) |
 | `ListBox` | `items:` ou paresseuse `count:item:` (un élément n'est demandé que pour être montré), `multiple: true` : Maj étend, Ctrl bascule, Ctrl+A ; `onOpen:` |
 | `TreeTable` | arbre à colonnes (`DataColumn key:`, `align: #right`), tri par l'en-tête au sein de chaque parent |

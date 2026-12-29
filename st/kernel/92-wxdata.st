@@ -382,7 +382,7 @@ Widget subclass: Tabs [
       c text: ' ' , (titles at: i) , ' ' x: (r at: 1) y: 0 attr: a.
       "pastille (badge:at:, 92-wynav.st)"
       ((self propertyAt: #badges) notNil and: [((self propertyAt: #badges) at: i ifAbsent: [nil]) notNil]) ifTrue: [
-        c text: ((self propertyAt: #badges) at: i) x: (r at: 1) + (Utf8 columnsOf: (titles at: i)) + 2 y: 0 attr: (Badge attrFor: #accent)]]
+        c text: ((self propertyAt: #badges) at: i) x: (r at: 1) + (Utf8 columnsOf: (titles at: i)) + 2 y: 0 attr: (BadgeView attrFor: #accent)]]
   ]
 ]
 
@@ -823,6 +823,6 @@ Widget subclass: Calendar [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Badge Character Collection Date Dictionary IdentityDictionary Key Magnitude Object
+"requires: Array Attr BadgeView Character Collection Date Dictionary IdentityDictionary Key Magnitude Object
   OrderedCollection ProgressBar Rect RichText SequenceableCollection Set SmallInteger String Theme Utf8 View
   Widget WriteStream"

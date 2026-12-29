@@ -155,10 +155,10 @@ TestCase subclass: WidgetNavTest [
     (self expect: (a sections collect: [:s | s isCollapsed]) asArray) to equal: #(false false)
   ]
 
-  "--- Badge, Link"
+  "--- BadgeView, Link"
   testBadges [
     | b t |
-    (self expect: (self line: (Badge text: 12) width: 6)) to equal: ' 12'.
+    (self expect: (self line: (BadgeView text: 12) width: 6)) to equal: ' 12'.
     b := Button label: 'Messages'.
     b badge: 3.
     (self expect: (self line: b width: 16)) to equal: '   Messages 3'.
