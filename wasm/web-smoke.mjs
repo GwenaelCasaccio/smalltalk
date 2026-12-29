@@ -44,9 +44,11 @@ if (!until((s) => s.includes("#web"), 30000)) {
   console.error(`pas de plateforme web :\n${screen}`);
   process.exit(1);
 }
-// Les pages sont embarquées (sources ou image), tous leurs exemples fonctionnent sans réseau.
+// Les pages sont embarquées (sources ou image), tous leurs exemples fonctionnent sans réseau ; sous
+// Node il n'y a pas de Web Worker, donc pas de conteneur : un exemple qui en copie un (WorldError)
+// est sauté, il tourne dans la page.
 screen = "";
-vm.feed("[TutorialLibrary pages do: [:page | page examples do: [:example | | session | session := TutorialSession for: example. [session check] ensure: [session close]]]. #tutorialsOK] value\r");
+vm.feed("[TutorialLibrary pages do: [:page | page examples do: [:example | | session | session := TutorialSession for: example. [[session check] on: WorldError do: [:e | e return: nil]] ensure: [session close]]]. #tutorialsOK] value\r");
 if (!until((s) => s.includes("=> #tutorialsOK"), 120000)) {
   console.error(`tutoriels indisponibles :\n${screen}`);
   process.exit(1);

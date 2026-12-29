@@ -30,6 +30,7 @@ Component subclass: TutorialNoteLog [
   noted [ ^count ifNil: [0] ]
 ]
 Composite subclass: TutorialTally [
+  <category: 'Bureau-Tutoriels'>
   | label |
   <slot: #counter is: #TutorialTicks>
   <slot: #log is: #TutorialNoteLog>
