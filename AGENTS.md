@@ -1,147 +1,392 @@
-# VM à pile en Rust et Smalltalk — contexte projet
+# Stack VM in Rust + Smalltalk system — agent guide
 
-Crate `vm` (edition 2024, `publish = false`) ; dépendances : `memmap2`, `libc`, TLS `rustls` (ring), `ring`, `rcgen`, JIT `cranelift-*` 0.131 (dernière version pour Rust 1.92). Langue de travail : **français** (code, commentaires, messages, commits). Ce fichier garde les règles ; l'historique des plans, les détails et les mesures sont dans [`docs/journal/`](docs/journal/README.md), les guides d'utilisation dans `docs/`.
+A Rust stack VM (crate `vm`, edition 2024, `publish = false`, `rust-version = 1.92`) running a complete Smalltalk system.
+- **Runtime**: written in *system Smalltalk*, a typed low-level dialect: interpreter, GC, primitives, method JIT.
+- **Kernel**: plain Smalltalk, including the compiler, desktop and tools.
 
-## Commandes
-- `cargo test` (tout) ; `cargo test --release --test smalltalk` (suite Smalltalk, ≈ 1 min 30) ; `[profile.test] opt-level = 3` : pas de vérification des débordements en test.
-- `cargo clippy --all-targets` : sans warning (CI : `-D warnings`). `cargo fmt` (140 colonnes), vérifié par la CI.
-- `./bench/check.sh` : bancs (instructions de la VM par unité, déterministes, comptées pendant l'exécution des `Eval` seulement : `st --profile-evals`) comparés à `bench/baseline.txt`, échec au-delà de `BENCH_THRESHOLD` % (3) ; `--update` seulement après un changement voulu et accepté ; en local, vider `~/.st/images` avant de comparer (une image en cache écrite par un autre lancement de `st` fausse les comptes). `./bench/run.sh [nom…]`, `bench/realtime/*.st` (temps réel, pas dans la CI ; base objet : `./bench/odbscale.sh`, `odbwriters.sh`, `odblatency.sh`, `bench/realtime/odbgems.st` (gems, `ODB_DIR`), `odbquery.st` (index), `odbgc.st` (GC en ligne), vrais fichiers, `--heap-max` en octets ; `ODB_SERVER=1` : par un coordinateur des commits sur TCP ; multicœur : `./bench/multicore.sh [fils…]`, compteurs du groupe de fils par `VM_POOL_STATS=1`). Interpréteur : `./bench/interp.sh [nom…]` (coût par catégorie, JIT des méthodes coupé), `./bench/cycles.sh [nom…]` (cycles du processeur, `perf stat`, cœurs fixés ; après un lancement non compté qui remplit le cache du code machine des régions, `<empreinte>.native` à côté des images : `ST_NO_NATIVE_CACHE=1` pour mesurer leur compilation), `./bench/native.sh [nom…]` (cycles et erreurs de prédiction par fonction Lisp, `perf record` ; `ST_FUNCTIONS=f` : intervalles des fonctions Lisp), `st --st-jit 0 --st-opt 0 --opstats f.st` (opcodes, paires, classes par site, retours ; aucun coût quand il est coupé), `./bench/handlers.sh` (taille des gestionnaires), `./bench/observe.sh PAQUET SUITE` (types observés pendant `tests/sunit/SUITE.st`, lancée dans le harnais par un programme temporaire de `tests/stl` : propositions des types, épique #279 ; `EXTRACT=1` : la déclaration extraite, comme pour `st/kernel/99-xtypesextracted.st`), `./bench/types.sh` (typage de tout le système : part de `any`, temps, problèmes comparés à `tests/types/baseline.txt`, `--update` ; job CI `types` bloquant : un problème nouveau se corrige, ou s'il est voulu la ligne de base se réécrit ; elle ne grandit pas dans une PR) ; `st typecheck --all|--class C|--package P [--jobs N] [--baseline F [--update]] [--stats] [--facts] [--coverage] [--init] [--extract [--output F]]` (vérification répartie dans des VM enfants, cache des vérifications ; `--facts` : base de faits entre les méthodes, `TypeFacts`, calculée d'abord ; `--coverage` : part des méthodes et variables déclarées par paquet, plancher des paquets de base dans `tests/sunit/typecoverage.st` ; `--init` : recensement de l'initialisation des variables d'instance, épique #280, paquets du noyau en `<initStrict>` sauf `KernelInitTypes exempt` ; `--extract` : types extraits par inférence et validés, en déclaration à part, épique #279 : `docs/types.md`).
-- `cargo deny check` ; `cargo check --target wasm32-unknown-unknown --no-default-features` (et clippy) : la bibliothèque sans la feature `native` (job `wasm`).
-- Code machine des régions (`<empreinte>.native` à côté des images) : `st --warm` le remplit d'avance par des programmes embarqués (MemFs) ; `VM_JIT_CPU=x86-64` : code d'un niveau de processeur nommé (portable) ; `ST_NO_NATIVE_CACHE=1` : sans ; détails : `docs/jit.md`.
-- Images préservées : `st [FICHIERS.st] image info|verify|migrate|start|save …`, snapshots `image list|snapshot|open|diff|tag|export|import|delete|prune` (`--store DIR`, `$ST_IMAGE_STORE`) (`ImageCommand`, `docs/migration-image.md`) ; job CI `image-corpus` (`tests/image-corpus/run.sh REF` : le `st` de REF écrit, celui de la révision migre et démarre).
-- **Amorçage du runtime** (épique #299, `docs/smalltalk-systeme.md`) : les modules du runtime en Smalltalk système (`st/kernel/99-xsystemzruntime.st`) sont liés à la construction depuis `st/boot/runtime.sysobj` **seul** (`lang::link`, `lang::compile_runtime`). Un module changé : `boot_object_is_a_fixed_point` échoue et écrit l'objet obtenu (`runtime.sysobj.new`) ; le mettre à la place, reconstruire, repasser le test. Un pilote est l'appel sans argument d'une fonction de l'objet : `(st-cli-main!)`, `(stt-main!)` des harnais ; service de la VM : métadonnées seulement, `Compiled::vm`. Plus d'étage 0 (étape 10h-7) : un objet abîmé se reprend dans git (`git checkout <rév> -- st/boot`), ou une image préservée se recompile vers le nouveau runtime (`docs/migration-image.md`). Le noyau est chargé depuis `st/boot/kernel.stobj` (`KernelObject`, `SysRtKernel`) : un fichier du noyau changé fait échouer `kernel_object_is_a_fixed_point`, qui écrit `kernel.stobj.new` à mettre à la place. `st/boot/regen.sh` refait les deux objets, par le système démarré sur les objets en place (auto-hébergé : les fichiers du noyau changés, compilateur compris, sont recompilés au démarrage ; l'objet du noyau réparti dans 4 VM enfants : environ 20 s ) ; quand le runtime en place ne démarre pas sur le nouvel objet du noyau, le script fait l'objet du runtime de transition par le runtime en place démarré sur l'ancien objet du noyau, puis l'objet définitif. Les deux restent dans git, graines du démarrage sans compilateur Lisp, mais ne se fusionnent pas : `st/boot/regen.sh --git` déclare le pilote `boot-object` de `.gitattributes` (une fusion ou un rebase garde notre côté), puis on refait les objets par le script.
-- Recettes d'image (`docs/journal/bootstrap.md`) : `st --recipe bureau|serveur|minimale|FICHIER.st` (`ImageRecipe`, `st/recipes/`, paquets `st/packages.st` lus par `KernelPackages`) ; une unité nouvelle du noyau va dans un paquet du manifeste (`tests/sunit/kernelpackages.st`).
-- Binaires : `vm` (démo), `st` (`cargo run --release --bin st -- [-i] [--gui] fichiers.st`, `st --help`). **`st` embarque l'objet du runtime et le noyau à la compilation** (`build.rs`, `lang::bootobj`) : recompiler après un changement d'un `.st` ou d'un objet de `st/boot`. Objets de `st/boot` refaits par `st/boot/regen.sh` (≈ 1 min 30 ; `ST_BOOT_DIR=dossier` : `st` démarre sur les objets de ce dossier, sans image ni cache).
-- Page web : `./wasm/build-web.sh` (`VM_RELAY_URL=wss://…` : relais d'un autre domaine, variable du dépôt pour Pages), `node wasm/relay.mjs` (`--allow-origin` pour une page d'une autre origine, `--verbose` : journal détaillé) ; tests sous Node : voir [journal/wasm.md](docs/journal/wasm.md) et `docs/web.md` ; la page démarre toujours sur le bureau natif (pas de choix de mode), tas de 64 Mo qui grandit jusqu'à 8 fois, 512 Mo au plus (`heap_max_bytes`, `web/src/lib.rs` ; `?heap=32` possible) ; sous wasm32 une grande mémoire de VM vient de `memory.grow` (`vm::memory`, `pages`), payée seulement à l'écriture : jamais de `vec![0; n]` géant (calloc prend toutes les pages). Les conteneurs ont le même tas que la page, et une image ne se reprend que dans un tas de la taille où elle a été écrite (empreinte) : `build-web.sh` fait `st-64.img` (la page) et `st.img` (32 Mo, tests sous Node). L'image de la page emporte les caches du rendu natif (`Platform>>warmUpImage`, `st/kernel/99-zzwarmup.st`, dernier fichier du noyau), celle du binaire `st` aussi (`Platform class>>warmUpBinaryImage`, appelé par `st-cli-main!` seulement quand une image est écrite, jamais dans les harnais ; `ST_NO_WARMUP=1` : image sans, posé par `bench/run.sh`) ; test : `node wasm/display-smoke.mjs web/www/vm_web.wasm web/www/st.img`.
-- Fuzz (`docs/fuzz.md`) : `./fuzz/run.sh cible [secondes]` (notre fuzzer, formats lus dans la VM : `wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir lir`), `cargo test --release --features fuzz --test fuzz` (courtes campagnes, CI) ; `cd fuzz && cargo +nightly fuzz run <cible>` (cargo-fuzz, décodeurs Rust ; entrées de départ : `cargo test --release --test fuzz_seeds -- --ignored`). Un défaut trouvé devient un test de non-régression : `tests/sunit/fuzzregressions.st` ou `tests/fuzz_regressions.rs`.
-- Assistant du FFI distant (C, hors de cargo : `ffi/`, GObject Introspection, GLib ≥ 2.80) : `make -C ffi`, `ffi/test.sh` (`FFI_GTK=1` : aussi GTK 4, avec un écran ; `FFI_FUZZ_SECONDS=n` : fuzz du décodeur, clang), job CI `ffi`. Sa sortie standard ne porte que des trames du canal. Assistant d'affichage de l'IHM native : `make -C ffi st-display` (GTK 4 par `dlopen`, sans en-têtes ; sous macOS, le dorsal Cocoa `st-display-mac.m`). Les deux dorsaux partagent `display-core.c` : un message nouveau du protocole s'y ajoute, puis dans `DisplaySimulator` et `web/www/display.js`. `--headless` pour les tests ; `st --gui=native`, `ST_DISPLAY`. `FFI_DISPLAY_ONLY=1 FFI_WINDOW=1 ffi/test.sh` ; job CI `ffi-macos`.
+The old Lisp layer is gone. Runtime functions keep their Lisp names (`<lisp: 'name'>`): these are the names used by the linker, metadata, backtraces and the profiler.
 
-## Où trouver quoi
-| Sujet | Code | Journal / guide |
+Dependencies: `memmap2`, `libc`, TLS `rustls` (ring), `ring`, `rcgen`, `cranelift-*` 0.131 (the last release for Rust 1.92).
+
+This file holds the rules. History, plans and measurements are in [`docs/journal/`](docs/journal/README.md), user guides in `docs/`.
+
+## Working conventions
+- **Language: French** for code identifiers where natural, comments, messages, docs, journal entries and commit messages. This file and `README.md` are in English.
+- Commit or push only when asked. Commit message: one long French summary line, then the attribution lines the environment requires.
+- `cargo clippy --all-targets` has no warnings (CI uses `-D warnings`). `cargo fmt` (140 columns) is checked by CI.
+- **When you add or change a feature**: add an entry to the topic's journal file (what, why, measurements, tests) and update the topic's guide if there is one. Here, add only a new rule, pitfall or command.
+- User preference: **no new "acceleration" primitives**. Look for a generic mechanism first.
+
+## Repository map
+| Topic | Code | Journal / guide |
 |---|---|---|
-| VM, instructions, mémoire, interruptions, `Sys` | `src/vm.rs`, `src/instr.rs`, `src/memory.rs`, `src/fs.rs` (ops `Sys`, `RealFs`, `MemFs`), `src/term.rs`, `src/signal*.rs` | [vm](docs/journal/vm.md) |
-| JIT Cranelift / WASM | `src/vm/jit.rs`, `src/vm/wasmjit.rs`, `src/vm/nojit.rs` | [jit](docs/journal/jit.md), `docs/jit.md` |
-| VM enfants, groupe de fils, files déterministes, parallélisme de données (`Workers`, `parallelCollect:`), tampons partagés (`SharedBuffer`) | `src/vm/children.rs`, `src/vm/pool.rs`, `src/vm/shared.rs`, `src/executor.rs`, `st/kernel/88-vmworldparallel.st`, `88-vmworldshared.st`, outil `99-multicoretool.st` (`PoolMonitor`, op `POOL_STATS`) | [conteneurs](docs/journal/conteneurs.md), [multicœur](docs/journal/multicoeur.md), `docs/parallelisme.md` |
-| Lieur, objet de l'amorçage, métadonnées | `src/lang/link.rs`, `bootobj.rs`, `metadata.rs`, `debug.rs` | [lisp](docs/journal/lisp.md) |
-| Runtime Smalltalk (modules `SysRt*` du Smalltalk système) | `st/kernel/99-xsystemzruntime.st`, `st/boot/runtime.sysobj` | [smalltalk](docs/journal/smalltalk.md), [performance](docs/journal/performance.md) |
-| GC, become, changement de forme, alerte de mémoire basse | `SysRtGc`, `SysRtReflect`, `st/kernel/81-lowspace.st` | [gc](docs/journal/gc.md), `docs/memoire.md` |
-| JIT des méthodes Smalltalk, optimiseur adaptatif (versions optimisées liées, désoptimisation) | `SysRtJit`, `SysRtLir` (LIR des deux étages, `docs/jit.md`), `st/kernel/85-optimizer.st`, IR SSA et ses passes `85-optimizerssa.st` (`SsaOptimizer`, juge `SsaVerifier` ; un pliage d'un sélecteur non scellé note sa dépendance, `depend:`) | [jit](docs/journal/jit.md), `docs/jit.md` |
-| Hash des classes (forme, code, synchronisation) | `st/kernel/82-classhash.st`, `82-datareg.st`, `89-db.st`, `88-vmworld.st` | [registre](docs/journal/registre.md) |
-| Historique des classes, migrations entre formes | `st/kernel/89-classhistory.st`, `89-classmigrate.st`, `94-classversions.st` | [code](docs/journal/code.md), `docs/history.md` |
-| Classes par composition (composants, composites aplatis, portée de composant des deux compilateurs) | `st/kernel/83-composite.st`, `StCompiler>>scope:` | [composites](docs/journal/composites.md), `docs/composites.md` |
-| Domaines (préréglages host, module, hostCode, lightVat, vat, container), unités et lien, bords, liaisons, outil Domaines | `st/kernel/89-domain.st`, `82-units.st` (`Unit`, `UnitLinker`, `Assembly`, `ClassRegistry`), `82-domainlocal.st` (`BindingTable`), `89-vatmembrane.st` (`Edge`), `99-domaintool.st` | [domaines](docs/journal/domaines.md), `docs/domaines.md` |
-| Distribution : nœuds, CapTP par le réseau, VM lancées à distance, moniteurs, liens, superviseurs, noms, réseau simulé, rendez-vous de la page, outil Nœuds | `st/kernel/89-vatnode.st`, `99-nodetool.st`, `wasm/relay.mjs` (`rendezvous:`), `MemNet` (`src/net.rs`) | [distribution](docs/journal/distribution.md), `docs/distribution.md` |
-| VM répliquées à la Croquet : mode réplique de la VM (heure des entrées), réflecteur, session (instantanés, empreintes, chiffrement, persistance), modèle/vue, applications partagées | `Vm::replica` (`src/vm.rs`), `src/aead.rs`, `src/lz.rs`, `st/kernel/89-replica.st`, `89-reflector.st`, `89-replicasession.st`, `93-shared*.st`, `99-outlinezshared.st`, `99-chatshared.st`, `wasm/reflector.mjs` | [croquet](docs/journal/croquet.md), `docs/croquet.md` |
-| Mandataires (classe interceptante `Proxy`, gestionnaires, transparence) | `SysRtPrims`, `st/kernel/81-proxy.st`, `tests/sunit/proxytransparency.st` | [proxys](docs/journal/proxys.md), `docs/proxys.md` |
-| Bords (membranes) et vues déclarées | `st/kernel/89-vatmembrane.st` (`Edge`, `MembraneRef`) | [bords](docs/journal/bords.md) |
-| Primitives déclarées, capacités, unités du noyau, état par domaine | `SysRtPrims`, `st/kernel/82-units.st`, `82-domainlocal.st`, `82-inventory.st` | [explicite](docs/journal/explicite.md), `docs/explicite.md` |
-| Primitives objets, ports par processus, RPC, primitives distantes, FFI distant | `SysRtPrims`, `st/kernel/82-ports.st`, `88-rpc.st`, `88-rpcprims.st`, `88-ffi.st`, `ffi/` (assistant C) | [primitives](docs/journal/primitives.md), `docs/primitives.md` |
-| Sûreté de la structure (vérification, gel) | `SysRtVerify`, `SysRtObject` | [vats](docs/journal/vats.md) |
-| Noyau Smalltalk | `st/kernel/NN-*.st` | par thème : [compilateur](docs/journal/compilateur.md), [types](docs/journal/types.md), [shell](docs/journal/shell.md), [bureau](docs/journal/bureau.md), [code](docs/journal/code.md), [odb](docs/journal/odb.md), [vats](docs/journal/vats.md), [plans](docs/journal/plans.md), [discussion](docs/journal/discussion.md), [registre](docs/journal/registre.md), [profileur](docs/journal/profileur.md), [tests-framework](docs/journal/tests-framework.md) |
-| Image, éléments de démarrage | `src/image.rs`, `SysRtImage`, `SysRtKernel` | [compilateur](docs/journal/compilateur.md) |
-| Images préservées, migration hors ligne (format et outils en Smalltalk, contrat runtime ↔ image versionné) | `st/kernel/88-image.st`, `88-imageheap.st`, `88-imageverify.st` (vérificateur, réécriture, import : `ImageLoader`, prim 360), `88-imagezmigrate.st` (éditeur, changelog, opérations structurelles), `88-imagezrecompile.st` (recompilation croisée, traduction des bytecodes par les noms du contrat, activations suspendues alignées : tables des pc et des emplacements), `88-imagezsemantic.st` (tables de hachage recalculées par l'outil, simulation du code de l'image, migrations différées `ImageDeferred` faites par `ImageLoader class >> installed:`), `88-imagezcommand.st` (chaîne complète, politique N/N-1, `st image …`), `88-imagezsnapshot.st` (snapshots : magasin adressé par contenu, arbre, manifestes ; système écrit comme son parent, `ImageWriter snapshotTo:like:`), `SysRtImage`, `st/contract/N.txt` | [migration-image](docs/journal/migration-image.md), `docs/migration-image.md` |
-| Page web | `web/`, `wasm/` | [wasm](docs/journal/wasm.md), `docs/web.md` |
-| IHM native (pixels, thème Monolithe, écran natif) | `st/kernel/91-*.st` (pixels, rastérisation, polices, icônes, écran, thème, `PixelLook`), `93-desktopnative.st`, `93-desktopmonolithe.st`, `ffi/st-display.c`, `web/www/display.js` | [ihm-native](docs/journal/ihm-native.md), `docs/ihm-native.md` |
-| Outillage, CI, publication | `.github/`, `bench/`, `deny.toml` | [outillage](docs/journal/outillage.md) |
-| Tableur (formules en Smalltalk, recalcul incrémental, graphiques, fichiers, macros, application, formules des tableaux des plans) | `st/kernel/99-sheet.st`, `99-sheetchart.st`, `99-sheetfile.st`, `99-sheetscript.st`, `99-sheettool.st` | [tableur](docs/journal/tableur.md), `docs/tableur.md` |
-| Présentations (diapositives d'objets vivants, DSL relu sans exécution, mode présentation plein écran, diffusion répliquée, exports) | `st/kernel/99-deck.st`, `99-deckview.st`, `99-deckexport.st`, `99-deckshared.st`, `99-decktool.st`, `99-slideobjects.st` | [presentation](docs/journal/presentation.md), `docs/presentation.md` |
-| Agenda (calendriers en DSL relu sans exécution, récurrences, vues Mois/Heures/Jour, tâches des plans, rappels, iCalendar, partage répliqué) | `st/kernel/86-datetime.st`, `99-calendar.st`, `99-calendarics.st`, `99-calendarshared.st`, `99-planner.st`, `99-plannerview.st`, `99-plannertool.st` | [agenda](docs/journal/agenda.md), `docs/agenda.md` |
-| Runtime en Smalltalk système (dialecte, analyse, types machine et effets, compilateur ; épique #299) | `st/kernel/99-xsystem.st` (`SysAnalyzer`, grammaire d'arbres `SysDialect`), `99-xsystemtypes.st` (`SysTypeChecker`), `99-xsystemcompile.st` (`SysCompiler` : instructions de la VM, unité installée comme celles du Lisp, requêtes 26-27 de `lm-query`), `99-xsystemzruntime.st` (modules du runtime migrés, `SysRuntime compiler` / `objectText`), `99-xsystemfacts.st` (faits du lint, écrits par `tests/lint.rs`) | [runtime-smalltalk](docs/journal/runtime-smalltalk.md), `docs/smalltalk-systeme.md` |
-| Fuzz | `src/fuzz.rs`, `tests/fuzz.rs`, `fuzz/`, `SysRtFuzz`, `st/kernel/99-zfuzz.st` | [fuzz](docs/journal/fuzz.md), `docs/fuzz.md` |
+| VM, instructions, memory, interrupts, `Sys` ops | `src/vm.rs`, `src/instr.rs`, `src/memory.rs`, `src/fs.rs` (`Sys` ops, `RealFs`, `MemFs`), `src/term.rs`, `src/signal*.rs` | [vm](docs/journal/vm.md) |
+| VM JIT (Cranelift / WASM) | `src/vm/jit.rs`, `src/vm/wasmjit.rs`, `src/vm/nojit.rs` | [jit](docs/journal/jit.md), `docs/jit.md` |
+| Child VMs, thread pool, deterministic queues, data parallelism, shared buffers | `src/vm/children.rs`, `src/vm/pool.rs`, `src/vm/shared.rs`, `src/executor.rs`, `st/kernel/88-vmworldparallel.st`, `88-vmworldshared.st`, `99-multicoretool.st` | [conteneurs](docs/journal/conteneurs.md), [multicoeur](docs/journal/multicoeur.md), `docs/parallelisme.md` |
+| Linker, boot object, metadata | `src/lang/link.rs`, `bootobj.rs`, `metadata.rs`, `debug.rs` | [lisp](docs/journal/lisp.md) |
+| System Smalltalk (dialect, analyzer, machine types and effects, compiler) | `st/kernel/99-xsystem.st` (`SysAnalyzer`, `SysDialect`), `99-xsystemtypes.st` (`SysTypeChecker`), `99-xsystemcompile.st` (`SysCompiler`), `99-xsystemfacts.st` | [runtime-smalltalk](docs/journal/runtime-smalltalk.md), `docs/smalltalk-systeme.md` |
+| Runtime modules (`SysRt*`) | `st/kernel/99-xsystemzruntime.st`, `st/boot/runtime.sysobj` | [smalltalk](docs/journal/smalltalk.md), [performance](docs/journal/performance.md) |
+| GC, become, shape change, low-space alert | `SysRtGc`, `SysRtReflect`, `st/kernel/81-lowspace.st` | [gc](docs/journal/gc.md), `docs/memoire.md` |
+| Method JIT, adaptive optimizer (optimized versions, deoptimization), SSA IR, LIR | `SysRtJit`, `SysRtLir`, `st/kernel/85-optimizer.st`, `85-optimizerssa.st` (`SsaOptimizer`, `SsaVerifier`) | [jit](docs/journal/jit.md), `docs/jit.md` |
+| Kernel Smalltalk | `st/kernel/NN-*.st` | by topic: [compilateur](docs/journal/compilateur.md), [types](docs/journal/types.md), [shell](docs/journal/shell.md), [bureau](docs/journal/bureau.md), [code](docs/journal/code.md), [odb](docs/journal/odb.md), [vats](docs/journal/vats.md), [plans](docs/journal/plans.md), [discussion](docs/journal/discussion.md), [registre](docs/journal/registre.md), [profileur](docs/journal/profileur.md), [tests-framework](docs/journal/tests-framework.md) |
+| Class hashes (shape, code, sync) | `st/kernel/82-classhash.st`, `82-datareg.st`, `89-db.st`, `88-vmworld.st` | [registre](docs/journal/registre.md) |
+| Class history, shape migrations | `st/kernel/89-classhistory.st`, `89-classmigrate.st`, `94-classversions.st` | [code](docs/journal/code.md), `docs/history.md` |
+| Composite classes | `st/kernel/83-composite.st`, `StCompiler>>scope:` | [composites](docs/journal/composites.md), `docs/composites.md` |
+| Domains, units and linking, edges, bindings | `st/kernel/89-domain.st`, `82-units.st` (`Unit`, `UnitLinker`, `Assembly`, `ClassRegistry`), `82-domainlocal.st`, `89-vatmembrane.st`, `99-domaintool.st` | [domaines](docs/journal/domaines.md), `docs/domaines.md` |
+| Distribution: nodes, CapTP, remote VMs, supervisors, simulated network | `st/kernel/89-vatnode.st`, `99-nodetool.st`, `wasm/relay.mjs`, `MemNet` (`src/net.rs`) | [distribution](docs/journal/distribution.md), `docs/distribution.md` |
+| Croquet-style replicated VMs | `Vm::replica`, `src/aead.rs`, `src/lz.rs`, `st/kernel/89-replica.st`, `89-reflector.st`, `89-replicasession.st`, `93-shared*.st`, `wasm/reflector.mjs` | [croquet](docs/journal/croquet.md), `docs/croquet.md` |
+| Proxies | `SysRtPrims`, `st/kernel/81-proxy.st` | [proxys](docs/journal/proxys.md), `docs/proxys.md` |
+| Edges (membranes), declared views | `st/kernel/89-vatmembrane.st` (`Edge`, `MembraneRef`) | [bords](docs/journal/bords.md) |
+| Declared primitives, capabilities, kernel units, per-domain state | `SysRtPrims`, `st/kernel/82-units.st`, `82-domainlocal.st`, `82-inventory.st` | [explicite](docs/journal/explicite.md), `docs/explicite.md` |
+| Object primitives, per-process ports, RPC, remote FFI | `st/kernel/82-ports.st`, `88-rpc.st`, `88-rpcprims.st`, `88-ffi.st`, `ffi/` | [primitives](docs/journal/primitives.md), `docs/primitives.md` |
+| Structure safety (verification, freezing) | `SysRtVerify`, `SysRtObject` | [vats](docs/journal/vats.md) |
+| Image, boot items | `src/image.rs`, `SysRtImage`, `SysRtKernel` | [compilateur](docs/journal/compilateur.md) |
+| Saved images, offline migration, snapshots | `st/kernel/88-image*.st`, `SysRtImage`, `st/contract/N.txt` | [migration-image](docs/journal/migration-image.md), `docs/migration-image.md` |
+| Native GUI (pixels, Monolithe theme, display helper) | `st/kernel/91-*.st`, `93-desktopnative.st`, `93-desktopmonolithe.st`, `ffi/st-display.c`, `ffi/display-core.c`, `web/www/display.js` | [ihm-native](docs/journal/ihm-native.md), `docs/ihm-native.md` |
+| Desktop and applications | `st/kernel/93-desktop*.st`, `92-widgets.st`, `92-w*.st` | [bureau](docs/journal/bureau.md), `docs/bureau.md`, `docs/applications.md` |
+| Spreadsheet, slides, calendar | `st/kernel/99-sheet*.st`, `99-deck*.st`, `86-datetime.st`, `99-calendar*.st`, `99-planner*.st` | [tableur](docs/journal/tableur.md), [presentation](docs/journal/presentation.md), [agenda](docs/journal/agenda.md) and guides |
+| Web page | `web/`, `wasm/` | [wasm](docs/journal/wasm.md), `docs/web.md` |
+| Fuzzing | `src/fuzz.rs`, `tests/fuzz.rs`, `fuzz/`, `SysRtFuzz`, `st/kernel/99-zfuzz.st` | [fuzz](docs/journal/fuzz.md), `docs/fuzz.md` |
+| Tooling, CI, release | `.github/`, `bench/`, `deny.toml` | [outillage](docs/journal/outillage.md) |
 
-Guides : `docs/parallelisme.md`, `docs/distribution.md`, `docs/croquet.md`, `docs/fuzz.md`, `docs/bureau.md`, `docs/applications.md`, `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md`, `docs/jit.md`, `docs/web.md`, `docs/history.md`, `docs/composites.md`, `docs/domaines.md`, `docs/shell.md`, `docs/explicite.md`, `docs/memoire.md`, `docs/primitives.md`, `docs/ihm-native.md`, `docs/migration-image.md`, `docs/tableur.md`, `docs/presentation.md`, `docs/agenda.md`, `docs/proxys.md`, `docs/odb-serveur.md`, `docs/smalltalk-systeme.md`.. **Quand on ajoute ou change une fonctionnalité** : une entrée dans le fichier du journal du thème (ce qui a été fait, pourquoi, mesures, tests), le guide concerné s'il y en a un ; ici seulement une règle, un piège ou une commande nouvelle.
+Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md`, `docs/shell.md`, `docs/odb-serveur.md`, `docs/i18n.md`, `docs/grammars.md`.
 
-## Feature `native` et wasm32
-Tout ce qui dépend de l'hôte est derrière la feature `native` (par défaut) : mmap, signaux POSIX, terminal réel, `RealFs`/réseau réel, JIT Cranelift, binaires. Sans elle : mémoire `Vec`, `signal_none.rs`, `MemFs`, JIT WASM (`wasmjit.rs`) ou aucun (`nojit.rs`). Garder la bibliothèque compilable pour `wasm32-unknown-unknown` et `wasm32-wasip1` (sous WASI : pas de fils, une panique arrête tout).
+## Build and run
+- `cargo build --release`. Binaries: `st` (the system; `st --help`), `vm` (demo).
+- **`st` embeds the runtime object and the kernel at compile time** (`build.rs`, `lang::bootobj`): rebuild after changing a `.st` file or anything in `st/boot`.
+- `st [-i] [--gui | --gui=native] files.st`. Native GUI needs `make -C ffi st-display` (GTK 4 via `dlopen`; Cocoa backend `st-display-mac.m` on macOS), or `ST_DISPLAY=path`.
+- Never use the `st` CLI to run a test that touches files: it uses the real filesystem. Go through the harness.
+- Saved images: `st [FILES.st] image info|verify|migrate|start|save …`, snapshots `image list|snapshot|open|diff|tag|export|import|delete|prune` (`--store DIR`, `$ST_IMAGE_STORE`); see `docs/migration-image.md`.
+  - CI job `image-corpus`, `tests/image-corpus/run.sh REF`: the `st` of REF writes an image, the current one migrates and starts it.
+- Image recipes: `st --recipe bureau|serveur|minimale|FILE.st` (`ImageRecipe`, `st/recipes/`, packages in `st/packages.st`). A new kernel unit goes into a package of the manifest (checked by `tests/sunit/kernelpackages.st`).
+- Native code cache of regions (`<fingerprint>.native` next to the images):
+  - `st --warm` fills it in advance;
+  - `VM_JIT_CPU=x86-64` makes portable code;
+  - `ST_NO_NATIVE_CACHE=1` disables it.
+  Details: `docs/jit.md`.
+- Library without the `native` feature: `cargo check --target wasm32-unknown-unknown --no-default-features` (and clippy); this is CI job `wasm`. Also `cargo deny check`.
+- Web page:
+  - `./wasm/build-web.sh` (`VM_RELAY_URL=wss://…` for a relay on another domain) and `node wasm/relay.mjs` (`--allow-origin`, `--verbose`).
+  - It builds `st-64.img` (the page, 64 MB heap that grows up to 8×, 512 MB max, `?heap=32`) and `st.img` (32 MB, Node tests).
+  - An image only resumes in a heap of the size it was written with.
+  - Smoke test: `node wasm/display-smoke.mjs web/www/vm_web.wasm web/www/st.img`.
+- Remote FFI helper (C, outside cargo, GLib ≥ 2.80): `make -C ffi`, `ffi/test.sh` (`FFI_GTK=1`, `FFI_FUZZ_SECONDS=n`; CI job `ffi`). Its stdout carries only channel frames.
+- Display helper tests:
+  - `ST_DISPLAY=ffi/st-display ./target/release/st --test ffi/tests/display.st` (`--headless`);
+  - `FFI_DISPLAY_ONLY=1 FFI_WINDOW=1 ffi/test.sh`;
+  - CI job `ffi-macos`.
 
-## Modèle de la VM
-- Cellule = `u64` ; arithmétique et comparaisons en `i64` (bit à bit). Mémoire unifiée : la pile grandit depuis 0, `sp` = prochaine cellule libre (en cellules) ; **les adresses de `Load`/`Store` et du Lisp sont en octets** (cellule c = 8c). Code à part (`Vec<Instr>`), `ip` = indice d'instruction.
-- Binaires : `a` empilé d'abord, `b` au sommet, résultat `a op b`. Comparaisons et `Not` : 0/1 ; saut : 0 = faux. `Add Sub Mul Div Mod Neg` : `Overflow`/`DivByZero` ; `AddOvf…` empilent résultat puis drapeau. Décalage ≥ 64 : `InvalidShift`.
-- Appel : arguments puis `Call{addr,nargs}` qui empile `[ret_ip][old_fp][nargs]`, `fp = sp` ; `LoadLocal(-1)` = dernier argument, `-nargs` = premier, `k >= 0` = locaux ; `Ret(n)` garde les n valeurs du sommet. `Pop`/`Free`/`Dup` jamais sous `fp` ; `Load*`/`Store*` exigent `adresse + taille <= 8 sp`. Fin du code sans `Halt` : `IpOutOfRange`.
-- **Encodage stable** (`Instr::encode`/`decode`, `OPCODES`, trois mots `[opcode a b]`) : opcode = ordre de déclaration, **ne jamais réordonner** ; une instruction nouvelle s'ajoute à la fin (images, code ajouté, JIT, désassembleur Lisp `dbg-mnemonics-text` vérifié contre Rust).
-- **Ops `Sys`** (`p1 l1 p2 l2 op` → statut `-errno`, résultat par `FETCH`) : numéros dans `src/fs.rs` ; une op nouvelle prend le numéro suivant libre, s'implémente pour `RealFs` **et** `MemFs` (déterministe, pour les tests), et passe par `Fs sys:a:b:` côté Smalltalk (chemins rendus absolus par rapport au répertoire du processus). Certaines ops sont traitées par la VM elle-même (introspection, code ajouté, VM enfants).
-- Interruptions : IF (`Sti`/`Cli`), 32 vecteurs, livraison au début d'une instruction ; tranches `SetQuantum` comptées en **instructions de la VM** ; horloge virtuelle déterministe dans les harnais (1 µs pour 100 instructions). `run_slice` ne bloque jamais (VM garée).
-- **Travail facturé** (`Vm::bill`) : une instruction par blocs ou une op `Sys` qui traite beaucoup d'octets ajoute des instructions de temps (64 octets pour une, 8 pour `CRYPTO`) à l'horloge virtuelle, aux budgets des conteneurs et à la tranche en cours, sans changer le compte d'instructions. Une instruction par blocs ou une op nouvelle qui traite une taille arbitraire doit facturer.
-- Le JIT a l'interpréteur pour **oracle** : mêmes sorties, mêmes erreurs, même compte d'instructions, même `sp`/`ip` (`tests/jit.rs`, `tests/wasmjit.rs`). Code natif jeté à tout `CODE_PATCH`.
-- **Programmes de test de la VM** (épique #299, étape 10i-3a) : `tests/vm/NOM.st`, modules du Smalltalk système autonomes (aucun appel au runtime, entrée `<lisp: 'main!'>`, paramètres par les éléments de démarrage), compilés dans `tests/vm/NOM.sysobj` par `tests/vm/regen.sh` (versionnés ; point fixe : `vm_programs_are_fixed_points`), liés par `vm::lang::link::program` (`tests/vmprog/mod.rs`) ; sorties dans `NOM.out` ou erreur dans `NOM.err` (`tests/vmprograms.rs`, `VM_BLESS=1`) ; ils sont le corpus de l'oracle du JIT (`tests/jit.rs`, `wasmjit.rs`). Première ligne `"avec kids"` : la bibliothèque `tests/vm/lib/kids.st` devant (VM enfants ; options des forks par éléments de démarrage, `vmprog::kids_items`). Une fonction appelée par une autre et redirigée à chaud se déclare `<noinline>`.
-- Tests unitaires de la VM : `Vm::with_memory(code, 64)` (jamais 1 Go sauf test dédié) ; méthodes de `Asm` nommées comme les mnémoniques (`rem` pour `Mod`).
-
-## Runtime en Smalltalk système (`st/kernel/99-xsystemzruntime.st`, `st/boot/runtime.sysobj`)
-- Plus de langage Lisp (épique #299, étape 10i-3d : compilateur, binaire `lisp`, `st/*.lisp`, tests Lisp retirés) ; restent le lieur (`lang::link`), l'objet (`lang::bootobj`), les métadonnées (`lang::metadata`, `lang::debug`) et `Compiled`. Les fonctions du runtime gardent leur nom Lisp (`<lisp: 'nom'>`, `Lisp call:`, `Lisp at:`) : c'est le nom lié, celui des métadonnées, des piles et du profileur.
-- Mot i64 ; aucun check dynamique ; pas d'arithmétique modulaire : tout dépassement est une erreur VM (hachages masqués sur 30/32 bits). `xmalloc` (trap 2 si la mémoire manque) pour toute structure ; `malloc` rend 0 ; **la mémoire rendue par `malloc` est toujours à zéro** ; ne rendre (`free`) qu'un bloc que plus rien ne désigne.
-- Sondes `RuntimeProbe` (`st/kernel/99-lispprobes.st`) : leur code est compilé dans le dialecte par `SysCompiler`, l'entrée du point devient un saut vers lui (`LispEnvironment instructionAt:put:`), puis reprend son instruction d'origine. Seul le JIT des méthodes compile encore des unités (ligne 0 : n'inline ni ne plie). Un changement du runtime (méthode d'un module, `module:method:` ; transfert d'état dans le dialecte, `named:transfer:` ; invariants rompus, `breaking:`) se valide par `RuntimeUpdate validate` (deux VM enfants, même charge rejouée) avant `apply` ; son transfert doit rester correct pour l'ancien code encore actif (`run-fast!` est relancée par `run-retune!`). Invariants du runtime (`RuntimeInvariant`, politiques `RuntimePolicy` : `st/kernel/99-runtimeinvariants.st`) : globale à 1, lue seulement par les fonctions d'un module qui portent `<invariant: 'inv-…'>` ; `SysCompiler` plie sa lecture tant que le fait tient, et la compile une fois rompu. Seul écrivain : `invariant-break!`, appelé par `break:`, qui renvoie ensuite chaque dépendant vers sa version compilée sans le pli, écrite d'avance dans l'objet (`nom@deopt`). Un nouvel écrivain du fait échoue tant que l'invariant tient et le rompt dans son repli (`break:`).
-- Depuis le Smalltalk : `Lisp call: 'f' with: args` (0 à 4 `SmallInteger`), `Lisp swapGlobal: 'g' with: n` (pas une globale pliée), `SysCompiler evaluate: '^…'` (corps d'une méthode du dialecte, une compilation : environ 13 M d'instructions).
-- Objet de l'amorçage fermé (`sysobj 2`) : en tête, les globales du runtime avec leur valeur (`SysRuntime globalsSource` : `global nom valeur`, `struct`, `init`), et le niveau principal en fonctions `init@…` (module `SysRtInit`) ; `runtime_object_defines_every_function_it_calls`, `runtime_object_declares_every_global_it_uses` (`src/lang/bootobj.rs`) le vérifient.
-- Faits des points sûrs (`st/kernel/99-xsystemfacts.st`, `SysLispFacts` : ce qui collecte, rend un objet, racines et transitoires) : le vérificateur en tire les effets des appels ; plus d'analyse qui les écrive (retirée avec le Lisp), ils se tiennent à jour avec les modules, dans le même changement.
-- **Tests du runtime** (étape 10i-3d) : `tests/st/NOM.st`, un module du Smalltalk système (classe `SysModule`) dont les méthodes de classe `testX` sont les tests, compilé contre le runtime par `tests/st/regen.sh` dans `tests/st/NOM.sysobj` (versionné ; point fixe : `runtime_tests_are_fixed_points`) ; première ligne `"avec rt"` : `tests/st/lib/rt.st` devant (`Rt eq:to:`, `same:as:`, `true:`…, trap 7 au premier écart). `runtime_tests` (`tests/smalltalk.rs`) lie chaque objet avec le runtime (pilote `(rt-test!)`) et lance chaque test dans une VM neuve, après `setUp`.
-
-## Runtime Smalltalk (modules `SysRt*`)
-- **Valeurs** : SmallInteger tagué (bit 0 = 1, 63 bits : `st-int`/`int-val`), SmallFloat64 immédiat (bits bas 010), sinon adresse alignée sur 8. **Tester `ptr?` avant de lire un en-tête** (`int?`, `imm?`, `float?`). Objet = `[classe][méta][champs]`, méta = `taille << 8 | format` (0 pointeurs, 1 octets, 2 mots, 3 bloc libre ; bits : 3 gelé, 4 marqué/recopié, 5 remplacé, 6 surveillé (base objet), 7 échappé (contextes) / code d'un vat (méthodes : `meta-vatcode`) ; `meta-used` sur une classe : elle a eu une instance ou une sous-classe).
-- **CompiledMethod** `[nargs][ntemps][pile][littéraux][octets][sélecteur][classe][primitive][source][lines][tempNames][jitState]` ; blocs = CompiledMethod à part (littéral de `PUSH_BLOCK`). **Context** `[sender][pc][sp][méthode][receveur][outer][temps][pile]`. **BlockClosure** `[outerContext][method][receiver][selector]`. **Process** : `[ctx][priority][state][name][seq][sem][main][mask][env][sysResult][onTerminated][vat][allocated][allocBudget]`. L'ordre des ivars des classes créées par l'amorçage (`om-init!`) est fixé : ne pas le changer côté Smalltalk.
-- **Méthodes vérifiées et gelées** : toute installation passe par `method-install!` (`method-verify!` : indices, sauts, littéraux, profondeur, champs structurels) ; `class-add-method!` est l'écriture brute (tests seulement). Les champs que le runtime lit à place fixe sont en lecture seule pour le Smalltalk (`runtime-field?`), les symboles et les tables des classes sont gelés.
-- **Primitives** : groupes `run-prim!`…`run-prim11!` dans `prim-groups` ; chaque groupe rend `prim-unknown` pour un numéro qui n'est pas le sien. Un groupe aiguille par `(case n …)` (table de sauts) : une primitive nouvelle s'y ajoute en clause `((K) …)`, jamais en test d'un `cond` (l'aiguillage redeviendrait linéaire). Dans une primitive, **relire receveur et arguments (`arg!`) après `gc-ensure!`**. Une primitive qui échoue exécute le code de repli de la méthode (qui doit donner le même résultat ou la même erreur). **Une primitive se déclare une seule fois dans la table des primitives (`SysRtVerify class >> primTableInit`, `st/kernel/99-xsystemzruntime.st`)** (numéro, nom unique, genre d'autorité, groupe `run-primK!` qui la fait : vérifié par `tests/sunit/primgroups.st` ; groupe 0 : elle échoue toujours) et le source la désigne par son nom, `<primitive: #nom>` (un numéro n'est plus accepté dans le noyau : `tests/explicit_ratchet.rs` ; un numéro hors de la table est refusé par les deux compilateurs et à l'installation ; une primitive d'autorité ne s'installe qu'avec le miroir de structure racine) ; **toute nouvelle méthode à primitive doit aussi être déclarée dans `st/kernel/84-typesprims.st`** (vérifié par `tests/stl/38-typesprims.st`). Une primitive ne bloque pas la VM longtemps (préemption jamais dans une primitive) : au-delà d'une taille, elle échoue et son repli fait le travail par appels bornés (grands entiers, `Smalltalk gc`) ; le GC n'y fait que du travail borné (`gc-ensure!` : mineure, pas du cycle, croissance ; collecte complète seulement au maximum du tas ; `basicNew`, `basicNew:`, `shallowCopy` : `gc-ensure-bounded!`, échec et collecte dans le repli) ; le profileur donne le plus long appel de chacune (`longestPrimitives`). Préférence de l'utilisateur : **pas de nouvelle primitive d'accélération** ; chercher d'abord un mécanisme générique. Une primitive d'autorité appelée avec une `Capability` en dernier argument ne dépend que d'elle (vérifiée et retirée par `run-prim-dispatch!`, remise si la primitive échoue) ; les appels système passent par `Fs class>>primSys:…` avec `Fs capability` (`Fs useCapability:during:` : capacité atténuée ou double qui répond à `sys:a:b:dir:env:`). Ports (`82-ports.st`) : le runtime confie au port du processus toute primitive de genre 1 à 9, appel direct compris ; une primitive nouvelle de ces genres doit avoir un sens quand un port la refuse ou la simule (`RemotePort` n'envoie ailleurs que la sortie, les appels système de fichiers et le terminal). Primitives refusées dans un vat léger : leur genre dans la table des primitives (`SysRtVerify class >> primTableInit`, `st/kernel/99-xsystemzruntime.st`) (lu par `vat-denied?`, `SysRtVerify` ; une `Capability` les rend sous `cap grant: […]` au code de l'hôte, jamais au code compilé pour un vat) ; dans un conteneur scellé : `vmw-sealed-denied?`.
-- **Interpréteur** : `ip-code`/`ip-lits` recalculés par `ctx-cache!` — **tout code qui affecte `ip-ctx` autrement que par `ctx-load!` doit l'appeler** ; arrêter `run!` par `(st-abort! 1|2)` (jamais `set! st-abort` sauf remise à 0). Boucle `run-fast!` (`SysRtInterp`) : bytecodes courants en ligne (`case`), `pc`/`sp`/contexte/code en locales, le reste par `op-table` avec les globales à jour ; un bytecode en ligne ne doit ni collecter, ni allouer, ni changer de contexte ; **les interruptions ne sont livrées qu'après un gestionnaire de `op-table`** (envoi, retour, saut arrière…), pas à chaque bytecode ; du code qui remplace les entrées de `op-table` appelle `op-hook!` (sinon les bytecodes en ligne ne passent pas par lui ; boucle `run-hooked!`, aussi pendant le profileur). Le chemin rapide `SEND_ARITH` (et `==`) ne cherche pas la méthode : les méthodes qu'il exécute (`SmallInteger>>+` & co, `Object>>==` : primitives `prim-fast!` de la table) sont **scellées**, les remplacer ou les redéfinir sans leur primitive est refusé à l'installation. `SEND_SPECIAL` (`at:`, `size`, `bitAnd:`… : `special-sels` du runtime (`SysRtInterp`), même liste `SpecialSels` dans `84-stcompiler.st`) les respecte : primitive 1-24 atteinte par la recherche, directement ou par des renvois `^self autre args`.
-- **Contrat runtime ↔ image** (`SysRtImage`, `st/contract/N.txt`) : changer la disposition des objets, un champ lu à place fixe, les racines de `roots-map!` (et `image-root-names`), les opcodes ou la table des primitives demande d'incrémenter `image-contract-version` et d'ajouter `st/contract/N+1.txt` (test `image_contract_matches_its_version` : il écrit le texte obtenu à côté). Une primitive se retire par `(prim-retire! n "nom")` (ligne `retired` du contrat ; les méthodes d'une image d'avant exécutent leur repli), seulement si ce repli leur donne le même résultat ; sinon elle reste dans le runtime. Une primitive retirée se déclare `(prim-retire! n "nom")` (`primTableInit`, ligne `retired` du contrat) : la migration remet à 0 le champ primitive des méthodes qui la portaient (code de repli) ; son numéro n'est jamais redonné. L'import d'une image préservée (`image-install-prim!`, `SysRtImage`) pose les racines par leur nom et refait les tables du Lisp qui désignent des objets (symboles, globales, processus prêts, cellules faibles) : un état Lisp nouveau qui désigne des objets hors des racines (table, vecteur) doit y être refait ou remis.
-- Noms des classes = symboles créés avant `Symbol` (`fix-symbol-classes!`). Débogage : `st-disasm`, `st-backtrace`, `heap-verify` (0 = tas cohérent) ; traps : 2 tas plein, 3 doesNotUnderstand fatal, 4 quota, 5 temps, 9 erreur fatale du runtime.
-
-## GC et racines (à respecter dans tout code du runtime)
-- Générationnel : eden + survivants (copie, Cheney), ancien tas non mobile (mark & sweep **incrémental**), cartes pour les gros objets ; compactage seulement pour le clonage d'un monde, l'image, la fragmentation. L'ancien tas grandit (`heap-grow!`, vers 4 × le vivant, jusqu'à `sth-max` réservé ; `st --heap`/`--heap-max`, harnais 16 → 64 Mo) : `sth-end` n'est pas fixe, ne jamais le garder d'un point sûr à l'autre. Détails : [journal/gc.md](docs/journal/gc.md).
-- **Collecte seulement aux points sûrs** : `gc-check!` (avant send, super-send, push-block), `gc-ensure! n` (primitives d'allocation). Jamais de collecte hors d'un point sûr.
-- **Ne jamais garder un objet dans une variable Lisp à travers un point sûr** : un objet jeune bouge à chaque collecte mineure. Le relire depuis la pile ou le contexte, ou passer par `root-add!`/`root-get`. Vérifié par le vérificateur du Smalltalk système (`SysTypeChecker` : objets périmés après un point sûr refusés, faits de `SysLispFacts`) ; une adresse gardée pour une comparaison (même contexte ?) ne vaut que si `gc-moves` n'a pas changé.
-- **Toute nouvelle globale Lisp qui désigne un objet est une racine** : l'ajouter à `roots-map!` (`SysRtGc class >> rootsMap:`, utilisé par le GC, le clonage, le compactage). Une globale Lisp d'objet survit à `gc!` mais pas au compactage si elle n'est pas une racine. Un entier brut ne doit jamais être relogé (seules les racines le sont).
-- **Barrière d'écriture** : toute écriture d'un pointeur dans un objet passe par `oop-at-put!` (`wb-at!` : case et carte) ou `wb!` (mot de classe, petit objet) ; `ctx-at-put!` = sans barrière, **seulement** pour les contextes, les objets qu'on vient d'allouer, les entiers. Un contexte ancien reste toujours mémorisé. Pendant le marquage, la barrière grise la valeur écrite (`gc-shade!`) ; une copie de pointeurs par blocs appelle `remember-range!` / `gc-regray!`. Vérification : `ST_GC_VERIFY=1` (« barrière manquante » ; parcours encadré par l'op `CLOCK_HIDE`, 89, hors du temps virtuel des harnais et des budgets, limites et partage des conteneurs : un contrôle de mise au point coûteux ne doit pas faire dépasser les délais ni entamer les budgets).
-- **Segment commun** (modèle des conteneurs, `gc-share!` ; multicœur #226) : les objets de `[sth-base, perm-hi)` sont vivants sans marque (jamais marqués ni balayés, jamais de marque posée sur eux) ; le marquage ne parcourt que ceux dont la carte est notée (`perm-dirty!`). Toute écriture d'un pointeur dans un objet ancien qui ne passe pas par la barrière (réécriture par une collecte, copie en bloc) note `perm-dirty!` si l'objet est sous `perm-hi` ; un test d'objet vivant à la fin du marquage passe par `gc-marked?`, pas par la marque seule. Ses pages sont partagées en copie à l'écriture entre les copies du modèle (`Memory::cow_copy`, `CodeBuf`) : le GC ne doit rien écrire dans un objet du segment sans nécessité.
-- Objets transférés (`becomeForward:` paresseux, `fwd-live`) : tout code qui compare des identités ou lit un objet reçu doit suivre le remplaçant (`fwd`, `fwd-same?`) là où le runtime le fait déjà (recherche, primitives, `==`).
-- Les contextes sont parcourus en entier (pile au-dessus de `sp` comprise) : une valeur restée sur une pile reste vivante ; `ctx-alloc` remet à nil un contexte recyclé ; un contexte échappé (`meta-escaped`) n'est jamais recyclé.
-- Le parcours du tas passe par `(heap-first)`/`(heap-after o)` (jamais `om-base`/`om-free` hors du GC) ; un objet alloué pendant un parcours peut être vu ou non.
-- Depuis le Smalltalk, le tas se parcourt par `HeapWalker` (pas bornés et préemptibles, ancien tas seulement, filtre par classe dans la primitive : aucun message aux objets parcourus) ; `allInstances` passe par lui. `nil` est un objet du tas : jamais une marque de « pas commencé ». `gc-shade!` pose la marque sans regarder la phase : ne l'appeler que pendant le marquage (`gc-marking`).
-- `Smalltalk gc` collecte par tranches (prim 349, préemptible : d'autres processus tournent pendant) ; `Smalltalk gcAtOnce` d'un bloc. Une valeur restée au-dessus de `sp` d'une pile vivante peut retenir un objet le temps d'une collecte : un test de libération fait deux collectes.
-- Après toute modification du GC : suite entière aussi sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_GC_STEP=200 ST_GC_YOUNG=65536` et `ST_JIT_THRESHOLD=1`.
-
-## Noyau Smalltalk (`st/kernel/*.st`)
-- Chargé par ordre alphabétique après le runtime ; syntaxe de classes GNU (`Object subclass: Foo [ | a | m [ ] Foo class >> n [ ] Var := expr. ]`, `Foo extend [ ]`, `Eval [ ]`). Une méthode n'est cherchée qu'à l'exécution : un fichier peut se servir de classes chargées après lui, pas un `Eval` ou une valeur initiale de variable de classe.
-- Un nouveau fichier du noyau : sa catégorie par défaut vient de la table `SystemOrganizer class >> kernelUnits` (`82-categories.st`, par préfixe du nom) ; le noyau réduit des conteneurs (`OutlineSandbox kernelFiles`) ne contient que certains fichiers ; les fichiers `99-x*` / `99-z*` sont chargés après les conteneurs (absents de leur modèle). Une variable de classe modifiable est une constante, un `DomainLocal` (une case par domaine : hôte, chaque vat léger) ou se déclare partagée (`Foo class >> sharedVariables [ ^#(#Var) ]`, à placer **après** les déclarations de variables de classe) ; leur nombre non déclaré est un cliquet (`tests/sunit/inventory.st`). Hors d'un domaine interactif (processus d'une application ou d'un vat : `#interactive` à false ; un do-it l'est toujours), `Behavior>>compile:` refuse un nom inconnu (`UndeclaredNameError`) au lieu de créer une globale à nil ; le noyau ne nomme aucune globale sans valeur. Chaque fichier du noyau finit par ses noms libres, `"requires: …"` (`82-units.st`) : `tests/sunit/kernelunits.st` exige qu'ils soient exacts (le message donne la liste à écrire ; `(KernelUnit named: 'NN-x.st') requiresComment`).
-- Compilateur Smalltalk : `84-st*.st`, le seul (épique #299 : celui du runtime, en Lisp, est retiré ; un monde démarré sur un noyau sans `84-st*` ne compile rien). Le noyau compilé (`st/boot/kernel.stobj`) se refait par lui. Le compilateur Smalltalk se recompile lui-même quand son fichier a changé depuis l'objet : une méthode nouvelle précède dans le fichier celles qui l'appellent.
-- Domaines (`docs/domaines.md`) : une sorte d'espace d'objets nouvelle est un préréglage de `DomainSpec` sur les classes d'en dessous, pas une API à part ; ce qui n'existe que d'un côté se dit par `supports:`. Une unité déclare ses noms (`requires:`), ses genres d'autorité (`capabilities:`) et, en module, ses privés (`private:`) et ses remplacements voulus (`overrides:`) ; le lieur (`UnitLinker`) ne nomme chaque service qu'en un endroit (`UnitLinker globals`, `mirror`, `capabilities`, `compiler` : cliquet `#serviceMethods`). Une classe privée d'un module s'écrit `unité::Classe` (`ClassRegistry persistentNameOf:`) ; un sélecteur privé ne se persiste pas.
-- Dans un vat léger qui a sa table de symboles, `asSymbol` rend le symbole **du vat**, même pour du code de l'hôte qui y tourne : y faire tourner du code de l'hôte (application du bureau) demande `Vat forHostCode:` (sans table). Inversement, un sélecteur défini par un module d'un tel vat est un symbole de sa table : l'hôte le traduit par `aVat symbolFor: #sel` avant `canUnderstand:` ou `perform:`.
-- Applications du bureau placées dans un vat léger (`Application class>>placement`, `defaultPlacement`) : appels système par le repli de `Fs class>>primSys:…` → `FileAccess` du processus (`#fileAccess`) ; un service du bureau qui doit marcher pour elles (réveil du compositeur, presse-papiers, dialogue des fichiers) garde sa propre capacité étroite ; pas de cache dans `Smalltalk` (`at:put:` refusé dans un vat) : une variable de classe.
-- Historique des classes : `compile:`, `removeSelector:`, `subclass:`, `instanceVariableNames:` (`83-changes.st`) préviennent `ClassHistoryStore` ; un outil qui applique plusieurs changements comme une seule opération (retour à une version) les fait sous `ClassHistoryStore muteDuring: […]` et note la version obtenue. Une classe qui change de champs et dont des données existent déclare `shapeMigrations` (base objet, registre) : voir `docs/history.md`.
-- Commandes externes `!prog args!` (`docs/shell.md`) : syntaxe **du shell seulement** (REPL, shell du bureau), jamais du Smalltalk (méthodes, Workspace, `.st`, compilateurs inchangés) ; une ligne du shell passe par `ShellSyntax expand:` (`ToolEval evaluateShell:for:live:` au bureau), seul point d'entrée ; une ligne sans `!` hors chaînes, commentaires et `$x` ressort identique.
-- IHM native (`docs/ihm-native.md`) : le bureau reste en cellules ; ce qui n'y tient pas est une **décoration** notée sur les cellules, seulement sous `c isDecorating` (au terminal rien ne doit coûter, banc `desktop`). Un genre nouveau de décoration se déclare dans `PixelLook` (`kinds`, codage, `isValid:data:` : ses données viennent aussi des VM enfants, non fiables). Rendu en Smalltalk, sans transparence : composer une fois sur un fond connu, garder en cache (`Color caches`), copier par lignes ; pas de primitive de rendu. Les tests comparent des empreintes (`DisplaySimulator checksumOf:`, `#checksum` de l'écran), jamais des captures.
-- Code propre à l'hôte (natif ou page web) : une méthode de `Platform` (`88-platform.st`, `Platform current` : `NativePlatform`, `WebPlatform` d'après `ST_PLATFORM=web` posé par la page), pas un test de plateforme dans le code commun.
-- Processus : priorités strictes, tranches de 10 ms par défaut, préemption jamais dans une primitive. Chaque processus a son environnement (`#cwd`, variables d'environnement, redirection du Transcript), hérité par copie. Le bureau : un compositeur (priorité 6) + **un processus par application** (5) + calculs (4) ; seul le processus d'une application touche à ses vues (`post:`/`sync:` ; `desktop defer:`/`sync:`), le compositeur n'attend jamais une application. Voir `docs/applications.md`.
-- Base objet : un objet persistant ne s'écrit que dans une transaction de la session **de son processus** ; dans le code qui manipule des `DbStub`, ne leur envoyer que `==`, `dbIsStub`, `identityHash`, `dbStubOid`, `dbStubDb` (tout autre message les charge). Fermer une vue `ObjectDB read:` (`close`) : sinon elle garde tout ce qu'elle a chargé. Mode serveur (coordinateur, gems, droits, secours, web : `docs/odb-serveur.md`) : une requête de gem ou une source passée à `evaluate:` se cite par `quotedLiteral` (pas `printString`) ; un processus lancé dans une boucle en ligne (`whileTrue:`) se lance par une méthode à part (sinon tous partagent la variable du tour).
-- Nœuds (`docs/distribution.md`) : un pair n'a que le service qu'on lui offre (pas d'accès total façon Erlang) ; un service qui attend (copie, évaluation dans une VM) rend une promesse et travaille dans un processus à part ; faire le modèle des conteneurs (`VmWorld makeTemplate`) avant toute donnée de la session sur un nœud qui lance des VM pour ses pairs (une copie de l'hôte emporterait ses secrets).
-- Vats : E strict (`wait` interdit pendant un tour) ; dans le code des vats, n'envoyer à une `FarRef`/`Promise`/`LightRef` que son protocole (`aFarRef -> x` est un envoi lointain ; `Association key:value:`) ; `ifTrue:` (en ligne) sur une valeur qui n'est pas un booléen envoie `mustBeBoolean` (erreur ordinaire `NonBooleanReceiver`, reprenable) : un mandataire sans superclasse doit y répondre lui-même.
+## Boot objects (`st/boot/`) — the self-hosting loop
+- The runtime is linked at build time from `st/boot/runtime.sysobj` only (`lang::link`). The kernel is loaded from `st/boot/kernel.stobj` (`KernelObject`, `SysRtKernel`). There is no stage 0: a broken object is recovered from git (`git checkout <rev> -- st/boot`).
+- **After changing any `st/kernel/*.st` file, run `st/boot/regen.sh`** (about 1 min 30 to 3 min; the kernel object is split over 4 child VMs), then rebuild. Its last lines say which objects were remade.
+  - Checks: `cargo test --release --test smalltalk kernel_object_is_a_fixed_point` (it writes `kernel.stobj.new`), and `boot_object_is_a_fixed_point` for runtime modules (it writes `runtime.sysobj.new`).
+  - When the current runtime cannot start on the new kernel object, the script makes a transition runtime first.
+- Until the objects are remade, `st` and the harnesses recompile changed kernel files at startup (`StLoader reloadKernelFile:`). That run is not identical to a booted object: it can show spurious failures (wrong translations, heap full in long suites), and instruction counts are inflated. **Regenerate before trusting an unrelated-looking failure or a measurement.**
+- The compiler recompiles itself when its file changed: a new method must come before the methods that call it in the file.
+- A driver is the zero-argument call of an object function: `(st-cli-main!)`, `(stt-main!)`, `(rt-test!)`.
+- `ST_BOOT_DIR=dir`: `st` starts on the objects of that directory (no image, no cache).
+- The objects are kept in git but never merged: `st/boot/regen.sh --git` declares the `boot-object` merge driver (a merge keeps our side); then remake them with the script.
+- An instance variable removed from a kernel class stays in the live class of the system that rebuilds the object. `KernelObject` compiles against the shape declared by the source (`StLoader reloadedShapeOf:`, `KernelObject>>scopeFor:`).
 
 ## Tests
-- **En local, seulement les tests ciblés** : la suite entière, les variantes (GC, JIT, compilateur) et `./bench/check.sh` complet (plus de 20 min) sont pour la CI. Lancer les programmes et suites du sujet (`STL_ONLY=préfixe`, `SUNIT_ONLY=nom` : sous-chaîne du nom, un seul lancement pour une famille, ex. `STL_ONLY=89-vat`), les cliquets touchés (`kernelunits`, `inventory`, `38-typesprims`) et les bancs concernés par `./bench/run.sh nom…` comparés à leur ligne de `bench/baseline.txt` ; une commande qui attend plus de quelques minutes se découpe.
-- Harnais : `tests/smalltalk.rs` — `runtime_tests` (`tests/st/*.st` : modules de tests liés avec le runtime, chaque test dans une VM neuve), `smalltalk_programs` (`tests/stl/*.st` + `.txt` texte exact ou `.err`), `smalltalk_suites` (`tests/sunit/*.st`, framework `TestCase`), `smalltalk_features` (`tests/features/*.feature`) ; `tests/shell.rs` (REPL), `tests/tui.rs` (bureau réel, émulateur VT) ; `tests/common` = image du noyau partagée par les tests d'un binaire.
-- Le cache du JIT est partagé par les programmes d'un même lancement : un test sensible au rythme peut passer seul (`STL_ONLY`) et échouer dans la suite entière sous une variante ; reproduire en lançant tous les programmes sous la variante.
-- `smalltalk_programs` ne signale que le **premier** programme en échec : après une correction, relancer tous les programmes (ou `STL_BLESS=1`, puis relire le diff de chaque `.txt`).
-- Variables : `ST_SHARD=k/n` (programmes, suites et scénarios en parts équilibrées par `tests/shard-times.txt`, où une suite lente se coupe en parts `sunit/f.st#k/m` ; `ST_SHARD_TIMES=f` : durées mesurées, à reprendre sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` quand un fichier lent change), `STL_ONLY=nom`, `STL_BLESS=1` (écrit le `.txt` obtenu : relire le diff), `STL_TIMES=1`, `SUNIT_ONLY=nom`, `SUNIT_VERBOSE=1`, `FEATURE_ONLY`, `ST_JIT_THRESHOLD=1`, `ST_OPT_THRESHOLD=1` (optimiseur adaptatif, avec `ST_JIT_THRESHOLD=1` : variante de la CI), `ST_JIT_EMIT=3` (le JIT des méthodes vérifie chaque LIR et s'arrête à la première refusée, qu'il écrit ; job `jit` de la CI ; 1, défaut : sans vérification), `ST_GC_VERIFY=1`, `ST_GC_YOUNG=octets`, `ST_GC_STEP=n`, `VM_JIT=0`, `TUI_DEBUG=1`, `VM_CODE_STATS=1` (changements du code et code natif jeté par VM, sur stderr, sans changer le rythme : #393).
-- Les harnais utilisent **`MemFs`** et l'**horloge virtuelle** (déterministe ; tas de 16 Mo, conteneurs dans la file déterministe). **Ne jamais lancer avec la CLI `st` un test qui touche aux fichiers** (elle prend le vrai système de fichiers) : passer par le harnais.
-- Chaque fonctionnalité est testée : cas nominal, bornes (`i64::MIN/MAX`, `SmallInteger maxVal`), pile, erreurs ; pour le JIT, le GC, les deux compilateurs : sous les variantes ci-dessus. Un test du framework a 5 s (virtuelles) par défaut (`defaultTimeoutMs`, `<timeout: ms>`).
-- Test paramétré (`<data: #sel>`) : le nom de chaque test vient du `printString` de sa donnée ; deux données de même écriture sont refusées (`buildTests`) : donner un `printOn:` distinctif aux objets passés en données.
-- Ordre exact des processus : commencer par `Processor timeSlice: 0`. Attendre un processus par un sémaphore ou un drapeau posé à la fin, jamais par un seul `Processor yield` (les décalages d'instructions changent le rythme). Bureau réel : touches d'avance traitées avant qu'un calcul reprenne ; programmer la suite avec `feed_keys_at` ; les tests règlent `unresponsiveMicros` très haut ; chercher dans le texte de l'écran, pas dans la sortie brute (rendu différentiel).
+- **Locally, run only targeted tests.** The whole suite, its variants and `./bench/check.sh` take more than 20 min: they are for CI. No local command over about 2 minutes: split it.
+  - Run the programs and suites of the topic, the ratchets you touched (`kernelunits`, `inventory`, `38-typesprims`), and the relevant benches with `./bench/run.sh name…`, compared with their line in `bench/baseline.txt`.
+- Harness `tests/smalltalk.rs`:
+  - `runtime_tests`: `tests/st/*.st`, runtime test modules (see below);
+  - `smalltalk_programs`: `tests/stl/*.st` with an exact `.txt` or an `.err`;
+  - `smalltalk_suites`: `tests/sunit/*.st`, `TestCase` framework;
+  - `smalltalk_features`: `tests/features/*.feature`.
+  - Other harnesses: `tests/shell.rs` (REPL), `tests/tui.rs` (real desktop, VT emulator).
+  - `tests/common` is the kernel image shared by a test binary.
+- Typical commands:
+  - one suite: `SUNIT_VERBOSE=1 SUNIT_ONLY=monolithe cargo test --release --test smalltalk smalltalk_suites -- --nocapture`;
+  - programs: `STL_ONLY=89-vat cargo test --release --test smalltalk smalltalk_programs`.
+- Variables:
+  - selection: `SUNIT_ONLY` (substring), `STL_ONLY` (prefix), `FEATURE_ONLY`;
+  - output: `SUNIT_VERBOSE=1`, `STL_BLESS=1` (writes the obtained `.txt`: review the diff), `STL_TIMES=1`;
+  - sharding: `ST_SHARD=k/n` (balanced by `tests/shard-times.txt`; `ST_SHARD_TIMES=f`);
+  - JIT and optimizer: `ST_JIT_THRESHOLD=1`, `ST_OPT_THRESHOLD=1` (with the previous: the CI variant), `ST_JIT_EMIT=3` (verify every LIR, stop at the first rejected one; CI job `jit`), `VM_JIT=0`;
+  - GC: `ST_GC_VERIFY=1`, `ST_GC_YOUNG=bytes`, `ST_GC_STEP=n`;
+  - debugging: `TUI_DEBUG=1`, `VM_CODE_STATS=1`.
+- `smalltalk_programs` reports only the **first** failing program: after a fix, rerun them all.
+- The method JIT cache is shared by the programs of one run: a rhythm-sensitive test can pass alone and fail in the full run under a variant.
+- Harnesses use **`MemFs`** and a **virtual clock** (deterministic; 1 µs per 100 VM instructions; 16 MB heap; containers in the deterministic queue).
+- Every feature is tested: nominal case, bounds (`i64::MIN/MAX`, `SmallInteger maxVal`), stack, errors. JIT, GC and compiler changes are also tested under the variants.
+  - Check that a new regression test fails without the fix.
+- `TestCase` details:
+  - the default timeout is 5 virtual seconds (`defaultTimeoutMs`, `<timeout: ms>`);
+  - in parameterized tests (`<data: #sel>`), each test is named by its datum's `printString`: give data a distinctive `printOn:`.
+- Exact process order: start with `Processor timeSlice: 0`. Wait for a process on a semaphore or flag, never on a single `Processor yield`.
+- Real desktop (`tests/tui.rs`):
+  - feed keys with `feed_keys_at`;
+  - set `unresponsiveMicros` very high;
+  - search the screen text, not the raw output.
+- Native GUI tests compare checksums (`DisplaySimulator checksumOf:`, the screen's `#checksum`), never screenshots. A useful oracle is "incremental paint = full repaint" (`fullRepaintChecksum` in `tests/sunit/monolithe.st`).
+- **VM test programs** (`tests/vm/NAME.st`):
+  - standalone system-Smalltalk modules with entry `<lisp: 'main!'>`, compiled by `tests/vm/regen.sh` into `NAME.sysobj` (versioned; fixed point `vm_programs_are_fixed_points`);
+  - output in `NAME.out` or `NAME.err` (`tests/vmprograms.rs`, `VM_BLESS=1`);
+  - they are the JIT oracle corpus (`tests/jit.rs`, `wasmjit.rs`);
+  - first line `"avec kids"` prepends `tests/vm/lib/kids.st` (child VMs);
+  - a function that is called by another and redirected at run time is `<noinline>`.
+- **Runtime tests** (`tests/st/NAME.st`):
+  - a `SysModule` whose class methods `testX` are tests, compiled by `tests/st/regen.sh` into `NAME.sysobj` (fixed point `runtime_tests_are_fixed_points`);
+  - first line `"avec rt"` prepends `tests/st/lib/rt.st` (`Rt eq:to:`…; trap 7 on the first mismatch);
+  - each test runs in a fresh VM after `setUp`.
+- VM unit tests: `Vm::with_memory(code, 64)` (never 1 GB except in a dedicated test); `Asm` methods are named after the mnemonics (`rem` for `Mod`).
+- Fuzzing (`docs/fuzz.md`):
+  - `./fuzz/run.sh target [seconds]` (formats read in the VM);
+  - `cargo test --release --features fuzz --test fuzz` (short CI campaigns);
+  - cargo-fuzz in `fuzz/` for the Rust decoders.
+  - A found defect becomes a regression test in `tests/sunit/fuzzregressions.st` or `tests/fuzz_regressions.rs`.
+- Type checking, `st typecheck --all|--class C|--package P [--jobs N] [--baseline F [--update]] [--stats] [--facts] [--coverage] [--init] [--extract [--output F]]` (`docs/types.md`):
+  - CI runs `./bench/types.sh` (in job `image-corpus`; baseline `tests/types/baseline.txt`) and it is blocking: fix a new problem, or rewrite the baseline when it is intended; it must not grow in a PR;
+  - type coverage floors are in `tests/sunit/typecoverage.st`.
 
-## Pièges connus
-- `1 to: n do: [:i | … [ … i … ] …]` (inliné) : tous les blocs partagent la même variable `i` ; `(1 to: n) do:` pour capturer une valeur par tour.
-- Un guillemet double dans un commentaire Smalltalk le ferme. `nil`, `true`, `false` sont réservés (d'où `Is nilValue`). Le parseur ne garde pas `true` comme argument d'un pragma.
-- Cascade : `(self expect: x) to beAtLeast: 1; beAtMost: 5` — `; to …` n'est pas valide. `sortBy:` des pipes prend un bloc. `String>>lines` = mots (utiliser `splitLines`). `Dictionary>>copy` et `Set>>copy` partagent leur stockage (`Set withAll:` pour une vraie copie). `Dictionary =` est l'identité.
-- Menu ≡ et menus du bureau : **une entrée est choisie par la première lettre de son libellé** ; un nouveau libellé ne doit pas reprendre l'initiale d'un autre.
-- Deux classes du noyau s'appellent `View` (`89-views.st`, vues des bords ; `92-widgets.st`, widgets, qui remplace la première) : un changement de `92-widgets.st` fait échouer `st/boot/regen.sh` (« View : undefined variable owner »). Étendre les widgets par une sous-classe ou un `extend` dans un autre fichier.
-- `ShellTool`, `Debugger`… héritent d'`Application` : ne pas réutiliser ses noms de variables (`process`, `desktop`, `state`…).
-- Un test qui lance une suite contenant sa propre classe se relance sans fin. Un objet capturé par un bloc vivant reste vivant (références faibles : créer objets et actions dans des méthodes à part).
-- Une valeur gardée dans une globale Lisp n'est pas propre à un conteneur : un conteneur est une VM à part (mémoire copiée), les échanges passent par des messages copiés (Wire).
-- Mandataires (`docs/proxys.md`) : un mandataire nouveau est un `Proxy` (gestionnaire `ProxyHandler`, ou cœur `ProxyCore` pour une référence à protocole propre), jamais une classe sans superclasse ; tout code qui doit reconnaître un mandataire sans lui envoyer de message passe par `LiveObjectMirror isProxy:` (la classe d'un mandataire est une réponse de son gestionnaire) ; les méthodes d'un cœur nomment `proxy`, pas `self`, là où l'identité compte.
-- Bords (`docs/domaines.md`) : un mandataire (`MembraneRef`) ne répond qu'à son propre protocole, tout autre message part vers l'objet et peut être refusé ; un code qui classe des valeurs quelconques (sérialiseur, base objet) teste `x class == MembraneRef` avant tout autre message (après `dbIsStub` : `class` charge un `DbStub`). Ne pas importer `signalerContext`, `sender`, `receiver` dans la vue d'un vat qu'on enferme (la pile, comme `thisContext`). Du code qui peut tourner dans un vat et remplit un cache partagé ne doit pas y garder ses symboles (`Symbol globalNamed:`).
-- **Octets non fiables** (réseau, fichiers, conteneurs, base objet, images, polices, décorations d'une VM enfant) : chaque taille ou nombre lu est borné par ce qui reste à lire (jamais d'objet démesuré alloué, ni de boucle sur une taille forgée) ; une erreur est celle du format (`WireError`, `DbError`, `OutlineError`), jamais une autre `Error` ni un trap ; quand il y a deux implémentations (primitive et code Smalltalk, deux parsers, deux compilateurs), elles doivent s'accorder exactement — c'est ce que vérifie le fuzz. Un tampon réutilisé se vide par `sb-reset!`.
-- Sessions répliquées (`docs/croquet.md`) : `ReplicatedSession>>outputs` rend chaque publication **une seule fois** (un test qui attend en relisant `outputs` accumule ce qu'il a lu) ; une réplique ne reçoit que le flot (pas d'état de l'hôte, pas d'heure ni d'aléa à elle : `Replica now`/`random`) ; tout ce qu'un pair envoie à une vue passe par un format vérifié (registre de données), jamais par une évaluation chez l'hôte.
-- Hash des classes : sans `Crypto` (vat léger, conteneur scellé, noyau réduit), `Sha256` est en Smalltalk (≈ 2,5 millions d'instructions par bloc de 64 octets) : calculer les empreintes hors des chemins chronométrés (registre de données : à `register:fields:` ; conteneur remis au modèle : dans le modèle). Les deux bouts d'un registre doivent déclarer une classe de la même façon (noms, ordre et structure des types des champs) : sinon « shape mismatch ».
-- Mémoire Lisp (`malloc`) jamais rendue : les unités Lisp (≈ 1 Ko : métadonnées, chaînes) la consomment ; le code ajouté à la VM ne fait que grandir (surtout des traductions vivantes du JIT des méthodes, qui convergent ; une redéfinition d'une méthode chaude ou d'une fonction Lisp laisse l'ancien code derrière un saut). Mesurer par `Smalltalk memoryReport` et `bench/realtime/session.st` ; `tests/sunit/lispmemory.st` échoue si une opération se met à consommer. Les harnais en donnent 128 à 256 Mo. Voir [journal/memoire.md](docs/journal/memoire.md).
+## Benchmarks and profiling
+- `./bench/check.sh`:
+  - deterministic VM instructions per unit, counted during `Eval`s only (`st --profile-evals`);
+  - compared with `bench/baseline.txt`, failing above `BENCH_THRESHOLD` % (3);
+  - `--update` only after an intended, accepted change;
+  - locally, empty `~/.st/images` first (a cached image written by another `st` run skews counts).
+- `./bench/run.sh [name…]`: one bench.
+- Other scripts:
+  - interpreter: `./bench/interp.sh` (cost per category), `./bench/cycles.sh` (`perf stat`), `./bench/native.sh` (`perf record`; `ST_FUNCTIONS=f`), `st --st-jit 0 --st-opt 0 --opstats f.st`;
+  - `./bench/handlers.sh`;
+  - types: `./bench/observe.sh PACKAGE SUITE` (observed types, `EXTRACT=1`);
+  - multicore: `./bench/multicore.sh` (`VM_POOL_STATS=1`);
+  - object DB: `./bench/odbscale.sh`, `odbwriters.sh`, `odblatency.sh`, `bench/realtime/odb*.st` (`ODB_DIR`, `ODB_SERVER=1`).
+- Smalltalk profiler, from a script or a do-it:
+  - `(Profiler spyOn: [...]) reportString` or `reportTop: n threshold: pct`;
+  - `Profiler start` … `Profiler stop` covers all processes, which is useful for the desktop: drive it from a script with a simulated display (`NativeCellDevice on: DisplaySession simulated settings: UiSettings new`, then `dev handle: event`).
+  - It reports self cost and a call tree in VM instructions; `Desktop>>stats` gives frame times.
+- A real hang: run with a small `--heap-max` to force a trap with a backtrace, or `perf record` with the JIT's perf map.
 
-- Une variable d'instance retirée d'une classe du noyau reste dans la classe vivante du système qui refait l'objet (le rechargement des fichiers changés, `StLoader reloadKernelFile:`, ajoute des variables sans en retirer) : `KernelObject` compile alors les méthodes contre la forme déclarée par la source (`StLoader reloadedShapeOf:`, `KernelObject>>scopeFor:`), celle qu'il écrit ; le système démarré sur le nouvel objet a la nouvelle forme.
+## VM model
+- Cell = `u64`; arithmetic and comparisons in `i64`. Unified memory: the stack grows from 0, `sp` = next free cell (in cells). **`Load`/`Store` addresses are in bytes** (cell c = 8c). Code is separate (`Vec<Instr>`), `ip` = instruction index.
+- Binary ops: `a` pushed first, `b` on top, result `a op b`. Comparisons and `Not` give 0/1; jumps: 0 = false.
+  - `Add Sub Mul Div Mod Neg` raise `Overflow`/`DivByZero`; `AddOvf…` push the result then a flag.
+  - A shift ≥ 64 raises `InvalidShift`.
+- Call: arguments then `Call{addr,nargs}`, which pushes `[ret_ip][old_fp][nargs]` and sets `fp = sp`.
+  - `LoadLocal(-1)` = last argument, `-nargs` = first, `k >= 0` = locals; `Ret(n)` keeps the top n values.
+  - `Pop`/`Free`/`Dup` never go below `fp`; `Load*`/`Store*` require `address + size <= 8 sp`.
+  - Running off the end of the code without `Halt` raises `IpOutOfRange`.
+- **Stable encoding** (`Instr::encode`/`decode`, `OPCODES`, three words `[opcode a b]`): opcode = declaration order. **Never reorder**; new instructions go at the end. The encoding is used by images, added code, the JIT and the disassembler.
+- **`Sys` ops** (`p1 l1 p2 l2 op` → status `-errno`, result via `FETCH`):
+  - numbers are in `src/fs.rs`; a new op takes the next free number;
+  - implement it for both `RealFs` **and** `MemFs` (deterministic);
+  - on the Smalltalk side it goes through `Fs sys:a:b:` (paths made absolute against the process directory);
+  - some ops are handled by the VM itself (introspection, added code, child VMs).
+- Interrupts:
+  - IF (`Sti`/`Cli`), 32 vectors, delivered at the start of an instruction;
+  - `SetQuantum` slices count **VM instructions**;
+  - `run_slice` never blocks (parked VM).
+- **Billed work** (`Vm::bill`): a block instruction or `Sys` op that processes many bytes adds time instructions to the virtual clock, to container budgets and to the current slice (64 bytes per instruction, 8 for `CRYPTO`), without changing the instruction count. Any new op handling an arbitrary size must bill.
+- The JIT has the interpreter as **oracle**: same outputs, errors, instruction count, `sp`/`ip` (`tests/jit.rs`, `tests/wasmjit.rs`). Native code is dropped on every `CODE_PATCH`.
+- Feature `native` (default) covers everything host-dependent: mmap, POSIX signals, real terminal, `RealFs`, network, Cranelift, binaries.
+  - Without it: `Vec` memory, `signal_none.rs`, `MemFs`, the WASM JIT or none.
+  - Keep the library compiling for `wasm32-unknown-unknown` and `wasm32-wasip1` (no threads; a panic stops everything).
+  - On wasm32, large VM memory comes from `memory.grow` and is paid only on write: never `vec![0; n]` for a huge size.
 
-## CI et publication
-`.github/workflows/ci.yml` (fmt et clippy, builds et tests Linux x86_64 / aarch64 (étapes dans `systeme.yml`, partagées avec `macos.yml` ; sur une PR, aarch64 n'a que le JIT), job `jit` bloquant, job `wasm`, bancs ; chaque job attend une machine : en ajouter un seulement s'il le vaut), `macos.yml` (optionnel, hors du verdict de la CI : master, à la main, et sur une PR seulement avec l'étiquette `macos` ou du code propre aux systèmes ; bloquant pour une version), `variantes.yml` (variantes GC et compilateur Smalltalk, Rust minimal, dernière stable : chaque semaine et sur les PR du GC ou des compilateurs), `audit.yml` (cargo-deny), `release.yml` (étiquette `v*` → CI complète, archives par cible + page web, `SHA256SUMS`, attestation, puis `pages.yml`), `fuzz.yml` (hebdomadaire) ; rien n'est poussé automatiquement. Toolchain fixée par `RUST_TOOLCHAIN` dans chaque workflow (la monter partout à la fois) ; `rust-version` = 1.92 (Cranelift 0.131) ; actions épinglées par SHA. Commit ou push seulement à la demande ; message de commit en français, une ligne longue qui résume, puis l'attribution demandée par l'environnement. Détails : [journal/outillage.md](docs/journal/outillage.md).
+## System Smalltalk runtime
+- 64-bit words, no dynamic checks, no modular arithmetic: any overflow is a VM error (hashes masked to 30/32 bits).
+- Memory: `xmalloc` (trap 2 when out of memory) for every structure; `malloc` returns 0 on failure.
+  - **`malloc` memory is always zeroed**; `free` only a block nothing points to.
+  - Runtime `malloc` memory is never returned. Watch it with `Smalltalk memoryReport`; `tests/sunit/lispmemory.st` fails if an operation starts consuming.
+- From Smalltalk:
+  - `Lisp call: 'f' with: args` (0–4 `SmallInteger`s);
+  - `Lisp swapGlobal: 'g' with: n` (not a folded global);
+  - `SysCompiler evaluate: '^…'` compiles a method body of the dialect (about 13 M instructions); handy to read raw memory, e.g. `Memory at:`.
+- Closed boot object (`sysobj 2`):
+  - header: runtime globals with their values (`SysRuntime globalsSource`); top level as `init@…` functions;
+  - checked by `runtime_object_defines_every_function_it_calls` and `runtime_object_declares_every_global_it_uses`.
+- Safe-point facts (`99-xsystemfacts.st`, `SysLispFacts`: what collects, what returns an object, roots, transients) feed the verifier's call effects. Keep them up to date with the modules, in the same change.
+- Live runtime changes:
+  - a change is a module method (`module:method:`), a state transfer (`named:transfer:`) or broken invariants (`breaking:`);
+  - validate it with `RuntimeUpdate validate` (two child VMs, same replayed load) before `apply`;
+  - the transfer must stay correct for old code still active.
+- Runtime invariants (`99-runtimeinvariants.st`, `RuntimeInvariant`, `RuntimePolicy`):
+  - each invariant is a global set to 1, read only by functions tagged `<invariant: 'inv-…'>`; `SysCompiler` folds the read while the fact holds;
+  - the only writer is `invariant-break!` (through `break:`), which redirects dependents to their precompiled `name@deopt`;
+  - a new writer of the fact fails while the invariant holds, and breaks it in its fallback.
+- Runtime probes (`RuntimeProbe`, `99-lispprobes.st`): compiled by `SysCompiler`; the entry point becomes a jump to them.
+
+## Smalltalk object model and runtime (`SysRt*`)
+- **Values**:
+  - SmallInteger is tagged (bit 0 = 1, 63 bits); SmallFloat64 is immediate (low bits 010); everything else is an address aligned on 8.
+  - **Test `ptr?` before reading a header.**
+- Object layout: `[class][meta][fields]`, with meta = `size << 8 | format`.
+  - Formats: 0 pointers, 1 bytes, 2 words, 3 free block.
+  - Bits: 3 frozen, 4 marked/copied, 5 forwarded, 6 watched (object DB), 7 escaped (contexts) or vat code (methods).
+  - `meta-used` on a class: it has had an instance or a subclass.
+- Fixed layouts (classes created by `om-init!`; never change the ivar order from Smalltalk):
+  - **CompiledMethod** `[nargs][ntemps][stack][literals][bytes][selector][class][primitive][source][lines][tempNames][jitState]`; blocks are separate CompiledMethods (literal of `PUSH_BLOCK`);
+  - **Context** `[sender][pc][sp][method][receiver][outer][temps][stack]`;
+  - **BlockClosure** `[outerContext][method][receiver][selector]`;
+  - **Process** `[ctx][priority][state][name][seq][sem][main][mask][env][sysResult][onTerminated][vat][allocated][allocBudget]`.
+- **Methods are verified and frozen**:
+  - every install goes through `method-install!` (`method-verify!`); `class-add-method!` is the raw write, for tests only;
+  - fields the runtime reads at a fixed place are read-only from Smalltalk (`runtime-field?`); symbols and class tables are frozen.
+- **Primitives**:
+  - Declare each primitive once in the primitive table (`SysRtVerify class >> primTableInit`): number, unique name, authority kind, `run-primK!` group (checked by `tests/sunit/primgroups.st`; group 0 always fails).
+    - Source code names it `<primitive: #name>`; numbers are rejected in the kernel (`tests/explicit_ratchet.rs`).
+    - **Every new primitive method is also declared in `st/kernel/84-typesprims.st`** (checked by `tests/stl/38-typesprims.st`).
+  - Dispatch: groups switch with `(case n …)`. Add a `((K) …)` clause, never a `cond` test.
+  - Inside a primitive:
+    - **re-read receiver and arguments (`arg!`) after `gc-ensure!`**;
+    - a failing primitive runs the method's fallback code, which must give the same result or error;
+    - a primitive never blocks the VM long: above a size it fails and its fallback works in bounded calls;
+    - the GC does only bounded work there (`gc-ensure!`; `gc-ensure-bounded!` for `basicNew`, `basicNew:`, `shallowCopy`).
+  - Authority:
+    - an authority primitive called with a `Capability` as last argument depends only on it;
+    - system calls go through `Fs class>>primSys:…` with `Fs capability` (`Fs useCapability:during:`);
+    - the process port receives authority kinds 1–9, so a new primitive of these kinds must make sense when a port refuses or simulates it;
+    - kinds denied in a light vat are in the table (`vat-denied?`); in a sealed container, `vmw-sealed-denied?`.
+- **Interpreter** (`SysRtInterp`, `run-fast!`):
+  - `ip-code`/`ip-lits` are recomputed by `ctx-cache!`: **any code that sets `ip-ctx` other than via `ctx-load!` calls it**;
+  - stop `run!` with `(st-abort! 1|2)`;
+  - inline bytecodes neither collect, allocate nor switch context;
+  - **interrupts are delivered only after an `op-table` handler** (send, return, back jump…), so a loop entirely inside JIT code that never reaches one cannot be interrupted;
+  - code that replaces `op-table` entries calls `op-hook!`.
+- **Sealed fast paths**:
+  - `SEND_ARITH` and `==` execute sealed primitive methods (`SmallInteger>>+`, `Object>>==`, `prim-fast!`): redefining them without their primitive is refused;
+  - `SEND_SPECIAL` (`special-sels`, same list as `SpecialSels` in `84-stcompiler.st`) respects redefinitions: primitives 1–24 are reached through lookup or `^self other args` forwards.
+- **Adaptive optimizer and deoptimization**: code on the uncommon-trap path (`Context>>deoptimizeUncommon`, `Deoptimizer class>>mapOf:`, `DeoptMap`) must not send a message that an optimized version could take, such as `do:` over a collection. Otherwise the trap re-enters itself forever, inside native code. Use inline loops (`to:do:`, `whileTrue:`); `tests/sunit/deoptimization.st` checks it.
+- **Runtime ↔ image contract** (`SysRtImage`, `st/contract/N.txt`):
+  - When to bump: changing object layouts, a field read at a fixed place, the roots of `roots-map!`, the opcodes or the primitive table requires incrementing `image-contract-version` and adding `st/contract/N+1.txt` (`image_contract_matches_its_version` writes the obtained text).
+  - Retiring a primitive: `(prim-retire! n "name")`, only if the fallback gives the same result; its number is never reused, and migration resets the primitive field of the methods that carried it.
+  - Importing a saved image (`image-install-prim!`) rebuilds the runtime tables that designate objects: new runtime state pointing to objects outside the roots must be rebuilt or reset there.
+- Class names are symbols created before `Symbol` (`fix-symbol-classes!`).
+- Debugging: `st-disasm`, `st-backtrace`, `heap-verify` (0 = consistent).
+- Traps: 2 heap full, 3 fatal doesNotUnderstand, 4 quota, 5 time, 9 fatal runtime error.
+
+## GC and roots (mandatory in runtime code)
+- **Design**:
+  - generational: eden + survivors (copying, Cheney), non-moving old space (incremental mark & sweep), cards for large objects;
+  - compaction only for cloning a world, images and fragmentation;
+  - the old space grows (`heap-grow!`, toward 4 × live, up to `sth-max`; `st --heap`/`--heap-max`): `sth-end` is not fixed, never keep it across safe points.
+- **Collection only at safe points**: `gc-check!` (before send, super send, push block) and `gc-ensure! n` (allocating primitives).
+- **Never keep an object in a runtime variable across a safe point**: young objects move. Re-read it from the stack or context, or use `root-add!`/`root-get`.
+  - `SysTypeChecker` rejects stale objects after a safe point.
+  - An address kept for an identity comparison is valid only if `gc-moves` did not change.
+- **Every new runtime global that designates an object is a root**: add it to `roots-map!` (`SysRtGc class >> rootsMap:`).
+- **Write barrier**:
+  - every pointer store into an object goes through `oop-at-put!` (`wb-at!`) or `wb!`;
+  - `ctx-at-put!` (no barrier) is only for contexts, freshly allocated objects and integers;
+  - an old context stays remembered;
+  - during marking the barrier shades the stored value (`gc-shade!`, only while `gc-marking`); block copies call `remember-range!`/`gc-regray!`.
+  - Check with `ST_GC_VERIFY=1`; its walk is wrapped in `CLOCK_HIDE` (op 89), so it costs no virtual time or budget.
+- **Shared segment** `[sth-base, perm-hi)`:
+  - objects there are live without marks;
+  - a pointer write that bypasses the barrier calls `perm-dirty!`;
+  - test liveness at the end of marking with `gc-marked?`;
+  - its pages are copy-on-write between copies of the template: write there only when needed.
+- Forwarded objects (lazy `becomeForward:`, `fwd-live`): code that compares identities or reads a received object follows `fwd`/`fwd-same?`.
+- Contexts are scanned whole (above `sp` too); `ctx-alloc` nils a recycled context; an escaped context is never recycled.
+- Heap walks:
+  - in the runtime, `(heap-first)`/`(heap-after o)` only;
+  - from Smalltalk, `HeapWalker` (`allInstances`).
+  - `nil` is a heap object, never a "not started" marker.
+- `Smalltalk gc` collects in preemptible slices (prim 349); `Smalltalk gcAtOnce` in one go. A value left above `sp` can keep an object alive for one collection: a release test does two collections.
+- **After any GC change**: run the suite under `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_GC_STEP=200 ST_GC_YOUNG=65536` and `ST_JIT_THRESHOLD=1` (in CI).
+
+## Kernel Smalltalk (`st/kernel/*.st`)
+- **Files and syntax**:
+  - loaded in alphabetical order after the runtime; GNU class syntax (`Object subclass: Foo [ | a | m [ ] Foo class >> n [ ] Var := expr. ]`, `Foo extend [ ]`, `Eval [ ]`);
+  - methods are looked up at run time: a file may use classes loaded after it, but an `Eval` or a class-variable initializer may not;
+  - a new kernel file gets its category from `SystemOrganizer class >> kernelUnits` (`82-categories.st`).
+- **Free names**: every kernel file ends with `"requires: …"`, its exact free names. `tests/sunit/kernelunits.st` checks it and its message gives the list to write.
+  - Brace arrays `{…}` need `Array`.
+  - The kernel names no global without a value.
+- **Containers**: their reduced kernel (`OutlineSandbox kernelFiles`) contains only some files; `99-x*` and `99-z*` load after the container template.
+- **Class variables**: a mutable one is a constant, a `DomainLocal`, or declared shared (`Foo class >> sharedVariables [ ^#(#Var) ]`, after the declarations). Undeclared ones are a ratchet in `tests/sunit/inventory.st`.
+- Outside an interactive domain, `Behavior>>compile:` refuses unknown names (`UndeclaredNameError`).
+- **Compiler**: `84-st*.st` is the only Smalltalk compiler.
+- **Domains** (`docs/domaines.md`):
+  - a new kind of object space is a `DomainSpec` preset, not a separate API;
+  - units declare `requires:`, `capabilities:`, `private:`, `overrides:`; `UnitLinker` names each service in one place;
+  - a private class of a module is written `unit::Class`.
+- **Light vats**:
+  - with their own symbol table, `asSymbol` gives the vat's symbol, so host code that must run there uses `Vat forHostCode:`;
+  - the host translates a vat selector with `aVat symbolFor:`;
+  - desktop apps placed in a light vat reach files through `FileAccess`, and their caches are class variables (no `Smalltalk at:put:`).
+- **Class history**: `compile:`, `removeSelector:`, `subclass:` and `instanceVariableNames:` notify `ClassHistoryStore`. A multi-change operation runs under `ClassHistoryStore muteDuring:`. A class whose stored data must survive a field change declares `shapeMigrations` (`docs/history.md`).
+- **Shell external commands** `!prog args!` exist in the shell only, never in Smalltalk source. A shell line goes through `ShellSyntax expand:` only.
+- **Host-specific code** is a method of `Platform` (`Platform current`: `NativePlatform`, `WebPlatform`), not a platform test.
+- **Processes**:
+  - strict priorities, 10 ms slices, no preemption inside a primitive;
+  - each process has its environment (`#cwd`, env vars, Transcript redirection), inherited by copy;
+  - desktop: a compositor (priority 6), **one process per application** (5), computations (4);
+  - only an application's process touches its views (`post:`/`sync:`, `desktop defer:`/`sync:`); the compositor never waits for an application.
+- **Object database**:
+  - a persistent object is written only in a transaction of its own process's session;
+  - send `DbStub`s only `==`, `dbIsStub`, `identityHash`, `dbStubOid`, `dbStubDb` (anything else loads them);
+  - close `ObjectDB read:` views;
+  - in server mode, quote sources with `quotedLiteral`.
+- **Nodes**: a peer has only the service offered to it. A waiting service returns a promise and works in its own process. Make the container template (`VmWorld makeTemplate`) before any session data on a node that launches VMs for peers.
+- **Vats**:
+  - strict E semantics (`wait` is forbidden during a turn);
+  - send a `FarRef`/`Promise`/`LightRef` only its protocol (`aFarRef -> x` is an eventual send; use `Association key:value:`);
+  - `ifTrue:` on a non-boolean sends `mustBeBoolean`.
+
+## Native GUI (`docs/ihm-native.md`)
+- The desktop stays cell-based. What does not fit is a **decoration** recorded on cells, only under `c isDecorating` (the terminal must pay nothing: bench `desktop`).
+  - A new decoration kind is declared in `PixelLook` (`kinds`, encoding, `isValid:data:`: data may come from untrusted child VMs).
+  - Non-overlay decorations are opaque over their whole rectangle (their image starts filled with the paper).
+- Rendering is in Smalltalk, without transparency: compose once on a known background, cache (`Color caches`), copy by rows. No rendering primitive.
+- `CellPainter` paints changed cell spans, then decorations. Proportional text is positioned by its whole run (`proportionalSpans:of:`): never cut a span inside a run.
+- **Display protocol** (versioned, `hello`; currently 10):
+  - a new message goes into `ffi/display-core.c` (shared by GTK and Cocoa), then `DisplaySimulator` (`91-display.st`) and `web/www/display.js`;
+  - bump the version and guard the sender (`DisplaySession>>canX`);
+  - bound every size the helper reads.
+- Pixel-precise window drag (`lift`, `liftHole`, `pointer`, `drop`): the helper moves a pixel copy; the transparent title strip (`Desktop>>seeThroughOf:`) is not part of it.
+- **Settings**: `UiSettings` (`~/.st/ui-settings`); themes `platine` (GEM menus) and `nuit` (NeXT menus: `menus #vertical`); `Desktop>>menuStyle`.
+- **Menus**: an entry is chosen by the **first letter of its label**, so a new label must not reuse another entry's initial.
+
+## Pitfalls
+- `1 to: n do: [:i | … [ … i … ] …]` (inlined): all blocks share `i`. Use `(1 to: n) do:` to capture per iteration.
+- A double quote inside a Smalltalk comment closes it. `nil`, `true` and `false` are reserved (hence `Is nilValue`). The parser does not keep `true` as a pragma argument.
+- Cascade: `(self expect: x) to beAtLeast: 1; beAtMost: 5` (`; to …` is invalid).
+- Pipes: `sortBy:` takes a block.
+- Strings: `String>>lines` gives words; use `splitLines`.
+- Collections:
+  - `Dictionary>>copy` and `Set>>copy` share storage (use `Set withAll:` for a real copy);
+  - `Dictionary =` is identity.
+- Two kernel classes are named `View` (`89-views.st`, edge views; `92-widgets.st`, widgets, which replaces the first): **changing `92-widgets.st` breaks `st/boot/regen.sh`** ("View : undefined variable owner"). Extend widgets with a subclass or an `extend` in another file (e.g. `93-i18nui.st` extends `PopupMenu`), and keep per-instance state in `propertyAt:put:`.
+- `ShellTool`, `Debugger` and other tools inherit from `Application`: do not reuse its ivar names (`process`, `desktop`, `state`…).
+- Tests:
+  - a test that runs a suite containing its own class loops forever;
+  - an object captured by a live block stays alive (weak-reference tests create objects and actions in separate methods).
+- A runtime global is not per container: a container is a separate VM; exchanges go through copied (Wire) messages.
+- **Proxies**:
+  - a new one is a `Proxy` (`ProxyHandler`, or `ProxyCore`), never a class without a superclass;
+  - recognize proxies with `LiveObjectMirror isProxy:`.
+- **Edges**:
+  - a `MembraneRef` answers only its own protocol;
+  - code that classifies arbitrary values tests `x class == MembraneRef` first (after `dbIsStub`);
+  - do not import `signalerContext`, `sender` or `receiver` into a confined vat's view.
+- **Untrusted bytes** (network, files, containers, object DB, images, fonts, child-VM decorations, display helper):
+  - bound every size or count read by what remains;
+  - raise only the format's error (`WireError`, `DbError`, `OutlineError`), never another `Error` or a trap;
+  - when there are two implementations (primitive and Smalltalk, two parsers), they must agree exactly; fuzzing checks this;
+  - reset a reused buffer with `sb-reset!`.
+- **Replicated sessions**: `ReplicatedSession>>outputs` returns each publication once. A replica gets only the stream (use `Replica now`/`random`). Everything a peer sends to a view goes through a verified format.
+- **Class hashes**: without `Crypto` (light vat, sealed container, reduced kernel), `Sha256` runs in Smalltalk (about 2.5 M instructions per 64-byte block), so compute fingerprints outside timed paths. Both ends of a registry must declare a class identically (otherwise "shape mismatch").
+- Added VM code only grows (mostly live method-JIT translations, which converge). Measure with `Smalltalk memoryReport` and `bench/realtime/session.st`; see [journal/memoire.md](docs/journal/memoire.md).
+
+## CI and release
+Workflows in `.github/workflows/`:
+
+| Workflow | What it runs | When |
+|---|---|---|
+| `ci.yml` | jobs `lint` (fmt, clippy), `wasm`, `systeme` (Linux x86_64/aarch64 builds and tests, blocking `jit` job; steps in `systeme.yml`, shared with `macos.yml`; aarch64 runs only the JIT job on PRs), `bench`, `ffi`, `recettes`, `image-corpus` (also runs `bench/types.sh`), `fuzz` | every PR and push. Each job waits for a machine: add one only if worth it |
+| `macos.yml` | the same steps on macOS | optional, outside the CI verdict: master, manually, on PRs labelled `macos` or touching OS code; blocking for a release |
+| `variantes.yml` | GC and compiler variants, minimal and latest Rust | weekly, and on GC or compiler PRs |
+| `audit.yml` | cargo-deny | — |
+| `fuzz.yml` | fuzz campaigns | weekly |
+| `release.yml` | full CI, archives per target plus the web page, `SHA256SUMS`, attestation, then `pages.yml` | on a `v*` tag |
+
+- The toolchain is pinned by `RUST_TOOLCHAIN` in each workflow: bump it everywhere at once.
+- Actions are pinned by SHA.
+- Nothing is pushed automatically.
+
+Details: [journal/outillage.md](docs/journal/outillage.md).
