@@ -4,6 +4,13 @@
  - Conteneurs : Vertical, Horizontal (enfants empilés avec un écart), Grid (colonnes et rangées
    à contraintes), Stack (couches superposées), ScrollView (un enfant plus grand que la vue,
    défilement vertical et horizontal), Block (cadre, titre, marges autour d'un enfant).
+ - Alignement (épique #504, étape 1) : align: sur l'axe secondaire (#stretch par défaut, #start
+   #center #end : l'enfant prend sa taille préférée), justify: sur l'axe principal quand les enfants
+   ne remplissent pas tout (#start par défaut, #center #end #spaceBetween #spaceAround) ; un enfant
+   peut avoir son propre alignement (alignSelf:). Grid : align: dans la largeur de la case,
+   verticalAlign: dans sa hauteur.
+ - Hauteur selon la largeur (preferredHeightForWidth:) : une vue dont la hauteur dépend de sa
+   largeur (Flow, texte coupé) la donne ; Vertical, Block et ScrollView la demandent.
  - Styles en objets : Style (couleurs, gras, italique, souligné, inverse, atténué, cadre, marges) ;
    le thème donne le style d'un genre de composant dans un état (#normal #focus #disabled #hover
    #selected), un état non défini retombe sur #normal."
@@ -202,6 +209,11 @@ View extend [
   "contrainte de la vue dans son conteneur (layoutSize: ; #auto par défaut)"
   layoutSize [ ^(self propertyAt: #layoutSize) ifNil: [Constraint auto] ]
   layoutSize: aConstraint [ self propertyAt: #layoutSize put: aConstraint ]
+  "hauteur voulue pour une largeur donnée (par défaut : preferredHeight, qui n'en dépend pas)"
+  preferredHeightForWidth: w [ ^self preferredHeight ]
+  "alignement propre de la vue dans son conteneur (nil : celui du conteneur)"
+  alignSelf [ ^self propertyAt: #alignSelf ]
+  alignSelf: aSymbol [ self propertyAt: #alignSelf put: aSymbol ]
 ]
 
 "Conteneur : des enfants placés par layout ; ajouter / retirer"
@@ -211,6 +223,47 @@ View subclass: Container [
   children [ ^kids ]
   gap [ ^gap ]
   gap: n [ gap := n. self layout ]
+  "(propriétés de la vue : ni variable de plus, ni table pour les conteneurs qui n'en ont pas)"
+  align [ ^(self propertyAt: #align) ifNil: [#stretch] ]
+  "axe secondaire : #stretch (défaut : toute la place), #start #center #end (taille préférée)"
+  align: aSymbol [ self propertyAt: #align put: aSymbol. self layout ]
+  justify [ ^(self propertyAt: #justify) ifNil: [#start] ]
+  "axe principal, quand les enfants laissent de la place : #start (défaut) #center #end
+   #spaceBetween #spaceAround"
+  justify: aSymbol [ self propertyAt: #justify put: aSymbol. self layout ]
+  "{position. taille} d'un enfant sur l'axe secondaire : avail cellules, taille préférée donnée par
+   prefBlock (demandée seulement si l'enfant ne s'étire pas ; nil : il s'étire)"
+  cross: k avail: avail pref: prefBlock [ ^self cross: k align: (k alignSelf ifNil: [self align]) avail: avail pref: prefBlock ]
+  cross: k align: a avail: avail pref: prefBlock [
+    | p s |
+    (a == #stretch or: [a isNil]) ifTrue: [^{0. avail}].
+    p := prefBlock value.
+    p isNil ifTrue: [^{0. avail}].
+    s := (p min: avail) max: 0.
+    a == #center ifTrue: [^{(avail - s) quo: 2. s}].
+    a == #end ifTrue: [^{avail - s. s}].
+    ^{0. s}
+  ]
+  "positions sur l'axe principal des tailles sizes (écart gap) dans total cellules, selon justify ;
+   le reste d'une division va aux premiers écarts (le dernier enfant finit au bord)"
+  positionsOf: sizes in: total [
+    | n used free lead between rem pos p justify |
+    n := sizes size.
+    justify := self justify.
+    used := (sizes inject: 0 into: [:a :b | a + b]) + (gap * (n - 1 max: 0)).
+    free := total - used max: 0.
+    lead := 0. between := 0. rem := 0.
+    justify == #center ifTrue: [lead := free quo: 2].
+    justify == #end ifTrue: [lead := free].
+    (justify == #spaceBetween and: [n > 1]) ifTrue: [between := free quo: n - 1. rem := free rem: n - 1].
+    justify == #spaceAround ifTrue: [between := free quo: n. lead := between quo: 2].
+    pos := Array new: n.
+    p := lead.
+    1 to: n do: [:i |
+      pos at: i put: p.
+      p := p + (sizes at: i) + gap + between + (i <= rem ifTrue: [1] ifFalse: [0])].
+    ^pos
+  ]
   add: aView [ kids add: aView. aView parent: self. self layout. ^aView ]
   add: aView size: aConstraint [ aView layoutSize: aConstraint. ^self add: aView ]
   remove: aView [ kids remove: aView ifAbsent: [nil]. aView parent: nil. self layout. ^aView ]
@@ -222,7 +275,7 @@ View subclass: Container [
       c := k layoutSize.
       c kind == #auto
         ifTrue: [
-          p := axis == #vertical ifTrue: [k preferredHeight] ifFalse: [k preferredWidth].
+          p := axis == #vertical ifTrue: [k preferredHeightForWidth: bounds width] ifFalse: [k preferredWidth].
           p isNil ifTrue: [Constraint fr: 1] ifFalse: [Constraint fixed: p]]
         ifFalse: [c]]
   ]
@@ -231,17 +284,18 @@ View subclass: Container [
 "enfants empilés de haut en bas"
 Container subclass: Vertical [
   layout [
-    | sizes y |
+    | sizes pos |
     kids isEmpty ifTrue: [^self].
     sizes := Constraint split: bounds height among: (self constraintsAlong: #vertical) gap: gap.
-    y := 0.
-    kids doWithIndex: [:k :i |
-      k bounds: (Rect x: 0 y: y width: bounds width height: (sizes at: i)).
-      y := y + (sizes at: i) + gap]
+    pos := self positionsOf: sizes in: bounds height.
+    kids doWithIndex: [:k :i | | x |
+      x := self cross: k avail: bounds width pref: [k preferredWidth].
+      k bounds: (Rect x: x first y: (pos at: i) width: x last height: (sizes at: i))]
   ]
-  preferredHeight [
+  preferredHeight [ ^self preferredHeightForWidth: bounds width ]
+  preferredHeightForWidth: w [
     | ps |
-    ps := kids collect: [:k | k layoutSize kind == #fixed ifTrue: [k layoutSize value] ifFalse: [k preferredHeight]].
+    ps := kids collect: [:k | k layoutSize kind == #fixed ifTrue: [k layoutSize value] ifFalse: [k preferredHeightForWidth: w]].
     (ps anySatisfy: [:p | p isNil]) ifTrue: [^nil].
     ^(ps inject: 0 into: [:a :b | a + b]) + (gap * (kids size - 1 max: 0))
   ]
@@ -253,10 +307,10 @@ Container subclass: Horizontal [
     | sizes x |
     kids isEmpty ifTrue: [^self].
     sizes := Constraint split: bounds width among: (self constraintsAlong: #horizontal) gap: gap.
-    x := 0.
-    kids doWithIndex: [:k :i |
-      k bounds: (Rect x: x y: 0 width: (sizes at: i) height: bounds height).
-      x := x + (sizes at: i) + gap]
+    x := self positionsOf: sizes in: bounds width.
+    kids doWithIndex: [:k :i | | y |
+      y := self cross: k avail: bounds height pref: [k preferredHeightForWidth: (sizes at: i)].
+      k bounds: (Rect x: (x at: i) y: y first width: (sizes at: i) height: y last)]
   ]
   preferredHeight [
     | ps |
@@ -271,6 +325,16 @@ Container subclass: Horizontal [
 Container subclass: Grid [
   | columns rows |
   columns: constraints [ columns := constraints asArray. self layout ]
+  "alignement dans la hauteur de la case : #stretch (défaut) #start #center #end"
+  verticalAlign [ ^(self propertyAt: #verticalAlign) ifNil: [#stretch] ]
+  verticalAlign: aSymbol [ self propertyAt: #verticalAlign put: aSymbol. self layout ]
+  "enfant dans sa case (x, y, w, h) : align: (ou alignSelf:) en largeur, verticalAlign: en hauteur"
+  place: k x: x y: y width: w height: h [
+    | cx cy |
+    cx := self cross: k avail: w pref: [k preferredWidth].
+    cy := self cross: k align: self verticalAlign avail: h pref: [k preferredHeightForWidth: cx last].
+    k bounds: (Rect x: x + cx first y: y + cy first width: cx last height: cy last)
+  ]
   rows: constraints [ rows := constraints asArray. self layout ]
   columnCount [ ^columns isNil ifTrue: [1] ifFalse: [columns size] ]
   layout [
@@ -289,7 +353,7 @@ Container subclass: Grid [
         ifTrue: [
           w := (col to: col + span - 1) inject: 0 into: [:a :i | a + (cw at: i)].
           w := w + (gap * (span - 1)).
-          k bounds: (Rect x: (xs at: col) y: (ys at: row) width: w height: (rh at: row))]
+          self place: k x: (xs at: col) y: (ys at: row) width: w height: (rh at: row)]
         ifFalse: [k bounds: (Rect x: 0 y: 0 width: 0 height: 0)].
       col := col + span.
       col > cw size ifTrue: [col := 1. row := row + 1]]
@@ -299,6 +363,76 @@ Container subclass: Grid [
 View extend [
   "nombre de cases couvertes dans une grille"
   span: n [ self propertyAt: #span put: n ]
+]
+
+"enfants côte à côte qui passent à la ligne quand la largeur manque (étiquettes, puces, vignettes ;
+ épique #504, étape 2) : largeur d'un enfant = sa contrainte fixe ou sa largeur préférée (sans
+ elle : toute la ligne, bornée à la largeur) ; hauteur d'une ligne = la plus grande hauteur voulue de
+ ses enfants (1 sans préférence) ; gap: entre deux enfants, rowGap: entre deux lignes ; justify:
+ place chaque ligne, align: chaque enfant dans la hauteur de sa ligne"
+Container subclass: Flow [
+  rowGap [ ^(self propertyAt: #rowGap) ifNil: [0] ]
+  rowGap: n [ self propertyAt: #rowGap put: n. self layout ]
+  widthOf: k in: w [
+    | c p |
+    c := k layoutSize.
+    c kind == #fixed ifTrue: [^(c clamp: c value) min: w].
+    p := k preferredWidth.
+    ^p isNil ifTrue: [w] ifFalse: [p min: w]
+  ]
+  "lignes pour une largeur w : tableaux {indices. largeurs}"
+  rowsFor: w [
+    | rows idx ws used |
+    rows := OrderedCollection new.
+    idx := OrderedCollection new. ws := OrderedCollection new. used := 0.
+    kids doWithIndex: [:k :i | | kw need |
+      kw := self widthOf: k in: w.
+      need := idx isEmpty ifTrue: [kw] ifFalse: [used + gap + kw].
+      (idx notEmpty and: [need > w]) ifTrue: [
+        rows add: {idx asArray. ws asArray}.
+        idx := OrderedCollection new. ws := OrderedCollection new. need := kw].
+      idx add: i. ws add: kw. used := need].
+    idx isEmpty ifFalse: [rows add: {idx asArray. ws asArray}].
+    ^rows
+  ]
+  heightOfRow: row [
+    | h |
+    h := 0.
+    row first with: row last do: [:i :kw | | c p |
+      c := (kids at: i) layoutSize.
+      p := c kind == #fixed ifTrue: [nil] ifFalse: [(kids at: i) preferredHeightForWidth: kw].
+      h := h max: (p ifNil: [1])].
+    ^h
+  ]
+  preferredHeight [ ^bounds width > 0 ifTrue: [self preferredHeightForWidth: bounds width] ifFalse: [nil] ]
+  preferredHeightForWidth: w [
+    | rows |
+    (w isNil or: [w <= 0]) ifTrue: [^nil].
+    rows := self rowsFor: w.
+    rows isEmpty ifTrue: [^0].
+    ^(rows inject: 0 into: [:a :r | a + (self heightOfRow: r)]) + (self rowGap * (rows size - 1))
+  ]
+  "pas de largeur voulue : un Flow prend la largeur qu'on lui donne (dans un ScrollView, il passe à
+   la ligne à la largeur de la vue au lieu de défiler) ; oneLineWidth : tout sur une ligne"
+  oneLineWidth [
+    | ws |
+    ws := kids collect: [:k | k layoutSize kind == #fixed ifTrue: [k layoutSize value] ifFalse: [k preferredWidth]].
+    (ws isEmpty or: [ws anySatisfy: [:x | x isNil]]) ifTrue: [^nil].
+    ^(ws inject: 0 into: [:a :b | a + b]) + (gap * (kids size - 1))
+  ]
+  layout [
+    | y |
+    kids isEmpty ifTrue: [^self].
+    y := 0.
+    (self rowsFor: bounds width) do: [:row | | h xs |
+      h := self heightOfRow: row.
+      xs := self positionsOf: row last in: bounds width.
+      row first doWithIndex: [:i :j | | k cy |
+        k := kids at: i.
+        cy := self cross: k avail: h pref: [k preferredHeightForWidth: (row last at: j)].
+        k bounds: (Rect x: (xs at: j) y: y + cy first width: (row last at: j) height: cy last)].
+      y := y + h + self rowGap]
+  ]
 ]
 
 "couches superposées : tous les enfants ont les bornes du conteneur, le dernier dessiné au-dessus
@@ -319,7 +453,7 @@ View subclass: ScrollView [
   canFocus [ ^true ]
   offsetY [ ^offsetY ]
   offsetX [ ^offsetX ]
-  contentHeight [ ^child isNil ifTrue: [0] ifFalse: [(child preferredHeight ifNil: [bounds height]) max: bounds height] ]
+  contentHeight [ ^child isNil ifTrue: [0] ifFalse: [((child preferredHeightForWidth: self contentWidth) ifNil: [bounds height]) max: bounds height] ]
   contentWidth [ ^child isNil ifTrue: [0] ifFalse: [(child preferredWidth ifNil: [bounds width - self barWidth]) max: bounds width - self barWidth] ]
   maxOffsetY [ ^(self contentHeight - bounds height) max: 0 ]
   maxOffsetX [ ^(self contentWidth - (bounds width - self barWidth)) max: 0 ]
@@ -339,28 +473,30 @@ View subclass: ScrollView [
     child isNil ifTrue: [^self].
     child bounds: (Rect x: self contentX - offsetX y: offsetY negated width: self contentWidth height: self contentHeight)
   ]
-  "{position. taille} de l'ascenseur en rangées, nil si tout le contenu se voit"
-  thumb [
-    | h total size |
-    total := self contentHeight.
-    h := bounds height.
-    total > h ifFalse: [^nil].
-    size := (h * h // total) max: 1.
-    ^{(h - size) * offsetY // (self maxOffsetY max: 1). size}
+  "barre de défilement (ScrollBar, 92-wyviews.st), réglée sur le contenu"
+  bar [
+    | b |
+    b := (self propertyAt: #bar) ifNil: [
+      b := ScrollBar new.
+      b parent: self.
+      b onScroll: [:p | self scrollTo: p].
+      self propertyAt: #bar put: b].
+    b total: self contentHeight visible: bounds height position: offsetY.
+    b bounds: (Rect x: self barX y: 0 width: self barWidth height: bounds height).
+    ^b
   ]
+  "{position. taille} de l'ascenseur en rangées, nil si tout le contenu se voit"
+  thumb [ ^self bar thumb ]
   drawOn: c [
-    | h t x |
+    | b |
     c fill: c bounds attr: self style attr.
     child isNil ifFalse: [
       child bounds x > 0
         ifTrue: [child drawOn: ((c sub: (Rect x: self barWidth y: 0 width: bounds width - self barWidth height: bounds height))
           sub: (child bounds translateX: self barWidth negated y: 0))]
         ifFalse: [child drawOn: (c sub: child bounds)]].
-    t := self thumb.
-    t isNil ifTrue: [^self].
-    h := bounds height. x := self barX.
-    0 to: h - 1 do: [:i | c text: ((i >= t first and: [i < (t first + t last)]) ifTrue: ['█'] ifFalse: ['│']) x: x y: i attr: (Attr fg: 8)].
-    c isDecorating ifTrue: [c decorate: #scroll rect: (Rect x: x y: 0 width: self barWidth height: h) data: t]
+    b := self bar.
+    b isNeeded ifTrue: [b drawOn: (c sub: b bounds)]
   ]
   handleKey: ev [
     | k |
@@ -378,12 +514,10 @@ View subclass: ScrollView [
   handleMouse: m [
     m isWheelUp ifTrue: [self scrollBy: -3. ^true].
     m isWheelDown ifTrue: [self scrollBy: 3. ^true].
-    "clic ou glisser sur la barre : la position suit le pointeur"
-    "écran natif : les flèches groupées en bas de la barre (NeXT)"
-    (m isPress and: [self barWidth > 1 and: [(self isOnBarX: m x) and: [self thumb notNil and: [m y >= (bounds height - 2)]]]]) ifTrue: [
-      self scrollBy: (m y = (bounds height - 2) ifTrue: [-1] ifFalse: [1]). ^true].
+    "clic ou glisser sur la barre : la position suit le pointeur ; écran natif : les flèches groupées
+     en bas de la barre (NeXT)"
     ((m isPress or: [m isDrag]) and: [(self isOnBarX: m x) and: [self thumb notNil]]) ifTrue: [
-      self scrollTo: self maxOffsetY * m y // (bounds height - 1 max: 1). ^true].
+      ^self bar handleMouse: (m translatedX: self barX negated y: 0)].
     ^false
   ]
   "la vue sous le point est cherchée dans l'enfant décalé"
@@ -419,7 +553,13 @@ View subclass: Block [
     f := self frame.
     child bounds: (padding inside: (Rect x: f y: f width: bounds width - (2 * f) height: bounds height - (2 * f)))
   ]
-  preferredHeight [ | p | child isNil ifTrue: [^2]. p := child preferredHeight. ^p isNil ifTrue: [nil] ifFalse: [p + (2 * self frame) + padding vertical] ]
+  preferredHeight [ ^self preferredHeightForWidth: bounds width ]
+  preferredHeightForWidth: w [
+    | p |
+    child isNil ifTrue: [^2].
+    p := child preferredHeightForWidth: (w - (2 * self frame) - padding horizontal max: 0).
+    ^p isNil ifTrue: [nil] ifFalse: [p + (2 * self frame) + padding vertical]
+  ]
   preferredWidth [ | p | child isNil ifTrue: [^2]. p := child preferredWidth. ^p isNil ifTrue: [nil] ifFalse: [p + (2 * self frame) + padding horizontal] ]
   drawOn: c [
     | s a |
@@ -435,4 +575,4 @@ View subclass: Block [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Dictionary IdentityDictionary Key Object OrderedCollection Rect Theme View"
+"requires: Array Attr Dictionary IdentityDictionary Key Object OrderedCollection Rect ScrollBar Theme View"

@@ -34,12 +34,17 @@ TestCase subclass: LispMemoryTest [
     (self expect: (r at: #lispUsed) > 0 & ((r at: #codeInstructions) > 1000)) to beTrue
   ]
   "rien ne doit consommer de mémoire Lisp en régime établi"
+  "le Browser met ≈ 100 sélections à se stabiliser (tables qui doublent : 4, 8, 16 Ko, JIT coupé
+   aussi, déjà sur master 35906b6b) : chauffé d'abord, sinon les deux fenêtres mesurées peuvent
+   chacune tomber sur un doublement selon le rythme"
   testDesktopWorkDoesNotGrow [
+    <timeout: 600000>
     | d b ed |
     d := Desktop on: (Screen width: 100 height: 30).
     b := Browser openIn: d.
     ed := TextEditor openIn: d.
     d draw.
+    1 to: 120 do: [:i | b selectClass: (i odd ifTrue: [OrderedCollection] ifFalse: [Dictionary])].
     (self expect: (self perRound: 20 do: [:i | b selectClass: (i odd ifTrue: [OrderedCollection] ifFalse: [Dictionary])])) to equal: 0.
     (self expect: (self perRound: 20 do: [:i | ed view insert: 'ligne ' , i printString. ed view newline. d draw])) to equal: 0.
     (self expect: (self perRound: 20 do: [:i | d invalidate. d draw])) to equal: 0

@@ -13,7 +13,7 @@ TestCase subclass: TypeCoverageTest [
   TypeCoverageTest class >> floors [
     ^#(#('Noyau-Collections' 69 52) #('Noyau-Dates' 75 20) #('Noyau-Exceptions' 53 13) #('Noyau-Flux' 82 0)
        #('Noyau-Nombres' 81 17) #('Noyau-Objets' 55 0) #('Noyau-Texte' 88 100)
-       #('Agenda' 58 66) #('Tableur' 57 81) #('Discussion' 40 52) #('Bureau-Composants' 57 56) #('Données-Registre' 32 51))
+       #('Agenda' 58 66) #('Tableur' 57 81) #('Discussion' 40 52) #('Bureau-Composants' 59 57) #('Données-Registre' 32 51))
   ]
   testMethodsAboveFloor [
     self class floors do: [:f |

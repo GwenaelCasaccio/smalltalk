@@ -1571,5 +1571,326 @@ TypeDeclarations subclass: DonneesRegistreTypes [
   ]
 ]
 
+"Bureau-Composants, épique #504 (widgets et mises en page) : classes nouvelles, extraites par
+ st typecheck --extract --class … (une option par classe)"
+TypeDeclarations subclass: BureauWidgetsTypes [
+  declareIn: env [
+    env class: 'Accordion' sigs: #('multiple: any -> self'
+      'sections -> OrderedCollection<any>'
+      'toggled: any -> self').
+    env class: 'Adaptive' sigs: #('breakpoint: any -> self'
+      'children -> OrderedCollection<any>'
+      'layout -> self').
+    env class: 'BadgeView' ivars: #('text' 'String'
+      'kind' 'Symbol').
+    env class: 'BadgeView' sigs: #('drawOn: any -> self'
+      'initView -> self'
+      'text: any -> self').
+    env classSide: 'BadgeView' sigs: #('attrFor: (Symbol | nil) -> any'
+      'text: any -> BadgeView').
+    env class: 'Breadcrumb' sigs: #('drawOn: any -> self'
+      'handleKey: any -> Boolean'
+      'handleMouse: any -> Boolean'
+      'path: any -> self'
+      'placement -> OrderedCollection'
+      'select: any -> Boolean').
+    env classSide: 'Breadcrumb' sigs: #('path: any -> Breadcrumb').
+    env class: 'ColorPalette' ivars: #('typed' 'String | nil'
+      'onPick' 'BlockClosure').
+    env class: 'ColorPalette' sigs: #('drawOn: any -> self'
+      'handleKey: any -> Boolean'
+      'handleMouse: any -> Boolean'
+      'initView -> self'
+      'pick -> Boolean').
+    env class: 'ColorPicker' ivars: #('value' 'Integer').
+    env class: 'ColorPicker' sigs: #('closePalette -> Boolean'
+      'drawOn: any -> self'
+      'handleKey: any -> Boolean'
+      'handleMouse: any -> Boolean'
+      'hex: any -> self'
+      'initView -> self'
+      'isOpen -> Boolean'
+      'openPalette -> Boolean'
+      'popupClosed -> self'
+      'value: any -> self').
+    env classSide: 'ColorPicker' sigs: #('hexOf: (Integer | nil) -> any'
+      'nearestIndexOf: (Integer | nil) -> Integer | nil'
+      'value: any -> ColorPicker').
+    env class: 'ComboBox' ivars: #('restricted' 'Boolean'
+      'maxItems' 'Integer'
+      'button' 'Boolean').
+    env class: 'ComboBox' sigs: #('closeList -> Boolean'
+      'focused: any -> self'
+      'isOpen -> Boolean'
+      'openList -> Boolean'
+      'openWith: any -> Boolean'
+      'options: any -> self'
+      'pick: any -> self'
+      'popupClosed -> self'
+      'refresh -> self'
+      'restricted: any -> self').
+    env classSide: 'ComboBox' sigs: #('options: any -> ComboBox').
+    env class: 'DatePicker' sigs: #('closeCalendar -> Boolean'
+      'date -> Date | nil'
+      'date: any -> self'
+      'focused: any -> self'
+      'isOpen -> Boolean'
+      'openCalendar -> Boolean'
+      'parse: any -> Date | nil'
+      'pick: any -> self'
+      'popupClosed -> self').
+    env classSide: 'DatePicker' sigs: #('date: any -> DatePicker').
+    env class: 'DockPanel' ivars: #('collapsed' 'Boolean').
+    env class: 'DockPanel' sigs: #('extent -> Integer'
+      'isVertical -> Boolean'
+      'setView: any title: any edge: any size: any -> self'
+      'size: any -> self').
+    env classSide: 'DockPanel' sigs: #('view: any title: any edge: any size: any -> DockPanel').
+    env class: 'DockView' ivars: #('panels' 'OrderedCollection').
+    env class: 'DockView' sigs: #('add: any title: any edge: any size: any -> DockPanel'
+      'center: any -> self'
+      'children -> OrderedCollection'
+      'collapse: any -> self'
+      'dragTo: any -> Boolean'
+      'drawOn: any -> self'
+      'handleMouse: any -> Boolean'
+      'initView -> self'
+      'layout -> self'
+      'layoutState -> Array<any>'
+      'layoutState: any -> self'
+      'move: any to: any -> self'
+      'regions -> Array').
+    env class: 'DragSession' sigs: #('canGoTo: any -> Boolean'
+      'moveToX: any y: any -> self'
+      'objectFor: any -> nil'
+      'setSource: any object: any -> self'
+      'targetIn: any atWindowX: any y: any -> Array | nil').
+    env classSide: 'DragSession' sigs: #('isTransferable: nil -> Boolean'
+      'isTransferable: nil depth: Integer -> Boolean'
+      'source: any object: any -> DragSession').
+    env class: 'DrawingView' ivars: #('resX' 'Integer'
+      'resY' 'Integer'
+      'drawn' 'Array | nil').
+    env class: 'DrawingView' sigs: #('drawBlock: any -> self'
+      'ensureDrawn -> Form | nil'
+      'handleMouse: any -> Boolean'
+      'initView -> self'
+      'pixelOfX: any y: any -> Array'
+      'pixelsPerCell: any -> self'
+      'redraw -> self').
+    env class: 'FormLayout' ivars: #('fields' 'OrderedCollection'
+      'labelAlign' 'Symbol'
+      'rowGap' 'Integer').
+    env class: 'FormLayout' sigs: #('children -> OrderedCollection'
+      'drawOn: any -> self'
+      'initView -> self'
+      'invalidNames -> OrderedCollection<any>'
+      'isValid -> Boolean'
+      'labelAlign: any -> self'
+      'labelWidth: any -> self'
+      'layout -> self'
+      'names -> OrderedCollection<any>'
+      'refresh -> self'
+      'rowGap: any -> self'
+      'values -> Dictionary'
+      'widgets -> OrderedCollection<any>').
+    env class: 'ImageView' ivars: #('form' 'Form'
+      'mode' 'Symbol'
+      'alt' 'String').
+    env class: 'ImageView' sigs: #('forget -> self'
+      'form: any -> self'
+      'initView -> self'
+      'mode: any -> self'
+      'pixelAt: Integer y: Integer in: Rect -> any').
+    env classSide: 'ImageView' sigs: #('form: any -> ImageView'
+      'placeWidth: any height: any in: any by: any mode: (Symbol | nil) -> Rect').
+    env class: 'ListBox' ivars: #('labelBlock' 'BlockClosure'
+      'cache' 'Dictionary<any, any>'
+      'cursor' 'Integer'
+      'top' 'Integer'
+      'selection' 'Set | Set<Integer> | Set<any>'
+      'anchor' 'Integer'
+      'multiple' 'Boolean').
+    env class: 'ListBox' sigs: #('changedSelection -> self'
+      'count: any item: any -> self'
+      'dragObjectAtX: any y: any -> Array | Array<any> | nil'
+      'draggable: any -> self'
+      'drawOn: any -> self'
+      'drop: any atX: any y: any -> Boolean'
+      'fetchedCount -> Integer'
+      'handleKey: any -> Boolean'
+      'initView -> self'
+      'isSelected: Integer -> Boolean'
+      'itemAt: (Integer | nil) -> any'
+      'items: any -> self'
+      'labelAt: Integer -> any'
+      'labelBlock: any -> self'
+      'moveTo: Integer extend: Boolean -> self'
+      'onDrop: any -> self'
+      'onDrop: any accepts: any -> self'
+      'open -> Boolean'
+      'reload -> self'
+      'selectAllContent -> Boolean'
+      'selectedIndices -> Array | Array<Integer> | Array<any>'
+      'selectedItems -> Array<any>'
+      'toggle: Integer -> self').
+    env classSide: 'ListBox' sigs: #('count: any item: any -> ListBox'
+      'items: any -> ListBox').
+    env class: 'NumberInput' ivars: #('step' 'Integer'
+      'decimals' 'Integer').
+    env class: 'NumberInput' sigs: #('decimals: any -> self'
+      'errorFor: any -> String | nil'
+      'min: any max: any -> self'
+      'scale -> Number'
+      'stepBy: Integer -> Boolean'
+      'value: any -> self').
+    env class: 'Pagination' ivars: #('page' 'Integer'
+      'count' 'Integer').
+    env class: 'Pagination' sigs: #('drawOn: any -> self'
+      'handleKey: any -> Boolean'
+      'handleMouse: any -> Boolean'
+      'initView -> self'
+      'numbers -> OrderedCollection'
+      'pages: any -> self'
+      'placement -> OrderedCollection').
+    env classSide: 'Pagination' sigs: #('pages: any -> Pagination'
+      'total: any pageSize: any -> Pagination').
+    env class: 'PopupList' ivars: #('items' 'Array'
+      'selection' 'Integer'
+      'top' 'Integer'
+      'rows' 'Integer'
+      'onPick' 'BlockClosure').
+    env class: 'PopupList' sigs: #('drawOn: any -> self'
+      'handleMouse: any -> Boolean'
+      'initView -> self'
+      'items: any -> self'
+      'moveBy: Integer -> self'
+      'pick -> Boolean'
+      'preferredHeight -> Integer'
+      'reveal -> self'
+      'selection: Integer -> self').
+    env class: 'ScrollBar' ivars: #('total' 'Integer'
+      'visible' 'Integer'
+      'position' 'Integer'
+      'vertical' 'Boolean').
+    env class: 'ScrollBar' sigs: #('drawOn: any -> self'
+      'handleMouse: any -> Boolean'
+      'initView -> self'
+      'isNeeded -> Boolean'
+      'maxPosition -> Number'
+      'position: any -> Boolean'
+      'preferredHeight -> Integer | nil'
+      'preferredWidth -> Integer | nil'
+      'thumb -> Array | nil'
+      'total: any visible: any position: any -> self').
+    env class: 'Slider' ivars: #('min' 'Integer'
+      'max' 'Integer'
+      'step' 'Integer'
+      'value' 'Integer'
+      'vertical' 'Boolean').
+    env class: 'Slider' sigs: #('drawOn: any -> self'
+      'handleKey: any -> Boolean'
+      'handleMouse: any -> Boolean'
+      'initView -> self'
+      'min: any max: any -> self'
+      'preferredHeight -> Integer | nil'
+      'preferredWidth -> Integer | nil'
+      'step: any -> self'
+      'stepBy: Integer -> Boolean'
+      'value: any -> self').
+    env classSide: 'Slider' sigs: #('min: any max: any -> Slider').
+    env class: 'ToolItem' ivars: #('label' 'String'
+      'toggle' 'Boolean'
+      'on' 'Boolean'
+      'separator' 'Boolean').
+    env class: 'ToolItem' sigs: #('isEnabled -> Boolean'
+      'isOn -> Boolean | nil'
+      'isToggle -> Boolean'
+      'label -> String | nil'
+      'press -> Boolean'
+      'setAction: any target: any -> self'
+      'setLabel: any do: any -> self'
+      'setSeparator -> self').
+    env classSide: 'ToolItem' sigs: #('action: any target: any -> ToolItem'
+      'label: any do: any -> ToolItem'
+      'separator -> ToolItem').
+    env class: 'Toolbar' ivars: #('items' 'OrderedCollection'
+      'cursor' 'Integer').
+    env class: 'Toolbar' sigs: #('add: ToolItem -> ToolItem'
+      'add: any do: any -> ToolItem'
+      'add: any icon: any do: any -> ToolItem'
+      'addAction: any target: any -> ToolItem'
+      'addSeparator -> ToolItem'
+      'addToggle: any do: any -> ToolItem'
+      'drawOn: any -> self'
+      'handleKey: any -> Boolean'
+      'handleMouse: any -> Boolean'
+      'initView -> self'
+      'moveBy: Integer -> Boolean'
+      'openOverflow -> Boolean'
+      'placement -> Array'
+      'pressItem: any -> Boolean').
+    env class: 'TreeTable' ivars: #('sortColumn' 'Integer'
+      'sortDescending' 'Boolean'
+      'col' 'Integer').
+    env class: 'TreeTable' sigs: #('columns: any -> self'
+      'sortDescending -> Boolean'
+      'valueOf: any column: (Integer | nil) -> any'
+      'widths -> Array<any>').
+    env classSide: 'TreeTable' sigs: #('roots: any children: any columns: any -> Tree').
+  ]
+]
+
+"Bureau-Composants, épique #504 : méthodes ajoutées aux classes existantes (et quelques autres
+ restées sans déclaration), extraites par st typecheck --extract --package Bureau-Composants"
+TypeDeclarations subclass: BureauWidgetsExistingTypes [
+  declareIn: env [
+    env class: 'Button' sigs: #('badge: any -> self'
+      'mnemonicSpot -> Array | nil').
+    env classSide: 'Constraint' sigs: #('split: any among: OrderedCollection<any> gap: Integer -> Array').
+    env class: 'Container' sigs: #('align: any -> self'
+      'cross: any align: any avail: any pref: BlockClosure -> Array'
+      'cross: any avail: any pref: BlockClosure -> Array'
+      'justify: any -> self'
+      'positionsOf: Array in: any -> Array').
+    env class: 'DataTable' sigs: #('resizeColumn: Integer by: Integer -> self'
+      'rowAt: Integer -> any'
+      'sortBy: Integer -> self').
+    env class: 'Grid' sigs: #('place: any x: any y: any width: any height: any -> self'
+      'verticalAlign: any -> self').
+    env classSide: 'IdentityKey' sigs: #('on: any -> IdentityKey').
+    env classSide: 'Input' sigs: #('suggestions: any -> ComboBox').
+    env class: 'PopupMenu' ivars: #('stack' 'OrderedCollection').
+    env class: 'RichLabel' sigs: #('canFocus -> Boolean'
+      'focused: any -> self'
+      'follow: any -> Boolean'
+      'handleKey: any -> Boolean'
+      'handleMouse: any -> Boolean'
+      'links -> OrderedCollection'
+      'onLink: any -> self').
+    env class: 'SplitView' sigs: #('moveSeparator: Integer to: any -> self').
+    env class: 'Tabs' sigs: #('badge: any at: any -> self').
+    env class: 'TextView' sigs: #('drop: any atX: any y: any -> Boolean'
+      'leftOf: Integer in: any -> any'
+      'linesFrom: Integer to: any -> Array'
+      'record: Integer to: Integer typing: Boolean during: BlockClosure -> any'
+      'rightOf: Integer in: any -> any'
+      'tipLinesAtRow: Integer byte: Integer -> Array<any> | nil'
+      'wordLeft -> Integer'
+      'wordRight -> Integer').
+    env class: 'Tree' sigs: #('attrBlock: any -> self'
+      'expand: any upTo: any -> self'
+      'expandAll -> self'
+      'expandToDepth: Integer -> self'
+      'expandedKeys -> Array<any>'
+      'keyBlock: any -> self'
+      'keyOf: any -> IdentityKey'
+      'roots: any -> self'
+      'selectKey: IdentityKey -> Boolean'
+      'selectNode: any -> Boolean').
+    env classSide: 'ViewMessage' sigs: #('name: any sender: any data: any -> ViewMessage').
+  ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: TypeDeclarations"

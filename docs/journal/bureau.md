@@ -248,3 +248,46 @@ Correctif : `Desktop>>hold:` garde l'événement **et** réveille la garde (`wak
 `dispatchOne:` et `endOfInput:` ; l'événement part au plus 250 ms après que l'application est libre.
 Balayage de l'instant de Ctrl-R de 22 à 60 s : plus aucun échec (avant : des instants isolés selon le
 rythme, dont 30 s avec la PR et 40 s sur master).
+
+## Widgets et mises en page manquants — épique #504 (2026-12-29)
+
+Dix-sept étapes (#505-#521), une branche `widgets`, une PR. Rien n'est ajouté à `92-widgets.st`
+(interdit) : les extensions passent par `X extend [ ]` dans les fichiers nouveaux. Les classes
+existantes gardent leurs variables d'instance (en ajouter à une classe du noyau échoue au
+rechargement comme à `st/boot/regen.sh`) : réglages nouveaux en propriétés (`propertyAt:`).
+
+- **Mises en page** (`92-wlayout.st`, `92-wypanels.st`) : `align:` / `justify:` / `alignSelf:` des
+  conteneurs, `Grid verticalAlign:`, `preferredHeightForWidth:` (hauteur selon la largeur, lue par
+  `Vertical` et `ScrollView`), `Flow` (sans `preferredWidth` pour se replier dans une vue
+  défilante), `Adaptive` (seuil de largeur, `hideBelow:`), `FormLayout` (dont `FormDialog` se sert
+  désormais), `DockView` (panneaux ancrés, disposition gardée), `Accordion`.
+- **Saisies** (`92-wyinputs.st`) : `Slider` (décoration native `#slider`), `NumberInput` (fractions
+  exactes), `ComboBox` et `Input suggestions:`, `DatePicker`, `ColorPicker`. Leurs listes sont une
+  **surimpression de la fenêtre** (`Window>>openPopup:for:`), pas un overlay du bureau : celui-ci
+  prend toutes les touches, alors que le champ doit continuer à recevoir la frappe. La surimpression
+  marche aussi au-dessus d'un dialogue (dessin et souris de `Dialog`).
+- **Navigation** (`92-wynav.st`, `93-dialogswizard.st`) : `Toolbar` (menu » de débordement,
+  décoration `#toolbutton` avec icône), `Breadcrumb`, `Pagination`, `BadgeView` et `badge:` des boutons
+  et onglets, `LinkButton` (pas `Link` : c'est un élément des plans, `99-outline.st`) et liens du
+  texte riche (`[link:nom]`), `Wizard`.
+- **Vues** (`92-wyviews.st`) : `ScrollBar` commune (`ScrollView` passe par elle, mêmes ascenseur et
+  décoration `#scroll` qu'avant), `ListBox` paresseuse à sélection multiple (la `ListView` de
+  `92-widgets.st` reste telle quelle), `TreeTable`, `ImageView` (demi-blocs, indice proche des 256
+  calculé sans parcourir la palette : `ColorPicker quickIndexOf:` ; décoration `#image` d'au plus
+  128 × 128 pixels, données vérifiées comme toute décoration d'une VM enfant), `DrawingView`.
+- **Glisser-déposer** (`92-wzdrag.st`, `Window` et `Desktop` dans `93-desktop.st`) : la fenêtre
+  détecte le départ (deux cellules depuis l'appui sur une vue qui offre un objet) ; avec un bureau,
+  il suit le pointeur (`drag` de genre `#object`) et fait le dépôt dans le processus de
+  l'application visée, la fin dans celui de la source (le compositeur n'attend personne). Vers une
+  autre application, seule une donnée simple passe, copiée.
+- **Focus** (`92-wzfocus.st`) : le parcours au clavier existait déjà (Tab, F6, `tabIndex:`) ;
+  s'ajoutent le focus au plus proche parent focalisable au clic et les touches d'accès Alt+lettre.
+
+Types : les classes nouvelles sont déclarées dans `99-xtypesextracted.st` (`st typecheck --extract`
+classe par classe : `--package Bureau-Composants` dépasse 8 min) ; plancher de Bureau-Composants
+relevé à 59 % des méthodes, 57 % des variables. Piège : le binaire `st` reprend une image en cache
+(catégories des classes nouvelles à nil) : `st --no-image` pour toute mesure après un changement du
+noyau. `tests/tui.rs` `a_busy_application_does_not_freeze_the_desktop` : la première évaluation du
+Workspace, en partage avec la boucle, s'allonge avec les déclarations de types ; échéance de 40 à
+60 s. Tests : `tests/sunit/widgetslayout.st`, `widgetsinputs.st`, `widgetsnav.st`,
+`widgetsviews.st` (90 tests).

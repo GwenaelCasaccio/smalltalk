@@ -6,7 +6,7 @@
 Object subclass: PixelLook [
   | theme form cellW cellH |
   PixelLook class >> theme: t cellWidth: w height: h [ ^self basicNew setTheme: t cellWidth: w height: h ]
-  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #wedge #shadow #menubar #dock #deskicon #chart #slidetext #eventblock #tab #squiggle #peercaret) ]
+  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #wedge #shadow #menubar #dock #deskicon #chart #slidetext #eventblock #tab #squiggle #peercaret #slider #toolbutton #image) ]
   setTheme: t cellWidth: w height: h [ theme := t. cellW := w. cellH := h ]
 
   "--- décorations d'une autre VM (fenêtre distante) : rectangles en tableaux pour le Wire, puis
@@ -58,6 +58,15 @@ Object subclass: PixelLook [
       ^d size = 4 and: [(str value: d first) and: [(str value: (d at: 2)) and: [(#(#red #green #yellow #blue #magenta #cyan) includes: (d at: 3)) and: [bool value: (d at: 4)]]]]].
     kind == #tab ifTrue: [^d size = 2 and: [(str value: d first) and: [bool value: (d at: 2)]]].
     kind == #squiggle ifTrue: [^d isEmpty].
+    "image (ImageView) : largeur, hauteur (1 à 128), octets RGB, ajustement"
+    kind == #image ifTrue: [
+      ^d size = 4 and: [(d first isInteger and: [d first between: 1 and: 128]) and: [((d at: 2) isInteger and: [(d at: 2) between: 1 and: 128]) and: [
+        ((d at: 3) class == ByteArray and: [(d at: 3) size = (d first * (d at: 2) * 3)]) and: [#(#fit #fill #actual) includes: (d at: 4)]]]]].
+    "bouton d'une barre d'outils (épique #504) : libellé, icône du thème ou nil, état, enfoncé ?"
+    kind == #toolbutton ifTrue: [
+      ^d size = 4 and: [(str value: d first) and: [((d at: 2) isNil or: [Icons names includes: (d at: 2)]) and: [(sym value: (d at: 3)) and: [bool value: (d at: 4)]]]]].
+    "curseur à glisser (épique #504) : position en millièmes, état, orientation"
+    kind == #slider ifTrue: [^d size = 3 and: [(int value: d first) and: [(d first between: 0 and: 1000) and: [(sym value: (d at: 2)) and: [#(#horizontal #vertical) includes: (d at: 3)]]]]].
     kind == #peercaret ifTrue: [^d size = 1 and: [#(#red #green #yellow #blue #magenta #cyan) includes: d first]].
     kind == #wtitle ifTrue: [^d size = 3 and: [(str value: d first) and: [(bool value: (d at: 2)) and: [bool value: (d at: 3)]]]].
     kind == #wframe ifTrue: [^d size = 2 and: [(#(#left #right #bottom) includes: d first) and: [bool value: (d at: 2)]]].
@@ -125,6 +134,7 @@ Object subclass: PixelLook [
     kind == #menubar ifTrue: [^self menuBar: c width: w height: h segments: d first right: (d at: 2)].
     kind == #tab ifTrue: [^self tab: c width: w height: h label: d first on: (d at: 2)].
     kind == #squiggle ifTrue: [^self squiggle: c width: w height: h].
+    kind == #image ifTrue: [^self image: c width: w height: h data: d].
     kind == #peercaret ifTrue: [^c fill: (Rect x: 0 y: 0 width: w height: h) color: ((theme cellColors: (Attr fg: -1 bg: (#(#red #green #yellow #blue #magenta #cyan) indexOf: d first))) at: 2)].
     kind == #dock ifTrue: [^self dockTile: c width: w height: h icon: d first state: (d at: 2) title: (d at: 3) badge: (d at: 4)].
     kind == #button ifTrue: [^self button: c width: w height: h label: d first state: (d at: 2) kind: (d at: 3)].
@@ -132,6 +142,8 @@ Object subclass: PixelLook [
     kind == #switch ifTrue: [^self switch: c width: w height: h on: d first state: (d at: 2) paper: paper].
     kind == #radio ifTrue: [^self radio: c width: w height: h on: d first state: (d at: 2) paper: paper].
     kind == #progress ifTrue: [^self progress: c width: w height: h fraction: d first phase: (d at: 2)].
+    kind == #toolbutton ifTrue: [^self toolButton: c width: w height: h label: d first icon: (d at: 2) state: (d at: 3) down: (d at: 4)].
+    kind == #slider ifTrue: [^self slider: c width: w height: h fraction: d first state: (d at: 2) orientation: (d at: 3) paper: paper].
     kind == #chart ifTrue: [^self chart: c width: w height: h kind: d first values: (d at: 2)].
     kind == #slidetext ifTrue: [^self slideText: c width: w height: h text: d first role: (d at: 2) align: (d at: 3) paper: paper].
     kind == #eventblock ifTrue: [^self eventBlock: c width: w height: h title: d first time: (d at: 2) color: (d at: 3) selected: (d at: 4) paper: paper]
@@ -170,6 +182,23 @@ Object subclass: PixelLook [
   ]
   "graphique : barres (couleur de la sélection, cernées d'encre) ou ligne, sur une ligne de base ;
    valeurs de 0 à 1000 (hauteur pleine)"
+  "image mise à l'échelle (point le plus proche), par segments d'une même couleur"
+  image: c width: w height: h data: d [
+    | iw ih bytes place |
+    iw := d first. ih := d at: 2. bytes := d at: 3.
+    place := ImageView placeWidth: iw height: ih in: w by: h mode: (d at: 4).
+    0 to: (place height min: h - place y) - 1 do: [:y | | sy run start |
+      sy := y * ih quo: (place height max: 1).
+      run := nil. start := 0.
+      0 to: place width do: [:x | | col sx o |
+        x < place width
+          ifTrue: [sx := x * iw quo: (place width max: 1). o := (sy * iw + sx) * 3.
+            col := ((bytes at: o + 1) bitShift: 16) + ((bytes at: o + 2) bitShift: 8) + (bytes at: o + 3)]
+          ifFalse: [col := nil].
+        col = run ifFalse: [
+          run isNil ifFalse: [c fill: (Rect x: place x + start y: place y + y width: x - start height: 1) color: run].
+          run := col. start := x]]]
+  ]
   chart: c width: w height: h kind: kind values: vs [
     | n bw gap base top ink bar prev |
     n := vs size.
@@ -278,6 +307,56 @@ Object subclass: PixelLook [
         done > 0 ifTrue: [
           c fill: (inner withWidth: done) color: (theme color: #focus).
           done < inner width ifTrue: [c fill: (Rect x: inner left + done y: inner top width: 1 height: inner height) color: (theme color: #ink)]]]
+  ]
+  "bouton d'une barre d'outils : plat sur la barre, en relief au focus, creusé quand il est enfoncé
+   (bascule) ; l'icône si elle tient, sinon le libellé"
+  toolButton: c width: w height: h label: label icon: icon state: state down: down [
+    | b face f text tw px |
+    face := theme color: #face.
+    b := Rect x: 0 y: 0 width: w height: h.
+    c fill: b color: face.
+    (down or: [state == #focus]) ifTrue: [
+      c frame: b color: (theme color: #ink).
+      down
+        ifTrue: [c bevel: (b insetBy: 1) light: (theme color: #shade) dark: (theme color: #hi)]
+        ifFalse: [c bevel: (b insetBy: 1) light: (theme color: #hi) dark: (theme color: #shade)]].
+    state == #focus ifTrue: [c frame: (b insetBy: 2) color: (theme color: #focus)].
+    px := h - 4.
+    (icon notNil and: [px >= 8 and: [w >= (px + 4)]]) ifTrue: [
+      ^c draw: (Icons form: icon size: px palette: self iconPalette background: face) atX: (w - px) // 2 y: 2].
+    f := theme font: #sans.
+    text := f fit: label width: w - 4.
+    tw := f widthOf: text.
+    f draw: text on: c atX: (w - tw) // 2 y: (h - f height) // 2 ink: (self ink: state) paper: face
+  ]
+  "curseur à glisser : rainure creusée (comme la barre de progression), part déjà parcourue de la
+   couleur du focus, bouton en relief de la taille d'une marque ; filet du focus autour de la
+   rainure"
+  slider: c width: w height: h fraction: f state: state orientation: o paper: paper [
+    | s groove knob pos len |
+    s := self markSize.
+    o == #vertical
+      ifTrue: [
+        groove := Rect x: (w - (s quo: 2) quo: 2) y: 1 width: ((s quo: 2) max: 4) height: (h - 2 max: 2).
+        len := groove height - s max: 0.
+        pos := groove bottom - s - (len * f quo: 1000).
+        knob := Rect x: (w - s quo: 2) y: pos width: s height: s]
+      ifFalse: [
+        groove := Rect x: 1 y: (h - (s quo: 2) quo: 2) width: (w - 2 max: 2) height: ((s quo: 2) max: 4).
+        len := groove width - s max: 0.
+        pos := groove left + (len * f quo: 1000).
+        knob := Rect x: pos y: (h - s quo: 2) width: s height: s].
+    c frame: groove color: (self ink: state).
+    c fill: (groove insetBy: 1) color: (theme color: #light).
+    c bevel: (groove insetBy: 1) light: (theme color: #shade) dark: (theme color: #hi).
+    state ~~ #disabled ifTrue: [
+      o == #vertical
+        ifTrue: [c fill: (Rect x: groove left + 1 y: knob bottom width: groove width - 2 height: (groove bottom - 1 - knob bottom max: 0)) color: (theme color: #focus)]
+        ifFalse: [c fill: (Rect x: groove left + 1 y: groove top + 1 width: (knob left - groove left - 1 max: 0) height: groove height - 2) color: (theme color: #focus)]].
+    c frame: knob color: (self ink: state).
+    c fill: (knob insetBy: 1) color: (theme color: #face).
+    c bevel: (knob insetBy: 1) light: (theme color: #hi) dark: (theme color: #shade).
+    state == #focus ifTrue: [c frame: (groove insetBy: -1) color: (theme color: #focus)]
   ]
   "--- barres de défilement, menus, fenêtres, barre des menus, Dock, icônes du bureau (étape 8)"
 
@@ -689,5 +768,5 @@ Object subclass: PixelLook [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Color Fonts Form IconPalette Icons Object OrderedCollection Path PixelCanvas PopupMenu
-  Rasterizer Rect String"
+"requires: Array Attr ByteArray Color Fonts Form IconPalette Icons ImageView Object OrderedCollection Path
+  PixelCanvas PopupMenu Rasterizer Rect String"
