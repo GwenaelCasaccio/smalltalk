@@ -6,7 +6,7 @@
 Object subclass: PixelLook [
   | theme form cellW cellH |
   PixelLook class >> theme: t cellWidth: w height: h [ ^self basicNew setTheme: t cellWidth: w height: h ]
-  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #wedge #shadow #menubar #dock #deskicon #chart #slidetext #eventblock #tab #squiggle #peercaret #slider #toolbutton #image) ]
+  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #wedge #shadow #menubar #dock #deskicon #chart #slidetext #eventblock #tab #squiggle #peercaret #slider #toolbutton #image #pixels) ]
   setTheme: t cellWidth: w height: h [ theme := t. cellW := w. cellH := h ]
 
   "--- décorations d'une autre VM (fenêtre distante) : rectangles en tableaux pour le Wire, puis
@@ -62,6 +62,10 @@ Object subclass: PixelLook [
     kind == #image ifTrue: [
       ^d size = 4 and: [(d first isInteger and: [d first between: 1 and: 128]) and: [((d at: 2) isInteger and: [(d at: 2) between: 1 and: 128]) and: [
         ((d at: 3) class == ByteArray and: [(d at: 3) size = (d first * (d at: 2) * 3)]) and: [#(#fit #fill #actual) includes: (d at: 4)]]]]].
+    "zone en pixels (PixelView) : taille du dessin (1 à 4096), au plus 4096 opérations vérifiées"
+    kind == #pixels ifTrue: [
+      ^d size = 3 and: [(d first isInteger and: [d first between: 1 and: 4096]) and: [((d at: 2) isInteger and: [(d at: 2) between: 1 and: 4096]) and: [
+        (d at: 3) isArray and: [(d at: 3) size <= 4096 and: [(d at: 3) allSatisfy: [:op | self isValidPixelOp: op]]]]]]].
     "bouton d'une barre d'outils (épique #504) : libellé, icône du thème ou nil, état, enfoncé ?"
     kind == #toolbutton ifTrue: [
       ^d size = 4 and: [(str value: d first) and: [((d at: 2) isNil or: [Icons names includes: (d at: 2)]) and: [(sym value: (d at: 3)) and: [bool value: (d at: 4)]]]]].
@@ -79,6 +83,24 @@ Object subclass: PixelLook [
         d size = 5 or: [(d at: 6) isInteger and: [(d at: 6) between: 4 and: 256]]]]]]) and: [
         (bool value: (d at: 2)) and: [(bool value: (d at: 3)) and: [d first isArray and: [d first size <= 1000 and: [
         d first allSatisfy: [:row | row isArray and: [row size = 3 and: [(str value: row first) and: [(#(#item #sub #disabled #sep) includes: (row at: 2)) and: [bool value: (row at: 3)]]]]]]]]]]].
+    ^false
+  ]
+  "une opération du programme d'une zone en pixels (PixelRecorder)"
+  PixelLook class >> isValidPixelOp: op [
+    | int rgb n |
+    int := [:x | x isInteger and: [x between: -100000 and: 100000]].
+    rgb := [:x | x isInteger and: [x between: 0 and: 16rFFFFFF]].
+    op isArray ifFalse: [^false].
+    n := op size.
+    (n >= 1 and: [op first isSymbol]) ifFalse: [^false].
+    op first == #fill ifTrue: [^n = 6 and: [((2 to: 5) allSatisfy: [:i | int value: (op at: i)]) and: [rgb value: (op at: 6)]]].
+    op first == #frame ifTrue: [^n = 7 and: [((2 to: 5) allSatisfy: [:i | int value: (op at: i)]) and: [(rgb value: (op at: 6)) and: [(op at: 7) isInteger and: [(op at: 7) between: 1 and: 64]]]]].
+    op first == #text ifTrue: [
+      ^n = 7 and: [(int value: (op at: 2)) and: [(int value: (op at: 3)) and: [((op at: 4) isString and: [(op at: 4) size <= 1000]) and: [
+        (#(#sans #sansBold #code #codeBold) includes: (op at: 5)) and: [((op at: 6) isInteger and: [(op at: 6) between: 4 and: 256]) and: [rgb value: (op at: 7)]]]]]]].
+    op first == #image ifTrue: [
+      ^n = 6 and: [(int value: (op at: 2)) and: [(int value: (op at: 3)) and: [((op at: 4) isInteger and: [(op at: 4) between: 1 and: 256]) and: [
+        ((op at: 5) isInteger and: [(op at: 5) between: 1 and: 256]) and: [self isValid: #image data: {(op at: 6) at: 1. (op at: 6) at: 2. (op at: 6) at: 3. #fill}]]]]]].
     ^false
   ]
   theme [ ^theme ]
@@ -135,6 +157,7 @@ Object subclass: PixelLook [
     kind == #tab ifTrue: [^self tab: c width: w height: h label: d first on: (d at: 2)].
     kind == #squiggle ifTrue: [^self squiggle: c width: w height: h].
     kind == #image ifTrue: [^self image: c width: w height: h data: d].
+    kind == #pixels ifTrue: [^self pixelZone: c width: w height: h data: d paper: paper].
     kind == #peercaret ifTrue: [^c fill: (Rect x: 0 y: 0 width: w height: h) color: ((theme cellColors: (Attr fg: -1 bg: (#(#red #green #yellow #blue #magenta #cyan) indexOf: d first))) at: 2)].
     kind == #dock ifTrue: [^self dockTile: c width: w height: h icon: d first state: (d at: 2) title: (d at: 3) badge: (d at: 4)].
     kind == #button ifTrue: [^self button: c width: w height: h label: d first state: (d at: 2) kind: (d at: 3)].
@@ -198,6 +221,35 @@ Object subclass: PixelLook [
         col = run ifFalse: [
           run isNil ifFalse: [c fill: (Rect x: place x + start y: place y + y width: x - start height: 1) color: run].
           run := col. start := x]]]
+  ]
+  "gros texte d'une diapositive en une opération de zone en pixels (comme slideText:…, calculé par
+   la vue)"
+  PixelLook class >> slideTextOp: aString role: role align: align width: w height: h ink: ink [
+    | px f tw |
+    px := (h * 3 quo: 4) max: 6.
+    f := Fonts named: role size: px.
+    tw := f widthOf: aString.
+    tw > w ifTrue: [
+      px := (px * w quo: (tw max: 1)) max: 6.
+      f := Fonts named: role size: px.
+      tw := f widthOf: aString].
+    ^{#text. align == #center ifTrue: [(w - tw) quo: 2] ifFalse: [0]. (h - f height) quo: 2. aString. role. px. ink}
+  ]
+  "zone en pixels : le programme rejoué à l'échelle du rectangle (1:1 quand la vue a été dessinée à
+   la taille de l'écran)"
+  pixelZone: c width: w height: h data: d paper: paper [
+    | lw lh sx sy |
+    lw := d first. lh := d at: 2.
+    sx := [:v | v * w quo: lw]. sy := [:v | v * h quo: lh].
+    (d at: 3) do: [:op | | r |
+      (op first == #fill or: [op first == #frame or: [op first == #image]]) ifTrue: [
+        r := Rect x: (sx value: (op at: 2)) y: (sy value: (op at: 3))
+          width: ((sx value: (op at: 2) + (op at: 4)) - (sx value: (op at: 2)) max: 1) height: ((sy value: (op at: 3) + (op at: 5)) - (sy value: (op at: 3)) max: 1)].
+      op first == #fill ifTrue: [c fill: r color: (op at: 6)].
+      op first == #frame ifTrue: [c frame: r color: (op at: 6) width: (op at: 7)].
+      op first == #image ifTrue: [self image: (c sub: r) width: r width height: r height data: {(op at: 6) at: 1. (op at: 6) at: 2. (op at: 6) at: 3. #fill}].
+      op first == #text ifTrue: [
+        (Fonts named: (op at: 5) size: ((sy value: (op at: 6)) max: 4)) draw: (op at: 4) on: c atX: (sx value: (op at: 2)) y: (sy value: (op at: 3)) ink: (op at: 7) paper: paper]]
   ]
   chart: c width: w height: h kind: kind values: vs [
     | n bw gap base top ink bar prev |

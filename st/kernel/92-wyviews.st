@@ -458,5 +458,100 @@ ImageView subclass: DrawingView [
   drawOn: c [ self ensureDrawn. ^super drawOn: c ]
 ]
 
-"requires: Array Attr ByteArray ColorPicker DataColumn Dictionary Error Form Key PixelCanvas Rect Set String
-  Tree Utf8 View WriteStream"
+"Zone en pixels d'une fenêtre (épique #522, étape 9) : le dessin d'une vue est enregistré en un
+ petit programme (PixelRecorder : remplir, cadre, texte, image bornée) dans l'espace en pixels de
+ ses cellules, puis rejoué par l'hôte à la taille réelle (décoration #pixels de PixelLook, vérifiée
+ quand elle vient d'une VM enfant) ; au terminal, le texte de repli"
+Object subclass: PixelRecorder [
+  | width height ops |
+  PixelRecorder class >> width: w height: h [ ^self basicNew setWidth: w height: h ]
+  setWidth: w height: h [ width := w. height := h. ops := OrderedCollection new ]
+  width [ ^width ]
+  height [ ^height ]
+  bounds [ ^Rect x: 0 y: 0 width: width height: height ]
+  ops [ ^ops asArray ]
+  "au plus 4096 opérations (PixelLook en refuse plus) : les suivantes sont laissées"
+  add: anOp [ ops size < 4096 ifTrue: [ops add: anOp] ]
+  fill: r color: c [ r isEmpty ifFalse: [self add: {#fill. r x. r y. r width. r height. c}] ]
+  fillX: x y: y width: w height: h color: c [ self fill: (Rect x: x y: y width: w height: h) color: c ]
+  clear: c [ self fill: self bounds color: c ]
+  hline: x y: y width: w color: c [ self fill: (Rect x: x y: y width: w height: 1) color: c ]
+  vline: x y: y height: h color: c [ self fill: (Rect x: x y: y width: 1 height: h) color: c ]
+  frame: r color: c [ self frame: r color: c width: 1 ]
+  frame: r color: c width: n [ r isEmpty ifFalse: [self add: {#frame. r x. r y. r width. r height. c. n}] ]
+  "texte dans une police du thème (#sans #sansBold #code #codeBold), taille en pixels"
+  text: aString x: x y: y role: aRole size: px color: c [ self add: {#text. x. y. aString. aRole. px. c} ]
+  "image (au plus 256 × 256, sinon réduite) : octets RGB"
+  draw: aForm atX: x y: y [
+    | th |
+    th := ImageView thumbOf: aForm.
+    self add: {#image. x. y. aForm width min: 256. aForm height min: 256. th}
+  ]
+]
+
+View subclass: PixelView [
+  | drawBlock mouseBlock alt fallback ops key |
+  PixelView class >> draw: aBlock [ ^self new drawBlock: aBlock; yourself ]
+  initView [ super initView. alt := '' ]
+  "aBlock value: un PixelRecorder de la taille en pixels de la vue (width, height)"
+  drawBlock: aBlock [ drawBlock := aBlock. self redraw ]
+  onMouse: aBlock [ mouseBlock := aBlock ]
+  "au terminal : un texte, ou un bloc [:canvas | …] qui dessine en cellules"
+  alt: aString [ alt := aString ]
+  fallback: aBlock [ fallback := aBlock ]
+  redraw [ ops := nil. self invalidate ]
+  "taille d'une cellule en pixels : celle de l'écran natif du bureau, sinon 8 × 16 (VM enfant,
+   tests ; l'hôte met le dessin à l'échelle)"
+  PixelView class >> cellPixels [
+    | d p |
+    d := Desktop current.
+    (d notNil and: [d device notNil and: [d device respondsTo: #painter]]) ifFalse: [^#(8 16)].
+    p := d device painter.
+    ^{p cellWidth. p cellHeight}
+  ]
+  "couleur du thème natif (MonolitheTheme), même sous un thème en cellules (VM enfant, tests)"
+  PixelView class >> color: aName [
+    | t |
+    t := Theme current.
+    ^(t respondsTo: #color:) ifTrue: [t color: aName] ifFalse: [MonolitheTheme default color: aName]
+  ]
+  "données #pixels pour un rectangle de cellules dessiné par aBlock (value: un PixelRecorder)"
+  PixelView class >> dataFor: aRect drawing: aBlock [
+    | cp r |
+    cp := self cellPixels.
+    r := PixelRecorder width: (aRect width * cp first max: 1) height: (aRect height * cp last max: 1).
+    aBlock value: r.
+    ^{r width. r height. r ops}
+  ]
+  pixelWidth [ ^(bounds width * self class cellPixels first) max: 1 ]
+  pixelHeight [ ^(bounds height * self class cellPixels last) max: 1 ]
+  "le programme de dessin, refait quand la taille change ou après redraw"
+  ops [
+    | k r |
+    k := {self pixelWidth. self pixelHeight}.
+    (ops notNil and: [key = k]) ifTrue: [^ops].
+    r := PixelRecorder width: k first height: k last.
+    drawBlock isNil ifFalse: [drawBlock value: r].
+    key := k.
+    ^ops := r ops
+  ]
+  drawOn: c [
+    | t |
+    t := self theme.
+    c fill: c bounds attr: t normal.
+    c isDecorating ifTrue: [^c decorate: #pixels rect: c bounds data: {self pixelWidth. self pixelHeight. self ops}].
+    fallback isNil ifFalse: [^fallback value: c].
+    c text: alt x: 0 y: 0 width: c width attr: t dim
+  ]
+  "clic : le point du dessin (pixels) sous la cellule, en son centre"
+  handleMouse: m [
+    | cp |
+    mouseBlock isNil ifTrue: [^false].
+    cp := self class cellPixels.
+    mouseBlock value: m x * cp first + (cp first quo: 2) value: m y * cp last + (cp last quo: 2) value: m.
+    ^true
+  ]
+]
+
+"requires: Array Attr ByteArray ColorPicker DataColumn Desktop Dictionary Error Form Key OrderedCollection PixelCanvas
+  MonolitheTheme Object Rect Set String Theme Tree Utf8 View WriteStream"

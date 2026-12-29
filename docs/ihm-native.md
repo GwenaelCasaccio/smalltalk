@@ -164,6 +164,15 @@ côte dans `target/ihm-ref/`) : un outil de travail, jamais un test.
   - page : un arbre ARIA caché et une région vivante qui dit le focus ;
   - GTK 4 : le nœud qui a le focus seulement, dans le libellé de la zone de dessin et par une
     annonce (sans sous-classe de `GtkAccessible`, pas d'arbre à soi).
+- **Zone en pixels** (`PixelView`). Une vue dessine en pixels à la taille de ses cellules :
+  `PixelView draw: [:p | p fill: … color: …; frame: …; text: … x: … y: … role: … size: …
+  color: …; draw: uneForm atX: … y: …]`. Le dessin est enregistré en un petit programme
+  (`PixelRecorder`) puis rejoué par l'hôte à la taille réelle (décoration `#pixels`). Venu d'une
+  VM enfant, le programme est vérifié : 4096 opérations au plus, coordonnées et couleurs bornées,
+  images de 128 × 128 au plus. Au terminal, la vue montre un texte (`alt:`) ou un dessin en
+  cellules (`fallback:`). Les graphiques du Tableur (fenêtre `ChartView`) et les titres des
+  diapositives passent par elle ; `PixelView dataFor:drawing:` le fait pour une vue qui garde son
+  dessin en cellules.
 - **Avec un assistant de version 1, déplacer une fenêtre ne la repeint pas** : `Desktop>>moved:from:` décale l'image déjà peinte
   (`CellPainter>>scroll:dx:dy:on:` : `Form>>scroll:dx:dy:` sur l'englobant des deux positions, le
   même `#scroll` dans l'image de l'écran, sans renvoyer de pixels) et le rendu précédent des cellules

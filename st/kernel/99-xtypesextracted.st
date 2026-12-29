@@ -237,7 +237,9 @@ TypeDeclarations subclass: TableurTypes [
   declareIn: env [
     env class: 'ChartView' ivars: #('source' 'BlockClosure').
     env class: 'ChartView' sigs: #('drawBars: any in: Rect on: any attr: any -> self'
-      'drawOn: any -> self').
+      'drawOn: any -> self'
+      'pixelsOf: any in: Rect -> Array'
+      'chartTheme -> any').
     env class: 'Sheet' ivars: #('name' 'String'
       'cells' 'Dictionary'
       'names' 'Dictionary'
@@ -1678,6 +1680,63 @@ TypeDeclarations subclass: BureauWidgetsTypes [
       'pixelOfX: any y: any -> Array'
       'pixelsPerCell: any -> self'
       'redraw -> self').
+    "écran natif (épique #522) : forme du pointeur et accessibilité des vues"
+    env class: 'View' sigs: #('cursorAtX: Integer y: Integer -> Symbol'
+      'a11yRole -> Symbol'
+      'a11yName -> any'
+      'a11yValue -> any'
+      'a11yFlags -> Integer').
+    env class: 'TextView' sigs: #('cursorAtX: Integer y: Integer -> Symbol' 'a11yRole -> Symbol' 'a11yValue -> any').
+    env class: 'Widget' sigs: #('cursorAtX: Integer y: Integer -> Symbol' 'cursorWhenEnabled -> Symbol').
+    env class: 'Button' sigs: #('cursorWhenEnabled -> Symbol' 'a11yRole -> Symbol' 'a11yName -> any').
+    env class: 'Checkbox' sigs: #('cursorWhenEnabled -> Symbol' 'a11yRole -> Symbol' 'a11yName -> any' 'a11yFlags -> Integer').
+    env class: 'RadioSet' sigs: #('cursorWhenEnabled -> Symbol' 'a11yRole -> Symbol' 'a11yValue -> any').
+    env class: 'Select' sigs: #('cursorWhenEnabled -> Symbol' 'a11yRole -> Symbol' 'a11yValue -> any').
+    env class: 'Tabs' sigs: #('cursorWhenEnabled -> Symbol').
+    env class: 'Collapsible' sigs: #('cursorWhenEnabled -> Symbol').
+    env class: 'Label' sigs: #('a11yRole -> Symbol' 'a11yName -> any').
+    env class: 'ListView' sigs: #('a11yRole -> Symbol' 'a11yValue -> any').
+    env class: 'ProgressBar' sigs: #('a11yRole -> Symbol' 'a11yValue -> any').
+    env class: 'PixelRecorder' ivars: #('width' 'Integer'
+      'height' 'Integer'
+      'ops' 'OrderedCollection').
+    env class: 'PixelRecorder' sigs: #('setWidth: Integer height: Integer -> self'
+      'width -> Integer'
+      'height -> Integer'
+      'bounds -> Rect'
+      'ops -> Array'
+      'add: Array -> self'
+      'fill: Rect color: Integer -> self'
+      'fillX: Integer y: Integer width: Integer height: Integer color: Integer -> self'
+      'clear: Integer -> self'
+      'hline: Integer y: Integer width: Integer color: Integer -> self'
+      'vline: Integer y: Integer height: Integer color: Integer -> self'
+      'frame: Rect color: Integer -> self'
+      'frame: Rect color: Integer width: Integer -> self'
+      'text: String x: Integer y: Integer role: Symbol size: Integer color: Integer -> self'
+      'draw: Form atX: Integer y: Integer -> self').
+    env classSide: 'PixelRecorder' sigs: #('width: Integer height: Integer -> PixelRecorder').
+    env class: 'PixelView' ivars: #('drawBlock' 'BlockClosure | nil'
+      'mouseBlock' 'BlockClosure | nil'
+      'alt' 'String'
+      'fallback' 'BlockClosure | nil'
+      'ops' 'Array | nil'
+      'key' 'Array | nil').
+    env class: 'PixelView' sigs: #('initView -> self'
+      'drawBlock: any -> self'
+      'onMouse: any -> self'
+      'alt: String -> self'
+      'fallback: any -> self'
+      'redraw -> self'
+      'pixelWidth -> Integer'
+      'pixelHeight -> Integer'
+      'ops -> Array'
+      'drawOn: any -> any'
+      'handleMouse: any -> Boolean').
+    env classSide: 'PixelView' sigs: #('draw: any -> PixelView'
+      'cellPixels -> Array'
+      'color: Symbol -> Integer'
+      'dataFor: Rect drawing: any -> Array').
     env class: 'FormLayout' ivars: #('fields' 'OrderedCollection'
       'labelAlign' 'Symbol'
       'rowGap' 'Integer').

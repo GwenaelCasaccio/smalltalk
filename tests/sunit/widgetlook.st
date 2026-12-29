@@ -154,3 +154,76 @@ TestCase subclass: PixelLookTest [
     (self expect: h) to equal: 1140402012
   ]
 ]
+
+"zone en pixels (épique #522, étape 9) : programme de dessin enregistré à la taille en pixels des
+ cellules, rejoué par l'hôte ; texte de repli au terminal"
+TestCase subclass: PixelZoneTest [
+  zone [
+    ^PixelView draw: [:p |
+      p clear: 16rFFFFFF.
+      p fill: (Rect x: 4 y: 4 width: 10 height: 6) color: 16rC8102E.
+      p frame: (Rect x: 0 y: 0 width: p width height: p height) color: 0.
+      p text: 'Zone' x: 20 y: 2 role: #sans size: 12 color: 0]
+  ]
+  testRecordedAtTheSizeOfTheCells [
+    | s v d |
+    s := Screen width: 20 height: 6. s collectDecorations.
+    v := self zone.
+    v bounds: (Rect x: 2 y: 1 width: 10 height: 3).
+    v drawOn: ((Canvas on: s) sub: v bounds).
+    d := s decorations detect: [:e | e first == #pixels].
+    (self expect: (d at: 2)) to equal: (Rect x: 2 y: 1 width: 10 height: 3).
+    (self expect: ((d at: 4) copyFrom: 1 to: 2)) to equal: {10 * PixelView cellPixels first. 3 * PixelView cellPixels last}.
+    (self expect: ((d at: 4) at: 3) size) to equal: 4.
+    (self expect: (PixelLook isValid: #pixels data: (d at: 4))) to beTrue
+  ]
+  "rejoué en pixels : la couleur du rectangle là où il est, à l'échelle du rectangle de l'écran"
+  testReplayedInPixels [
+    | s v p f r |
+    s := Screen width: 20 height: 6. s collectDecorations.
+    (Canvas on: s) fill: s bounds attr: Attr plain.
+    v := self zone.
+    v bounds: (Rect x: 2 y: 1 width: 10 height: 3).
+    v drawOn: ((Canvas on: s) sub: v bounds).
+    p := CellPainter theme: MonolitheTheme default.
+    p paint: s.
+    r := p pixelsOf: v bounds.
+    f := p form.
+    (self expect: (f pixelAtX: r x + (6 * r width quo: v pixelWidth) y: r y + (6 * r height quo: v pixelHeight))) to equal: 16rC8102E.
+    (self expect: (f pixelAtX: r x y: r y)) to equal: 0
+  ]
+  testTerminalShowsTheFallback [
+    | s v |
+    s := Screen width: 20 height: 2.
+    v := self zone.
+    v alt: 'graphique'.
+    v bounds: s bounds.
+    v drawOn: (Canvas on: s).
+    (self expect: ((s lineAt: 0) startsWith: 'graphique')) to beTrue.
+    v fallback: [:c | c text: 'repli' x: 0 y: 0 width: c width attr: 0].
+    v drawOn: (Canvas on: s).
+    (self expect: ((s lineAt: 0) startsWith: 'repli')) to beTrue
+  ]
+  "données d'une VM enfant : opérations vérifiées, tailles bornées"
+  testPixelDataIsChecked [
+    (self expect: (PixelLook isValid: #pixels data: #(10 10 #(#(#fill 0 0 5 5 255))))) to beTrue.
+    (self expect: (PixelLook isValid: #pixels data: #(10 10 #(#(#fill 0 0 5 5 -1))))) to beFalse.
+    (self expect: (PixelLook isValid: #pixels data: #(0 10 #()))) to beFalse.
+    (self expect: (PixelLook isValid: #pixels data: #(10 10 #(#(#text 0 0 'x' #serif 12 0))))) to beFalse.
+    (self expect: (PixelLook isValid: #pixels data: #(10 10 #(#(#frame 0 0 5 5 0 0))))) to beFalse.
+    (self expect: (PixelLook isValid: #pixels data: #(10 10 #(#(#eval 'Smalltalk'))))) to beFalse.
+    (self expect: (PixelLook isValid: #pixels data: {10. 10. Array new: 4097 withAll: #(#fill 0 0 1 1 0)})) to beFalse.
+    (self expect: (PixelLook isValid: #pixels data: {10. 10. {{#image. 0. 0. 2. 2. {2. 2. ByteArray new: 12}}}})) to beTrue.
+    (self expect: (PixelLook isValid: #pixels data: {10. 10. {{#image. 0. 0. 2. 2. {2. 2. ByteArray new: 11}}}})) to beFalse
+  ]
+  "les graphiques du Tableur passent par la zone en pixels"
+  testChartWindowUsesThePixelZone [
+    | s v |
+    s := Screen width: 30 height: 8. s collectDecorations.
+    v := ChartView new source: [#(1 4 9) barChart]; yourself.
+    v bounds: s bounds.
+    v drawOn: (Canvas on: s).
+    (self expect: (s decorations anySatisfy: [:e | e first == #pixels and: [PixelLook isValid: #pixels data: (e at: 4)]])) to beTrue.
+    (self expect: (s decorations anySatisfy: [:e | e first == #chart])) to beFalse
+  ]
+]

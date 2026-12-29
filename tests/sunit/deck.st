@@ -171,10 +171,12 @@ TestCase subclass: DeckRenderTest [
     v mode: #present.
     v bounds: screen bounds.
     v drawOn: (Canvas on: screen).
-    decos := screen decorations select: [:e | e first == #slidetext].
+    "zone en pixels (épique #522, étape 9) : le titre en une opération de texte"
+    decos := screen decorations select: [:e | e first == #pixels].
     (self expect: decos size) to equal: 1.
-    (self expect: (decos first at: 4)) to equal: #('Le tableur objet' #sansBold #left).
-    (self expect: (PixelLook isValid: #slidetext data: (decos first at: 4))) to beTrue
+    (self expect: (((decos first at: 4) at: 3) first at: 4)) to equal: 'Le tableur objet'.
+    (self expect: (((decos first at: 4) at: 3) first at: 5)) to equal: #sansBold.
+    (self expect: (PixelLook isValid: #pixels data: (decos first at: 4))) to beTrue
   ]
   testSlideTextDataIsChecked [
     (self expect: (PixelLook isValid: #slidetext data: #('x' #serif #left))) to beFalse.

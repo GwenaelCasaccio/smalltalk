@@ -1238,3 +1238,29 @@ Les dorsaux GTK et Cocoa ne sont pas essayés avec une vraie méthode de saisie 
 - `wasm/display-smoke.mjs` : `a11y`.
 
 **Limite** : les nœuds d'une fenêtre détachée (étape 7) ne sont pas envoyés.
+
+### Zone en pixels dans une fenêtre (#532, étape 9 de l'épique #522, 2026-12-29)
+
+**Choix** : une vue ne peut pas envoyer ses pixels. Une VM enfant enverrait des centaines de Ko à chaque image, et la taille d'une cellule en pixels n'est connue que de l'hôte. La vue enregistre donc son dessin en un petit programme dans l'espace en pixels de ses cellules (`PixelRecorder` : `fill`, `frame`, `text`, `image`), que l'hôte rejoue à l'échelle du rectangle (décoration `#pixels`, `PixelLook>>pixelZone:…`).
+- Dans l'hôte, la taille est celle de l'écran natif (`PixelView cellPixels`, d'après le peintre du périphérique) : le rejeu est au pixel près.
+- Dans une VM enfant ou les tests, elle vaut 8 × 16 par cellule, et l'hôte met à l'échelle.
+
+**Vérification** (`PixelLook isValid: #pixels data:`, `isValidPixelOp:`) :
+- taille du dessin de 1 à 4096, 4096 opérations au plus ;
+- coordonnées de ±100000, couleurs RGB, cadres de 1 à 64 pixels ;
+- textes de 1000 caractères au plus dans une police du thème (4 à 256 pixels) ;
+- images au format de `#image` (128 × 128 au plus), affichées sur 256 × 256 au plus.
+
+**Vue** : `PixelView` (dans `92-wyviews.st`) garde son programme tant que la taille ne change pas (`redraw` le refait). Au terminal, elle montre `alt:` ou `fallback:`. Un clic donne le point du dessin.
+
+**Portages** :
+- La fenêtre d'un graphique du Tableur (`ChartView`) dessine barres ou ligne avec le code de `#chart` (`PixelLook>>chart:…`) sur un enregistreur. Les cellules de la grille gardent `#chart`, une ligne.
+- Le grand titre d'une diapositive (`SlideView`) est une opération de texte calculée comme `#slidetext` (`PixelLook class>>slideTextOp:…`).
+- `#chart` et `#slidetext` restent acceptés d'une VM enfant d'avant.
+- `DrawingView` et `ImageView` (#513) gardent leur image réduite ; `PixelView` est la base pour un dessin au pixel près.
+
+**Types** : signatures de `PixelRecorder`, `PixelView`, `ChartView>>pixelsOf:in:` et des méthodes du pointeur et de l'accessibilité des étapes 4 et 8, dans `99-xtypesextracted.st`. Les planchers de Bureau-Composants (59 %) et du Tableur (57 %) tiennent.
+
+**Tests** :
+- `tests/sunit/widgetlook.st`, `PixelZoneTest` : enregistrement à la taille des cellules, rejeu en pixels (couleur au bon endroit, cadre), repli au terminal, données vérifiées, graphique du Tableur.
+- `tests/sunit/deck.st` : le titre devient une décoration `#pixels`.
