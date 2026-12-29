@@ -325,3 +325,16 @@ Tests: `tests/sunit/tutorial.st`, 115 tests.
 - `Interval>>at:` does not check its bounds.
 - `ReadStream>>skip:` does not check its bounds.
 - Several error texts, and `Date dayName`, are still in French.
+
+Follow-up, found by the CI of the PR (#543):
+- `TutorialTally` is the first composite of the kernel. The kernel object writes a composite as its
+  text, redefined at load (`Composite defineFromSource:`), which recompiles the methods of its
+  components from their source. A method of the object only has the interval of its file's text,
+  and a file changed since the object has none: startup then failed (`note: [ "no source" ]`,
+  « parameter name expected »), and with it `st/boot/regen.sh` and the recipe tool.
+  `KernelObject` now writes the methods of a component with their own text (`src x`).
+- A composite takes no category pragma; the file classifies it (`SystemOrganization classify:under:`).
+- `TutorialLibrary register:` replaces a page of the same id in place: a reloaded kernel file runs
+  its registrations again (it used to refuse them, `Duplicate tutorial: welcome`).
+- Examples that copy containers declare it (`needs: #(#containers)`); the web smoke test under
+  Node, without Web Worker, skips them (they run in the page).

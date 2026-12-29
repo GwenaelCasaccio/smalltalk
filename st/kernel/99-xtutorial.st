@@ -2,18 +2,22 @@
 Error subclass: TutorialError [ ]
 
 Object subclass: TutorialExample [
-  | id title source preparation assertion targetClass targetSelector tools |
+  | id title source preparation assertion targetClass targetSelector tools needs |
   TutorialExample class >> id: anId title: aTitle source: aString check: aBlock [
     ^self new setId: anId title: aTitle source: aString check: aBlock
   ]
   setId: anId title: aTitle source: aString check: aBlock [
     id := anId. title := aTitle. source := aString. assertion := aBlock.
-    preparation := [:session | ]. tools := #()
+    preparation := [:session | ]. tools := #(). needs := #()
   ]
   id [ ^id ]
   title [ ^title ]
   source [ ^source ]
   prepare: aBlock [ preparation := aBlock ]
+  "what the example needs beyond the VM itself: #containers (VM copies, Workers), absent from a
+   host without them (the web smoke test under Node has no Web Worker)"
+  needs: anArray [ needs := anArray asArray ]
+  needs [ ^needs ifNil: [#()] ]
   prepareIn: aSession [ preparation value: aSession ]
   browse: aClass selector: aSymbol [
     targetSelector := aSymbol.
@@ -167,10 +171,11 @@ Object subclass: TutorialLinks [
 Object subclass: TutorialLibrary [
   Pages := nil.
   TutorialLibrary class >> pages [ ^Pages ifNil: [Pages := OrderedCollection new] ]
+  "a page registered again under the same id replaces the old one, in place (a kernel file reloaded
+   by the system that remakes the kernel object runs its registrations again)"
   TutorialLibrary class >> register: aPage [
-    (self pages anySatisfy: [:p | p id = aPage id]) ifTrue: [
-      ^TutorialError signal: 'Duplicate tutorial: ' , aPage id asString].
-    self pages add: aPage
+    1 to: self pages size do: [:i | (self pages at: i) id = aPage id ifTrue: [^self pages at: i put: aPage]].
+    ^self pages add: aPage
   ]
   TutorialLibrary class >> page: anId [
     ^self pages detect: [:p | p id = anId] ifNone: [TutorialError signal: 'Unknown tutorial: ' , anId asString]

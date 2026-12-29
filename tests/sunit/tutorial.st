@@ -37,7 +37,10 @@ TestCase subclass: TutorialTest [
   testLibrarySearchAndIdentity [
     (self expect: (TutorialLibrary search: 'SEND message') first id) to equal: #welcome.
     (self expect: [TutorialLibrary page: #unknown]) to raise: TutorialError.
-    (self expect: [TutorialLibrary register: (TutorialLibrary page: #welcome)]) to raise: TutorialError
+    "registered again under the same id: replaces the page in place (a reloaded kernel file)"
+    (self expect: ([:n :i | TutorialLibrary register: (TutorialLibrary page: #welcome).
+        {TutorialLibrary pages size = n. (TutorialLibrary pages indexOf: (TutorialLibrary page: #welcome)) = i}]
+      value: TutorialLibrary pages size value: (TutorialLibrary pages indexOf: (TutorialLibrary page: #welcome)))) to equal: #(true true)
   ]
   "every message a reference page describes is understood by its class: the text cannot outlive
    the code"

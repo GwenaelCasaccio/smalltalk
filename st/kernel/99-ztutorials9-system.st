@@ -30,7 +30,6 @@ Component subclass: TutorialNoteLog [
   noted [ ^count ifNil: [0] ]
 ]
 Composite subclass: TutorialTally [
-  <category: 'Bureau-Tutoriels'>
   | label |
   <slot: #counter is: #TutorialTicks>
   <slot: #log is: #TutorialNoteLog>
@@ -38,6 +37,8 @@ Composite subclass: TutorialTally [
   record: aString [ counter tick. ^log note: aString ]
   summary [ ^label , ': ' , counter ticks printString , ' ticks, ' , log noted printString , ' notes' ]
 ]
+"a composite definition takes no category pragma when the kernel object is remade: classified here"
+Eval [ SystemOrganization classify: 'TutorialTally' under: 'Bureau-Tutoriels' ]
 
 Eval [
   | example other third page prepare |
@@ -53,6 +54,7 @@ workers := self at: #workers.
  workers map: [:word | word size] reduce: [:a :b | a + b] over: #(''one'' ''three'' ''five'')}'
     check: [:value :session | value = #(#(1 4 9 16 25 36 49 64) 5050 12)].
   example prepare: prepare.
+  example needs: #(#containers).
   example browse: Workers selector: #collect:over:.
   other := TutorialExample id: #parallelClosed title: 'Blocks must be closed; errors stop the operation'
     source: '| workers offset |
@@ -65,6 +67,7 @@ offset := 10.
  workers collect: [:x | x negated] over: #(1 2)}'
     check: [:value :session | value = #(false #notClosed #(11 12) #remoteError #(-1 -2))].
   other prepare: prepare.
+  other needs: #(#containers).
   other browse: BlockClosure selector: #isClosed.
   third := TutorialExample id: #sharedBuffer title: 'Share bytes and atomic words without copying'
     source: '| workers buffer id |
@@ -80,6 +83,7 @@ buffer := SharedBuffer new: 64.
   ensure: [buffer release]'
     check: [:value :session | value = #(10 'hello' 10 0 #outOfBounds)].
   third prepare: prepare.
+  third needs: #(#containers).
   third browse: SharedBuffer selector: #compareAt:expect:put:.
   page := TutorialPage id: #parallelism title: 'Data parallelism: Workers and shared buffers' topic: 'Concurrency'
     text: 'The Smalltalk processes of one VM share a single thread. To use several cores, split the
@@ -206,6 +210,7 @@ reflector listenAddress: ''127.0.0.1:47990'' options: ''''.
   ensure: [first isNil ifFalse: [first close]. second isNil ifFalse: [second close]. reflector close]'
     check: [:value :session | value = #(5 true 15 15 #(#result '7') false)].
   example prepare: [:session | VmWorld template isNil ifTrue: [VmWorld makeTemplate]].
+  example needs: #(#containers).
   example browse: ReplicatedSession selector: #submit:.
   page := TutorialPage id: #replicatedSessions title: 'Replicated sessions: shared objects without a server' topic: 'Concurrency'
     text: 'In a replicated session, in the style of Croquet, every participant runs its own copy, a replica,
@@ -692,6 +697,7 @@ sup start.
 answer , {sup state. cache isAlive}'
     check: [:value :session | value = #(true true true 1 #stopped false)].
   one prepare: prepare.
+  one needs: #(#containers).
   one browse: Supervisor selector: #child:died:generation:.
   strategies := TutorialExample id: #supervisorStrategies title: 'Step 2: one for one, one for all, rest for one'
     source: '| waitFor |
@@ -708,6 +714,7 @@ answer , {sup state. cache isAlive}'
     ensure: [sup stop]]'
     check: [:value :session | value = #(#(true false true) #(false false false) #(true false false))].
   strategies prepare: prepare.
+  strategies needs: #(#containers).
   strategies browse: Supervisor selector: #start.
   intensity := TutorialExample id: #supervisorIntensity title: 'Step 3: too many restarts stop the supervisor'
     source: '| waitFor sup reasons starts |
@@ -723,6 +730,7 @@ waitFor value: [reasons notEmpty].
  (sup history collect: [:event | event last]) asArray}'
     check: [:value :session | value = #(#(#shutdown) 3 #stopped nil #(#restarted #restarted #shutdown))].
   intensity prepare: prepare.
+  intensity needs: #(#containers).
   intensity browse: Supervisor selector: #noteRestart.
   remote := TutorialExample id: #supervisorRemote title: 'Step 4: supervise VMs spawned on another node'
     source: '| waitFor alpha beta peer sup first answer |
@@ -744,6 +752,7 @@ beta := Node named: ''tutorial-beta''.
 answer'
     check: [:value :session | value = #(21 22 1)].
   remote prepare: prepare.
+  remote needs: #(#containers).
   remote browse: NodeService selector: #spawn.
   page := TutorialPage id: #supervisors title: 'Supervisors: VMs that restart by themselves' topic: 'Concurrency'
     text: 'A Supervisor, as in Erlang/OTP, starts child VMs and restarts them when they die, so that a
@@ -823,5 +832,5 @@ accepts addChild:start:restart:, restartChild: and terminateChild:.'
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array BlockClosure Component Composite Domain DomainSpec Edge ImageMigrationChain
   ImageSnapshotStore NodeService Object OrderedCollection Proxy ProxyHandler ReplicatedSession SharedBuffer
-  SimNetwork Smalltalk String Supervisor SysAnalyzer SysCompiler SystemDictionary TutorialExample
+  SimNetwork Smalltalk String Supervisor SysAnalyzer SysCompiler SystemDictionary SystemOrganization TutorialExample
   TutorialLibrary TutorialPage Unit VmWorld WeakRef Workers"

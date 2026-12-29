@@ -276,7 +276,9 @@ Object subclass: KernelObject [
     src isNil
       ifTrue: [out nextPutAll: '-']
       ifFalse: [
-        range notNil
+        "a method of a component keeps its own text: a composite recompiles it while the object is
+         loaded, also when its file has changed (no file text then)"
+        (range notNil and: [(cls class ~~ Metaclass and: [cls inheritsFrom: Component]) not])
           ifTrue: [out nextPutAll: 'at '; print: range key; space; print: range value]
           ifFalse: [out nextPutAll: 'x '; nextPutAll: (self hex: src)]].
     out nl.
@@ -359,7 +361,7 @@ StCompiler subclass: KernelObjectCompiler [
   freshBindings [ ^fresh isNil ifTrue: [#()] ifFalse: [fresh] ]
 ]
 
-"requires: Array Association ByteArray Character Class CompiledMethod Dictionary Error Exception Grammar GrammarCompiler
+"requires: Array Association ByteArray Character Class CompiledMethod Component Dictionary Error Exception Grammar GrammarCompiler
   ImageWords Metaclass Object OrderedCollection Semaphore SmallInteger StClassNode StClassVariableNode StCompileError
   StCompiler StDoItNode StEvalNode StInstanceVariablesNode StLoader StMessageNode StParseError StParser StVariableNode
   String Symbol UndefinedObject VmWorld World WriteStream"
