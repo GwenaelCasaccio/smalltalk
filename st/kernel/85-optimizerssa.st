@@ -2577,28 +2577,32 @@ Object subclass: SsaOptimizer [
    qu'une instance) devient NEW : le code natif alloue l'objet dans l'eden ; la version dépend du
    sélecteur et de basicNew"
   inlineAllocations [
-    | any |
+    | any cfg |
     any := false.
+    "(#493 : dominateurs et prédécesseurs calculés une fois, et de nouveau seulement après une sortie rare
+      qui change le graphe ; recalculés pour chaque envoi unaire, ils rendaient la passe quadratique)"
+    cfg := nil.
     builder blocks doWithIndex: [:b :k | | is |
       is := b at: 3.
       1 to: is size do: [:j | | i a m c |
         i := is at: j.
         ((i at: 1) = 5 and: [((i at: 2) at: 2) = 0]) ifTrue: [
           a := i at: 2.
-          m := self provenClassOf: (a at: 3) block: k pos: j.
+          cfg isNil ifTrue: [cfg := Array with: self dominators with: self predecessorCounts].
+          m := self provenClassOf: (a at: 3) block: k pos: j idom: (cfg at: 1) preds: (cfg at: 2).
           (m notNil and: [m isMeta]) ifTrue: [
             c := m instanceClass.
             (self class isInlineAllocatable: c selector: (builder literals at: (a at: 1) + 1)) ifTrue: [
               self depend: (builder literals at: (a at: 1) + 1); depend: #basicNew.
               is at: j put: (Array with: 48 with: (Array with: (a at: 1) with: (builder lit: c) with: (a at: 3) with: a last) with: true with: (i at: 4)).
-              self trapOtherReceivers: (a at: 3) of: m into: k - 1.
+              (self trapOtherReceivers: (a at: 3) of: m into: k - 1) ifTrue: [cfg := nil].
               any := true]]]]].
     ^any
   ]
   "le bloc x (indice depuis 0) est le bloc vrai d'un BRANCH sur ISCLASS v m : si le bloc faux ne fait que
    l'envoi d'origine à v (new inliné pour la classe du profil), sans argument, et que le profil de ce site
    n'a vu que m, il devient une sortie rare ; la suite n'a plus que le bloc vrai pour prédécesseur, la
-   classe du résultat y est connue"
+   classe du résultat y est connue ; true si le graphe a changé"
   trapOtherReceivers: v of: m into: x [
     | t f fi i a trap |
     builder blocks do: [:b | | is |
@@ -2607,28 +2611,35 @@ Object subclass: SsaOptimizer [
       ((t at: 1) = 31 and: [((t at: 2) at: 2) = x and: [((t at: 2) at: 3) ~= x]]) ifTrue: [| d |
         d := is detect: [:y | (y at: 4) = ((t at: 2) at: 1)] ifNone: [nil].
         (d notNil and: [(d at: 1) = 6 and: [((d at: 2) at: 1) = v and: [(builder literals at: ((d at: 2) at: 2) + 1) == m]]]) ifTrue: [f := (t at: 2) at: 3]]].
-    f isNil ifTrue: [^self].
+    f isNil ifTrue: [^false].
     fi := (builder blocks at: f + 1) at: 3.
-    (fi size = 2 and: [((fi at: 2) at: 1) = 30]) ifFalse: [^self].
+    (fi size = 2 and: [((fi at: 2) at: 1) = 30]) ifFalse: [^false].
     i := fi at: 1.
     a := i at: 2.
-    ((i at: 1) = 5 and: [(a at: 2) = 0 and: [(a at: 3) = v]]) ifFalse: [^self].
+    ((i at: 1) = 5 and: [(a at: 2) = 0 and: [(a at: 3) = v]]) ifFalse: [^false].
     trap := self uncommonStateFor: a selector: (builder literals at: (a at: 1) + 1) expect: m.
-    trap isNil ifTrue: [^self].
-    (builder blocks at: f + 1) at: 3 put: (OrderedCollection with: (Array with: 35 with: (Array with: trap) with: false with: nil))
+    trap isNil ifTrue: [^false].
+    (builder blocks at: f + 1) at: 3 put: (OrderedCollection with: (Array with: 35 with: (Array with: trap) with: false with: nil)).
+    ^true
   ]
   "classe que fixe une garde de v avant la position j du bloc k (indice depuis 1) : GUARDCLASS du bloc
    ou d'un bloc qui le domine, ou garde d'arête (BRANCH sur ISCLASS v, bloc vrai sans autre
    prédécesseur) d'un bloc qui le domine ; nil sinon"
-  provenClassOf: v block: k pos: j [
-    | idom preds x |
-    (((builder blocks at: k) at: 3) copyFrom: 1 to: j - 1) do: [:i | ((i at: 1) = 7 and: [((i at: 2) at: 1) = v]) ifTrue: [^builder literals at: ((i at: 2) at: 2) + 1]].
-    idom := self dominators.
+  provenClassOf: v block: k pos: j [ ^self provenClassOf: v block: k pos: j idom: self dominators preds: self predecessorCounts ]
+  "nombre de prédécesseurs de chaque bloc (indice depuis 1)"
+  predecessorCounts [
+    | preds |
     preds := Array new: builder blocks size withAll: 0.
     builder blocks do: [:b | | t |
       t := (b at: 3) last.
       (t at: 1) = 30 ifTrue: [preds at: ((t at: 2) at: 1) + 1 put: (preds at: ((t at: 2) at: 1) + 1) + 1].
       (t at: 1) = 31 ifTrue: [2 to: 3 do: [:n | preds at: ((t at: 2) at: n) + 1 put: (preds at: ((t at: 2) at: n) + 1) + 1]]].
+    ^preds
+  ]
+  "(idom, preds : ceux du graphe actuel, calculés par l'appelant)"
+  provenClassOf: v block: k pos: j idom: idom preds: preds [
+    | x |
+    (((builder blocks at: k) at: 3) copyFrom: 1 to: j - 1) do: [:i | ((i at: 1) = 7 and: [((i at: 2) at: 1) = v]) ifTrue: [^builder literals at: ((i at: 2) at: 2) + 1]].
     x := k - 1.
     [x notNil] whileTrue: [| c |
       x = (k - 1) ifFalse: [((builder blocks at: x + 1) at: 3) do: [:i | ((i at: 1) = 7 and: [((i at: 2) at: 1) = v]) ifTrue: [^builder literals at: ((i at: 2) at: 2) + 1]]].
