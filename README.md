@@ -31,7 +31,7 @@ Highlights:
 - Persistence: a transactional object database with a server mode, and saved images with offline migration.
 - Runs on Linux, macOS and in the browser (WebAssembly).
 
-The code, comments and most of the documentation are in French.
+Much of the existing code and the documentation is in French; new code, comments and commits are in English.
 
 ## Building
 

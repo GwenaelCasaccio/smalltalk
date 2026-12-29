@@ -11,8 +11,8 @@ Dependencies: `memmap2`, `libc`, TLS `rustls` (ring), `ring`, `rcgen`, `cranelif
 This file holds the rules. History, plans and measurements are in [`docs/journal/`](docs/journal/README.md), user guides in `docs/`.
 
 ## Working conventions
-- **Language: French** for code identifiers where natural, comments, messages, docs, journal entries and commit messages. This file and `README.md` are in English.
-- Commit or push only when asked. Commit message: one long French summary line, then the attribution lines the environment requires.
+- **Language: English** for new code (identifiers, comments, messages) and commit messages. Existing code is largely in French: do not translate it wholesale, but write what you add or rewrite in English. The guides in `docs/` and the journal stay in French.
+- Commit or push only when asked. Commit message: one long English summary line, then the attribution lines the environment requires.
 - `cargo clippy --all-targets` has no warnings (CI uses `-D warnings`). `cargo fmt` (140 columns) is checked by CI.
 - **When you add or change a feature**: add an entry to the topic's journal file (what, why, measurements, tests) and update the topic's guide if there is one. Here, add only a new rule, pitfall or command.
 - User preference: **no new "acceleration" primitives**. Look for a generic mechanism first.
