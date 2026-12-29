@@ -133,6 +133,31 @@ TestCase subclass: DisplayTest [
     (self expect: evs first) to equal: #(#files 3 4 #('/a')).
     (self expect: (evs last at: 6) asArray) to equal: #(1 2)
   ]
+  "fenêtres du système (version 7) : chacune a son image (messages de dessin à la cible), ses
+   événements reviennent enveloppés ; la refermer rend la cible à la principale"
+  testSystemWindowsHaveTheirImageAndEvents [
+    | main f evs |
+    session openTitle: 'essai' width: 64 height: 40.
+    (self expect: session nextEvent) to equal: #(#size 64 40 1).
+    session showAll: (self pattern: 64 height: 40).
+    main := session remoteChecksum.
+    (self expect: session canOpenWindows) to beTrue.
+    session openWindow: 2 title: 'deux' width: 8 height: 6.
+    (self expect: session nextEvent) to equal: #(#inWindow 2 #(#size 8 6 1)).
+    session target: 2.
+    f := Form width: 8 height: 6 color: 16rC8102E.
+    session showAll: f.
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f).
+    session target: 0.
+    (self expect: session remoteChecksum) to equal: main.
+    session echo: #(#from 2); echo: #(#close); echo: #(#from 99); echo: #(#focus true).
+    session sync.
+    evs := OrderedCollection new.
+    [session hasEvents] whileTrue: [evs add: session nextEvent].
+    (self expect: evs asArray) to equal: #(#(#inWindow 2 #(#close)) #(#focus true)).
+    session target: 2; closeWindow: 2.
+    (self expect: session remoteChecksum) to equal: main
+  ]
   testOtherEventsPassThrough [
     session echo: #(#focus true); echo: #(#close).
     session sync.

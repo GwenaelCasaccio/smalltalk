@@ -795,7 +795,8 @@ View subclass: Desktop [
     aDevice isNative ifTrue: [
       screen collectDecorations. Theme current scrollSide: aDevice settings scrollSide.
       (aDevice respondsTo: #nudgeTarget:) ifTrue: [aDevice nudgeTarget: [:cx :cy | self wheelViewRectAtX: cx y: cy]].
-      (aDevice respondsTo: #filesTarget:) ifTrue: [aDevice filesTarget: [:paths :cx :cy | self deferUI: [self dropFiles: paths atX: cx y: cy]]]]
+      (aDevice respondsTo: #filesTarget:) ifTrue: [aDevice filesTarget: [:paths :cx :cy | self deferUI: [self dropFiles: paths atX: cx y: cy]]].
+      (aDevice respondsTo: #windowTarget:) ifTrue: [aDevice windowTarget: [:w :ev | self deferUI: [self detachedEvent: ev for: w]]]]
   ]
   "forme du pointeur de l'écran natif sous l'événement m (le périphérique ne l'envoie que si elle change)"
   updateCursorFor: m [ device cursor: (self cursorAtX: m x y: m y) ]
@@ -1390,7 +1391,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     | a |
     a := self area.
     (zoomed and: [self active notNil]) ifTrue: [^self composite: self active in: a].
-    windows do: [:w | (w isMinimized or: [w == self liftedWindow]) ifFalse: [self composite: w in: a]]
+    windows do: [:w | (w isMinimized or: [w == self liftedWindow or: [self isDetached: w]]) ifFalse: [self composite: w in: a]]
   ]
   "une application qui ne répond pas : son titre le dit (dessiné par le compositeur sur son dernier
    tampon)"
@@ -1425,6 +1426,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   "dessine et envoie au terminal"
   refresh [
     self drawDamaged.
+    (self propertyAt: #detached) isNil ifFalse: [self presentDetached].
     device present: screen
   ]
   "redessine tout, ou seulement la fenêtre active si elle seule a pu changer"
@@ -1439,7 +1441,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       ifTrue: [
         screen hideCursor.
         w renderDirty.
-        w compositeOn: screen clip: self windowsArea]
+        (self isDetached: w) ifFalse: [w compositeOn: screen clip: self windowsArea]]
       ifFalse: [self draw. w isNil ifFalse: [w takeDirty]].
     damage := nil
   ]
@@ -1521,11 +1523,12 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   arrowDy: c [ c = Key up ifTrue: [^-1]. c = Key down ifTrue: [^1]. ^0 ]
   "fenêtre affichée sous le point (la plus haute)"
   windowAtX: x y: y [
+    (self propertyAt: #mouseWindow) ifNotNil: [:w | ^w].
     fullWindow isNil ifFalse: [
       windows size to: (windows indexOf: fullWindow) + 1 by: -1 do: [:i | ((windows at: i) bounds containsX: x y: y) ifTrue: [^windows at: i]].
       ^fullWindow].
     (zoomed and: [self active notNil]) ifTrue: [^(self active bounds containsX: x y: y) ifTrue: [self active] ifFalse: [nil]].
-    windows size to: 1 by: -1 do: [:i | ((windows at: i) isMinimized not and: [(windows at: i) hitsX: x y: y]) ifTrue: [^windows at: i]].
+    windows size to: 1 by: -1 do: [:i | ((windows at: i) isMinimized not and: [((windows at: i) hitsX: x y: y) and: [(self isDetached: (windows at: i)) not]]) ifTrue: [^windows at: i]].
     ^nil
   ]
   handleMouse: m [
@@ -1539,8 +1542,9 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       damage := #all.
       (m isPress and: [(overlay bounds containsX: m x y: m y) not]) ifTrue: [overlay := nil. ^true].
       ^overlay handleMouse: (m translatedX: overlay bounds x negated y: overlay bounds y negated)].
-    m y = 0 ifTrue: [damage := #all. ^self topBarMouse: m].
-    (screen isDecorating and: [m x >= (screen width - self dockColumns)]) ifTrue: [^self dockMouse: m].
+    w := self propertyAt: #mouseWindow.
+    (w isNil and: [m y = 0]) ifTrue: [damage := #all. ^self topBarMouse: m].
+    (w isNil and: [screen isDecorating and: [m x >= (screen width - self dockColumns)]]) ifTrue: [^self dockMouse: m].
     w := self windowAtX: m x y: m y.
     w isNil ifTrue: [^self deskMouse: m].
     w == self active ifFalse: [damage := #all].

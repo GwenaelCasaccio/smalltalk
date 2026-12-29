@@ -122,6 +122,24 @@ TestCase subclass: DisplayHelperTest [
     (self expect: session nextEvent) to equal: #(#preedit 'e' 1).
     (self expect: session nextEvent) to equal: 233
   ]
+  "fenêtres du système (version 7) : une image par fenêtre, à la cible des dessins ; numéros hors
+   bornes ou fenêtre déjà ouverte refusés ; refermée, la cible revient à la principale"
+  testSystemWindows [
+    | main f |
+    session sync.
+    main := session remoteChecksum.
+    session openWindow: 3 title: 'trois' width: 8 height: 6.
+    (self expect: session nextEvent) to equal: #(#inWindow 3 #(#size 8 6 1)).
+    session send: #(#openWindow 3 'encore' 8 6); send: #(#openWindow 16 'x' 8 6); send: #(#openWindow 0 'x' 8 6); send: #(#target 9).
+    session target: 3.
+    f := Form width: 8 height: 6 color: 16rC8102E.
+    session showAll: f.
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f).
+    session closeWindow: 3.
+    (self expect: session remoteChecksum) to equal: main.
+    session echo: #(#preedit '' 0).
+    (self expect: session nextEvent) to equal: #(#preedit '' 0)
+  ]
   "un message inconnu ou mal formé est ignoré, l'assistant continue"
   testBadMessagesAreIgnored [
     session send: #(#zorglub 1 2); send: #(#damage 0 0 10 10 'pas des pixels'); send: #(#damage 0 0 -1 99999999 #[1 2 3]); send: #(#scroll 1 2).

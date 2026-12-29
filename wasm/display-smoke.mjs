@@ -58,8 +58,8 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
     return h;
   };
   const check = (what) => { if (sum() !== expected()) quit(1, `lift : empreinte fausse après ${what}`); };
-  d.serve([S("hello"), 6]);
-  if (replies.pop()[1] !== 6) quit(1, "lift : l'écran de la page n'annonce pas la version 6");
+  d.serve([S("hello"), 7]);
+  if (replies.pop()[1] !== 6) quit(1, "lift : l'écran de la page n'annonce pas la version 6 (une seule fenêtre)");
   fill(0, 0, W, H, 40); fill(10, 10, 60, 40, 200);
   d.serve([S("lift"), 10, 10, 60, 40, 15, 12]);
   check("lift");
@@ -127,6 +127,13 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
   if (shape !== "fileData:a.txt:0:3:true fileData:b.bin:0:131072:false fileData:b.bin:131072:131072:false fileData:b.bin:262144:37856:true")
     quit(1, `drop : morceaux ${shape}`);
   console.log("drop : ok");
+  // fenêtres du système (version 7) : la page en garde une seule, une fenêtre demandée est refermée
+  replies.length = 0;
+  d.serve([S("openWindow"), 2, "Texte", 300, 200]);
+  d.serve([S("target"), 2]); d.serve([S("closeWindow"), 2]);
+  const ws = replies.splice(0).map((m) => m.map((x) => x?.name ?? x).join(" ")).join(", ");
+  if (ws !== "from 2, close, from 0") quit(1, `windows : ${ws}`);
+  console.log("windows : ok");
 }
 
 let vm = null, screenId = null, woken = false, opened = 0, closed = 0;

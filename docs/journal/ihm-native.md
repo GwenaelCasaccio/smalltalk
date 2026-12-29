@@ -1168,3 +1168,43 @@ Les dorsaux GTK et Cocoa ne sont pas essayés avec une vraie méthode de saisie 
 - `tests/sunit/display.st` : `testDroppedFilesAreChecked`.
 - `tests/sunit/monolithe.st` : `testDroppedFilesGoToTheApplicationUnderThem` (shell, chemins absents ou relatifs laissés) et `testDroppedFileContentIsWrittenThenDropped` (morceaux, nom rendu sûr, morceau qui ne suit pas).
 - `wasm/display-smoke.mjs` : `drop` (découpe en morceaux).
+
+### Plusieurs fenêtres du système (#530, étape 7 de l'épique #522, 2026-12-29)
+
+**Protocole** (version 7) :
+- `{#openWindow. id. titre. l. h}` ouvre une fenêtre du système de plus (1 ≤ id < 16). Sa taille revient par `{#from. id}` puis `{#size…}`.
+- `{#closeWindow. id}` la referme.
+- `{#target. id}` envoie les messages de dessin suivants (damage, scroll, present, checksum, title, cursor…) à la fenêtre id. 0 désigne la principale.
+- Côté assistant, `{#from. id}` précède les événements d'une autre fenêtre que la précédente. Il est ajouté par `send_buf` quand le dorsal a posé `display_from`.
+- Les messages de la principale ne changent pas : une VM ou un assistant plus ancien n'en voit rien.
+
+**Cœur C** : la fenêtre principale garde `display_image` ; les autres gardent leur image dans `wins[]`. `select_target` échange l'image courante. La fenêtre soulevée et la bande décalée ne vivent que sur la principale : leurs fonctions ne font rien sous une autre cible. `display_resize_window` est appelé par un dorsal quand une fenêtre change de taille.
+
+**Dorsaux** :
+- GTK : `make_window(id…)` fait la fenêtre, la zone de dessin et ses contrôleurs. Le numéro passe en donnée de chaque signal (`FROM(data)`). L'IME et le dépôt de fichiers restent sur la principale.
+- Cocoa : `StView` porte `wid`, posé dans `display_from` à chaque événement ; `drawRect:` dessine l'image de sa fenêtre.
+- Page : une seule fenêtre. Elle se dit de version 6 ; une `openWindow` reçue quand même est refermée tout de suite (`from`, `close`).
+
+**VM** :
+- `DisplaySession` :
+  - enveloppe les événements d'une autre fenêtre (`{#inWindow. id. événement}`, `post:`) ;
+  - `#size` d'une autre fenêtre ne change pas la taille de la principale ;
+  - `target:` n'envoie que les changements.
+  - `DisplaySimulator` garde une image par fenêtre (`imageOf:`).
+- `Desktop>>detach:` : la fenêtre reste dans `windows` (active, au premier plan, dans son application). Elle est notée détachée (propriété `#detached`), retirée du pavage, et n'est ni composée (`drawWindowsOn:`, chemin `#active` de `drawDamaged`) ni touchée (`windowAtX:y:`).
+- `Desktop>>refresh` la rend (`renderDirty` pour une fenêtre sans processus) puis la donne au périphérique (`presentWindows:`). Celui-ci la montre dans une fenêtre du système, peinte depuis son tampon par un `CellPainter` à elle. Il ouvre et referme les fenêtres du système au fil des détachements.
+- Retour des événements : le périphérique les convertit en cellules de la fenêtre ; le bureau les reçoit dans le compositeur (`detachedEvent:for:`).
+  - Touche : la fenêtre est activée, puis la touche suit `handleKey:`.
+  - Souris : traitée par `handleMouse:` à la place de la fenêtre. La propriété `#mouseWindow` force la fenêtre visée et écarte la barre du haut et le Dock ; la rangée du titre ne fait rien.
+  - Fermeture : la fenêtre est rattachée (`attach:`).
+  - Taille : les bornes de la fenêtre suivent.
+
+**Coût au terminal** : une lecture de propriété par image (`refresh`) et par événement de souris (`windowAtX:y:`, `handleMouse:`). Banc `desktop` 1,731 M par unité (1,708 M avant, référence 1,744 M), `cells` 23,1 M (référence 27,1 M), `windowmove` 39,8 M (référence 44,3 M).
+
+**Tests** :
+- `tests/sunit/display.st` : `testSystemWindowsHaveTheirImageAndEvents`.
+- `tests/sunit/monolithe.st` : `testDetachedWindowLivesInASystemWindow` (montrée dans sa fenêtre, plus composée ni touchée, touche et clic reçus, refermée rattachée).
+- `ffi/tests/display.st` : `testSystemWindows` (assistant réel : images par fenêtre, bornes, cible rendue).
+- `wasm/display-smoke.mjs` : `windows`.
+
+**Piège** : après un changement d'un fichier du noyau, le harnais recompile ce fichier par-dessus `kernel.stobj`. Une méthode d'un `extend` peut alors perdre contre la méthode qu'elle remplace (ici `Button>>label` de `93-i18nui.st` : `I18nTest>>testDialogCancelIsNotEditorUndo` échouait). `st/boot/regen.sh` refait l'image du noyau, et le test passe.

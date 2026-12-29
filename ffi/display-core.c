@@ -68,7 +68,7 @@ static int nudge_clip(int64_t *l, int64_t *t, int64_t *r, int64_t *b) {
 
 static void nudge_undraw(void) {
   int64_t l, t, r, b;
-  if (nudge_on && nudge_drawn && nudge_clip(&l, &t, &r, &b))
+  if (display_target == 0 && nudge_on && nudge_drawn && nudge_clip(&l, &t, &r, &b))
     for (int64_t y = t; y < b; y++)
       memcpy(display_image + ((size_t)y * display_iw + (size_t)l) * 4, nudge_under + ((size_t)(y - t) * nudge_w) * 4, (size_t)(r - l) * 4);
   nudge_drawn = 0;
@@ -76,7 +76,7 @@ static void nudge_undraw(void) {
 
 static void nudge_draw(void) {
   int64_t l, t, r, b;
-  if (!nudge_on || nudge_drawn || !display_image || !nudge_clip(&l, &t, &r, &b)) return;
+  if (display_target != 0 || !nudge_on || nudge_drawn || !display_image || !nudge_clip(&l, &t, &r, &b)) return;
   size_t n = (size_t)(r - l) * 4;
   for (int64_t y = t; y < b; y++) memcpy(nudge_under + ((size_t)(y - t) * nudge_w) * 4, display_image + ((size_t)y * display_iw + (size_t)l) * 4, n);
   for (int64_t y = t; y < b; y++) {
@@ -106,12 +106,13 @@ static void nudge_begin(int64_t x, int64_t y, int64_t w, int64_t h, int64_t dy) 
 }
 
 static void lift_undraw(void) {
+  if (display_target != 0) return;
   if (lift_on && lift_drawn) lift_rows(0, 1);
   lift_drawn = 0;
 }
 
 static void lift_draw(void) {
-  if (!lift_on || lift_drawn || !display_image) return;
+  if (display_target != 0 || !lift_on || lift_drawn || !display_image) return;
   lift_rows(1, 0);
   lift_drawn = 1;
 }
@@ -173,8 +174,53 @@ static void lift_pointer(int64_t x, int64_t y) {
 
 /* --- envoi d'un message */
 
-static void send_buf(wbuf *b) {
+/* fenêtres du système (version 7) : 0 = la fenêtre principale (display_image) ; les autres, ouvertes
+ * par la VM ({#openWindow. id. titre. l. h}), gardent leur image ici quand elles ne sont pas la cible
+ * des messages de dessin ({#target. id}) */
+static struct {
+  uint8_t *image;
+  int iw, ih, open;
+} wins[DISPLAY_MAX_WINDOWS];
+int display_target;
+int display_from;
+static int sent_from;
+
+static void write_frame(wbuf *b) {
   if (b->failed || wire_write_frame(OUT_FD, b->p, b->len) != 0) exit(0);
+}
+
+/* un événement d'une autre fenêtre que le précédent est précédé de {#from. id} */
+static void send_buf(wbuf *b) {
+  if (display_from != sent_from) {
+    wbuf f;
+    wbuf_init(&f);
+    wire_array(&f, 2);
+    wire_sym(&f, "from");
+    wire_int(&f, display_from);
+    write_frame(&f);
+    wbuf_free(&f);
+    sent_from = display_from;
+  }
+  write_frame(b);
+}
+
+/* les messages de dessin vont à la fenêtre id (ouverte, ou 0) */
+static void select_target(int id) {
+  if (id == display_target) return;
+  wins[display_target].image = display_image, wins[display_target].iw = display_iw, wins[display_target].ih = display_ih;
+  display_target = id;
+  display_image = wins[id].image, display_iw = wins[id].iw, display_ih = wins[id].ih;
+}
+
+int display_window_open(int id) { return id == 0 || (id > 0 && id < DISPLAY_MAX_WINDOWS && wins[id].open); }
+
+const uint8_t *display_window_image(int id, int *iw, int *ih) {
+  if (id == display_target) {
+    *iw = display_iw, *ih = display_ih;
+    return display_image;
+  }
+  *iw = wins[id].iw, *ih = wins[id].ih;
+  return wins[id].image;
 }
 
 void display_send_event(const char *kind, int n, const int64_t *ints) {
@@ -294,8 +340,10 @@ void display_resize_image(int w, int h) {
   if (w > DISPLAY_MAX_SIDE) w = DISPLAY_MAX_SIDE;
   if (h > DISPLAY_MAX_SIDE) h = DISPLAY_MAX_SIDE;
   if (w == display_iw && h == display_ih && display_image) return;
-  lift_end(); /* la VM repeint tout à la nouvelle taille */
-  nudge_end();
+  if (display_target == 0) {
+    lift_end(); /* la VM repeint tout à la nouvelle taille */
+    nudge_end();
+  }
   uint8_t *n = calloc((size_t)w * (size_t)h, 4);
   if (!n) {
     fprintf(stderr, "st-display: no memory\n");
@@ -309,6 +357,17 @@ void display_resize_image(int w, int h) {
   display_image = n;
   display_iw = w;
   display_ih = h;
+}
+
+/* une fenêtre du système a changé de taille (dorsal) : son image suit, la VM l'apprend */
+void display_resize_window(int id, int w, int h) {
+  if (!display_window_open(id)) return;
+  int old = display_target;
+  select_target(id);
+  display_resize_image(w, h);
+  display_from = id;
+  display_send_size();
+  select_target(old);
 }
 
 /* copie d'un rectangle reçu, coupé aux bords de l'image */
@@ -389,7 +448,8 @@ static void serve(const wval *m) {
     int vm = 1;
     int64_t v = int_arg(m, 1, &vm);
     if (vm) display_vm_version = (int)v;
-    wire_int(&b, 6); /* 2 : lift, drop, pointer ; 3 : nudge, shown, molette fine ; 4 : cursor ; 5 : saisie composée ; 6 : fichiers déposés */
+    wire_int(&b, 7); /* 2 : lift, drop, pointer ; 3 : nudge, shown, molette fine ; 4 : cursor ; 5 : saisie composée ; 6 : fichiers
+                        déposés ; 7 : fenêtres du système */
     wire_str(&b, "st-display");
     send_buf(&b);
     wbuf_free(&b);
@@ -405,6 +465,28 @@ static void serve(const wval *m) {
       opened = 1;
       backend_open(t->s, (int)w, (int)h);
     }
+  } else if (strcmp(s, "openWindow") == 0) {
+    int64_t id = int_arg(m, 1, &ok), w = int_arg(m, 3, &ok), h = int_arg(m, 4, &ok);
+    const wval *t = arg(m, 2, WV_STR);
+    if (!ok || !t || id <= 0 || id >= DISPLAY_MAX_WINDOWS || wins[id].open || w <= 0 || h <= 0 || w > DISPLAY_MAX_SIDE ||
+        h > DISPLAY_MAX_SIDE)
+      return;
+    wins[id].open = 1;
+    if (display_headless || !opened) {
+      display_resize_window((int)id, (int)w, (int)h);
+      display_from = 0;
+    } else
+      backend_open_window((int)id, t->s, (int)w, (int)h);
+  } else if (strcmp(s, "closeWindow") == 0) {
+    int64_t id = int_arg(m, 1, &ok);
+    if (!ok || id <= 0 || id >= DISPLAY_MAX_WINDOWS || !wins[id].open) return;
+    if (display_target == id) select_target(0);
+    if (!display_headless && opened) backend_close_window((int)id);
+    free(wins[id].image);
+    wins[id].image = NULL, wins[id].iw = wins[id].ih = wins[id].open = 0;
+  } else if (strcmp(s, "target") == 0) {
+    int64_t id = int_arg(m, 1, &ok);
+    if (ok && id >= 0 && id < DISPLAY_MAX_WINDOWS && display_window_open((int)id)) select_target((int)id);
   } else if (strcmp(s, "title") == 0) {
     const wval *t = arg(m, 1, WV_STR);
     if (t && !display_headless && opened) backend_title(t->s);

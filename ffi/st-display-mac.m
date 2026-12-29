@@ -24,6 +24,8 @@
 static int cmd_is_super;
 
 @interface StView : NSView <NSTextInputClient>
+/* numéro de la fenêtre du système (0 : la principale ; version 7 : les autres) */
+@property int wid;
 @end
 
 @interface StDelegate : NSObject <NSWindowDelegate>
@@ -31,6 +33,9 @@ static int cmd_is_super;
 
 static NSWindow *window;
 static StView *view;
+/* fenêtres du système (version 7) : wwin[0], wview[0] = window, view */
+static NSWindow *wwin[DISPLAY_MAX_WINDOWS];
+static StView *wview[DISPLAY_MAX_WINDOWS];
 static StDelegate *delegate;
 static double wheel_x, wheel_y;
 static NSCursor *cursor;
@@ -115,8 +120,15 @@ static void send_key(NSEvent *e, int down) {
   display_send_key("", cp, mods, down);
 }
 
+/* une fenêtre du système autre que la principale : son image suit la taille de sa vue */
+static void update_size_of(StView *v) {
+  NSSize b = v.bounds.size;
+  display_resize_window(v.wid, (int)(b.width * display_scale + 0.5), (int)(b.height * display_scale + 0.5));
+}
+
 static void update_size(void) {
   if (!view) return;
+  display_from = 0;
   int s = (int)(window.backingScaleFactor + 0.5);
   if (s < 1) s = 1;
   NSSize b = view.bounds.size;
@@ -148,23 +160,27 @@ static void update_size(void) {
 
 - (void)setFrameSize:(NSSize)size {
   [super setFrameSize:size];
-  update_size();
+  if (self.wid != 0) update_size_of(self);
+  else update_size();
 }
 
 - (void)viewDidChangeBackingProperties {
   [super viewDidChangeBackingProperties];
-  update_size();
+  if (self.wid != 0) update_size_of(self);
+  else update_size();
 }
 
 - (void)drawRect:(NSRect)dirty {
-  if (!display_image) return;
+  int iw, ih;
+  uint8_t *image = (uint8_t *)display_window_image(self.wid, &iw, &ih);
+  if (!image) return;
   CGContextRef ctx = [NSGraphicsContext currentContext].CGContext;
   CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-  CGContextRef bm = CGBitmapContextCreate(display_image, (size_t)display_iw, (size_t)display_ih, 8, (size_t)display_iw * 4, cs,
+  CGContextRef bm = CGBitmapContextCreate(image, (size_t)iw, (size_t)ih, 8, (size_t)iw * 4, cs,
                                           kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
   CGImageRef img = bm ? CGBitmapContextCreateImage(bm) : NULL;
   if (img) {
-    double w = (double)display_iw / display_scale, h = (double)display_ih / display_scale;
+    double w = (double)iw / display_scale, h = (double)ih / display_scale;
     CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
     /* vue non retournée : origine en bas ; le haut de l'image au haut de la vue */
     CGContextDrawImage(ctx, CGRectMake(0, self.bounds.size.height - h, w, h), img);
@@ -181,6 +197,7 @@ static void update_size(void) {
 }
 
 - (void)mouse:(const char *)what event:(NSEvent *)e button:(int)button {
+  display_from = self.wid;
   NSPoint p = [self pixelOf:e];
   display_send_mouse(what, (int64_t)p.x, (int64_t)p.y, button, mods_of(e.modifierFlags));
 }
@@ -227,6 +244,7 @@ static int gtk_button(NSEvent *e) {
  * elle-même les parts de cran (défilement au pixel près) ; pour une plus ancienne, le reste attend
  * l'événement suivant, car elle compte au moins un cran par message non nul */
 - (void)scrollWheel:(NSEvent *)e {
+  display_from = self.wid;
   double k = e.hasPreciseScrollingDeltas ? 10 : 100;
   wheel_x -= e.scrollingDeltaX * k;
   wheel_y -= e.scrollingDeltaY * k;
@@ -242,6 +260,7 @@ static int gtk_button(NSEvent *e) {
 
 - (void)keyDown:(NSEvent *)e {
   NSEventModifierFlags f = e.modifierFlags;
+  display_from = self.wid;
   /* une VM de version 5 : les caractères passent par l'IME (touches mortes, composition) ; raccourcis
      et touches spéciales restent des touches */
   if (display_vm_version >= 5 && !(f & (NSEventModifierFlagControl | NSEventModifierFlagCommand)) &&
@@ -262,6 +281,7 @@ static int gtk_button(NSEvent *e) {
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)info {
   if (display_vm_version < 6) return NO;
+  display_from = self.wid;
   NSArray<NSURL *> *urls = [info.draggingPasteboard readObjectsForClasses:@[ [NSURL class] ]
                                                                   options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
   const char *paths[DISPLAY_MAX_DROP];
@@ -335,12 +355,14 @@ static NSString *plain_string(id s) { return [s isKindOfClass:[NSAttributedStrin
 }
 
 - (void)keyUp:(NSEvent *)e {
+  display_from = self.wid;
   send_key(e, 0);
 }
 
 /* ⌘ + touche passe d'abord par ici (équivalents de menu) : la VM la reçoit comme une touche */
 - (BOOL)performKeyEquivalent:(NSEvent *)e {
   if (self.window.isKeyWindow && self.window.firstResponder == self && (e.modifierFlags & NSEventModifierFlagCommand)) {
+    display_from = self.wid;
     send_key(e, 1);
     return YES;
   }
@@ -351,25 +373,32 @@ static NSString *plain_string(id s) { return [s isKindOfClass:[NSAttributedStrin
 
 @implementation StDelegate
 
+static int wid_of(NSWindow *w) { return [w.contentView isKindOfClass:[StView class]] ? ((StView *)w.contentView).wid : 0; }
+
 - (BOOL)windowShouldClose:(NSWindow *)w {
+  display_from = wid_of(w);
   display_send_event("close", 0, NULL);
   return NO; /* la VM décide : elle répond par #close */
 }
 
 - (void)windowDidBecomeKey:(NSNotification *)n {
+  display_from = wid_of(n.object);
   display_send_focus(1);
 }
 
 - (void)windowDidResignKey:(NSNotification *)n {
+  display_from = wid_of(n.object);
   display_send_focus(0);
 }
 
 - (void)windowDidChangeBackingProperties:(NSNotification *)n {
-  update_size();
+  if (wid_of(n.object) != 0) update_size_of((StView *)((NSWindow *)n.object).contentView);
+  else update_size();
 }
 
 /* menu de l'application : Quitter demande la fermeture à la VM, comme le bouton de la fenêtre */
 - (void)quit:(id)sender {
+  display_from = 0;
   display_send_event("close", 0, NULL);
 }
 
@@ -393,12 +422,39 @@ void backend_open(const char *title, int w, int h) {
   [window makeKeyAndOrderFront:nil];
   [window makeFirstResponder:view];
   [NSApp activateIgnoringOtherApps:YES];
+  wwin[0] = window, wview[0] = view;
   update_size();
 }
 
-void backend_title(const char *title) { window.title = [NSString stringWithUTF8String:title] ?: @""; }
+void backend_open_window(int id, const char *title, int w, int h) {
+  NSRect r = NSMakeRect(0, 0, w, h);
+  NSWindowStyleMask style =
+      NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+  NSWindow *win = [[NSWindow alloc] initWithContentRect:r styleMask:style backing:NSBackingStoreBuffered defer:NO];
+  win.releasedWhenClosed = NO;
+  win.title = [NSString stringWithUTF8String:title] ?: @"";
+  win.acceptsMouseMovedEvents = YES;
+  StView *v = [[StView alloc] initWithFrame:r];
+  v.wid = id;
+  win.contentView = v;
+  wwin[id] = win, wview[id] = v;
+  win.delegate = delegate;
+  [win cascadeTopLeftFromPoint:NSMakePoint(window.frame.origin.x + 40, window.frame.origin.y + window.frame.size.height - 40)];
+  [win makeKeyAndOrderFront:nil];
+  [win makeFirstResponder:v];
+  update_size_of(v);
+}
 
-void backend_present(void) { view.needsDisplay = YES; }
+void backend_close_window(int id) {
+  NSWindow *win = wwin[id];
+  wwin[id] = nil, wview[id] = nil;
+  win.delegate = nil;
+  [win close];
+}
+
+void backend_title(const char *title) { wwin[display_target].title = [NSString stringWithUTF8String:title] ?: @""; }
+
+void backend_present(void) { wview[display_target].needsDisplay = YES; }
 
 /* l'IME redemande sa place (firstRectForCharacterRange) */
 void backend_caret(void) { [view.inputContext invalidateCharacterCoordinates]; }
@@ -415,7 +471,7 @@ void backend_cursor(const char *name) {
   else if (strcmp(name, "move") == 0) c = [NSCursor openHandCursor];
   else if (strcmp(name, "forbidden") == 0) c = [NSCursor operationNotAllowedCursor];
   cursor = c;
-  [window invalidateCursorRectsForView:view];
+  if (wwin[display_target]) [wwin[display_target] invalidateCursorRectsForView:wview[display_target]];
   [c set];
 }
 

@@ -3,7 +3,7 @@
  (DisplaySession), peint l'écran de cellules aux couleurs du thème Monolithe (CellPainter) et
  traduit les événements en ceux du terminal : touches telles quelles, souris en cellules."
 Object subclass: NativeCellDevice [
-  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize lastSubY pressAt releaseAt nudgeTarget nudgeStamp preedit incoming filesTarget |
+  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize lastSubY pressAt releaseAt nudgeTarget nudgeStamp preedit incoming filesTarget systemWindows windowTarget |
   "fenêtre de 100 × 32 cellules aux réglages de ~/.st/ui-settings"
   NativeCellDevice class >> open [
     | d |
@@ -95,6 +95,7 @@ Object subclass: NativeCellDevice [
     ev first == #size ifTrue: [self resize: ev. queue nextPut: Key signal].
     ev first == #close ifTrue: [queue nextPut: -1. ^false].
     ev first == #preedit ifTrue: [preedit := (ev at: 2) isEmpty ifTrue: [nil] ifFalse: [ev at: 2]. queue nextPut: Key signal].
+    ev first == #inWindow ifTrue: [self windowEvent: (ev at: 3) from: (ev at: 2)].
     ev first == #files ifTrue: [self dropFiles: (ev at: 4) atPixelX: (ev at: 2) y: (ev at: 3)].
     ev first == #fileData ifTrue: [self fileData: ev].
     ev first == #wheelRest ifTrue: [self wheelRest: (ev at: 3) atX: (ev at: 4) y: (ev at: 5)].
@@ -141,6 +142,9 @@ Object subclass: NativeCellDevice [
   nudgeTarget: aBlock [ nudgeTarget := aBlock ]
   "à qui vont les fichiers déposés : bloc [:chemins :cx :cy | …] posé par le bureau"
   filesTarget: aBlock [ filesTarget := aBlock ]
+  "à qui vont les événements des fenêtres du système : bloc [:fenêtre :événement | …] posé par le
+   bureau"
+  windowTarget: aBlock [ windowTarget := aBlock ]
   NativeCellDevice class >> nudgeDelayMs [ ^150 ]
   wheelRest: ry atX: px y: py [
     | rect dy stamp |
@@ -184,6 +188,65 @@ Object subclass: NativeCellDevice [
     rects isEmpty ifTrue: [^self].
     session show: painter form rects: rects.
     session present
+  ]
+  "--- fenêtres du système (version 7 ; la page, qui garde une seule fenêtre, se dit de version 6) :
+   une fenêtre du bureau détachée (Desktop>>detach:) est montrée dans une fenêtre à elle, peinte
+   depuis son tampon par un peintre à elle"
+  canOpenWindows [ ^session canOpenWindows ]
+  "le peintre de la fenêtre détachée w (nil si elle n'est pas montrée)"
+  painterOfWindow: w [ ^systemWindows isNil ifTrue: [nil] ifFalse: [(systemWindows at: w ifAbsent: [^nil]) at: 2] ]
+  systemWindowIds [ ^systemWindows isNil ifTrue: [#()] ifFalse: [(systemWindows values collect: [:e | e first]) asArray] ]
+  "les fenêtres détachées montrées ; celles qui ne le sont plus refermées"
+  presentWindows: ws [
+    systemWindows isNil ifTrue: [ws isEmpty ifTrue: [^self]. systemWindows := IdentityDictionary new].
+    (systemWindows keys reject: [:w | ws includes: w]) do: [:w |
+      session closeWindow: (systemWindows at: w) first.
+      systemWindows removeKey: w].
+    ws do: [:w | self presentWindow: w].
+    session target: 0.
+    systemWindows isEmpty ifTrue: [systemWindows := nil]
+  ]
+  presentWindow: w [
+    | b e rects |
+    b := w buffer.
+    b isNil ifTrue: [^self].
+    e := systemWindows at: w ifAbsent: [nil].
+    e isNil ifTrue: [
+      e := {self freeWindowId. CellPainter theme: theme. w title}.
+      e first isNil ifTrue: [^self].
+      systemWindows at: w put: e.
+      session openWindow: e first title: w title width: b width * painter cellWidth height: b height * painter cellHeight].
+    session target: e first.
+    w title = (e at: 3) ifFalse: [e at: 3 put: w title. session title: w title].
+    rects := (e at: 2) paint: b.
+    (rects isNil or: [rects isEmpty]) ifTrue: [^self].
+    session show: (e at: 2) form rects: rects.
+    session present
+  ]
+  freeWindowId [
+    | used |
+    used := self systemWindowIds.
+    1 to: 15 do: [:i | (used includes: i) ifFalse: [^i]].
+    ^nil
+  ]
+  "un événement de la fenêtre du système id : souris en cellules de la fenêtre, touches telles
+   quelles, fermeture, focus, taille en cellules ; au bureau, dans le compositeur"
+  windowEvent: ev from: id [
+    | w p m |
+    (systemWindows isNil or: [windowTarget isNil]) ifTrue: [^self].
+    w := systemWindows keys detect: [:x | (systemWindows at: x) first = id] ifNone: [^self].
+    p := (systemWindows at: w) at: 2.
+    ev isInteger ifTrue: [
+      (Key isMouse: ev) ifFalse: [windowTarget value: w value: ev. ^queue nextPut: Key signal].
+      m := MouseEvent from: ev.
+      windowTarget value: w value: (MouseEvent encode: m button action: m action x: (m x quo: p cellWidth) y: (m y quo: p cellHeight) mods: m mods).
+      ^queue nextPut: Key signal].
+    ev isArray ifFalse: [^self].
+    ev first == #close ifTrue: [windowTarget value: w value: #close].
+    (ev first == #focus and: [(ev at: 2) == true]) ifTrue: [windowTarget value: w value: #focus].
+    (ev first == #size and: [(ev at: 2) isInteger and: [(ev at: 3) isInteger]]) ifTrue: [
+      windowTarget value: w value: {#size. (ev at: 2) quo: p cellWidth. (ev at: 3) quo: p cellHeight}].
+    queue nextPut: Key signal
   ]
   "--- fichiers déposés depuis le système (version 6) : au bureau, sous la cellule du point de dépôt
    (traité par le compositeur)"
@@ -296,6 +359,68 @@ Desktop extend [
     (files copyFrom: 1 to: (files size min: 8)) do: [:p | TextEditor openIn: self file: p]
   ]
 ]
+Desktop extend [
+  "--- fenêtres du système (écran natif, version 7) : une fenêtre détachée reste une fenêtre du
+   bureau (active, au premier plan, dans son application) mais n'est ni composée sur l'écran ni
+   touchée à sa place : le périphérique la montre dans une fenêtre à elle (presentWindows:) ;
+   ses événements reviennent ici (detachedEvent:for:). La refermer la rattache au bureau"
+  detachedWindows [ ^(self propertyAt: #detached) ifNil: [#()] ]
+  isDetached: w [
+    | d |
+    d := self propertyAt: #detached.
+    ^d notNil and: [d includes: w]
+  ]
+  canDetach: w [
+    ^w notNil and: [fullWindow isNil and: [(self isDetached: w) not and: [device notNil and: [device isNative and: [(device respondsTo: #canOpenWindows) and: [device canOpenWindows]]]]]]
+  ]
+  detach: w [
+    (self canDetach: w) ifFalse: [^self].
+    zoomed := false.
+    self propertyAt: #detached put: (self detachedWindows asOrderedCollection add: w; yourself).
+    self tileRemove: w.
+    damage := #all.
+    self relayout
+  ]
+  attach: w [
+    | d |
+    (self isDetached: w) ifFalse: [^self].
+    d := self detachedWindows asOrderedCollection.
+    d remove: w.
+    self propertyAt: #detached put: d.
+    self tileInsert: w after: self active.
+    self activate: w
+  ]
+  "les fenêtres détachées encore ouvertes, rendues (les autres le sont par leur application), puis
+   montrées ; plus aucune : les fenêtres du système refermées"
+  presentDetached [
+    | d |
+    d := self detachedWindows select: [:w | windows includes: w].
+    d do: [:w | w isAsync ifFalse: [w renderDirty]].
+    device presentWindows: d.
+    self propertyAt: #detached put: (d isEmpty ifTrue: [nil] ifFalse: [d])
+  ]
+  detachedEvent: ev for: w [
+    (windows includes: w) ifFalse: [^self].
+    ev == #close ifTrue: [^self attach: w].
+    ev == #focus ifTrue: [w == self active ifFalse: [self activate: w]. ^self].
+    ev isArray ifTrue: [
+      ev first == #size ifTrue: [
+        w bounds: (Rect x: w bounds x y: w bounds y width: ((ev at: 2) max: 12) height: ((ev at: 3) max: 3)).
+        damage := #all].
+      ^self].
+    (Key isMouse: ev) ifTrue: [^self detachedMouse: (MouseEvent from: ev) window: w].
+    w == self active ifFalse: [self activate: w].
+    self handleKey: ev
+  ]
+  "souris d'une fenêtre détachée (cellules de la fenêtre) : comme sur le bureau, à la place de la
+   fenêtre ; la rangée du titre ne fait rien (la fenêtre du système a le sien)"
+  detachedMouse: m window: w [
+    (m isMove and: [drag isNil]) ifTrue: [^true].
+    (m isPress and: [m y = 0]) ifTrue: [^true].
+    self propertyAt: #mouseWindow put: w.
+    ^[self handleMouse: (m translatedX: w bounds x y: w bounds y)] ensure: [self propertyAt: #mouseWindow put: nil]
+  ]
+]
 Application class extend [
   "l'application prend les fichiers déposés sur ses fenêtres (acceptFiles:)"
   acceptsDroppedFiles [ ^false ]
@@ -306,4 +431,4 @@ Application extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Attr Button Capability CellPainter Checkbox Collapsible Color Delay Desktop DisplaySession Fs Key Mkdir MonolitheTheme MouseEvent Object OrderedCollection RadioSet Rect Screen Select SharedQueue String Tabs TextEditor TextView UiSettings View Widget"
+"requires: Application Array Attr Button Capability CellPainter Checkbox Collapsible Color Delay Desktop DisplaySession Fs IdentityDictionary Key Mkdir MonolitheTheme MouseEvent Object OrderedCollection RadioSet Rect Screen Select SharedQueue String Tabs TextEditor TextView UiSettings View Widget"

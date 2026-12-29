@@ -35,6 +35,15 @@ void display_send_drop(int64_t x, int64_t y, int n, const char *const *paths);
 /* place du curseur de texte (x, y, l, h en pixels de l'image), donnée par la VM : fenêtre de l'IME */
 extern int64_t display_caret[4];
 
+/* fenêtres du système (version 7) : 0 = la principale ; display_target reçoit les messages de
+ * dessin (display_image est son image) ; un dorsal pose display_from (la fenêtre d'où vient
+ * l'événement) avant d'en envoyer un */
+#define DISPLAY_MAX_WINDOWS 16
+extern int display_target, display_from;
+int display_window_open(int id);
+const uint8_t *display_window_image(int id, int *iw, int *ih);
+void display_resize_window(int id, int w, int h);
+
 /* une trame lue sur l'entrée standard et servie : 1 servie, 0 fin, -1 invalide */
 int display_serve_next(void);
 /* boucle du mode --headless (sans fenêtre) : rend le code de sortie */
@@ -42,8 +51,12 @@ int display_run_headless(void);
 
 /* fournis par le dorsal (jamais appelés en --headless) */
 void backend_open(const char *title, int w, int h);
+/* titre, présentation, forme du pointeur : pour la fenêtre display_target */
 void backend_title(const char *title);
 void backend_present(void);
+/* une fenêtre du système de plus (id > 0) : sa taille arrive par display_resize_window */
+void backend_open_window(int id, const char *title, int w, int h);
+void backend_close_window(int id);
 void backend_clipboard_set(const char *text);
 /* forme du pointeur : l'un de display_cursor_names (arrow text hand resize resizeH resizeV move wait
  * forbidden), déjà vérifié */

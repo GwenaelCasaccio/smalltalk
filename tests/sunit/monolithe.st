@@ -290,6 +290,38 @@ TestCase subclass: NativeDesktopTest [
     device handle: {#fileData. r left. r top. 'y.txt'. 5. #[1]. true}.
     (self expect: t input text) to equal: '''' , p , ''' '
   ]
+  "fenêtre détachée (version 7) : montrée dans une fenêtre du système à elle (son tampon), plus
+   composée sur l'écran ni touchée à sa place ; ses touches et clics lui reviennent ; la refermer
+   la rattache au bureau"
+  testDetachedWindowLivesInASystemWindow [
+    | tv w b id before r |
+    tv := TextView new text: 'bonjour'; yourself.
+    w := desktop open: tv title: 'Texte'.
+    desktop refresh.
+    (self expect: (desktop canDetach: w)) to beTrue.
+    b := w bounds.
+    desktop detach: w.
+    desktop refresh.
+    (self expect: (desktop isDetached: w)) to beTrue.
+    (self expect: device systemWindowIds) to equal: #(1).
+    id := 1.
+    (self expect: (desktop windowAtX: b x + 2 y: b y + 2) == w) to beFalse.
+    (self expect: ((desktop screen cells at: (b y + 2) * desktop screen width + b x + 3) bitAnd: 16777215) = ($o value)) to beFalse.
+    device session target: id.
+    (self expect: device session remoteChecksum) to equal: (DisplaySimulator checksumOf: (device painterOfWindow: w) form).
+    device session target: 0.
+    before := tv text.
+    device handle: {#inWindow. id. $x value}.
+    (self expect: tv text = before) to beFalse.
+    r := device painterOfWindow: w.
+    device handle: {#inWindow. id. MouseEvent encode: 0 action: 0 x: 3 * r cellWidth y: 2 * r cellHeight mods: 0}.
+    (self expect: desktop active) to beIdenticalTo: w.
+    device handle: {#inWindow. id. #(#close)}.
+    (self expect: (desktop isDetached: w)) to beFalse.
+    desktop refresh.
+    (self expect: device systemWindowIds) to equal: #().
+    (self expect: (desktop windowAtX: b x + 2 y: b y + 2)) to beIdenticalTo: w
+  ]
   "saisie composée : le texte en composition se montre souligné au curseur de texte, sans toucher
    aux cellules du bureau ; fini, l'image revient à celle d'avant ; la place du curseur part vers
    l'assistant (fenêtre de l'IME)"

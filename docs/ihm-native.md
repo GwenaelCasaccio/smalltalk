@@ -148,6 +148,13 @@ côte dans `target/ihm-ref/`) : un outil de travail, jamais un test.
   (`{#fileData. x. y. nom. début. octets. fini}`). La VM l'écrit dans `~/Dépôts`, sous un nom
   rendu sûr et unique, dans son système de fichiers gardé dans l'OPFS, puis le traite comme un
   fichier déposé.
+- **Fenêtres du système** (version 7, assistant natif). Menu Fenêtre, « Détacher en fenêtre du
+  système » : la fenêtre active part dans une fenêtre du système à elle (Alt-Tab, second écran).
+  Elle reste une fenêtre du bureau : active, dans son application, avec son tampon de cellules.
+  Elle n'est plus composée sur l'écran du bureau. Ses touches, clics et changements de taille
+  reviennent à la place de la fenêtre. La refermer, ou « Garder dans le bureau », la rattache.
+  Une seule fenêtre reste le défaut. La page n'a qu'une fenêtre : elle se dit de version 6 et
+  l'entrée n'y est pas.
 - **Avec un assistant de version 1, déplacer une fenêtre ne la repeint pas** : `Desktop>>moved:from:` décale l'image déjà peinte
   (`CellPainter>>scroll:dx:dy:on:` : `Form>>scroll:dx:dy:` sur l'englobant des deux positions, le
   même `#scroll` dans l'image de l'écran, sans renvoyer de pixels) et le rendu précédent des cellules

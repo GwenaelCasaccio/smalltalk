@@ -36,6 +36,11 @@
  *   {#shown}                               (version 3) → {#shown. empreinte de ce qui est montré, calques compris}
  *   {#caret. x. y. l. h}                   (version 5) place du curseur de texte (pixels de l'image) : la
  *                                          fenêtre de l'IME se met là
+ *   {#openWindow. id. titre. l. h}          (version 7) une fenêtre du système de plus (1 ≤ id < 16) ;
+ *                                          sa taille revient par {#from. id} {#size…}
+ *   {#closeWindow. id}                     (version 7) la referme
+ *   {#target. id}                          (version 7) les messages de dessin (damage, scroll, present,
+ *                                          checksum, title, cursor…) vont à la fenêtre id (0 : principale)
  *   {#cursor. nom}                         (version 4) forme du pointeur : #arrow #text #hand #resize
  *                                          #resizeH #resizeV #move #wait #forbidden (un autre nom est ignoré)
  *   {#close}                               ferme la fenêtre et finit
@@ -48,11 +53,14 @@
  *                                          vide à la fin ; curseur en caractères
  *   {#commit. texte}                       (VM de version 5) texte composé, à insérer
  *   {#files. x. y. chemins}                (version 6) fichiers déposés depuis le système (au plus 64)
+ *   {#from. id}                            (version 7) les événements suivants viennent de la fenêtre id
+ *                                          (0 : la principale)
  *   {#focus. bool}   {#close}   {#synced. n}   {#checksum. n}   {#clipboard. texte}
  * modificateurs : 1 Maj, 2 Ctrl, 4 Alt, 8 Super. */
 #include "display-core.h"
 
 #include <dlfcn.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -123,6 +131,12 @@ static struct {
 } G;
 
 static gp window, area, im; /* im : contexte de saisie composée, avec une VM de version 5 */
+/* fenêtres du système (version 7) : wwin[0], warea[0] = window, area */
+static gp wwin[DISPLAY_MAX_WINDOWS], warea[DISPLAY_MAX_WINDOWS];
+
+/* la fenêtre d'un signal : son numéro passé en donnée du signal */
+#define WID(data) ((int)(intptr_t)(data))
+#define FROM(data) (display_from = WID(data))
 
 static int mods_of(guint state) {
   /* GdkModifierType : SHIFT 1, CONTROL 4, ALT 8, SUPER 1 << 26 */
@@ -135,11 +149,12 @@ static void on_draw(gp a, gp cr, int w, int h, gp data) {
   (void)a;
   (void)w;
   (void)h;
-  (void)data;
-  if (!display_image) return;
+  int iw, ih;
+  uint8_t *img = (uint8_t *)display_window_image(WID(data), &iw, &ih);
+  if (!img) return;
   /* une surface neuve sur l'image à chaque dessin : GTK garde un instantané de celle qu'il a peinte
      (une surface gardée et marquée modifiée ensuite déclenche une assertion de Cairo) */
-  gp surface = G.cairo_image_surface_create_for_data(display_image, 1 /* RGB24 */, display_iw, display_ih, display_iw * 4);
+  gp surface = G.cairo_image_surface_create_for_data(img, 1 /* RGB24 */, iw, ih, iw * 4);
   G.cairo_scale(cr, 1.0 / display_scale, 1.0 / display_scale);
   G.cairo_set_source_surface(cr, surface, 0, 0);
   G.cairo_pattern_set_filter(G.cairo_get_source(cr), 3 /* NEAREST */);
@@ -148,7 +163,11 @@ static void on_draw(gp a, gp cr, int w, int h, gp data) {
 }
 
 static void on_resize(gp a, int w, int h, gp data) {
-  (void)data;
+  if (WID(data) != 0) {
+    display_resize_window(WID(data), w * display_scale, h * display_scale);
+    return;
+  }
+  display_from = 0;
   display_scale = G.gtk_widget_get_scale_factor(a);
   if (display_scale < 1) display_scale = 1;
   display_resize_image(w * display_scale, h * display_scale);
@@ -162,7 +181,7 @@ static void send_key(guint keyval, guint state, int down) {
 static gboolean on_key_pressed(gp c, guint keyval, guint code, guint state, gp data) {
   (void)c;
   (void)code;
-  (void)data;
+  FROM(data);
   send_key(keyval, state, 1);
   return 1;
 }
@@ -170,7 +189,7 @@ static gboolean on_key_pressed(gp c, guint keyval, guint code, guint state, gp d
 static void on_key_released(gp c, guint keyval, guint code, guint state, gp data) {
   (void)c;
   (void)code;
-  (void)data;
+  FROM(data);
   send_key(keyval, state, 0);
 }
 
@@ -181,7 +200,7 @@ static void send_mouse(const char *what, double x, double y, int button, guint s
 static double last_x, last_y;
 
 static void on_motion(gp c, double x, double y, gp data) {
-  (void)data;
+  FROM(data);
   last_x = x;
   last_y = y;
   send_mouse("move", x, y, 0, G.gtk_event_controller_get_current_event_state(c));
@@ -189,19 +208,19 @@ static void on_motion(gp c, double x, double y, gp data) {
 
 static void on_pressed(gp g, int n, double x, double y, gp data) {
   (void)n;
-  (void)data;
-  G.gtk_widget_grab_focus(area);
+  FROM(data);
+  G.gtk_widget_grab_focus(warea[WID(data)]);
   send_mouse("down", x, y, (int)G.gtk_gesture_single_get_current_button(g), G.gtk_event_controller_get_current_event_state(g));
 }
 
 static void on_released(gp g, int n, double x, double y, gp data) {
   (void)n;
-  (void)data;
+  FROM(data);
   send_mouse("up", x, y, (int)G.gtk_gesture_single_get_current_button(g), G.gtk_event_controller_get_current_event_state(g));
 }
 
 static gboolean on_scroll(gp c, double dx, double dy, gp data) {
-  (void)data;
+  FROM(data);
   int64_t v[5] = {(int64_t)(dx * 100), (int64_t)(dy * 100), (int64_t)(last_x * display_scale), (int64_t)(last_y * display_scale),
                   mods_of(G.gtk_event_controller_get_current_event_state(c))};
   display_send_event("wheel", 5, v);
@@ -210,27 +229,27 @@ static gboolean on_scroll(gp c, double dx, double dy, gp data) {
 
 static void on_focus_in(gp c, gp data) {
   (void)c;
-  (void)data;
-  if (im) G.gtk_im_context_focus_in(im);
+  FROM(data);
+  if (im && WID(data) == 0) G.gtk_im_context_focus_in(im);
   display_send_focus(1);
 }
 
 static void on_focus_out(gp c, gp data) {
   (void)c;
-  (void)data;
-  if (im) G.gtk_im_context_focus_out(im);
+  FROM(data);
+  if (im && WID(data) == 0) G.gtk_im_context_focus_out(im);
   display_send_focus(0);
 }
 
 /* saisie composée : l'IME (ou la touche morte) a fini un texte ; ou le texte en cours a changé */
 static void on_im_commit(gp ctx, const char *str, gp data) {
   (void)ctx;
-  (void)data;
+  FROM(data);
   display_send_commit(str);
 }
 
 static void on_im_preedit(gp ctx, gp data) {
-  (void)data;
+  FROM(data);
   char *str = NULL;
   int cursor = 0;
   G.gtk_im_context_get_preedit_string(ctx, &str, NULL, &cursor);
@@ -240,13 +259,13 @@ static void on_im_preedit(gp ctx, gp data) {
 
 static void on_im_preedit_end(gp ctx, gp data) {
   (void)ctx;
-  (void)data;
+  FROM(data);
   display_send_preedit("", 0);
 }
 
 static gboolean on_close_request(gp w, gp data) {
   (void)w;
-  (void)data;
+  FROM(data);
   display_send_event("close", 0, NULL);
   return 1; /* la VM décide : elle répond par #close */
 }
@@ -266,7 +285,7 @@ struct gslist {
 
 static gboolean on_drop(gp target, gp value, double x, double y, gp data) {
   (void)target;
-  (void)data;
+  FROM(data);
   struct gslist *files = G.gdk_file_list_get_files(G.g_value_get_boxed(value)), *l;
   char *paths[DISPLAY_MAX_DROP];
   int n = 0;
@@ -280,16 +299,20 @@ static gboolean on_drop(gp target, gp value, double x, double y, gp data) {
   return n > 0;
 }
 
-static void sig_connect(gp obj, const char *sig, gp cb) { G.g_signal_connect_data(obj, sig, cb, NULL, NULL, 0); }
+static int sig_id; /* la fenêtre des signaux branchés (make_window) */
+static void sig_connect(gp obj, const char *sig, gp cb) { G.g_signal_connect_data(obj, sig, cb, (gp)(intptr_t)sig_id, NULL, 0); }
 
 /* --- le dorsal (display-core.h) */
 
-void backend_open(const char *title, int w, int h) {
+/* une fenêtre du système et ses contrôleurs ; la principale (0) a aussi l'IME et le dépôt */
+static void make_window(int id, const char *title, int w, int h) {
+  gp window, area;
+  sig_id = id;
   window = G.gtk_window_new();
   G.gtk_window_set_title(window, title);
   G.gtk_window_set_default_size(window, w, h);
   area = G.gtk_drawing_area_new();
-  G.gtk_drawing_area_set_draw_func(area, on_draw, NULL, NULL);
+  G.gtk_drawing_area_set_draw_func(area, on_draw, (gp)(intptr_t)id, NULL);
   G.gtk_widget_set_focusable(area, 1);
   G.gtk_window_set_child(window, area);
   sig_connect(area, "resize", (gp)on_resize);
@@ -299,7 +322,7 @@ void backend_open(const char *title, int w, int h) {
   sig_connect(k, "key-released", (gp)on_key_released);
   /* une VM de version 5 sait la saisie composée : les caractères passent par l'IME (commit), les
      raccourcis et touches spéciales restent des touches */
-  if (display_vm_version >= 5) {
+  if (display_vm_version >= 5 && id == 0) {
     im = G.gtk_im_multicontext_new();
     G.gtk_im_context_set_client_widget(im, area);
     sig_connect(im, "commit", (gp)on_im_commit);
@@ -323,18 +346,37 @@ void backend_open(const char *title, int w, int h) {
   sig_connect(f, "enter", (gp)on_focus_in);
   sig_connect(f, "leave", (gp)on_focus_out);
   G.gtk_widget_add_controller(area, f);
-  if (display_vm_version >= 6) {
+  if (display_vm_version >= 6 && id == 0) {
     gp d = G.gtk_drop_target_new(G.gdk_file_list_get_type(), 1 /* GDK_ACTION_COPY */);
     sig_connect(d, "drop", (gp)on_drop);
     G.gtk_widget_add_controller(area, d);
   }
+  wwin[id] = window, warea[id] = area;
   G.gtk_window_present(window);
   G.gtk_widget_grab_focus(area);
 }
 
-void backend_title(const char *title) { G.gtk_window_set_title(window, title); }
+void backend_open(const char *title, int w, int h) {
+  make_window(0, title, w, h);
+  window = wwin[0], area = warea[0];
+}
 
-void backend_present(void) { G.gtk_widget_queue_draw(area); }
+void backend_open_window(int id, const char *title, int w, int h) { make_window(id, title, w, h); }
+
+void backend_close_window(int id) {
+  if (wwin[id]) G.gtk_window_destroy(wwin[id]);
+  wwin[id] = warea[id] = NULL;
+}
+
+
+
+void backend_title(const char *title) {
+  if (wwin[display_target]) G.gtk_window_set_title(wwin[display_target], title);
+}
+
+void backend_present(void) {
+  if (warea[display_target]) G.gtk_widget_queue_draw(warea[display_target]);
+}
 
 /* la fenêtre de l'IME suit le curseur de texte (coordonnées du widget, en pixels logiques) */
 void backend_caret(void) {
@@ -348,7 +390,7 @@ void backend_caret(void) {
 void backend_cursor(const char *name) {
   static const char *css[9] = {"default", "text", "pointer", "nwse-resize", "ew-resize", "ns-resize", "move", "wait", "not-allowed"};
   for (int i = 0; i < 9; i++)
-    if (strcmp(name, display_cursor_names[i]) == 0) G.gtk_widget_set_cursor_from_name(area, css[i]);
+    if (strcmp(name, display_cursor_names[i]) == 0 && warea[display_target]) G.gtk_widget_set_cursor_from_name(warea[display_target], css[i]);
 }
 
 void backend_clipboard_set(const char *text) { G.gdk_clipboard_set_text(G.gtk_widget_get_clipboard(area), text); }

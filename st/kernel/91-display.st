@@ -16,7 +16,7 @@
 Error subclass: DisplayError [ ]
 
 Object subclass: DisplaySession [
-  | transport events reader syncs syncCount sizeInfo clipboard checksums buttons version wheelRest lastNudge lastCursor lastCaret |
+  | transport events reader syncs syncCount sizeInfo clipboard checksums buttons version wheelRest lastNudge lastCursor lastCaret from target |
   "octets de pixels par message de dommages (sous la limite d'une trame)"
   ChunkBytes := 196608.
   DisplaySession class >> on: aTransport [ ^self basicNew setTransport: aTransport ]
@@ -24,9 +24,9 @@ Object subclass: DisplaySession [
   DisplaySession class >> open [ ^self open: #() ]
   DisplaySession class >> open: options [ ^self on: (Platform current displayTransport: options) ]
   "un assistant simulé en mémoire"
-  DisplaySession class >> simulated [ ^self simulated: 6 ]
+  DisplaySession class >> simulated [ ^self simulated: 7 ]
   "un assistant simulé qui se dit de cette version (1 : sans lift ni drop ; 2 : sans nudge ; 3 : sans
-   cursor ; 4 : sans saisie composée ; 5 : sans fichiers déposés)"
+   cursor ; 4 : sans saisie composée ; 5 : sans fichiers déposés ; 6 : sans fenêtres du système)"
   DisplaySession class >> simulated: version [
     | pair |
     pair := RpcMemoryTransport pair.
@@ -39,8 +39,9 @@ Object subclass: DisplaySession [
     checksums := SharedQueue new. clipboard := SharedQueue new. buttons := 0. wheelRest := #(0 0).
     reader := [self readLoop] fork.
     "3 : la VM cumule les parts de cran de la molette (l'assistant les envoie sans les arrondir) ;
-     5 : elle sait la saisie composée (preedit, commit) ; 6 : les fichiers déposés (files, fileData)"
-    self send: #(#hello 6)
+     5 : elle sait la saisie composée (preedit, commit) ; 6 : les fichiers déposés (files, fileData) ;
+     7 : les fenêtres du système (événements après from)"
+    self send: #(#hello 7)
   ]
   send: anArray [ transport send: (Wire encode: anArray) ]
 
@@ -98,6 +99,20 @@ Object subclass: DisplaySession [
     self send: {#caret} , c
   ]
   lastCaret [ ^lastCaret ]
+  "fenêtres du système (version 7) : la fenêtre id (1 à 15) s'ouvre à côté de la principale ; les
+   messages de dessin vont à la cible (target:, 0 : la principale), ses événements reviennent
+   enveloppés (post:)"
+  canOpenWindows [ ^self version >= 7 ]
+  openWindow: id title: aString width: w height: h [ self send: {#openWindow. id. aString. w. h} ]
+  closeWindow: id [
+    self send: {#closeWindow. id}.
+    target = id ifTrue: [target := 0]
+  ]
+  target: id [
+    (target ifNil: [0]) = id ifTrue: [^self].
+    target := id.
+    self send: {#target. id}
+  ]
   DisplaySession class >> cursorNames [ ^#(#arrow #text #hand #resize #resizeH #resizeV #move #wait #forbidden) ]
   "parts de cran de la molette pas encore rendues en crans {dx. dy} (crans × 100)"
   wheelRest [ ^wheelRest ]
@@ -146,15 +161,22 @@ Object subclass: DisplaySession [
     (k == #checksum or: [k == #shown]) ifTrue: [^checksums nextPut: (msg at: 2)].
     k == #clipboard ifTrue: [^clipboard nextPut: (msg at: 2)].
     k == #hello ifTrue: [version := msg at: 2. ^self].
-    k == #size ifTrue: [sizeInfo := msg copyFrom: 2 to: 4. ^events nextPut: msg].
-    k == #key ifTrue: [^(self keyEvent: msg) ifNotNil: [:ev | events nextPut: ev]].
-    k == #mouse ifTrue: [^events nextPut: (self mouseEvent: msg)].
-    k == #preedit ifTrue: [^(self preeditEvent: msg) ifNotNil: [:ev | events nextPut: ev]].
-    k == #commit ifTrue: [^(self commitKeys: msg) do: [:cp | events nextPut: cp]].
-    k == #wheel ifTrue: [^(self wheelEvents: msg) do: [:ev | events nextPut: ev]].
-    k == #files ifTrue: [^(self filesEvent: msg) ifNotNil: [:ev | events nextPut: ev]].
-    k == #fileData ifTrue: [^(self fileDataEvent: msg) ifNotNil: [:ev | events nextPut: ev]].
-    events nextPut: msg
+    k == #from ifTrue: [from := (msg size = 2 and: [(msg at: 2) isInteger and: [(msg at: 2) between: 1 and: 15]]) ifTrue: [msg at: 2] ifFalse: [nil]. ^self].
+    k == #size ifTrue: [from isNil ifTrue: [sizeInfo := msg copyFrom: 2 to: 4]. ^self post: msg].
+    k == #key ifTrue: [^(self keyEvent: msg) ifNotNil: [:ev | self post: ev]].
+    k == #mouse ifTrue: [^self post: (self mouseEvent: msg)].
+    k == #preedit ifTrue: [^(self preeditEvent: msg) ifNotNil: [:ev | self post: ev]].
+    k == #commit ifTrue: [^(self commitKeys: msg) do: [:cp | self post: cp]].
+    k == #wheel ifTrue: [^(self wheelEvents: msg) do: [:ev | self post: ev]].
+    k == #files ifTrue: [^(self filesEvent: msg) ifNotNil: [:ev | self post: ev]].
+    k == #fileData ifTrue: [^(self fileDataEvent: msg) ifNotNil: [:ev | self post: ev]].
+    self post: msg
+  ]
+  "un événement d'une fenêtre du système autre que la principale (après {#from. id}, version 7)
+   arrive enveloppé : {#inWindow. id. événement}"
+  post: ev [
+    from isNil ifTrue: [^events nextPut: ev].
+    events nextPut: {#inWindow. from. ev}
   ]
   "{#key. nom. point de code. modificateurs. appuyée?} -> entier du terminal (Key), nil pour un
    relâchement ou une touche de modificateur seule"
@@ -261,11 +283,24 @@ Object subclass: DisplaySession [
 "L'assistant en mémoire, pour le harnais : même protocole que ffi/st-display --headless (image
  gardée, empreinte FNV-1a, écho), sans fenêtre. Les événements se jouent par echo:."
 Object subclass: DisplaySimulator [
-  | transport image version |
-  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 6 ]
+  | transport image version forms current |
+  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 7 ]
   DisplaySimulator class >> serve: aTransport version: v [ | s | s := self basicNew setTransport: aTransport version: v. [s loop] fork. ^s ]
   setTransport: t version: v [ transport := t. version := v ]
   image [ ^image ]
+  "image de la fenêtre du système id (0 : la principale), nil si elle n'est pas ouverte"
+  imageOf: id [
+    id = (current ifNil: [0]) ifTrue: [^image].
+    ^forms isNil ifTrue: [nil] ifFalse: [forms at: id ifAbsent: [nil]]
+  ]
+  target: id [
+    forms isNil ifTrue: [forms := Dictionary new].
+    id = (current ifNil: [0]) ifTrue: [^self].
+    (id = 0 or: [forms includesKey: id]) ifFalse: [^self].
+    forms at: (current ifNil: [0]) put: image.
+    current := id.
+    image := forms at: id
+  ]
   loop [
     | m |
     [(m := transport receive) notNil] whileTrue: [ | msg |
@@ -280,6 +315,16 @@ Object subclass: DisplaySimulator [
     k == #hello ifTrue: [^self reply: {#hello. version. 'st-display (simulé)'}].
     k == #shown ifTrue: [^self reply: {#shown. DisplaySimulator checksumOf: image}].
     k == #open ifTrue: [image := Form width: (msg at: 3) height: (msg at: 4). ^self reply: {#size. msg at: 3. msg at: 4. 1}].
+    k == #openWindow ifTrue: [
+      forms isNil ifTrue: [forms := Dictionary new].
+      ((msg at: 2) between: 1 and: 15) ifFalse: [^self].
+      forms at: (msg at: 2) put: (Form width: (msg at: 4) height: (msg at: 5)).
+      self reply: {#from. msg at: 2}; reply: {#size. msg at: 4. msg at: 5. 1}.
+      ^self reply: #(#from 0)].
+    k == #target ifTrue: [^self target: (msg at: 2)].
+    k == #closeWindow ifTrue: [
+      (msg at: 2) = current ifTrue: [self target: 0].
+      ^forms isNil ifFalse: [forms removeKey: (msg at: 2) ifAbsent: [nil]]].
     k == #damage ifTrue: [ | f |
       f := Form width: (msg at: 4) height: (msg at: 5).
       f bits primReplaceFrom: 1 to: f bits size with: (msg at: 6) startingAt: 1.

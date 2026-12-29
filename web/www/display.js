@@ -338,6 +338,13 @@ export class CanvasDisplay {
     const k = m[0].name;
     if (k === "hello") { if (Number.isInteger(m[1])) this.vmVersion = m[1]; return this.reply([sym("hello"), 6, "st-display (page)"]); }
     if (k === "caret") return this.caret(m[1], m[2], m[3], m[4]);
+    // fenêtres du système (version 7) : la page garde une seule fenêtre et se dit de version 6 ; une
+    // fenêtre demandée quand même est refermée tout de suite (la VM la garde dans le bureau)
+    if (k === "openWindow") {
+      if (Number.isInteger(m[1]) && m[1] > 0) { this.reply([sym("from"), m[1]]); this.reply([sym("close")]); this.reply([sym("from"), 0]); }
+      return;
+    }
+    if (k === "closeWindow" || k === "target") return;
     if (k === "cursor") { const c = m[1] instanceof Sym ? CURSORS[m[1].name] : undefined; if (c) this.canvas.style.cursor = c; return; }
     if (k === "open") {
       this.open = true;
