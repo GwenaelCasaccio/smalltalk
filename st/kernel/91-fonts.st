@@ -689,7 +689,7 @@ Object subclass: Font [
         ifTrue: [x := (x // tabWidth + 1) * tabWidth. prev := nil]
         ifFalse: [ | g |
           g := self glyphIndexFor: cp.
-          prev isNil ifFalse: [x := x + ((face kernBetween: prev and: g) * sx)].
+          prev isNil ifFalse: [ | k | k := face kernBetween: prev and: g. k = 0 ifFalse: [x := x + (k * sx)]].
           aBlock value: g value: x.
           x := x + (self advanceOf: g).
           prev := g]].

@@ -295,6 +295,17 @@ TestCase subclass: CellPainterTest [
     (self expect: painter form bits) to equal: before
   ]
   "le cache des rangées garde au plus son budget"
+  "les versions d'une ligne qu'on tape (qui ne diffèrent qu'en une cellule) ont chacune leur Form"
+  testRowCacheKeepsEachVersionOfALine [
+    | a b fa fb |
+    a := (1 to: 60) asArray collect: [:i | 97].
+    b := a copy. b at: 37 put: 98.
+    painter cacheRow: a form: (fa := Form width: 1 height: 1).
+    painter cacheRow: b form: (fb := Form width: 2 height: 1).
+    (self expect: (painter cachedRow: a)) to beIdenticalTo: fa.
+    (self expect: (painter cachedRow: b)) to beIdenticalTo: fb.
+    (self expect: (painter cachedRow: a , #(32))) to beNil
+  ]
   testRowCacheIsBounded [
     1 to: 400 do: [:i |
       canvas text: 'ligne ' , i printString , ' xxxxx' x: 0 y: i \\ 3 attr: Attr plain.

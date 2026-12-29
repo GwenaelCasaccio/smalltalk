@@ -84,13 +84,22 @@ View subclass: ChartView [
     n := ch values size min: w.
     vs := ch scaled: n.
     c isDecorating
-      ifTrue: [c decorate: #chart rect: plot data: (ch decorationData: w * 2)]
+      ifTrue: [c decorate: #pixels rect: plot data: (self pixelsOf: ch in: plot)]
       ifFalse: [self drawBars: vs in: plot on: c attr: t accent].
     ch labels isNil ifFalse: [| lw |
       lw := w // (n max: 1).
       (ch labels copyFrom: 1 to: (n min: ch labels size)) doWithIndex: [:l :i |
         c text: l sheetCellText x: (i - 1) * w // (n max: 1) y: h - 1 width: (lw max: 1) attr: t dim]]
   ]
+  "zone en pixels (épique #522, étape 9) : le graphique dessiné à la taille de l'écran, barres ou
+   ligne comme la décoration #chart"
+  pixelsOf: ch in: plot [
+    | d |
+    d := ch decorationData: plot width * 2.
+    ^PixelView dataFor: plot drawing: [:r |
+      (PixelLook theme: self chartTheme cellWidth: 8 height: 16) chart: r width: r width height: r height kind: d first values: (d at: 2)]
+  ]
+  chartTheme [ ^(Theme current respondsTo: #color:) ifTrue: [Theme current] ifFalse: [MonolitheTheme default] ]
   "barres en huitièmes : niveau en huitièmes de la hauteur, du bas vers le haut"
   drawBars: vs in: r on: c attr: a [
     | n bars |
@@ -110,4 +119,4 @@ View subclass: ChartView [
   ]
 ]
 
-"requires: Array Collection Error Object Rect String View WriteStream"
+"requires: Array Collection Error MonolitheTheme Object PixelLook PixelView Rect String Theme View WriteStream"

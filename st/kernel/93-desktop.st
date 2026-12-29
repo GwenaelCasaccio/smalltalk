@@ -792,7 +792,47 @@ View subclass: Desktop [
   device [ ^device ]
   device: aDevice [
     device := aDevice.
-    aDevice isNative ifTrue: [screen collectDecorations. Theme current scrollSide: aDevice settings scrollSide]
+    aDevice isNative ifTrue: [
+      screen collectDecorations. Theme current scrollSide: aDevice settings scrollSide.
+      (aDevice respondsTo: #nudgeTarget:) ifTrue: [aDevice nudgeTarget: [:cx :cy | self wheelViewRectAtX: cx y: cy]].
+      (aDevice respondsTo: #filesTarget:) ifTrue: [aDevice filesTarget: [:paths :cx :cy | self deferUI: [self dropFiles: paths atX: cx y: cy]]].
+      (aDevice respondsTo: #windowTarget:) ifTrue: [aDevice windowTarget: [:w :ev | self deferUI: [self detachedEvent: ev for: w]]].
+      (aDevice respondsTo: #a11yTarget:) ifTrue: [aDevice a11yTarget: [{self accessibilityNodes. self a11yFocus}]]]
+  ]
+  "forme du pointeur de l'écran natif sous l'événement m (le périphérique ne l'envoie que si elle change)"
+  updateCursorFor: m [ device cursor: (self cursorAtX: m x y: m y) ]
+  cursorAtX: cx y: cy [
+    | w lx ly r |
+    drag notNil ifTrue: [
+      (drag at: 1) == #resize ifTrue: [^#resize].
+      (drag at: 1) == #tile ifTrue: [^#resizeH].
+      ^#move].
+    overlay notNil ifTrue: [^#arrow].
+    (cy = 0 or: [screen isDecorating and: [cx >= (screen width - self dockColumns)]]) ifTrue: [^#arrow].
+    w := self windowAtX: cx y: cy.
+    w isNil ifTrue: [^#arrow].
+    (w application notNil and: [w application isUnresponsive]) ifTrue: [^#wait].
+    lx := cx - w bounds x. ly := cy - w bounds y.
+    ((w isCloseX: lx y: ly) or: [(w isZoomX: lx y: ly) or: [w isMiniX: lx y: ly]]) ifTrue: [^#hand].
+    (w isTitleX: lx y: ly) ifTrue: [^mode == #floating ifTrue: [#move] ifFalse: [#arrow]].
+    (mode == #floating and: [zoomed not and: [w isCornerX: lx y: ly]]) ifTrue: [^#resize].
+    r := w viewAtWindowX: lx y: ly.
+    r isNil ifTrue: [^#arrow].
+    ^(r at: 1) cursorAtX: (r at: 2) y: (r at: 3)
+  ]
+  "rectangle (cellules de l'écran) de la vue qui défile sous la cellule (cx, cy), ou nil : celle que la
+   molette ferait défiler (défilement au pixel près de l'écran natif)"
+  wheelViewRectAtX: cx y: cy [
+    | w r v |
+    (overlay notNil or: [drag notNil]) ifTrue: [^nil].
+    w := self windowAtX: cx y: cy.
+    w isNil ifTrue: [^nil].
+    r := w viewAtWindowX: cx - w bounds x y: cy - w bounds y.
+    r isNil ifTrue: [^nil].
+    v := r first.
+    [v notNil and: [(v respondsTo: #scrollBy:) not]] whileTrue: [v := v parent].
+    v isNil ifTrue: [^nil].
+    ^(Rect x: v absoluteX y: v absoluteY width: v bounds width height: v bounds height) intersect: w bounds
   ]
   stats [ ^stats ]
   "--- raccourcis : couches du dispatcher (vue focalisée, fenêtre active, bureau)"
@@ -984,8 +1024,10 @@ View subclass: Desktop [
   "réduit w en tuile du Dock (écran natif) : ni dessinée ni touchée, en dessous des autres ; activer
    la fenêtre (tuile, menu) la rend"
   minimize: w [
+    | from |
     self isCompositor ifFalse: [^self syncUI: [self minimize: w]].
     (windows includes: w) ifFalse: [^self].
+    from := w bounds.
     w minimized: true.
     w active: false.
     self tileRemove: w.
@@ -993,7 +1035,9 @@ View subclass: Desktop [
     windows addFirst: w.
     zoomed := false.
     self activate: self active.
-    self relayout
+    self relayout.
+    "écran natif : des cadres de la fenêtre vers sa tuile du Dock (épique #522, étape 11)"
+    self motion: {#zoom. from. self dockTileOf: w}
   ]
   "fenêtres dans l'ordre d'ouverture (barre du haut)"
   opened [ ^opened ]
@@ -1277,7 +1321,9 @@ View subclass: Desktop [
     m fitAtX: x y: y in: screen bounds.
     m onClose: [:e | overlay == m ifTrue: [overlay := nil]. damage := #all].
     damage := #all.
-    overlay := m
+    overlay := m.
+    "écran natif : le menu se dévoile de haut en bas (épique #522, étape 11)"
+    self motion: {#reveal. m bounds}
   ]
   "menu ≡ (allégé) : lanceur, applications (sous-menu : une initiale choisit), fenêtres ouvertes,
    disposition, zoom, aide, quitter"
@@ -1352,7 +1398,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     | a |
     a := self area.
     (zoomed and: [self active notNil]) ifTrue: [^self composite: self active in: a].
-    windows do: [:w | w isMinimized ifFalse: [self composite: w in: a]]
+    windows do: [:w | (w isMinimized or: [w == self liftedWindow or: [self isDetached: w]]) ifFalse: [self composite: w in: a]]
   ]
   "une application qui ne répond pas : son titre le dit (dessiné par le compositeur sur son dernier
    tampon)"
@@ -1387,6 +1433,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   "dessine et envoie au terminal"
   refresh [
     self drawDamaged.
+    (self propertyAt: #detached) isNil ifFalse: [self presentDetached].
     device present: screen
   ]
   "redessine tout, ou seulement la fenêtre active si elle seule a pu changer"
@@ -1401,7 +1448,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       ifTrue: [
         screen hideCursor.
         w renderDirty.
-        w compositeOn: screen clip: self windowsArea]
+        (self isDetached: w) ifFalse: [w compositeOn: screen clip: self windowsArea]]
       ifFalse: [self draw. w isNil ifFalse: [w takeDirty]].
     damage := nil
   ]
@@ -1483,24 +1530,28 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   arrowDy: c [ c = Key up ifTrue: [^-1]. c = Key down ifTrue: [^1]. ^0 ]
   "fenêtre affichée sous le point (la plus haute)"
   windowAtX: x y: y [
+    (self propertyAt: #mouseWindow) ifNotNil: [:w | ^w].
     fullWindow isNil ifFalse: [
       windows size to: (windows indexOf: fullWindow) + 1 by: -1 do: [:i | ((windows at: i) bounds containsX: x y: y) ifTrue: [^windows at: i]].
       ^fullWindow].
     (zoomed and: [self active notNil]) ifTrue: [^(self active bounds containsX: x y: y) ifTrue: [self active] ifFalse: [nil]].
-    windows size to: 1 by: -1 do: [:i | ((windows at: i) isMinimized not and: [(windows at: i) hitsX: x y: y]) ifTrue: [^windows at: i]].
+    windows size to: 1 by: -1 do: [:i | ((windows at: i) isMinimized not and: [((windows at: i) hitsX: x y: y) and: [(self isDetached: (windows at: i)) not]]) ifTrue: [^windows at: i]].
     ^nil
   ]
   handleMouse: m [
     | w lx ly b |
+    (device notNil and: [device isNative]) ifTrue: [self updateCursorFor: m].
     (m isMove and: [drag isNil]) ifTrue: [^self hoverMouse: m].
     self hideHoverTip.
-    drag notNil ifTrue: [damage := #all. ^self dragMouse: m].
+    "une fenêtre soulevée suit le pointeur dans l'assistant : rien à redessiner avant le lâcher"
+    drag notNil ifTrue: [(drag at: 1) == #lift ifFalse: [damage := #all]. ^self dragMouse: m].
     overlay notNil ifTrue: [
       damage := #all.
       (m isPress and: [(overlay bounds containsX: m x y: m y) not]) ifTrue: [overlay := nil. ^true].
       ^overlay handleMouse: (m translatedX: overlay bounds x negated y: overlay bounds y negated)].
-    m y = 0 ifTrue: [damage := #all. ^self topBarMouse: m].
-    (screen isDecorating and: [m x >= (screen width - self dockColumns)]) ifTrue: [^self dockMouse: m].
+    w := self propertyAt: #mouseWindow.
+    (w isNil and: [m y = 0]) ifTrue: [damage := #all. ^self topBarMouse: m].
+    (w isNil and: [screen isDecorating and: [m x >= (screen width - self dockColumns)]]) ifTrue: [^self dockMouse: m].
     w := self windowAtX: m x y: m y.
     w isNil ifTrue: [^self deskMouse: m].
     w == self active ifFalse: [damage := #all].
@@ -1529,6 +1580,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       (m isLeft and: [w isZoomX: lx y: ly]) ifTrue: [self toggleZoom. ^true].
       (m isLeft and: [w isMiniX: lx y: ly]) ifTrue: [self minimize: w. ^true].
       (m isLeft and: [w isTitleX: lx y: ly]) ifTrue: [
+        (self canLift: w) ifTrue: [self lift: w. ^true].
         drag := Array with: #move with: w with: lx with: ly. ^true].
       (m isLeft and: [mode == #floating and: [zoomed not and: [w isCornerX: lx y: ly]]]) ifTrue: [
         drag := Array with: #resize with: w with: 0 with: 0. ^true].
@@ -1662,11 +1714,36 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     c fill: (Rect x: x y: s y width: w height: 1) attr: self theme menu.
     c text: ' ' , s label x: x y: s y attr: self theme menu
   ]
+  "glissé au pixel près (écran natif, mode flottant, assistant de version 2) : l'assistant garde les
+   pixels de la fenêtre et les déplace lui-même avec le pointeur ; le bureau se peint sans elle
+   jusqu'au lâcher, où elle est posée à la case la plus proche de l'endroit montré"
+  canLift: w [
+    ^mode == #floating and: [zoomed not and: [device notNil and: [device isNative and: [device canLift]]]]
+  ]
+  liftedWindow [ ^self propertyAt: #lifted ]
+  lift: w [
+    drag := Array with: #lift with: w with: w floatBounds with: 0.
+    device lift: w bounds.
+    self propertyAt: #lifted put: w.
+    damage := #all
+  ]
+  dropLifted [
+    | w r d |
+    w := self liftedWindow. r := drag at: 3.
+    self propertyAt: #lifted put: nil. drag := nil.
+    device drop.
+    (windows includes: w) ifTrue: [
+      d := device liftDelta.
+      w floatBounds: (self clampFloat: (r moveToX: r x + d first y: r y + d last))].
+    self relayout.
+    damage := #all
+  ]
   dragMouse: m [
     | kind w r t |
     kind := drag at: 1. w := drag at: 2.
     kind == #icon ifTrue: [^self dragIcon: m].
     kind == #object ifTrue: [^self dragObjectMouse: m].
+    kind == #lift ifTrue: [m isRelease ifTrue: [self dropLifted]. ^true].
     m isRelease ifTrue: [
       (kind == #move and: [mode == #tiling]) ifTrue: [
         t := self windowAtX: m x y: m y.

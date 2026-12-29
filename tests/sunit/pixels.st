@@ -5,6 +5,22 @@ TestCase subclass: PixelsTest [
   art: aForm [ ^aForm asciiWith: (Dictionary new at: white put: $.; at: black put: $#; at: grey put: $g; at: 16r555555 put: $d; yourself) ]
   form: w by: h [ ^Form width: w height: h color: white ]
 
+  "--- copie sans rectangle (src entière dans l'image, sans dommages notés) : mêmes pixels que la
+   copie coupée, en dedans comme à cheval sur un bord ; avec dommages notés, le rectangle copié"
+  testWholeCopyMatchesTheClippedCopy [
+    | src a b c |
+    src := Form width: 5 height: 4 color: grey.
+    (PixelCanvas on: src) fill: (Rect x: 1 y: 1 width: 2 height: 2) color: black.
+    #(#(2 3) #(-2 1) #(8 6) #(0 0)) do: [:p |
+      a := self form: 10 by: 8. b := self form: 10 by: 8.
+      a draw: src atX: p first y: p last.
+      (PixelCanvas on: b) draw: src rect: src bounds atX: p first y: p last.
+      (self expect: (self art: a)) to equal: (self art: b)].
+    c := self form: 10 by: 8.
+    c trackDamage.
+    (PixelCanvas on: c) draw: src atX: 2 y: 3.
+    (self expect: c damage takeAll asArray) to equal: {Rect x: 2 y: 3 width: 5 height: 4}
+  ]
   "--- couleurs"
   testColorComponents [
     | c |

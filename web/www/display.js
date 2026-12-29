@@ -5,6 +5,8 @@
 // ffi/st-display.c) : image gardée en B G R x comme les Form de la VM, rectangles de dommages
 // copiés puis montrés par putImageData à #present, événements renvoyés en trames.
 const FRAME_LIMIT = 262144;
+const DROP_CHUNK = 131072;
+const DROP_MAX = 32 * 1024 * 1024;
 const MAX_VALUES = 100000;
 
 // symbole du Wire (type 5), distinct d'une chaîne (type 4)
@@ -130,6 +132,11 @@ const KEY_NAMES = {
   Home: "Home", End: "End", PageUp: "Page_Up", PageDown: "Page_Down", Insert: "Insert", Delete: "Delete",
   Shift: "Shift_L", Control: "Control_L", Alt: "Alt_L", Meta: "Meta_L", AltGraph: "ISO_Level3_Shift", CapsLock: "Caps_Lock",
 };
+// formes du pointeur (message cursor, version 4) -> style.cursor
+const CURSORS = {
+  arrow: "default", text: "text", hand: "pointer", resize: "nwse-resize", resizeH: "ew-resize", resizeV: "ns-resize",
+  move: "move", wait: "wait", forbidden: "not-allowed",
+};
 const mods = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
 
 // L'écran : un <canvas> (pixels de l'écran : taille CSS × devicePixelRatio arrondi), l'image en
@@ -147,9 +154,21 @@ export class CanvasDisplay {
     this.rgba = null;      // ImageData affichée
     this.dirty = null;     // [x0, y0, x1, y1] depuis le dernier present
     this.open = false;
+    this.lifted = null;    // fenêtre soulevée (lift), ou null
+    this.pressAt = [0, 0]; // dernier appui de bouton (point saisi d'un lift sans gx, gy)
+    this.nudged = null;    // bande décalée (nudge), ou null
+    this.vmVersion = 1;    // version annoncée par la VM (3 : elle cumule les crans partiels)
     this.listen();
   }
   reply(v) { this.sendBytes(frame(wireEncode(v))); }
+  // « réduire les animations » (version 9) : prefers-reduced-motion, envoyé après hello et à chaque
+  // changement ; sans matchMedia (Node), jamais réduit
+  watchMotion() {
+    const q = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const send = () => { if ((this.vmVersion || 1) >= 9) this.reply([sym("motion"), q && q.matches ? 1 : 0]); };
+    if (q && !this.motionQuery) { this.motionQuery = q; if (q.addEventListener) q.addEventListener("change", send); }
+    send();
+  }
   // octets venus de la VM
   receive(bytes) {
     let frames;
@@ -168,8 +187,11 @@ export class CanvasDisplay {
   }
   resize() {
     if (!this.open) return;
+    const was = this.scale;
     const [w, h] = this.measure();
-    if (w === this.w && h === this.h) return;
+    if (w === this.w && h === this.h && this.scale === was) return;
+    this.drop(); // la VM repeint tout à la nouvelle taille
+    this.nudgeUndraw(); this.nudged = null;
     const old = this.bgrx, ow = this.w, oh = this.h;
     this.w = w; this.h = h;
     this.canvas.width = w; this.canvas.height = h;
@@ -223,6 +245,93 @@ export class CanvasDisplay {
     }
     if (x1 > x0 && y1 > y0) this.ctx.putImageData(this.rgba, 0, 0, x0, y0, x1 - x0, y1 - y0);
   }
+  // Fenêtre soulevée (glissé au pixel près, version 2 du protocole) : une copie de ses pixels,
+  // dessinée par-dessus l'image à chaque mouvement du pointeur, sans aller-retour avec la VM. Ce
+  // qu'elle recouvre est gardé et remis avant tout message qui lit ou change l'image : l'image et son
+  // empreinte restent celles de la VM (comme ffi/display-core.c).
+  liftRows(restore) {
+    const L = this.lifted;
+    for (let r = 0; r < L.h; r++) {
+      const yy = L.y + r;
+      if (yy < 0 || yy >= this.h) continue;
+      const x0 = Math.max(0, L.x), x1 = Math.min(this.w, L.x + L.w);
+      if (x1 <= x0) continue;
+      const img = (yy * this.w + x0) * 4, off = (r * L.w + (x0 - L.x)) * 4, n = (x1 - x0) * 4;
+      if (restore) this.bgrx.set(L.under.subarray(off, off + n), img);
+      else {
+        L.under.set(this.bgrx.subarray(img, img + n), off);
+        this.bgrx.set(L.px.subarray(off, off + n), img);
+      }
+    }
+    this.touch(L.x, L.y, L.w, L.h);
+  }
+  liftUndraw() { if (this.lifted && this.lifted.drawn) { this.liftRows(true); this.lifted.drawn = false; } }
+  liftDraw() { if (this.lifted && !this.lifted.drawn && this.bgrx) { this.liftRows(false); this.lifted.drawn = true; } }
+  lift(x, y, w, h, gx, gy) {
+    this.drop();
+    if (!this.bgrx || !(w > 0 && h > 0 && w <= 16384 && h <= 16384)) return;
+    const px = new Uint8Array(w * h * 4);
+    for (let r = 0; r < h; r++) {
+      const yy = y + r;
+      if (yy < 0 || yy >= this.h) continue;
+      const x0 = Math.max(0, x), x1 = Math.min(this.w, x + w);
+      if (x1 <= x0) continue;
+      px.set(this.bgrx.subarray((yy * this.w + x0) * 4, (yy * this.w + x1) * 4), (r * w + (x0 - x)) * 4);
+    }
+    const g = Number.isInteger(gx) && Number.isInteger(gy) ? [gx, gy] : this.pressAt;
+    this.lifted = { x, y, x0: x, y0: y, w, h, gx: g[0], gy: g[1], px, under: new Uint8Array(w * h * 4), drawn: false };
+    this.liftDraw();
+  }
+  drop() { this.liftUndraw(); this.lifted = null; }
+  pointer(x, y) {
+    const L = this.lifted;
+    if (!L) return;
+    const nx = L.x0 + (x - L.gx), ny = L.y0 + (y - L.gy);
+    if (nx === L.x && ny === L.y) return;
+    this.liftUndraw();
+    L.x = nx; L.y = ny;
+    this.liftDraw();
+    this.present();
+  }
+  // Bande décalée (défilement au pixel près, version 3) : le contenu montré du rectangle décalé de dy
+  // pixels, la bande découverte répétant la rangée du bord ; gardée et remise comme la fenêtre soulevée
+  nudgeClip() {
+    const N = this.nudged;
+    return [Math.max(0, N.x), Math.max(0, N.y), Math.min(this.w, N.x + N.w), Math.min(this.h, N.y + N.h)];
+  }
+  nudgeUndraw() {
+    const N = this.nudged;
+    if (!N || !N.drawn) return;
+    const [l, t, r, b] = this.nudgeClip();
+    for (let y = t; y < b; y++) this.bgrx.set(N.under.subarray((y - t) * N.w * 4, (y - t) * N.w * 4 + (r - l) * 4), (y * this.w + l) * 4);
+    N.drawn = false;
+    if (r > l && b > t) this.touch(l, t, r - l, b - t);
+  }
+  nudgeDraw() {
+    const N = this.nudged;
+    if (!N || N.drawn || !this.bgrx) return;
+    const [l, t, r, b] = this.nudgeClip();
+    if (r <= l || b <= t) return;
+    const n = (r - l) * 4;
+    for (let y = t; y < b; y++) N.under.set(this.bgrx.subarray((y * this.w + l) * 4, (y * this.w + l) * 4 + n), (y - t) * N.w * 4);
+    for (let y = t; y < b; y++) {
+      const sy = Math.min(b - 1, Math.max(t, y - N.dy));
+      this.bgrx.set(N.under.subarray((sy - t) * N.w * 4, (sy - t) * N.w * 4 + n), (y * this.w + l) * 4);
+    }
+    N.drawn = true;
+    this.touch(l, t, r - l, b - t);
+  }
+  overlaysUndraw() { this.liftUndraw(); this.nudgeUndraw(); }
+  overlaysDraw() { this.nudgeDraw(); this.liftDraw(); }
+  nudge(x, y, w, h, dy) {
+    this.liftUndraw();
+    this.nudgeUndraw();
+    this.nudged = null;
+    if (this.bgrx && dy && w > 0 && h > 0 && w <= 16384 && h <= 16384 && Math.abs(dy) <= h)
+      this.nudged = { x, y, w, h, dy, under: new Uint8Array(w * h * 4), drawn: false };
+    this.overlaysDraw();
+    this.present();
+  }
   // FNV-1a 32 bits des octets B G R de chaque pixel
   checksum() {
     let h = 2166136261;
@@ -236,7 +345,21 @@ export class CanvasDisplay {
   }
   serve(m) {
     const k = m[0].name;
-    if (k === "hello") return this.reply([sym("hello"), 1, "st-display (page)"]);
+    if (k === "hello") {
+      if (Number.isInteger(m[1])) this.vmVersion = m[1];
+      this.reply([sym("hello"), 9, "st-display (page)", [sym("oneWindow")]]);
+      return this.watchMotion();
+    }
+    if (k === "a11y") return this.accessibility(m[1], m[2], m[3]);
+    if (k === "caret") return this.caret(m[1], m[2], m[3], m[4]);
+    // fenêtres du système (version 7) : la page garde une seule fenêtre (limite #oneWindow du hello) ;
+    // une fenêtre demandée quand même est refermée tout de suite (la VM la garde dans le bureau)
+    if (k === "openWindow") {
+      if (Number.isInteger(m[1]) && m[1] > 0) { this.reply([sym("from"), m[1]]); this.reply([sym("close")]); this.reply([sym("from"), 0]); }
+      return;
+    }
+    if (k === "closeWindow" || k === "target") return;
+    if (k === "cursor") { const c = m[1] instanceof Sym ? CURSORS[m[1].name] : undefined; if (c) this.canvas.style.cursor = c; return; }
     if (k === "open") {
       this.open = true;
       this.onOpen(String(m[1] ?? ""));
@@ -244,11 +367,16 @@ export class CanvasDisplay {
       return requestAnimationFrame(() => { this.resize(); this.canvas.focus(); });
     }
     if (k === "title") return void (document.title = String(m[1] ?? ""));
-    if (k === "damage") return this.damage(m[1], m[2], m[3], m[4], m[5]);
-    if (k === "scroll") return this.scroll(m[1], m[2], m[3], m[4], m[5], m[6]);
+    if (k === "damage") { this.overlaysUndraw(); this.damage(m[1], m[2], m[3], m[4], m[5]); return this.overlaysDraw(); }
+    if (k === "scroll") { this.overlaysUndraw(); this.scroll(m[1], m[2], m[3], m[4], m[5], m[6]); return this.overlaysDraw(); }
+    if (k === "nudge") return this.nudge(m[1], m[2], m[3], m[4], m[5]);
+    if (k === "shown") return this.reply([sym("shown"), this.checksum()]);
+    if (k === "lift") return this.lift(m[1], m[2], m[3], m[4], m[5], m[6]);
+    if (k === "drop") return this.drop();
+    if (k === "pointer") return this.pointer(m[1], m[2]);
     if (k === "present") return this.present();
     if (k === "sync") { this.present(); return this.reply([sym("synced"), m[1]]); }
-    if (k === "checksum") return this.reply([sym("checksum"), this.checksum()]);
+    if (k === "checksum") { this.overlaysUndraw(); const c = this.checksum(); this.overlaysDraw(); return this.reply([sym("checksum"), c]); }
     if (k === "clipboardSet") { navigator.clipboard?.writeText(String(m[1] ?? "")).catch(() => {}); return; }
     if (k === "clipboardGet") {
       const p = navigator.clipboard?.readText ? navigator.clipboard.readText() : Promise.reject();
@@ -256,6 +384,79 @@ export class CanvasDisplay {
     }
     if (k === "echo") return this.reply(m[1]);
     if (k === "close") return this.close();
+  }
+  // arbre d'accessibilité (version 8 de la VM) : nœuds {id parent rôle nom valeur états x y l h}
+  // gardés (this.a11y) et montrés au lecteur d'écran par un arbre ARIA caché ; le nœud qui a le
+  // focus est dit par une région vivante
+  accessibility(sets, removes, focus) {
+    if (!Array.isArray(sets) || !Array.isArray(removes) || !Number.isInteger(focus)) return;
+    this.a11y ??= new Map();
+    for (const id of removes) if (Number.isInteger(id)) { this.a11y.delete(id); this.a11yEls?.get(id)?.remove(); this.a11yEls?.delete(id); }
+    for (const n of sets.slice(0, 2048)) {
+      if (!Array.isArray(n) || n.length !== 10 || !Number.isInteger(n[0]) || n[0] <= 0) continue;
+      const text = (v) => (typeof v === "string" ? v.slice(0, 1024) : null);
+      this.a11y.set(n[0], { id: n[0], parent: n[1], role: n[2]?.name ?? "group", name: text(n[3]), value: text(n[4]), flags: n[5] | 0 });
+    }
+    const moved = focus !== this.a11yFocus;
+    this.a11yFocus = focus;
+    if (globalThis.document?.createElement && document.body) this.ariaTree(moved);
+  }
+  ariaTree(moved) {
+    const ROLES = { group: "group", window: "dialog", label: "note", button: "button", checkbox: "checkbox", radio: "radiogroup",
+      combo: "combobox", text: "textbox", list: "list", item: "listitem", progress: "progressbar", slider: "slider", tabs: "tablist",
+      tab: "tab", menu: "menu" };
+    if (!this.a11yRoot) {
+      const r = document.createElement("div");
+      Object.assign(r.style, { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" });
+      r.setAttribute("role", "application");
+      r.setAttribute("aria-label", "Bureau Smalltalk");
+      const live = document.createElement("div");
+      live.setAttribute("aria-live", "polite");
+      r.appendChild(live);
+      document.body.appendChild(r);
+      this.a11yRoot = r; this.a11yLive = live; this.a11yEls = new Map();
+    }
+    for (const n of this.a11y.values()) {
+      let e = this.a11yEls.get(n.id);
+      if (!e) { e = document.createElement("div"); e.id = `st-a11y-${n.id}`; this.a11yEls.set(n.id, e); }
+      e.setAttribute("role", ROLES[n.role] ?? "group");
+      if (n.name) e.setAttribute("aria-label", n.name); else e.removeAttribute("aria-label");
+      if (n.role === "checkbox") e.setAttribute("aria-checked", String((n.flags & 4) !== 0));
+      if (n.flags & 2) e.setAttribute("aria-disabled", "true"); else e.removeAttribute("aria-disabled");
+      if (n.role === "progress" || n.role === "slider") e.setAttribute("aria-valuetext", n.value ?? "");
+      e.textContent = n.role === "text" || n.role === "label" ? (n.value ?? n.name ?? "") : "";
+    }
+    for (const n of this.a11y.values()) {
+      const e = this.a11yEls.get(n.id), p = this.a11yEls.get(n.parent) ?? this.a11yRoot;
+      if (e.parentNode !== p) p.appendChild(e);
+    }
+    const f = this.a11y.get(this.a11yFocus);
+    if (f && moved) this.a11yLive.textContent = [f.name, f.value].filter(Boolean).join(" : ");
+    if (this.input) this.input.setAttribute("aria-activedescendant", f ? `st-a11y-${f.id}` : "");
+  }
+  // contenu des fichiers déposés, envoyé à la VM par morceaux (16 fichiers de 32 Mo au plus)
+  async dropFiles(files, x, y) {
+    for (const f of files.slice(0, 16)) {
+      if (f.size > DROP_MAX) continue;
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      for (let off = 0; ; off += DROP_CHUNK) {
+        const last = off + DROP_CHUNK >= bytes.length;
+        this.reply([sym("fileData"), x, y, f.name, off, bytes.subarray(off, Math.min(bytes.length, off + DROP_CHUNK)), last]);
+        if (last) break;
+      }
+    }
+  }
+  // place du curseur de texte (pixels de l'image) : la zone de saisie cachée s'y met, la fenêtre de
+  // l'IME aussi
+  caret(x, y, w, h) {
+    if (![x, y, w, h].every(Number.isInteger)) return;
+    this.caretAt = [x, y, w, h];
+    const t = this.input;
+    if (!t) return;
+    const r = this.canvas.getBoundingClientRect();
+    t.style.left = `${r.left + x / this.scale}px`;
+    t.style.top = `${r.top + y / this.scale}px`;
+    t.style.height = `${Math.max(1, h / this.scale)}px`;
   }
   close() {
     if (!this.open) return;
@@ -280,15 +481,56 @@ export class CanvasDisplay {
     };
     c.addEventListener("keydown", (e) => key(e, true));
     c.addEventListener("keyup", (e) => key(e, false));
-    c.addEventListener("mousedown", (e) => { if (!this.open) return; c.focus(); e.preventDefault(); this.reply([sym("mouse"), sym("down"), ...pos(e), e.button + 1, mods(e)]); });
+    // saisie composée (VM de version 5) : seule une zone éditable reçoit l'IME et les touches mortes ;
+    // une zone de texte cachée, posée au curseur de texte, prend le focus du canvas. Ses touches
+    // passent comme celles du canvas, sauf pendant une composition (et la touche morte qui l'ouvre)
+    if (globalThis.document?.createElement && document.body) {
+      const t = document.createElement("textarea");
+      t.setAttribute("aria-hidden", "true");
+      t.autocapitalize = "off"; t.spellcheck = false;
+      Object.assign(t.style, { position: "fixed", left: "0px", top: "0px", width: "1px", height: "1px", opacity: "0",
+        border: "0", padding: "0", resize: "none", overflow: "hidden", pointerEvents: "none" });
+      document.body.appendChild(t);
+      this.input = t;
+      const ime = (e) => e.isComposing || e.keyCode === 229 || e.key === "Dead";
+      t.addEventListener("keydown", (e) => { if (!ime(e)) key(e, true); });
+      t.addEventListener("keyup", (e) => { if (!ime(e)) key(e, false); });
+      t.addEventListener("compositionupdate", (e) => { if (this.open) this.reply([sym("preedit"), e.data ?? "", [...(e.data ?? "")].length]); });
+      t.addEventListener("compositionend", (e) => {
+        if (!this.open) return;
+        this.reply([sym("preedit"), "", 0]);
+        if (e.data) this.reply([sym("commit"), e.data]);
+        t.value = "";
+      });
+      t.addEventListener("input", (e) => { if (!e.isComposing) t.value = ""; });
+      t.addEventListener("focus", () => { if (this.open) this.reply([sym("focus"), true]); });
+      t.addEventListener("blur", () => { if (this.open && document.activeElement !== c) this.reply([sym("focus"), false]); });
+      t.addEventListener("paste", (e) => c.dispatchEvent(new ClipboardEvent("paste", { clipboardData: e.clipboardData })));
+      c.addEventListener("focus", () => { if (this.vmVersion >= 5) t.focus({ preventScroll: true }); });
+    }
+    c.addEventListener("mousedown", (e) => { if (!this.open) return; c.focus(); e.preventDefault(); this.pressAt = pos(e); this.reply([sym("mouse"), sym("down"), ...pos(e), e.button + 1, mods(e)]); });
     c.addEventListener("mouseup", (e) => { if (this.open) this.reply([sym("mouse"), sym("up"), ...pos(e), e.button + 1, mods(e)]); });
-    c.addEventListener("mousemove", (e) => { if (this.open) this.reply([sym("mouse"), sym("move"), ...pos(e), 0, mods(e)]); });
+    c.addEventListener("mousemove", (e) => { if (!this.open) return; this.pointer(...pos(e)); this.reply([sym("mouse"), sym("move"), ...pos(e), 0, mods(e)]); });
     c.addEventListener("wheel", (e) => {
       if (!this.open) return;
       e.preventDefault();
-      this.reply([sym("wheel"), Math.sign(e.deltaX) * 100, Math.sign(e.deltaY) * 100, ...pos(e), mods(e)]);
+      // une VM de version 3 cumule les parts de cran (défilement au pixel près) : 100 pixels, 3 lignes ou
+      // un tiers de page font un cran ; une plus ancienne compte un cran par message
+      const k = e.deltaMode === 1 ? 100 / 3 : e.deltaMode === 2 ? 300 : 1;
+      const v = (d) => this.vmVersion >= 3 ? Math.round(d * k) : Math.sign(d) * 100;
+      this.reply([sym("wheel"), v(e.deltaX), v(e.deltaY), ...pos(e), mods(e)]);
     }, { passive: false });
     c.addEventListener("contextmenu", (e) => e.preventDefault());
+    // fichiers déposés (VM de version 6) : la page n'a pas leurs chemins ; leur contenu part en
+    // morceaux de DROP_CHUNK octets ({#fileData. x. y. nom. début. octets. fini}), que la VM écrit dans
+    // son système de fichiers (gardé dans l'OPFS de la page) avant de les traiter comme déposés
+    c.addEventListener("dragover", (e) => { if (this.open && this.vmVersion >= 6) e.preventDefault(); });
+    c.addEventListener("drop", (e) => {
+      if (!this.open || this.vmVersion < 6) return;
+      e.preventDefault();
+      const [x, y] = pos(e);
+      this.dropFiles([...(e.dataTransfer?.files ?? [])], x, y);
+    });
     c.addEventListener("focus", () => { if (this.open) this.reply([sym("focus"), true]); });
     c.addEventListener("blur", () => { if (this.open) this.reply([sym("focus"), false]); });
     // coller : le texte du navigateur part comme un collage du terminal (Key pasteStart … pasteEnd)
@@ -299,5 +541,14 @@ export class CanvasDisplay {
       this.reply([sym("paste"), text]);
     });
     addEventListener("resize", () => this.resize());
+    this.watchScale();
+  }
+  // échelle par moniteur (étape 12) : devicePixelRatio change quand la fenêtre passe sur un écran
+  // d'une autre densité (sans forcément changer de taille CSS) ; la requête se refait à chaque fois
+  watchScale() {
+    if (typeof matchMedia !== "function") return;
+    const q = matchMedia(`(resolution: ${globalThis.devicePixelRatio || 1}dppx)`);
+    const again = () => { this.resize(); this.watchScale(); };
+    if (q.addEventListener) q.addEventListener("change", again, { once: true });
   }
 }

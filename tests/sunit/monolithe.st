@@ -39,6 +39,111 @@ TestCase subclass: NativeDesktopTest [
     desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: x y: y mods: 0)).
     desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 1 x: x y: y mods: 0))
   ]
+  "animations courtes (épique #522, étape 11) : images intermédiaires entre l'avant et l'après d'une
+   zone, puis l'image finale, la même qu'animations coupées ; coupées par le réglage du système, par
+   la préférence et avec un assistant simulé"
+  testMenuOpeningIsAnimatedWithTheSameFinalImage [
+    | plain animated n |
+    desktop refresh.
+    desktop openMenu: {'Un' -> [nil]. 'Deux' -> [nil]} atX: 10 y: 5.
+    desktop refresh.
+    (self expect: device framesShown) to equal: 0.
+    plain := device session remoteChecksum.
+    self click: 60 y: 20.
+    desktop refresh.
+    device forceMotion: true.
+    desktop openMenu: {'Un' -> [nil]. 'Deux' -> [nil]} atX: 10 y: 5.
+    desktop refresh.
+    n := device framesShown.
+    (self expect: n) to equal: device motionFrames - 1.
+    animated := device session remoteChecksum.
+    (self expect: animated) to equal: plain.
+    self click: 60 y: 20.
+    desktop refresh.
+    device session echo: #(#motion 1).
+    device session sync.
+    desktop openMenu: {'Un' -> [nil]. 'Deux' -> [nil]} atX: 10 y: 5.
+    desktop refresh.
+    (self expect: device framesShown) to equal: n
+  ]
+  "chaque genre compose une image qui n'est ni l'avant ni l'après ; la dernière est l'après"
+  testMotionFramesBlendBeforeAndAfter [
+    | b a |
+    b := Form width: 40 height: 20 color: 16r000000.
+    a := Form width: 40 height: 20 color: 16rFFFFFF.
+    {{#reveal. Rect x: 0 y: 0 width: 5 height: 1}. {#wipe. Rect x: 0 y: 0 width: 5 height: 1. #right}.
+     {#wipe. Rect x: 0 y: 0 width: 5 height: 1. #left}. {#slide. Rect x: 0 y: 0 width: 5 height: 1}} do: [:m | | f s |
+      f := device motion: m frame: 3 of: 6 before: b after: a area: (Rect x: 0 y: 0 width: 40 height: 20).
+      s := DisplaySimulator checksumOf: f.
+      (self expect: s = (DisplaySimulator checksumOf: b)) to beFalse.
+      (self expect: s = (DisplaySimulator checksumOf: a)) to beFalse].
+    (self expect: (DisplaySimulator checksumOf: (device motion: {#reveal. Rect x: 0 y: 0 width: 5 height: 1} frame: 6 of: 6 before: b after: a area: b bounds)))
+      to equal: (DisplaySimulator checksumOf: a)
+  ]
+  testMotionPreferenceAndTerminal [
+    | s d |
+    s := UiSettings new.
+    (self expect: s motion) to equal: #on.
+    s motion: 'off'.
+    (self expect: (UiSettings fromString: s asText) motion) to equal: #off.
+    d := NativeCellDevice on: DisplaySession simulated settings: s.
+    [d forceMotion: true. (self expect: d animates) to beFalse] ensure: [d close].
+    "au terminal : rien n'est noté"
+    d := Desktop on: (Screen width: 30 height: 8).
+    d motion: {#reveal. Rect x: 0 y: 0 width: 3 height: 3}.
+    d notify: 'note'.
+    (self expect: true) to beTrue
+  ]
+  "échelle par moniteur (épique #522, étape 12) : la fenêtre passe sur un moniteur de densité double ;
+   thème, peintre et caches refaits à chaud, image peinte identique à celle d'un écran ouvert à cette
+   échelle (l'assistant simulé garde son image : la taille vient ici du test)"
+  testScaleChangeIsFollowedHot [
+    | w h cw hot fresh d dk win |
+    win := desktop open: (TextView new text: 'bonjour'; yourself) title: 'Texte'.
+    desktop refresh.
+    w := device painter form width. h := device painter form height.
+    cw := device painter cellWidth.
+    device handle: {#size. w * 2. h * 2. 2}.
+    (self expect: device theme deviceScale) to equal: 2.
+    (self expect: device painter cellWidth) to equal: cw * 2.
+    (self expect: device columns) to equal: 70.
+    desktop refresh.
+    hot := self pixelsOf: win on: device.
+    d := NativeCellDevice on: DisplaySession simulated settings: UiSettings new.
+    [d openTitle: 'essai' columns: 70 rows: 24.
+     d handle: {#size. w * 2. h * 2. 2}.
+     dk := Desktop on: (Screen width: 70 height: 24).
+     dk device: d.
+     win := dk open: (TextView new text: 'bonjour'; yourself) title: 'Texte'.
+     dk refresh.
+     fresh := self pixelsOf: win on: d] ensure: [d close].
+    (self expect: hot) to equal: fresh
+  ]
+  "empreinte des pixels d'une fenêtre (l'heure de la barre du haut change d'un écran à l'autre)"
+  pixelsOf: aWindow on: aDevice [ ^DisplaySimulator checksumOf: (aDevice painter form copyRect: (aDevice painter pixelsOf: aWindow bounds)) ]
+  "échelle non fiable : ignorée"
+  testBadScaleIsIgnored [
+    | s |
+    s := device theme deviceScale.
+    device handle: #(#size 100 100 0).
+    device handle: #(#size 100 100 99).
+    device handle: #(#size 100 100 #deux).
+    (self expect: device theme deviceScale) to equal: s
+  ]
+  "une fenêtre détachée sur un autre moniteur a sa propre échelle"
+  testDetachedWindowHasItsMonitorScale [
+    | w |
+    w := desktop open: (TextView new text: 'bonjour'; yourself) title: 'Texte'.
+    desktop refresh.
+    desktop detach: w.
+    desktop refresh.
+    (self expect: (device painterOfWindow: w) theme deviceScale) to equal: 1.
+    device handle: {#inWindow. 1. #(#size 800 600 2)}.
+    (self expect: (device painterOfWindow: w) theme deviceScale) to equal: 2.
+    (self expect: device theme deviceScale) to equal: 1.
+    desktop refresh.
+    (self expect: (device painterOfWindow: w) form width) to equal: w buffer width * device painter cellWidth * 2
+  ]
   "au terminal, aucune décoration et ni Dock ni icônes"
   testTerminalDesktopIsUnchanged [
     | d |
@@ -162,6 +267,237 @@ TestCase subclass: NativeDesktopTest [
     (self expect: {p columns. p rows}) to equal: #(80 30).
     (self expect: p form height) to equal: 30 * p cellHeight
   ]
+  useAssistantVersion: v [
+    device close.
+    device := NativeCellDevice on: (DisplaySession simulated: v) settings: UiSettings new.
+    device openTitle: 'essai' columns: 70 rows: 24.
+    desktop := Desktop on: (Screen width: 70 height: 24).
+    desktop device: device
+  ]
+  "un événement de souris en pixels, passé par le périphérique (qui note appui et relâchement en
+   pixels) puis donné au bureau en cellules"
+  pixelMouse: action x: px y: py [
+    | ev |
+    device handle: (MouseEvent encode: 0 action: action x: px y: py mods: 0).
+    [device inputReady] whileTrue: [ev := device readEvent. (Key isMouse: ev) ifTrue: [desktop handleMouse: (MouseEvent from: ev)]]
+  ]
+  "glissé au pixel près (assistant de version 2) : la fenêtre saisie par son titre est soulevée, le
+   bureau se peint sans elle et ne repeint rien pendant le glissé ; au lâcher, elle est posée à la
+   case la plus proche du déplacement en pixels, et l'image est celle d'un repeint complet"
+  testWindowLiftFollowsThePointerAndDrops [
+    | w r cw ch px py before during |
+    desktop mode: #floating.
+    w := desktop open: (TextView new text: (self texte: 30); yourself) title: 'Soulevée'.
+    w floatBounds: (Rect x: 10 y: 5 width: 30 height: 10).
+    desktop relayout. desktop refresh.
+    (self expect: device canLift) to beTrue.
+    before := DisplaySimulator checksumOf: device painter form.
+    cw := device painter cellWidth. ch := device painter cellHeight.
+    px := (w bounds x + 4) * cw + 2. py := w bounds y * ch + 3.
+    self pixelMouse: 0 x: px y: py.
+    (self expect: desktop liftedWindow) to beIdenticalTo: w.
+    desktop refresh.
+    during := DisplaySimulator checksumOf: device painter form.
+    (self expect: during = before) to beFalse.
+    (self expect: device session remoteChecksum) to equal: during.
+    "le glissé : ni composition ni peinture (le bureau sans la fenêtre ne change pas)"
+    {{5. 3}. {17. 9}. {31. 25}. {2 * cw + 2. 3 * ch + 4}} do: [:d |
+      self pixelMouse: 2 x: px + d first y: py + d last.
+      desktop refresh.
+      (self expect: (DisplaySimulator checksumOf: device painter form)) to equal: during].
+    self pixelMouse: 1 x: px + (2 * cw) + 2 y: py + (3 * ch) + 4.
+    (self expect: desktop liftedWindow) to beNil.
+    desktop refresh.
+    r := w floatBounds.
+    (self expect: {r x. r y}) to equal: #(12 8).
+    (self expect: device session remoteChecksum) to equal: (DisplaySimulator checksumOf: device painter form).
+    (self expect: (DisplaySimulator checksumOf: device painter form)) to equal: self fullRepaintChecksum
+  ]
+  "défilement au pixel près : une part de cran décale dans l'assistant la vue de texte sous le
+   pointeur (trois rangées par cran), son image et son empreinte restant celles de la VM ; sans
+   molette, la vue revient à la grille ; hors d'une vue qui défile, rien"
+  testWheelPartNudgesTheTextUnderThePointer [
+    | s w tv px py n ch before |
+    s := WriteStream on: String new.
+    1 to: 60 do: [:i | s nextPutAll: 'ligne ' , i printString; nl].
+    tv := TextView new text: s contents; yourself.
+    w := desktop open: tv title: 'Texte'.
+    desktop refresh.
+    before := device session remoteChecksum.
+    ch := device painter cellHeight.
+    px := (tv absoluteX + 2) * device painter cellWidth. py := (tv absoluteY + 3) * ch.
+    device handle: {#wheelRest. 0. 40. px. py}.
+    n := device session lastNudge.
+    (self expect: n notNil) to beTrue.
+    (self expect: n last) to equal: ((0 - 40) * 3 * ch quo: 100).
+    (self expect: n first) to equal: (device painter pixelsOf: ((Rect x: tv absoluteX y: tv absoluteY width: tv bounds width height: tv bounds height) intersect: w bounds)).
+    (self expect: device session remoteChecksum) to equal: before.
+    (Delay forMilliseconds: NativeCellDevice nudgeDelayMs + 50) wait.
+    (self expect: device session lastNudge) to beNil.
+    (self expect: device session wheelRest) to equal: #(0 0).
+    device handle: {#wheelRest. 0. 40. 1. 1}.
+    (self expect: device session lastNudge) to beNil
+  ]
+  "forme du pointeur : la vue sous le pointeur la donne (texte, bouton, bouton désactivé), le cadre
+   de la fenêtre aussi (titre, coin, cases) ; envoyée à l'assistant seulement quand elle change"
+  testPointerShapeFollowsTheViewUnderIt [
+    | tv w bw b move at |
+    desktop mode: #floating.
+    tv := TextView new text: 'bonjour'; yourself.
+    w := desktop open: tv title: 'Texte'.
+    w floatBounds: (Rect x: 2 y: 2 width: 30 height: 10).
+    b := Button label: 'Valider'.
+    bw := desktop open: b title: 'Bouton'.
+    bw floatBounds: (Rect x: 36 y: 2 width: 20 height: 6).
+    desktop relayout. desktop refresh.
+    move := [:x :y | desktop handleMouse: (MouseEvent from: (MouseEvent encode: 3 action: 2 x: x y: y mods: 0)). device session lastCursor].
+    at := [:v | {v absoluteX + 1. v absoluteY}].
+    (self expect: (move value: (at value: tv) first value: (at value: tv) last)) to equal: #text.
+    (self expect: (move value: (at value: b) first value: (at value: b) last)) to equal: #hand.
+    b disabled: true.
+    (self expect: (move value: (at value: b) first value: (at value: b) last)) to equal: #forbidden.
+    (self expect: (move value: w bounds x + 8 value: w bounds y)) to equal: #move.
+    (self expect: (move value: w bounds right - 1 value: w bounds bottom - 1)) to equal: #resize.
+    (self expect: (move value: 60 value: 18)) to equal: #arrow.
+    (self expect: (move value: 5 value: 0)) to equal: #arrow
+  ]
+  "fichiers déposés depuis le système : à l'application de la fenêtre dessous (ici le shell, qui
+   insère les chemins cités) ; un chemin absent ou relatif est laissé"
+  testDroppedFilesGoToTheApplicationUnderThem [
+    | t w r |
+    (Fs isDirectory: '/depot') ifFalse: [Fs mkdir: '/depot'].
+    Fs write: '/depot/a b.txt' with: 'x'. Fs write: '/depot/l''x' with: 'y'.
+    t := ShellTool openIn: desktop.
+    desktop refresh.
+    w := t window.
+    r := device painter pixelsOf: (Rect x: w bounds x + 2 y: w bounds y + 2 width: 1 height: 1).
+    device handle: {#files. r left. r top. #('/depot/a b.txt' '/absent' 'relatif' '/depot/l''x')}.
+    (self expect: t input text) to equal: '''/depot/a b.txt'' ''/depot/l''\''''x'' '.
+    device handle: {#files. r left. r top. #('/absent')}.
+    (self expect: t input text) to equal: '''/depot/a b.txt'' ''/depot/l''\''''x'' '
+  ]
+  "page web : un fichier déposé arrive par morceaux, écrit dans ~/Dépôts sous un nom sûr, puis
+   déposé ; un morceau qui ne suit pas abandonne l'arrivée"
+  testDroppedFileContentIsWrittenThenDropped [
+    | t w r p |
+    t := ShellTool openIn: desktop.
+    desktop refresh.
+    w := t window.
+    r := device painter pixelsOf: (Rect x: w bounds x + 2 y: w bounds y + 2 width: 1 height: 1).
+    p := Fs join: (Fs absolute: '~/Dépôts') with: '_x.txt'.
+    (Fs exists: p) ifTrue: [Fs unlink: p].
+    device handle: {#fileData. r left. r top. '../x.txt'. 0. #[104 105]. false}.
+    device handle: {#fileData. r left. r top. '../x.txt'. 2. #[10]. true}.
+    (self expect: (Fs read: p)) to equal: 'hi
+'.
+    (self expect: t input text) to equal: '''' , p , ''' '.
+    device handle: {#fileData. r left. r top. 'y.txt'. 0. #[1]. false}.
+    device handle: {#fileData. r left. r top. 'y.txt'. 5. #[1]. true}.
+    (self expect: t input text) to equal: '''' , p , ''' '
+  ]
+  "fenêtre détachée (version 7) : montrée dans une fenêtre du système à elle (son tampon), plus
+   composée sur l'écran ni touchée à sa place ; ses touches et clics lui reviennent ; la refermer
+   la rattache au bureau"
+  testDetachedWindowLivesInASystemWindow [
+    | tv w b id before r |
+    tv := TextView new text: 'bonjour'; yourself.
+    w := desktop open: tv title: 'Texte'.
+    desktop refresh.
+    (self expect: (desktop canDetach: w)) to beTrue.
+    b := w bounds.
+    desktop detach: w.
+    desktop refresh.
+    (self expect: (desktop isDetached: w)) to beTrue.
+    (self expect: device systemWindowIds) to equal: #(1).
+    id := 1.
+    (self expect: (desktop windowAtX: b x + 2 y: b y + 2) == w) to beFalse.
+    (self expect: ((desktop screen cells at: (b y + 2) * desktop screen width + b x + 3) bitAnd: 16777215) = ($o value)) to beFalse.
+    device session target: id.
+    (self expect: device session remoteChecksum) to equal: (DisplaySimulator checksumOf: (device painterOfWindow: w) form).
+    device session target: 0.
+    before := tv text.
+    device handle: {#inWindow. id. $x value}.
+    (self expect: tv text = before) to beFalse.
+    r := device painterOfWindow: w.
+    device handle: {#inWindow. id. MouseEvent encode: 0 action: 0 x: 3 * r cellWidth y: 2 * r cellHeight mods: 0}.
+    (self expect: desktop active) to beIdenticalTo: w.
+    device handle: {#inWindow. id. #(#close)}.
+    (self expect: (desktop isDetached: w)) to beFalse.
+    desktop refresh.
+    (self expect: device systemWindowIds) to equal: #().
+    (self expect: (desktop windowAtX: b x + 2 y: b y + 2)) to beIdenticalTo: w
+  ]
+  "arbre d'accessibilité (version 8) : tiré des vues (fenêtre, bouton, case cochée), envoyé par
+   différences ; focus au clavier ; une fenêtre fermée retire ses nœuds"
+  testAccessibilityTreeFollowsTheViews [
+    | box ok cb w r nodes byRole |
+    ok := Button label: 'Valider'.
+    cb := Checkbox label: 'Garder' value: true.
+    box := Container new.
+    box add: ok; add: cb.
+    w := desktop open: box title: 'Dialogue'.
+    desktop refresh.
+    device updateAccessibility.
+    r := device session remoteAccessibility.
+    nodes := r last.
+    byRole := Dictionary new.
+    nodes do: [:n | byRole at: (n at: 3) put: n].
+    (self expect: (byRole at: #window) ) to equal: (byRole at: #window).
+    (self expect: ((byRole at: #window) at: 4)) to equal: 'Dialogue'.
+    (self expect: ((byRole at: #button) at: 4)) to equal: 'Valider'.
+    (self expect: ((byRole at: #button) at: 2)) to equal: (byRole at: #window) first.
+    (self expect: (((byRole at: #checkbox) at: 6) bitAnd: 4)) to equal: 4.
+    (self expect: r first) to equal: (byRole at: #button) first.
+    cb value: false.
+    desktop refresh.
+    device updateAccessibility.
+    r := device session remoteAccessibility.
+    (self expect: (((r last detect: [:n | (n at: 3) == #checkbox]) at: 6) bitAnd: 4)) to equal: 0.
+    desktop close: w.
+    desktop refresh.
+    device updateAccessibility.
+    (self expect: device session remoteAccessibility last) to equal: #()
+  ]
+  "saisie composée : le texte en composition se montre souligné au curseur de texte, sans toucher
+   aux cellules du bureau ; fini, l'image revient à celle d'avant ; la place du curseur part vers
+   l'assistant (fenêtre de l'IME)"
+  testPreeditIsShownAtTheCaret [
+    | tv w before cx cy cell r |
+    tv := TextView new text: 'bonjour'; yourself.
+    w := desktop open: tv title: 'Texte'.
+    desktop refresh. desktop refresh.
+    before := DisplaySimulator checksumOf: device painter form.
+    cx := desktop screen cursorX. cy := desktop screen cursorY.
+    cell := desktop screen cells at: cy * desktop screen width + cx + 1.
+    (self expect: desktop screen isCursorShown) to beTrue.
+    r := device painter pixelsOf: (Rect x: cx y: cy width: 1 height: 1).
+    (self expect: device session lastCaret) to equal: {r left. r top. r width. r height}.
+    device handle: #(#preedit 'é' 1).
+    (self expect: device preedit) to equal: 'é'.
+    desktop refresh.
+    (self expect: (DisplaySimulator checksumOf: device painter form) = before) to beFalse.
+    (self expect: (desktop screen cells at: cy * desktop screen width + cx + 1)) to equal: cell.
+    device handle: #(#preedit '' 0).
+    desktop refresh.
+    (self expect: (DisplaySimulator checksumOf: device painter form)) to equal: before
+  ]
+  "un déplacement de moins d'une demi-cellule ne bouge pas la fenêtre ; au terminal, rien n'est soulevé"
+  testWindowLiftRoundsToTheNearestCell [
+    | w d |
+    desktop mode: #floating.
+    w := desktop open: (TextView new text: 'bonjour'; yourself) title: 'Essai'.
+    w floatBounds: (Rect x: 10 y: 5 width: 20 height: 6).
+    desktop relayout. desktop refresh.
+    self pixelMouse: 0 x: (w bounds x + 3) * device painter cellWidth y: w bounds y * device painter cellHeight + 1.
+    self pixelMouse: 1 x: (w bounds x + 3) * device painter cellWidth + (device painter cellWidth // 2 - 1) y: w bounds y * device painter cellHeight + 1.
+    (self expect: {w floatBounds x. w floatBounds y}) to equal: #(10 5).
+    d := Desktop on: (Screen width: 70 height: 24).
+    d mode: #floating.
+    w := d open: (TextView new text: 'bonjour'; yourself) title: 'Essai'.
+    d draw.
+    d handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: w bounds x + 3 y: w bounds y mods: 0)).
+    (self expect: d liftedWindow) to beNil
+  ]
   mouse: action x: x y: y [ desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: action x: x y: y mods: 0)) ]
   "image complète repeinte (toutes les cellules, puis les décorations dessus) : son empreinte"
   fullRepaintChecksum [
@@ -175,6 +511,8 @@ TestCase subclass: NativeDesktopTest [
    bande"
   testWindowMoveByBitBltEqualsFullRepaint [
     | dessous dessus moves x y |
+    "un assistant de version 1 (sans lift) : la fenêtre glissée suit les cellules, par bitblt"
+    self useAssistantVersion: 1.
     desktop mode: #floating.
     dessous := desktop open: (TextView new text: (self texte: 30); yourself) title: 'Dessous'.
     dessous floatBounds: (Rect x: 4 y: 3 width: 30 height: 12).

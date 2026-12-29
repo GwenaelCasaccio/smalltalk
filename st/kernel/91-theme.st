@@ -12,7 +12,7 @@ Error subclass: UiSettingsError [
  mode des menus, échelle, taille du code. Lus d'un texte non fiable : une ligne inconnue ou une
  valeur invalide est ignorée (la valeur par défaut reste)."
 Object subclass: UiSettings [
-  | variant desk scrollSide menus scale codeSize icons |
+  | variant desk scrollSide menus scale codeSize icons motion |
   UiSettings class >> new [ ^self basicNew setDefaults ]
   UiSettings class >> fromString: aString [ ^self new readFrom: aString ]
   "réglages du fichier de préférences (défauts s'il n'existe pas)"
@@ -22,6 +22,8 @@ Object subclass: UiSettings [
   UiSettings class >> scrollSides [ ^#(#right #left) ]
   UiSettings class >> menuModes [ ^#(#both #bar #vertical) ]
   UiSettings class >> iconModes [ ^#(#grid #free) ]
+  "animations courtes de l'écran natif (épique #522, étape 11) : #on, ou #off (aucune)"
+  UiSettings class >> motionModes [ ^#(#on #off) ]
   "thèmes nommés : préréglages de la variante, des menus et du fond (maquettes design/ihm-native/
    cibles) ; chaque réglage reste modifiable ensuite"
   UiSettings class >> themes [ ^#(#platine #nuit) ]
@@ -31,8 +33,8 @@ Object subclass: UiSettings [
   UiSettings class >> theme: aSymbol [ ^self new theme: aSymbol; yourself ]
   "échelles proposées : {texte. valeur}"
   UiSettings class >> scales [ ^{{'1'. 1}. {'1.25'. 5 / 4}. {'1.5'. 3 / 2}. {'1.75'. 7 / 4}. {'2'. 2}. {'2.5'. 5 / 2}. {'3'. 3}. {'4'. 4}} ]
-  UiSettings class >> keys [ ^#('variant' 'desk' 'scrollSide' 'menus' 'icons' 'scale' 'codeSize') ]
-  setDefaults [ variant := #platine. desk := #gris. scrollSide := #right. menus := #both. icons := #grid. scale := 1. codeSize := 12 ]
+  UiSettings class >> keys [ ^#('variant' 'desk' 'scrollSide' 'menus' 'icons' 'scale' 'codeSize' 'motion') ]
+  setDefaults [ variant := #platine. desk := #gris. scrollSide := #right. menus := #both. icons := #grid. scale := 1. codeSize := 12. motion := #on ]
   variant [ ^variant ]
   desk [ ^desk ]
   scrollSide [ ^scrollSide ]
@@ -42,6 +44,8 @@ Object subclass: UiSettings [
   icons: aSymbol [ icons := self pick: aSymbol in: self class iconModes ]
   scale [ ^scale ]
   codeSize [ ^codeSize ]
+  motion [ ^motion ifNil: [#on] ]
+  motion: aSymbol [ motion := self pick: aSymbol in: self class motionModes ]
   variant: aSymbol [ variant := self pick: aSymbol in: self class variants ]
   "applique le préréglage du thème nommé (variante, menus, fond)"
   theme: aSymbol [
@@ -74,6 +78,7 @@ Object subclass: UiSettings [
     key = 'scrollSide' ifTrue: [^self scrollSide: text].
     key = 'menus' ifTrue: [^self menus: text].
     key = 'icons' ifTrue: [^self icons: text].
+    key = 'motion' ifTrue: [^self motion: text].
     key = 'scale' ifTrue: [^self scale: ((self class scales detect: [:e | e first = text] ifNone: [{nil. nil}]) last)].
     key = 'codeSize' ifTrue: [^self codeSize: ((text size between: 1 and: 2) & (text allSatisfy: [:c | c isDigit]) ifTrue: [text asInteger] ifFalse: [nil])].
     ^UiSettingsError signal: 'réglage inconnu : ' , key
@@ -98,6 +103,7 @@ Object subclass: UiSettings [
     s nextPutAll: 'icons '; nextPutAll: icons; nl.
     s nextPutAll: 'scale '; nextPutAll: (self class scales detect: [:e | e last = scale]) first; nl.
     s nextPutAll: 'codeSize '; print: codeSize; nl.
+    s nextPutAll: 'motion '; nextPutAll: self motion; nl.
     ^s contents
   ]
   "écrit le fichier de préférences ; faux sans répertoire de préférences"
@@ -432,6 +438,7 @@ Object subclass: CellPainter [
     form scroll: (self pixelsOf: r) dx: dx * cellW dy: dy * cellH.
     aScreen scrollRendered: r dx: dx dy: dy.
     self invalidate: r outside: (src translateX: dx y: dy) on: aScreen.
+    self invalidateEdgesOf: (src translateX: dx y: dy) on: aScreen.
     kept := lastDecorations collect: [:d | | k |
       k := d at: 3.
       (k isEmpty not and: [(k intersect: src) = k])
@@ -451,6 +458,19 @@ Object subclass: CellPainter [
     (cursor notNil and: [src containsX: cursor first y: cursor last]) ifTrue: [
       aScreen invalidateX: cursor first + dx y: cursor last + dy].
     ^self pixelsOf: r
+  ]
+  "les colonnes contre les bords gauche et droit de la partie déplacée seront rendues : un texte en
+   police proportionnelle d'à côté (fenêtre voisine) a pu y changer de bornes sans qu'aucune de ses
+   cellules ne change, et son rendu en dépend (CellPainter>>proportionalSpans:of: l'étend en entier) ;
+   seulement là où la cellule de bord est déjà d'un tel texte (les cellules hors de la partie
+   déplacée restent en général les mêmes)"
+  invalidateEdgesOf: dest on: aScreen [
+    | cells w |
+    cells := aScreen cells. w := aScreen width.
+    {dest left - 1. dest right} do: [:x |
+      (x between: 0 and: w - 1) ifTrue: [
+        (dest top max: 0) to: (dest bottom min: aScreen height) - 1 do: [:y |
+          (self isProportional: ((cells at: y * w + x + 1) bitShift: -24)) ifTrue: [aScreen invalidateX: x y: y]]]]
   ]
   "la partie de r hors de dest (bande découverte par un décalage) sera repeinte : ses pixels sont
    restés ceux d'avant, et ses cellules peuvent ne pas différer pour le rendu (un blanc de même fond
@@ -492,6 +512,7 @@ Object subclass: CellPainter [
     changed do: [:d | | k |
       k := d at: 3.
       k top to: k bottom - 1 do: [:y | self addSpan: {k left. y. k right} to: spans]].
+    spans := self proportionalSpans: spans of: aScreen.
     damage := OrderedCollection new.
     "englobant des plages (cellules) : une décoration qui ne le touche pas n'a rien de repeint"
     reach := nil.
@@ -598,13 +619,61 @@ Object subclass: CellPainter [
     [x > 0 and: [((cells at: base + x + 1) bitAnd: 16777215) = 0]] whileTrue: [x := x - 1].
     [e < w and: [((cells at: base + e + 1) bitAnd: 16777215) = 0]] whileTrue: [e := e + 1].
     slice := cells copyFrom: base + x + 1 to: base + e.
-    f := rowCache at: slice ifAbsent: [nil].
+    f := self cachedRow: slice.
     f isNil ifTrue: [
       f := self rowForm: slice.
       rowBytes := rowBytes + f bits size.
       rowBytes > self rowBudget ifTrue: [rowCache := Dictionary new. rowBytes := f bits size].
-      rowCache at: slice put: f].
+      self cacheRow: slice form: f].
     form copy: f rect: f bounds toX: x * cellW y: y * cellH
+  ]
+  "un texte en police proportionnelle (styles ui, system) se place d'après toute sa suite de même
+   attribut (mots calés sur leur colonne, coupés avant le suivant ou la fin de la suite) : une plage
+   qui commence ou finit contre une telle suite, ou dedans, la prend en entier (elle a pu changer
+   de bornes), sinon ses glyphes ne tomberaient pas où un repeint complet les met (plages élargies avant d'être peintes : les décorations sont
+   redessinées sur tout ce qui l'a été)"
+  proportionalSpans: spans of: aScreen [
+    | cells w out |
+    cells := aScreen cells. w := aScreen width.
+    out := nil.
+    spans keysAndValuesDo: [:y :list | | base |
+      base := y * w.
+      list do: [:span | | x e |
+        x := span first. e := span last min: w.
+        (x > 0 and: [self isProportional: ((cells at: base + x) bitShift: -24)]) ifTrue: [ | a |
+          a := (cells at: base + x) bitShift: -24.
+          [x > 0 and: [((cells at: base + x) bitShift: -24) = a]] whileTrue: [x := x - 1]].
+        (e < w and: [self isProportional: ((cells at: base + e + 1) bitShift: -24)]) ifTrue: [ | a |
+          a := (cells at: base + e + 1) bitShift: -24.
+          [e < w and: [((cells at: base + e + 1) bitShift: -24) = a]] whileTrue: [e := e + 1]].
+        (x ~= span first or: [e ~= (span last min: w)]) ifTrue: [
+          out isNil ifTrue: [out := OrderedCollection new].
+          out add: {x. y. e}]]].
+    out isNil ifTrue: [^spans].
+    out do: [:xyEnd | self addSpan: xyEnd to: spans].
+    ^spans
+  ]
+  "attribut d'un texte en police d'interface (proportionnelle : voir paintRun:attr:on:)"
+  isProportional: a [ ^((Attr styleOf: a) bitAnd: 96) ~= 0 ]
+  "plages gardées par empreinte de toutes leurs cellules (celle des tableaux n'en lit que seize :
+   les versions successives d'une ligne qu'on tape tomberaient toutes dans la même case), chaque
+   case une liste de {cellules. Form}"
+  rowHash: slice [
+    | h |
+    h := slice size.
+    1 to: slice size do: [:i | h := (h * 31 + (slice at: i)) bitAnd: 1073741823].
+    ^h
+  ]
+  cachedRow: slice [
+    | bucket |
+    bucket := rowCache at: (self rowHash: slice) ifAbsent: [^nil].
+    bucket do: [:e | e first = slice ifTrue: [^e last]].
+    ^nil
+  ]
+  cacheRow: slice form: f [
+    | h |
+    h := self rowHash: slice.
+    rowCache at: h put: {{slice. f}} , (rowCache at: h ifAbsent: [#()])
   ]
   "les plages gardées pèsent au plus quatre images de l'écran (2 Mo au moins), puis repartent de rien"
   rowBudget [ ^form bits size * 4 max: 2097152 ]

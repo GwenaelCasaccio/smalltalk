@@ -1020,3 +1020,337 @@ Deuxième passe (même jour) :
   La peinture ne traite que 27 rangées et 60 cellules par tour. Son coût vient des méthodes appelées une fois par image (`paint:`, `spansIn:`, `merge:`), encore interprétées en 60 tours. Le profileur Smalltalk (`--st-profile`) échantillonne au temps virtuel : il surestime les copies facturées, mais elles coûtent aussi des instructions par leur enveloppe.
 - Mesures : `windowmove` **43,2 M** (71,3 M sur master, référence 39,4 M), `cells` 26,4 M (−3 %), `pixels` 0,59 M (−28 %), `decorations` 53,9 M (−68 %). `blocks` (+3,2 %) et `ocollection` (+4,8 %) montent avec le changement du hachage, alors qu'ils ne l'appellent pas : décisions de traduction du JIT des méthodes, comme `dictionary` plus haut.
 - Référence des bancs refaite, avec accord, depuis les valeurs de la CI du commit `fdff9bae` (et non depuis une mesure locale : `composite` y diffère). `windowmove` 43,25 M, `decorations` 53,9 M, `pixels` 0,59 M, `cells` 26,5 M. Les hausses de 1 à 2 % des autres bancs (`fib` 2 066, `strings` 5 380…) étaient déjà mesurées par la CI avant ces changements : la référence n'avait pas été refaite depuis, et le `tee` du job les masquait.
+
+### Glissé des fenêtres au pixel près, dans l'assistant (2026-12-12)
+
+**Constat** : même à 22 ms par pas, une fenêtre glissée avançait par cellules entières, soit des sauts de 7 px en largeur et de 17 px en hauteur, et elle suivait le pointeur au rythme de la VM. Le déplacement ne pouvait pas paraître fluide.
+
+**Ce qui est fait** : le glissé passe dans l'assistant d'affichage. La version 2 du protocole ajoute trois messages, dans le cœur C (`ffi/display-core.c`, donc GTK et Cocoa), dans `web/www/display.js` et dans `DisplaySimulator` :
+- `{#lift. x. y. l. h [. gx. gy]}` : l'assistant copie ce rectangle de son image, puis le dessine par-dessus, décalé comme le pointeur depuis le dernier appui de bouton (ou depuis gx, gy). Il le redessine à chaque mouvement de la souris et l'affiche aussitôt, sans attendre la VM.
+- `{#drop}` : fin, sans affichage.
+- `{#pointer. x. y}` : comme un mouvement du pointeur (tests).
+- Ce que la fenêtre soulevée recouvre est gardé et remis avant chaque dommage, défilement ou empreinte, puis elle est redessinée. L'image de l'assistant et son empreinte restent donc celles de la VM : les tests par empreinte ne changent pas.
+- `hello` répond 2 ; `DisplaySession>>canLift` le lit. Avec un assistant de version 1, le glissé reste celui d'avant (bitblt par cellule). `DisplaySession simulated: 1` joue un tel assistant.
+
+Côté bureau (`93-desktop.st`) :
+- `Desktop>>canLift:` vaut vrai en mode flottant, sans plein écran, sur l'écran natif d'un assistant de version 2. Saisir le titre appelle `lift:`. La fenêtre n'est plus composée (`lifted`), donc le bureau se peint sans elle, une fois.
+- Pendant le glissé, les mouvements ne marquent rien à redessiner : ni composition ni peinture.
+- Au relâchement, `dropLifted` envoie `drop`. La fenêtre est posée à son ancienne place plus `NativeCellDevice>>liftDelta`, le déplacement en pixels de l'appui au relâchement, arrondi à la cellule. Elle arrive donc à moins d'une demi-cellule de l'endroit montré, puis elle est repeinte.
+- La fenêtre glissée montre son contenu au moment de la saisie : une application qui se redessine pendant le glissé n'apparaît qu'au lâcher. C'est le prix d'un glissé sans aller-retour avec la VM, et le comportement du GEM et des premiers NeXT, avec le contenu en plus.
+
+**Résultat** : la fenêtre suit le pointeur au pixel près, au rythme de la souris et de l'écran, même si la VM est occupée. La VM ne travaille qu'à la saisie (bureau sans la fenêtre) et au lâcher (fenêtre posée).
+
+**Tests** :
+- `tests/sunit/monolithe.st` :
+  - `testWindowLiftFollowsThePointerAndDrops` : saisie par le périphérique, en pixels ; bureau sans la fenêtre, même empreinte chez l'assistant ; rien repeint pendant le glissé ; position au lâcher ; image identique à un repeint complet.
+  - `testWindowLiftRoundsToTheNearestCell` : moins d'une demi-cellule ne déplace pas ; au terminal, rien n'est soulevé.
+  - `testWindowMoveByBitBltEqualsFullRepaint` passe à un assistant de version 1.
+- `ffi/tests/display.st` : `testLiftLeavesTheImageToTheVm` (le vrai assistant en `--headless`, aussi compilé sous AddressSanitizer) : empreinte de la VM à travers dommages sous la fenêtre, pointeur hors de l'image, défilement, lâcher ; soulèvements mal formés ignorés.
+- `wasm/display-smoke.mjs` : la même chose pour `display.js`, sans la VM.
+
+### Latence de frappe (#523 étape 1 de l'épique #522, 2026-12-29)
+
+**Mesure** : nouveau banc déterministe `bench/typing.st`. On tape 100 touches dans un texte de 40 lignes, dans une fenêtre zoomée sur un bureau natif de 100 × 32 cellules (écran simulé), et le bureau est peint après chaque touche. On le lance avec 0, 100 et 300 touches pour retirer la mise en place. Au départ, une touche coûtait 17,4 millions d'instructions, soit ≈ 7 ms réels (JIT chaud). Répartition par étape (profil `--st-profile`, différence avec et sans frappe) :
+- l'application (`TextView>>handleKey:`) : 2 % ;
+- la composition (`Desktop>>drawDamaged`) : 25 % ;
+- la peinture (`CellPainter>>paint:`) : 69 %, dont 43 % pour la rangée de pixels refaite (`rowForm:`) ;
+- l'envoi à l'assistant : 2 %.
+
+Une touche ne repeint qu'une rangée, du caractère tapé à la fin de la ligne (le texte se décale), soit ≈ 50 glyphes. Ce n'était pas la quantité de travail qui coûtait, mais le coût de chaque glyphe : cinq `Rect` alloués par copie de glyphe, et un crénage nul multiplié par l'échelle de la police (une fraction, donc `retry:coercing:` à chaque glyphe).
+
+**Ce qui est fait** :
+- `Form>>copy:rect:toX:y:` et `PixelCanvas>>draw:atX:y:` ont un chemin sans rectangle quand la source tient entière dans l'image et dans la découpe, et qu'aucun dommage n'est noté : `Form>>drawWhole:atX:y:` et `copyBits:left:top:width:height:toX:y:`.
+- `Font>>layout:do:` saute un crénage nul.
+- Le cache des rangées de `CellPainter` est rangé par une empreinte de toutes les cellules (`rowHash:`, `cachedRow:`, `cacheRow:form:`). Le hachage des tableaux ne lit que seize éléments, si bien que les versions successives d'une ligne qu'on tape tombaient dans la même case et se comparaient en entier.
+
+**Résultat** : 11,9 millions d'instructions par touche (−32 %), ≈ 6 ms réels. Les autres bancs de l'écran baissent aussi : `pixels` −10 %, `fonts` −9 %, `cells` −18 %, `decorations` −9 %, `windowmove` −13 %, `raster` −7 %, `desktop` −2 % (référence non réécrite). La cible de 5 ms n'est pas encore atteinte. Ce qui reste : la copie des glyphes rangée par rangée (≈ 16 appels de primitive par glyphe), la comparaison des décorations à chaque peinture (`decos = lastDecorations`, 4 %) et leur découpe à chaque remplissage (`Screen>>clearDecorationsIn:overlays:`, 10 %).
+
+**Tests** : `tests/sunit/pixels.st` `testWholeCopyMatchesTheClippedCopy` (mêmes pixels que la copie coupée, dedans comme à cheval sur un bord, dommages notés) ; `tests/sunit/theme.st` `testRowCacheKeepsEachVersionOfALine`.
+
+### Défilement au pixel près (#525, étape 2 de l'épique #522, 2026-12-29)
+
+**Constat** : le bureau défile par rangées de cellules, trois par cran. Un pavé tactile envoie des parts de cran. GTK les transmettait telles quelles et la VM en comptait au moins un cran par message, d'où un défilement bien trop rapide ; Cocoa et la page les arrondissaient au cran. Le défilement sautait de trois rangées.
+
+**Ce qui est fait** (version 3 du protocole, dans `ffi/display-core.c`, donc GTK et Cocoa, dans `web/www/display.js` et dans `DisplaySimulator`) :
+- La VM annonce sa version dans `hello` (3). L'assistant la garde (`display_vm_version`, `vmVersion` de la page) et envoie alors la molette sans arrondi : Cocoa ne cumule plus jusqu'au cran, et la page convertit `deltaY` (100 pixels, 3 lignes ou un tiers de page font un cran). Avec une VM plus ancienne, rien ne change.
+- `{#nudge. x. y. l. h. dy}` : l'assistant montre le contenu du rectangle décalé de dy pixels. La bande découverte répète la rangée du bord, et dy = 0 met fin au décalage. C'est un calque comme la fenêtre soulevée : retiré puis remis autour de chaque dommage, défilement ou empreinte, sous une éventuelle fenêtre soulevée. L'image et son empreinte restent celles de la VM.
+- `{#shown}` → `{#shown. empreinte}` : l'empreinte de ce qui est montré, calques compris, pour les tests.
+- `DisplaySession>>wheelEvents:` cumule les parts de cran (`wheelRest`). Un cran entier devient un événement de molette, et le reste s'annonce par `{#wheelRest. dx. dy. x. y}` quand il change.
+- `NativeCellDevice>>wheelRest:atX:y:` demande au bureau la vue qui défile sous le pointeur, c'est-à-dire la première qui comprend `scrollBy:` en remontant depuis la vue visée (`Desktop>>wheelViewRectAtX:y:`, bloc posé par `Desktop>>device:`). Il envoie `nudge` avec le reste converti en pixels (trois rangées par cran). Quand un cran entier fait défiler la vue de trois rangées, le reste repart de là, donc le contenu avance de façon continue. Après 150 ms sans molette, un processus remet la vue à la grille (`endNudge` : `nudge` à 0, reste oublié).
+
+**Limites** : au bout du texte, la vue ne peut plus défiler, mais le décalage montre quand même la bande du bord jusqu'au retour à la grille. Le retour à la grille n'est pas animé (l'étape 11 le fera). Le défilement horizontal reste au cran.
+
+**Tests** :
+- `tests/sunit/display.st` : `testWheelPartsAccumulate`, `testWheelPartsWithAnOlderAssistant`.
+- `tests/sunit/monolithe.st` : `testWheelPartNudgesTheTextUnderThePointer` (rectangle et décalage envoyés, empreinte inchangée, retour à la grille, rien hors d'une vue qui défile).
+- `ffi/tests/display.st` : `testNudgeLeavesTheImageToTheVm` (le vrai assistant : ce qui est montré change, l'empreinte de la VM non, à travers un dommage et un soulèvement ; décalages mal formés ignorés).
+- `wasm/display-smoke.mjs` : bande montrée décalée, empreinte, dommage dessous, fin, décalage démesuré refusé.
+
+### Chasse aux glitchs du rendu incrémental (#526, étape 3 de l'épique #522, 2026-12-29)
+
+**Ce qui est fait** : `tests/sunit/glitches.st` (`GlitchTest`). Pour chaque graine de `GlitchTest class >> seeds` (huit, versionnées), 40 opérations tirées par `ReplicaRandom` se jouent sur un bureau natif de 64 × 20 cellules en mode flottant, avec un écran simulé. Les opérations : ouvrir un texte ou une liste à une place tirée, taper, déplacer la fenêtre active (bitblt de `Desktop>>moved:from:`), la pousser à moitié hors de l'écran, défiler, activer, fermer, zoomer, ouvrir le menu puis Échap. Après chaque opération, l'empreinte de l'image du périphérique est comparée à celle d'un peintre neuf (`CellPainter theme:`) qui peint une copie de l'écran du bureau, cellules, décorations et curseur. La copie est nécessaire parce que le rendu compare à l'état précédent de l'écran. Un échec donne la graine, le pas et la suite des opérations ; il se rejoue en ne laissant que cette graine. Aucune cible de fuzz : les opérations passent par l'API du bureau, pas par des octets, et le test les tire déjà au hasard.
+
+**Glitchs trouvés et corrigés** (dans `CellPainter`, `91-theme.st`), tous liés au texte en police proportionnelle (styles `ui` et `system` : listes, titres, boutons). `paintWords:` cale chaque mot sur sa colonne et le coupe avant le mot suivant ou la fin de la suite de même attribut, si bien que le rendu d'une cellule dépend de toute la suite :
+1. Une plage repeinte qui commence au milieu d'une suite y place le mot depuis le début de la plage, d'où des glyphes décalés.
+2. Une suite voisine d'une plage repeinte peut avoir changé de bornes (une fenêtre ouverte ou déplacée par-dessus la coupe autrement), donc de coupe et de points de suspension, sans qu'aucune de ses cellules ne change.
+
+   Correction des cas 1 et 2 : `proportionalSpans:of:` élargit, avant la peinture, toute plage qui commence ou finit contre une telle suite, ou dedans, à la suite entière. Les plages sont donc élargies avant d'être notées, et les décorations sont redessinées sur tout ce qui a été repeint. Un premier essai qui élargissait dans `paintRow:` laissait les décorations non redessinées sur la partie élargie, ce que le test a trouvé aussi.
+3. Quand une fenêtre glisse par bitblt, la suite d'une fenêtre voisine change de bornes au bord de la partie déplacée, sans qu'aucune cellule ne diffère. Correction : `invalidateEdgesOf:on:` fait rendre les colonnes contre les bords gauche et droit de la partie déplacée, seulement là où la cellule est déjà d'un texte proportionnel. Une invalidation sans ce filtre coûtait 22 % au banc `windowmove`.
+
+**Mesures** : `windowmove` 39,6 millions d'instructions par pas (référence 44,3), `cells` 22,6 (27,1). La suite prend ≈ 90 s dans le harnais : 320 repeints complets.
+
+### Forme du pointeur (#527, étape 4 de l'épique #522, 2026-12-29)
+
+**Ce qui est fait** (version 4 du protocole) :
+- `{#cursor. nom}` avec les noms `#arrow #text #hand #resize #resizeH #resizeV #move #wait #forbidden`. Un autre nom ou un message mal formé est ignoré.
+- Le cœur C vérifie le nom (`display_cursor_names`) puis appelle le dorsal (`backend_cursor`). GTK utilise `gtk_widget_set_cursor_from_name` avec les noms CSS (`default`, `text`, `pointer`, `nwse-resize`, `ew-resize`, `ns-resize`, `move`, `wait`, `not-allowed`). Cocoa passe par `NSCursor`, avec un rectangle de curseur sur toute la vue (`resetCursorRects`, `invalidateCursorRectsForView:`). La page règle `canvas.style.cursor`, et le simulateur ignore le message.
+- `DisplaySession>>cursor:` n'envoie qu'un changement (`lastCursor`), et rien à un assistant de version 3 ou moins.
+- `Desktop>>updateCursorFor:` est appelé en tête de `handleMouse:`, seulement si le périphérique est natif : au terminal, rien ne coûte.
+- `Desktop>>cursorAtX:y:` décide de la forme. Pendant un glissé, c'est `#move`, ou `#resize` (coin) ou `#resizeH` (bord des tuiles). Sur un menu ouvert, la barre ou le Dock, c'est la flèche. Une application qui ne répond pas donne `#wait`, les cases du cadre `#hand`, le titre `#move` en mode flottant et le coin `#resize`. Sinon, c'est `cursorAtX:y:` de la vue sous le pointeur.
+- Ces méthodes sont dans `93-desktopnative.st`, par `extend`, car `92-widgets.st` n'est pas touché : `View` (flèche), `TextView` (texte), `Widget` (`#forbidden` s'il est désactivé, sinon `cursorWhenEnabled`), et la main pour `Button`, `Checkbox`, `RadioSet`, `Select`, `Tabs` et `Collapsible`.
+
+**Tests** :
+- `tests/sunit/display.st` : `testCursorIsSentWhenItChanges`.
+- `tests/sunit/monolithe.st` : `testPointerShapeFollowsTheViewUnderIt` (texte, bouton, bouton désactivé, titre, coin, fond, barre).
+- `ffi/tests/display.st` : `testCursorMessagesAreAccepted` (le vrai assistant, noms connus, inconnus et mal formés).
+- `wasm/display-smoke.mjs` : `style.cursor` posé, nom inconnu sans effet.
+
+### Saisie composée : touches mortes et IME (#528, étape 5 de l'épique #522, 2026-12-29)
+
+**Constat** : l'assistant envoyait chaque touche avec son point de code. Une touche morte (`^` puis `e`) ou une méthode de saisie (pinyin, kana) ne donnait rien, ou des caractères isolés. Sous Cocoa, une touche morte était ignorée (`cp == 0`).
+
+**Ce qui est fait** (version 5 ; la VM l'annonce dans `hello`, l'assistant n'agit autrement qu'avec une VM de version 5) :
+- Événements : `{#preedit. texte. curseur}` (texte en composition, vide à la fin, curseur en caractères) et `{#commit. texte}` (texte composé). Message de la VM : `{#caret. x. y. l. h}`, la place du curseur de texte en pixels (`display_caret`).
+- GTK : un `gtk_im_multicontext_new()` attaché au contrôleur des touches (`gtk_event_controller_key_set_im_context`), signaux `commit`, `preedit-changed` et `preedit-end`, focus transmis au contexte, `gtk_im_context_set_cursor_location` au déplacement du curseur. Les caractères passent alors par `commit`. Les raccourcis (Ctrl, Alt) et les touches spéciales restent des touches : le contexte simple ne les prend pas.
+- Cocoa : `StView` implémente `NSTextInputClient`. `keyDown:` passe par `interpretKeyEvents:` pour les caractères sans ⌘ ni Ctrl, et pour tout pendant une composition. `insertText:`, `setMarkedText:`, `unmarkText` donnent `commit` et `preedit`. `doCommandBySelector:` renvoie la touche telle quelle (Retour, Effacement, flèches). `firstRectForCharacterRange:` place la fenêtre de l'IME sous `display_caret`.
+- Page : une zone de texte cachée prend le focus du canvas quand la VM est de version 5. Elle est posée au curseur de texte par `caret`, car seule une zone éditable reçoit l'IME. Ses touches partent comme celles du canvas, sauf pendant une composition (`isComposing`, code 229) et sur la touche morte qui l'ouvre. `compositionupdate` donne `preedit`, `compositionend` donne `preedit` vide puis `commit`.
+- VM :
+  - `DisplaySession` borne le texte en composition à 256 caractères et le curseur à sa taille ; un message mal formé est ignoré.
+  - Le texte composé devient des touches, sans les caractères de contrôle, au plus 4096.
+  - `caret:` n'envoie que les changements.
+  - `NativeCellDevice>>present:` écrit le texte en composition, souligné (attribut de la cellule plus `Attr underline`, caractères larges sur deux cellules), dans les cellules de l'écran au curseur de texte. Il peint, puis remet les cellules : le rendu suivant repeint ce qui a changé. Il envoie ensuite la place du curseur.
+
+**Tests** :
+- `tests/sunit/display.st` : `testComposedInput` (bornes, contrôles, curseur de texte).
+- `tests/sunit/monolithe.st` : `testPreeditIsShownAtTheCaret` (texte montré sans changer les cellules, image d'avant au retour, curseur envoyé).
+- `ffi/tests/display.st` : `testComposedInputMessages`.
+- `wasm/display-smoke.mjs` : `caret`.
+
+Les dorsaux GTK et Cocoa ne sont pas essayés avec une vraie méthode de saisie : la CI construit Cocoa (`ffi-macos`) et ouvre une fenêtre, sans IME.
+
+### Fichiers déposés depuis le système (#529, étape 6 de l'épique #522, 2026-12-29)
+
+**Ce qui est fait** (version 6 ; l'assistant n'accepte un dépôt qu'avec une VM de version 6) :
+
+*Assistants*
+- Le cœur C envoie `{#files. x. y. chemins}` : 64 chemins au plus, de moins de 4096 octets chacun (`display_send_drop`). Le nom `drop` sert déjà à la VM pour poser une fenêtre soulevée.
+- GTK : un `GtkDropTarget` de `GdkFileList` sur la zone de dessin (`g_file_get_path`).
+- Cocoa : `registerForDraggedTypes:` (URL de fichiers), `draggingEntered:`, `performDragOperation:`.
+- Page : `dragover` et `drop` sur le canvas. La page n'a pas les chemins des fichiers : elle envoie leur contenu, par morceaux de 128 Ko (`{#fileData. x. y. nom. début. octets. fini}`, 16 fichiers de 32 Mo au plus).
+
+*VM*
+- `DisplaySession` ne garde que des chemins absolus sans octet nul, et vérifie la forme des morceaux (nom de 255 caractères au plus, début positif, octets de 256 Ko au plus).
+- `NativeCellDevice` écrit les morceaux au fil de l'eau dans `~/Dépôts`. Le nom est rendu sûr (sans `/` ni caractères de contrôle, sans `.` en tête) et unique (`nom (2)`…). Un morceau qui ne suit pas le précédent, ou un fichier qui dépasse 32 Mo, abandonne l'arrivée. Le fichier complet est ensuite déposé comme un fichier du système.
+- Le bureau reçoit le dépôt par un bloc (`filesTarget:`) exécuté dans le compositeur (`deferUI:`). `Desktop>>dropFiles:atX:y:` garde les chemins qui existent :
+  - si l'application de la fenêtre sous le point les prend (`acceptsDroppedFiles`), il les lui accorde (`grantPath:by:`, comme le dialogue des fichiers) puis lui poste `acceptFiles:` ;
+  - sinon, l'éditeur ouvre chacun des fichiers, 8 au plus.
+- Les chemins viennent d'un geste de l'utilisateur, comme un choix dans le dialogue des fichiers. Ils restent non fiables : l'application qui ne les prend pas n'a rien.
+
+*Applications*
+- L'éditeur ouvre le premier fichier.
+- Le tableur ouvre la première feuille `.sheet`.
+- Le shell insère les chemins cités (`'…'`, apostrophe écrite `'\''`).
+- `RemoteApplication` passe les chemins à l'application de sa VM (événement `files`).
+
+**Cliquet** : `#serviceMethods` passe de 829 à 831. Il compte `Desktop >> dropFiles:atX:y:` et `NativeCellDevice class >> fs`, le seul nom des fichiers du périphérique (justifié dans `tests/sunit/inventory.st`).
+
+**Tests** :
+- `tests/sunit/display.st` : `testDroppedFilesAreChecked`.
+- `tests/sunit/monolithe.st` : `testDroppedFilesGoToTheApplicationUnderThem` (shell, chemins absents ou relatifs laissés) et `testDroppedFileContentIsWrittenThenDropped` (morceaux, nom rendu sûr, morceau qui ne suit pas).
+- `wasm/display-smoke.mjs` : `drop` (découpe en morceaux).
+
+### Plusieurs fenêtres du système (#530, étape 7 de l'épique #522, 2026-12-29)
+
+**Protocole** (version 7) :
+- `{#openWindow. id. titre. l. h}` ouvre une fenêtre du système de plus (1 ≤ id < 16). Sa taille revient par `{#from. id}` puis `{#size…}`.
+- `{#closeWindow. id}` la referme.
+- `{#target. id}` envoie les messages de dessin suivants (damage, scroll, present, checksum, title, cursor…) à la fenêtre id. 0 désigne la principale.
+- Côté assistant, `{#from. id}` précède les événements d'une autre fenêtre que la précédente. Il est ajouté par `send_buf` quand le dorsal a posé `display_from`.
+- Les messages de la principale ne changent pas : une VM ou un assistant plus ancien n'en voit rien.
+
+**Cœur C** : la fenêtre principale garde `display_image` ; les autres gardent leur image dans `wins[]`. `select_target` échange l'image courante. La fenêtre soulevée et la bande décalée ne vivent que sur la principale : leurs fonctions ne font rien sous une autre cible. `display_resize_window` est appelé par un dorsal quand une fenêtre change de taille.
+
+**Dorsaux** :
+- GTK : `make_window(id…)` fait la fenêtre, la zone de dessin et ses contrôleurs. Le numéro passe en donnée de chaque signal (`FROM(data)`). L'IME et le dépôt de fichiers restent sur la principale.
+- Cocoa : `StView` porte `wid`, posé dans `display_from` à chaque événement ; `drawRect:` dessine l'image de sa fenêtre.
+- Page : une seule fenêtre. Elle se dit de version 6 ; une `openWindow` reçue quand même est refermée tout de suite (`from`, `close`).
+
+**VM** :
+- `DisplaySession` :
+  - enveloppe les événements d'une autre fenêtre (`{#inWindow. id. événement}`, `post:`) ;
+  - `#size` d'une autre fenêtre ne change pas la taille de la principale ;
+  - `target:` n'envoie que les changements.
+  - `DisplaySimulator` garde une image par fenêtre (`imageOf:`).
+- `Desktop>>detach:` : la fenêtre reste dans `windows` (active, au premier plan, dans son application). Elle est notée détachée (propriété `#detached`), retirée du pavage, et n'est ni composée (`drawWindowsOn:`, chemin `#active` de `drawDamaged`) ni touchée (`windowAtX:y:`).
+- `Desktop>>refresh` la rend (`renderDirty` pour une fenêtre sans processus) puis la donne au périphérique (`presentWindows:`). Celui-ci la montre dans une fenêtre du système, peinte depuis son tampon par un `CellPainter` à elle. Il ouvre et referme les fenêtres du système au fil des détachements.
+- Retour des événements : le périphérique les convertit en cellules de la fenêtre ; le bureau les reçoit dans le compositeur (`detachedEvent:for:`).
+  - Touche : la fenêtre est activée, puis la touche suit `handleKey:`.
+  - Souris : traitée par `handleMouse:` à la place de la fenêtre. La propriété `#mouseWindow` force la fenêtre visée et écarte la barre du haut et le Dock ; la rangée du titre ne fait rien.
+  - Fermeture : la fenêtre est rattachée (`attach:`).
+  - Taille : les bornes de la fenêtre suivent.
+
+**Coût au terminal** : une lecture de propriété par image (`refresh`) et par événement de souris (`windowAtX:y:`, `handleMouse:`). Banc `desktop` 1,731 M par unité (1,708 M avant, référence 1,744 M), `cells` 23,1 M (référence 27,1 M), `windowmove` 39,8 M (référence 44,3 M).
+
+**Tests** :
+- `tests/sunit/display.st` : `testSystemWindowsHaveTheirImageAndEvents`.
+- `tests/sunit/monolithe.st` : `testDetachedWindowLivesInASystemWindow` (montrée dans sa fenêtre, plus composée ni touchée, touche et clic reçus, refermée rattachée).
+- `ffi/tests/display.st` : `testSystemWindows` (assistant réel : images par fenêtre, bornes, cible rendue).
+- `wasm/display-smoke.mjs` : `windows`.
+
+**Piège** : après un changement d'un fichier du noyau, le harnais recompile ce fichier par-dessus `kernel.stobj`. Une méthode d'un `extend` peut alors perdre contre la méthode qu'elle remplace (ici `Button>>label` de `93-i18nui.st` : `I18nTest>>testDialogCancelIsNotEditorUndo` échouait). `st/boot/regen.sh` refait l'image du noyau, et le test passe.
+
+### Arbre d'accessibilité (#531, étape 8 de l'épique #522, 2026-12-29)
+
+**Protocole** (version 8) :
+- `{#a11y. posés. retirés. focus}` envoie l'arbre par différences. Un nœud posé s'écrit `{id. parent. rôle. nom. valeur. états. x. y. l. h}`, bornes en pixels de l'image.
+- Rôles : group window label button checkbox radio combo text list item progress slider tabs tab menu. Un rôle inconnu devient `group`.
+- États : 1 focus, 2 désactivé, 4 coché, 8 choisi, 16 déplié.
+- `{#a11yDump}` (tests) rend l'arbre gardé.
+- Le `hello` de l'assistant porte ses limites : la page dit `#(#oneWindow)`. Elle se dit donc de version 8 sans offrir de fenêtres du système (`DisplaySession>>canOpenWindows`).
+
+**Cœur C** : il garde au plus 2048 nœuds, avec des textes de 1024 octets au plus ; un nœud mal formé est laissé. Il appelle `backend_a11y(focus_moved)`.
+
+**Dorsaux** :
+- Cocoa : un `NSAccessibilityElement` par nœud (rôle, cadre à l'écran, libellé, valeur, activé), avec ses parents et enfants. La vue rend les nœuds de premier niveau (`accessibilityChildren`) et le focus (`accessibilityFocusedUIElement`). Le focus est notifié quand il change.
+- GTK 4 : un arbre à soi demanderait une sous-classe de `GtkAccessible`, que l'assistant chargé par `dlopen` sans en-têtes ne peut pas faire. Le nœud qui a le focus est donc mis dans le libellé de la zone de dessin (« bouton Valider », « case à cocher Garder (coché) », « texte : ligne… »). Il est annoncé quand le focus change (`gtk_accessible_announce`, GTK ≥ 4.14 ; symboles facultatifs).
+- Page : un arbre ARIA caché (rôles ARIA, `aria-label`, `aria-checked`, `aria-disabled`, `aria-valuetext`). Une région `aria-live` dit le nœud du focus, et `aria-activedescendant` est posé sur la zone de saisie.
+
+**VM** :
+- `View` répond à `a11yRole` (`#group` par défaut), `a11yName`, `a11yValue` et `a11yFlags`. Bouton, case, choix, liste déroulante, étiquette, texte (valeur : la ligne du curseur), liste, progression et fenêtre donnent les leurs.
+- `Desktop>>accessibilityNodes` parcourt les fenêtres montrées. Une vue `#group` sans nom n'est pas un nœud : ses enfants vont à son parent.
+- `NativeCellDevice>>noteAccessibility` (depuis `present:`) refait l'arbre au plus toutes les 250 ms. Il garde un numéro par vue et n'envoie que les nœuds changés, les ids disparus et le focus.
+
+**Coût** : banc `typing` 22,0 M par unité, contre 21,4 M sans l'arbre (+3 %). Au terminal, rien : le bloc n'est posé que pour le périphérique natif (`desktop` 1,746 M, référence 1,744 M).
+
+**Tests** :
+- `tests/sunit/monolithe.st` : `testAccessibilityTreeFollowsTheViews` (fenêtre, bouton, case cochée puis décochée, focus, fenêtre fermée).
+- `ffi/tests/display.st` : `testAccessibilityTree` (posés, changés, retirés, mal formés, textes bornés).
+- `wasm/display-smoke.mjs` : `a11y`.
+
+**Limite** : les nœuds d'une fenêtre détachée (étape 7) ne sont pas envoyés.
+
+### Zone en pixels dans une fenêtre (#532, étape 9 de l'épique #522, 2026-12-29)
+
+**Choix** : une vue ne peut pas envoyer ses pixels. Une VM enfant enverrait des centaines de Ko à chaque image, et la taille d'une cellule en pixels n'est connue que de l'hôte. La vue enregistre donc son dessin en un petit programme dans l'espace en pixels de ses cellules (`PixelRecorder` : `fill`, `frame`, `text`, `image`), que l'hôte rejoue à l'échelle du rectangle (décoration `#pixels`, `PixelLook>>pixelZone:…`).
+- Dans l'hôte, la taille est celle de l'écran natif (`PixelView cellPixels`, d'après le peintre du périphérique) : le rejeu est au pixel près.
+- Dans une VM enfant ou les tests, elle vaut 8 × 16 par cellule, et l'hôte met à l'échelle.
+
+**Vérification** (`PixelLook isValid: #pixels data:`, `isValidPixelOp:`) :
+- taille du dessin de 1 à 4096, 4096 opérations au plus ;
+- coordonnées de ±100000, couleurs RGB, cadres de 1 à 64 pixels ;
+- textes de 1000 caractères au plus dans une police du thème (4 à 256 pixels) ;
+- images au format de `#image` (128 × 128 au plus), affichées sur 256 × 256 au plus.
+
+**Vue** : `PixelView` (dans `92-wyviews.st`) garde son programme tant que la taille ne change pas (`redraw` le refait). Au terminal, elle montre `alt:` ou `fallback:`. Un clic donne le point du dessin.
+
+**Portages** :
+- La fenêtre d'un graphique du Tableur (`ChartView`) dessine barres ou ligne avec le code de `#chart` (`PixelLook>>chart:…`) sur un enregistreur. Les cellules de la grille gardent `#chart`, une ligne.
+- Le grand titre d'une diapositive (`SlideView`) est une opération de texte calculée comme `#slidetext` (`PixelLook class>>slideTextOp:…`).
+- `#chart` et `#slidetext` restent acceptés d'une VM enfant d'avant.
+- `DrawingView` et `ImageView` (#513) gardent leur image réduite ; `PixelView` est la base pour un dessin au pixel près.
+
+**Types** : signatures de `PixelRecorder`, `PixelView`, `ChartView>>pixelsOf:in:` et des méthodes du pointeur et de l'accessibilité des étapes 4 et 8, dans `99-xtypesextracted.st`. Les planchers de Bureau-Composants (59 %) et du Tableur (57 %) tiennent.
+
+**Tests** :
+- `tests/sunit/widgetlook.st`, `PixelZoneTest` : enregistrement à la taille des cellules, rejeu en pixels (couleur au bon endroit, cadre), repli au terminal, données vérifiées, graphique du Tableur.
+- `tests/sunit/deck.st` : le titre devient une décoration `#pixels`.
+
+### Texte proportionnel avec les vraies métriques (#533, étape 10 de l'épique #522, 2026-12-29)
+
+**`ProseView`** (`92-wyviews.st`) hérite de `PixelView` : une `PixelView` n'enregistre que du dessin, et la sélection doit le refaire à chaque changement.
+- **Mise en page en pixels.** La police est celle de l'interface (`Fonts named: #sans`, et `#sansBold` pour les titres), à une taille tirée de la hauteur d'une cellule. Les largeurs viennent de `Font>>widthOf:`. La coupure se fait aux espaces quand c'est possible, et les espaces du début d'une ligne sont sautés. Les titres `# …` sont 1,5 fois plus hauts, et une puce `- …` met son texte en retrait. La mise en page est gardée tant que la largeur et le texte ne changent pas.
+- **Sélection et curseur.** `xOf:in:` donne l'abscisse d'une position, et `indexAtX:y:` la position la plus proche d'un point. Le texte sélectionné est un segment à part, posé sur son fond (opération `#text` à 8 éléments : fond connu, comme le veut le rendu sans transparence). Le curseur est une barre d'un pixel.
+- **Souris.** Le périphérique natif garde le dernier point du pointeur en pixels (`NativeCellDevice>>lastPointerPixels`). La vue s'en sert quand il est dans la cellule de l'événement, sinon elle prend le centre de la cellule (VM enfant, terminal, fenêtre détachée). Un mouvement qui reste dans la même cellule n'est pas envoyé au bureau : pendant un glissé, la sélection peut retarder d'un glyphe.
+- **Terminal.** Le texte est coupé en cellules.
+- **Ce qui reste en cellules.** `MarkdownViewer` (liens, blocs de code, défilement) n'est pas porté. `ProseView` couvre le sous-ensemble titres, puces et paragraphes. Les libellés du thème gardent leurs styles proportionnels (`Attr ui`, `system`, `mark`).
+
+**Tests** (`tests/sunit/widgetlook.st`, `ProseViewTest`) :
+- largeurs propres à chaque glyphe ;
+- coupure dans la largeur, sans espace en tête ;
+- titres et puces ;
+- aller-retour position → point → position pour chaque position ;
+- sélection à la souris et au clavier, copie ;
+- décoration vérifiée, avec la sélection sur son fond ;
+- repli en cellules.
+
+### Animations courtes sans transparence (#534, étape 11 de l'épique #522, 2026-12-29)
+
+**Principe.** Une animation est une transition entre deux images composées par le bureau, pas un état des vues : le bureau en cellules ne change pas.
+- Le bureau note une transition au périphérique natif (`Desktop>>motion:`). Au terminal, rien n'est noté.
+- À l'image suivante, `NativeCellDevice>>present:` garde les pixels d'avant de la zone, peint l'image, puis montre cinq images intermédiaires (16 ms chacune). Chacune est composée de pixels d'avant et de pixels d'après (fond connu, sans mélange). L'image finale est la même qu'animations coupées.
+
+**Genres** :
+- `#reveal` : dévoilée de haut en bas (menu, `openMenu:atX:y:`) ;
+- `#wipe` : balayée vers la droite ou la gauche (`Switch>>toggle`) ;
+- `#slide` : glisse depuis la droite (`notify:`) ;
+- `#zoom` : cadres de 2 pixels de la fenêtre vers sa tuile du Dock (`minimize:`).
+
+Au plus quatre transitions sont notées par image.
+
+**Coupures** :
+- préférence `UiSettings motion` (`on`/`off`, ligne « Animations » des Préférences, écrite dans `ui-settings`) ;
+- réglage du système, message nouveau `{#motion. 0|1}` de l'assistant (version 9), envoyé après `hello` et à chaque changement :
+  - GTK : `gtk-enable-animations` (par `dlsym`, facultatif), suivi par `notify::` ;
+  - Cocoa : `accessibilityDisplayShouldReduceMotion`, et la notification de changement ;
+  - page : `matchMedia('(prefers-reduced-motion: reduce)')` ;
+  - `--headless` : `ST_DISPLAY_REDUCED_MOTION=1` ;
+- assistant simulé (`DisplaySession simulated` : `isSimulated`), sauf `forceMotion:` dans les tests.
+
+Le simulateur répond aussi `{#motion. 0}` après `hello` en version 9. `DisplaySession simulated` vaut maintenant 9.
+
+**Coût.** Rien au terminal : seuls l'ouverture d'un menu, une notification, une réduction et une bascule appellent `motion:`, qui répond sans rien faire hors de l'écran natif.
+
+| Banc | Mesure | Ligne de base |
+|---|---|---|
+| `desktop` | 1,717 M | 1,744 M |
+| `decorations` | 49,8 M | 54,6 M |
+
+**Tests** :
+- `display.st` : réglage suivi, rien avant la version 9.
+- `monolithe.st` :
+  - un menu animé montre `motionFrames - 1` images, et son image finale a la même empreinte que sans animation ;
+  - aucune image avec le réglage du système ;
+  - chaque genre compose une image qui n'est ni l'avant ni l'après ;
+  - préférence écrite et relue ;
+  - terminal.
+- `ffi/tests/display.st` : réglage après `hello`.
+- `wasm/display-smoke.mjs` : `motion` (version 9 annoncée, rien pour une VM de version 8).
+
+### Échelle par moniteur (#535, étape 12 de l'épique #522, 2026-12-29)
+
+**Avant** : l'échelle de l'écran arrivait déjà avec `size` et la VM refaisait thème et peintre quand elle changeait (`NativeCellDevice>>resize:`). Mais rien ne l'annonçait quand la fenêtre changeait de moniteur sans changer de taille logique. Les fenêtres du système (étape 7) prenaient l'échelle de la principale.
+
+**Dorsaux** :
+- **GTK.** Un `notify::scale-factor` sur chaque zone de dessin relit la taille logique (`gtk_widget_get_width`/`height`) et refait l'image. Pour une fenêtre du système, l'échelle de son widget est envoyée.
+- **Cocoa.** `viewDidChangeBackingProperties` existait déjà. Une fenêtre du système prend le `backingScaleFactor` de sa propre fenêtre, pour l'image, le dessin et le pointeur.
+- **Page.** Une requête `(resolution: Ndppx)` est refaite à chaque changement. `resize` envoie `size` aussi quand seule l'échelle change.
+
+**Cœur** :
+- échelle par fenêtre (`wins[id].scale`) ;
+- `display_scale_of(id)` sert au dessin et aux coordonnées du pointeur ;
+- `display_resize_window_scaled` envoie `size` avec l'échelle de la fenêtre.
+
+Le protocole ne change pas : `size` portait déjà l'échelle.
+
+**VM** :
+- L'échelle est non fiable : un entier de 1 à 8 (`NativeCellDevice class>>isScale:`), sinon l'événement est ignoré.
+- Un changement d'échelle vide les caches des pixels (`PixelCache>>flush` sur `Color caches`). Les polices, lignes, icônes et décorations d'avant ne resserviront pas et prendraient la place des nouvelles.
+- Une fenêtre détachée dont `size` porte une autre échelle reçoit son propre peintre (thème à cette échelle). Sa taille en cellules se compte avec lui.
+
+**Tests** :
+- `monolithe.st` :
+  - changement à chaud 1 → 2 : cellules doublées, même grille ; pixels de la fenêtre identiques à ceux d'un écran ouvert à l'échelle 2 (la fenêtre seule : l'heure de la barre du haut change) ;
+  - échelle forgée ignorée ;
+  - fenêtre détachée à l'échelle de son moniteur, la principale inchangée.
+- `wasm/display-smoke.mjs` : `scale` (devicePixelRatio 1 → 2 → 1, même à taille égale).
+- `ffi/test.sh` : les fenêtres du système passent par la taille avec échelle.

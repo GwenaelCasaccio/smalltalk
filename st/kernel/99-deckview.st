@@ -145,7 +145,10 @@ Object subclass: SlideRenderer [
     tw := BigText widthOf: lines.
     x := aBoolean ifTrue: [r x + ((r width - tw) // 2 max: 0)] ifFalse: [r x].
     c isDecorating
-      ifTrue: [c decorate: #slidetext rect: (Rect x: x y: r y width: tw height: lines size) data: {aString. #sansBold. #left}]
+      ifTrue: [ | zr |
+        zr := Rect x: x y: r y width: tw height: lines size.
+        c decorate: #pixels rect: zr data: (PixelView dataFor: zr drawing: [:p |
+          p add: (PixelLook slideTextOp: aString role: #sansBold align: #left width: p width height: p height ink: (PixelView color: #text))])]
       ifFalse: [lines doWithIndex: [:l :i | c text: l x: x y: r y + i - 1 width: r width attr: t accent]].
     ^lines size
   ]
@@ -330,5 +333,5 @@ View subclass: SlideView [
 ]
 
 "requires: Array Attr Character Color Compiler Delay Error Fonts Form IdentityDictionary Key MarkdownViewer
-  Object OrderedCollection PixelCanvas Rect SlideBullets SlideCode SlideElement SlideHeading SlideObject
+  Object OrderedCollection PixelCanvas PixelLook PixelView Rect SlideBullets SlideCode SlideElement SlideHeading SlideObject
   SlideText String Theme Utf8 View WriteStream"

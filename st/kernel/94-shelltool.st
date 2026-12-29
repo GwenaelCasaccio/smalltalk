@@ -737,6 +737,17 @@ Application subclass: ShellTool [
     ^b
   ]
   insertText: aString [ input insert: aString. window focusView: input ]
+  "fichiers déposés sur le shell : leurs chemins, entre apostrophes, à la place du curseur"
+  ShellTool class >> acceptsDroppedFiles [ ^true ]
+  acceptFiles: paths [
+    | w |
+    w := WriteStream on: String new.
+    paths do: [:p |
+      w nextPut: $'.
+      p do: [:c | c = $' ifTrue: [w nextPutAll: '''\'''''] ifFalse: [w nextPut: c]].
+      w nextPut: $'] separatedBy: [w space].
+    self insertText: w contents , ' '
+  ]
   copyText: aString [ TextView clipboard: aString. desktop message: 'Copié : ' , (aString size > 60 ifTrue: [(aString copyFrom: 1 to: 60) , '…'] ifFalse: [aString]) ]
   prompt: label initial: text then: aBlock [ desktop prompt: label initial: text then: aBlock ]
   confirm: label then: aBlock [ desktop confirm: label then: aBlock ]

@@ -23,7 +23,9 @@
 
 static int cmd_is_super;
 
-@interface StView : NSView
+@interface StView : NSView <NSTextInputClient>
+/* numéro de la fenêtre du système (0 : la principale ; version 7 : les autres) */
+@property int wid;
 @end
 
 @interface StDelegate : NSObject <NSWindowDelegate>
@@ -31,8 +33,19 @@ static int cmd_is_super;
 
 static NSWindow *window;
 static StView *view;
+/* fenêtres du système (version 7) : wwin[0], wview[0] = window, view */
+static NSWindow *wwin[DISPLAY_MAX_WINDOWS];
+static StView *wview[DISPLAY_MAX_WINDOWS];
 static StDelegate *delegate;
 static double wheel_x, wheel_y;
+static NSCursor *cursor;
+/* saisie composée (VM de version 5) : texte en composition, et l'événement en cours (une commande
+ * que l'IME ne prend pas, comme Retour ou Effacement, repart en touche) */
+/* arbre d'accessibilité (version 8) : un élément par nœud, refait à chaque changement */
+static NSMutableArray *a11y_elements;
+static NSAccessibilityElement *a11y_focused;
+static NSString *marked;
+static NSEvent *current_key;
 
 static int mods_of(NSEventModifierFlags f) {
   int m = 0;
@@ -110,8 +123,18 @@ static void send_key(NSEvent *e, int down) {
   display_send_key("", cp, mods, down);
 }
 
+/* une fenêtre du système autre que la principale : son image suit la taille de sa vue */
+static void update_size_of(StView *v) {
+  NSSize b = v.bounds.size;
+  /* échelle du moniteur de cette fenêtre (étape 12) */
+  int s = v.window ? (int)(v.window.backingScaleFactor + 0.5) : display_scale;
+  if (s < 1) s = 1;
+  display_resize_window_scaled(v.wid, (int)(b.width * s + 0.5), (int)(b.height * s + 0.5), s);
+}
+
 static void update_size(void) {
   if (!view) return;
+  display_from = 0;
   int s = (int)(window.backingScaleFactor + 0.5);
   if (s < 1) s = 1;
   NSSize b = view.bounds.size;
@@ -136,25 +159,34 @@ static void update_size(void) {
   return YES;
 }
 
+/* forme du pointeur demandée par la VM (backend_cursor), sur toute la vue */
+- (void)resetCursorRects {
+  [self addCursorRect:self.bounds cursor:(cursor ?: [NSCursor arrowCursor])];
+}
+
 - (void)setFrameSize:(NSSize)size {
   [super setFrameSize:size];
-  update_size();
+  if (self.wid != 0) update_size_of(self);
+  else update_size();
 }
 
 - (void)viewDidChangeBackingProperties {
   [super viewDidChangeBackingProperties];
-  update_size();
+  if (self.wid != 0) update_size_of(self);
+  else update_size();
 }
 
 - (void)drawRect:(NSRect)dirty {
-  if (!display_image) return;
+  int iw, ih;
+  uint8_t *image = (uint8_t *)display_window_image(self.wid, &iw, &ih);
+  if (!image) return;
   CGContextRef ctx = [NSGraphicsContext currentContext].CGContext;
   CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-  CGContextRef bm = CGBitmapContextCreate(display_image, (size_t)display_iw, (size_t)display_ih, 8, (size_t)display_iw * 4, cs,
+  CGContextRef bm = CGBitmapContextCreate(image, (size_t)iw, (size_t)ih, 8, (size_t)iw * 4, cs,
                                           kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
   CGImageRef img = bm ? CGBitmapContextCreateImage(bm) : NULL;
   if (img) {
-    double w = (double)display_iw / display_scale, h = (double)display_ih / display_scale;
+    double w = (double)iw / display_scale_of(self.wid), h = (double)ih / display_scale_of(self.wid);
     CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
     /* vue non retournée : origine en bas ; le haut de l'image au haut de la vue */
     CGContextDrawImage(ctx, CGRectMake(0, self.bounds.size.height - h, w, h), img);
@@ -167,10 +199,12 @@ static void update_size(void) {
 /* position du pointeur en pixels de l'image (origine en haut à gauche) */
 - (NSPoint)pixelOf:(NSEvent *)e {
   NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
-  return NSMakePoint(p.x * display_scale, (self.bounds.size.height - p.y) * display_scale);
+  double s = display_scale_of(self.wid);
+  return NSMakePoint(p.x * s, (self.bounds.size.height - p.y) * s);
 }
 
 - (void)mouse:(const char *)what event:(NSEvent *)e button:(int)button {
+  display_from = self.wid;
   NSPoint p = [self pixelOf:e];
   display_send_mouse(what, (int64_t)p.x, (int64_t)p.y, button, mods_of(e.modifierFlags));
 }
@@ -213,13 +247,16 @@ static int gtk_button(NSEvent *e) {
   [self mouse:"move" event:e button:0];
 }
 
-/* crans × 100 ; défilement précis (pavé tactile) : 10 points = un cran. Le reste attend l'événement
- * suivant : la VM compte au moins un cran par message non nul */
+/* crans × 100 ; défilement précis (pavé tactile) : 10 points = un cran. Une VM de version 3 cumule
+ * elle-même les parts de cran (défilement au pixel près) ; pour une plus ancienne, le reste attend
+ * l'événement suivant, car elle compte au moins un cran par message non nul */
 - (void)scrollWheel:(NSEvent *)e {
+  display_from = self.wid;
   double k = e.hasPreciseScrollingDeltas ? 10 : 100;
   wheel_x -= e.scrollingDeltaX * k;
   wheel_y -= e.scrollingDeltaY * k;
-  int64_t dx = (int64_t)(wheel_x / 100) * 100, dy = (int64_t)(wheel_y / 100) * 100;
+  int64_t q = display_vm_version >= 3 ? 1 : 100;
+  int64_t dx = (int64_t)(wheel_x / q) * q, dy = (int64_t)(wheel_y / q) * q;
   if (dx == 0 && dy == 0) return;
   wheel_x -= (double)dx;
   wheel_y -= (double)dy;
@@ -229,16 +266,123 @@ static int gtk_button(NSEvent *e) {
 }
 
 - (void)keyDown:(NSEvent *)e {
+  NSEventModifierFlags f = e.modifierFlags;
+  display_from = self.wid;
+  /* une VM de version 5 : les caractères passent par l'IME (touches mortes, composition) ; raccourcis
+     et touches spéciales restent des touches */
+  if (display_vm_version >= 5 && !(f & (NSEventModifierFlagControl | NSEventModifierFlagCommand)) &&
+      (marked.length > 0 || !special_name(e.keyCode, f))) {
+    current_key = e;
+    [self interpretKeyEvents:@[ e ]];
+    current_key = nil;
+    return;
+  }
   send_key(e, 1);
 }
 
+/* --- accessibilité (VM de version 8) : les nœuds de la VM, enfants de la vue principale */
+
+- (NSArray *)accessibilityChildren {
+  return self.wid == 0 && a11y_elements ? [a11y_elements filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id e, NSDictionary *b) {
+    return [e accessibilityParent] == self;
+  }]]
+                                        : [super accessibilityChildren];
+}
+
+- (id)accessibilityFocusedUIElement {
+  return self.wid == 0 && a11y_focused ? a11y_focused : [super accessibilityFocusedUIElement];
+}
+
+/* --- fichiers déposés depuis le Finder (VM de version 6) */
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info {
+  return display_vm_version >= 6 ? NSDragOperationCopy : NSDragOperationNone;
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)info {
+  if (display_vm_version < 6) return NO;
+  display_from = self.wid;
+  NSArray<NSURL *> *urls = [info.draggingPasteboard readObjectsForClasses:@[ [NSURL class] ]
+                                                                  options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+  const char *paths[DISPLAY_MAX_DROP];
+  int n = 0;
+  for (NSURL *u in urls) {
+    if (n >= DISPLAY_MAX_DROP) break;
+    if (u.fileURL && u.path) paths[n++] = u.path.UTF8String;
+  }
+  NSPoint p = [self convertPoint:info.draggingLocation fromView:nil];
+  display_send_drop((int64_t)(p.x * display_scale), (int64_t)((self.bounds.size.height - p.y) * display_scale), n, paths);
+  return n > 0;
+}
+
+/* --- NSTextInputClient : saisie composée */
+
+static NSString *plain_string(id s) { return [s isKindOfClass:[NSAttributedString class]] ? [(NSAttributedString *)s string] : (NSString *)s; }
+
+- (void)insertText:(id)s replacementRange:(NSRange)r {
+  NSString *t = plain_string(s);
+  if (marked.length > 0) display_send_preedit("", 0);
+  marked = nil;
+  if (t.length > 0) display_send_commit(t.UTF8String);
+}
+
+- (void)setMarkedText:(id)s selectedRange:(NSRange)sel replacementRange:(NSRange)r {
+  marked = [plain_string(s) copy];
+  display_send_preedit(marked.UTF8String ?: "", (int64_t)sel.location);
+}
+
+- (void)unmarkText {
+  if (marked.length > 0) display_send_commit(marked.UTF8String);
+  marked = nil;
+  display_send_preedit("", 0);
+}
+
+- (BOOL)hasMarkedText {
+  return marked.length > 0;
+}
+
+- (NSRange)markedRange {
+  return marked.length > 0 ? NSMakeRange(0, marked.length) : NSMakeRange(NSNotFound, 0);
+}
+
+- (NSRange)selectedRange {
+  return NSMakeRange(marked.length, 0);
+}
+
+- (NSArray<NSAttributedStringKey> *)validAttributesForMarkedText {
+  return @[];
+}
+
+- (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)r actualRange:(NSRangePointer)actual {
+  return nil;
+}
+
+- (NSUInteger)characterIndexForPoint:(NSPoint)p {
+  return NSNotFound;
+}
+
+/* la fenêtre de l'IME se place sous le curseur de texte de la VM (display_caret, pixels de l'image) */
+- (NSRect)firstRectForCharacterRange:(NSRange)r actualRange:(NSRangePointer)actual {
+  double s = display_scale;
+  NSRect v = NSMakeRect(display_caret[0] / s, self.bounds.size.height - (display_caret[1] + display_caret[3]) / s, display_caret[2] / s,
+                        display_caret[3] / s);
+  return [self.window convertRectToScreen:[self convertRect:v toView:nil]];
+}
+
+/* une commande que l'IME ne prend pas (Retour, Effacement, flèches…) : la touche telle quelle */
+- (void)doCommandBySelector:(SEL)sel {
+  if (current_key) send_key(current_key, 1);
+}
+
 - (void)keyUp:(NSEvent *)e {
+  display_from = self.wid;
   send_key(e, 0);
 }
 
 /* ⌘ + touche passe d'abord par ici (équivalents de menu) : la VM la reçoit comme une touche */
 - (BOOL)performKeyEquivalent:(NSEvent *)e {
   if (self.window.isKeyWindow && self.window.firstResponder == self && (e.modifierFlags & NSEventModifierFlagCommand)) {
+    display_from = self.wid;
     send_key(e, 1);
     return YES;
   }
@@ -249,25 +393,32 @@ static int gtk_button(NSEvent *e) {
 
 @implementation StDelegate
 
+static int wid_of(NSWindow *w) { return [w.contentView isKindOfClass:[StView class]] ? ((StView *)w.contentView).wid : 0; }
+
 - (BOOL)windowShouldClose:(NSWindow *)w {
+  display_from = wid_of(w);
   display_send_event("close", 0, NULL);
   return NO; /* la VM décide : elle répond par #close */
 }
 
 - (void)windowDidBecomeKey:(NSNotification *)n {
+  display_from = wid_of(n.object);
   display_send_focus(1);
 }
 
 - (void)windowDidResignKey:(NSNotification *)n {
+  display_from = wid_of(n.object);
   display_send_focus(0);
 }
 
 - (void)windowDidChangeBackingProperties:(NSNotification *)n {
-  update_size();
+  if (wid_of(n.object) != 0) update_size_of((StView *)((NSWindow *)n.object).contentView);
+  else update_size();
 }
 
 /* menu de l'application : Quitter demande la fermeture à la VM, comme le bouton de la fenêtre */
 - (void)quit:(id)sender {
+  display_from = 0;
   display_send_event("close", 0, NULL);
 }
 
@@ -285,17 +436,130 @@ void backend_open(const char *title, int w, int h) {
   window.acceptsMouseMovedEvents = YES;
   window.delegate = delegate;
   view = [[StView alloc] initWithFrame:r];
+  [view registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
   window.contentView = view;
   [window center];
   [window makeKeyAndOrderFront:nil];
   [window makeFirstResponder:view];
   [NSApp activateIgnoringOtherApps:YES];
+  wwin[0] = window, wview[0] = view;
   update_size();
+  /* « réduire les animations » (version 9), suivi */
+  NSWorkspace *ws = [NSWorkspace sharedWorkspace];
+  display_send_motion(ws.accessibilityDisplayShouldReduceMotion);
+  [ws.notificationCenter addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
+                                     object:nil
+                                      queue:[NSOperationQueue mainQueue]
+                                 usingBlock:^(NSNotification *note) {
+                                   (void)note;
+                                   display_send_motion([NSWorkspace sharedWorkspace].accessibilityDisplayShouldReduceMotion);
+                                 }];
 }
 
-void backend_title(const char *title) { window.title = [NSString stringWithUTF8String:title] ?: @""; }
+void backend_open_window(int id, const char *title, int w, int h) {
+  NSRect r = NSMakeRect(0, 0, w, h);
+  NSWindowStyleMask style =
+      NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+  NSWindow *win = [[NSWindow alloc] initWithContentRect:r styleMask:style backing:NSBackingStoreBuffered defer:NO];
+  win.releasedWhenClosed = NO;
+  win.title = [NSString stringWithUTF8String:title] ?: @"";
+  win.acceptsMouseMovedEvents = YES;
+  StView *v = [[StView alloc] initWithFrame:r];
+  v.wid = id;
+  win.contentView = v;
+  wwin[id] = win, wview[id] = v;
+  win.delegate = delegate;
+  [win cascadeTopLeftFromPoint:NSMakePoint(window.frame.origin.x + 40, window.frame.origin.y + window.frame.size.height - 40)];
+  [win makeKeyAndOrderFront:nil];
+  [win makeFirstResponder:v];
+  update_size_of(v);
+}
 
-void backend_present(void) { view.needsDisplay = YES; }
+void backend_close_window(int id) {
+  NSWindow *win = wwin[id];
+  wwin[id] = nil, wview[id] = nil;
+  win.delegate = nil;
+  [win close];
+}
+
+void backend_title(const char *title) { wwin[display_target].title = [NSString stringWithUTF8String:title] ?: @""; }
+
+void backend_present(void) { wview[display_target].needsDisplay = YES; }
+
+static NSAccessibilityRole mac_role(int r) {
+  switch (r) {
+  case 1: return NSAccessibilityGroupRole;
+  case 2: return NSAccessibilityStaticTextRole;
+  case 3: return NSAccessibilityButtonRole;
+  case 4: return NSAccessibilityCheckBoxRole;
+  case 5: return NSAccessibilityRadioGroupRole;
+  case 6: return NSAccessibilityPopUpButtonRole;
+  case 7: return NSAccessibilityTextAreaRole;
+  case 8: return NSAccessibilityListRole;
+  case 9: return NSAccessibilityStaticTextRole;
+  case 10: return NSAccessibilityProgressIndicatorRole;
+  case 11: return NSAccessibilitySliderRole;
+  case 12: return NSAccessibilityTabGroupRole;
+  case 13: return NSAccessibilityRadioButtonRole;
+  case 14: return NSAccessibilityMenuRole;
+  default: return NSAccessibilityGroupRole;
+  }
+}
+
+/* les éléments refaits d'après les nœuds : bornes en pixels de l'image, vers l'écran */
+void backend_a11y(int focus_moved) {
+  if (!view) return;
+  NSMutableArray *els = [NSMutableArray arrayWithCapacity:(NSUInteger)display_a11y_count];
+  NSMutableDictionary *byId = [NSMutableDictionary dictionary];
+  double sc = display_scale;
+  for (int i = 0; i < display_a11y_count; i++) {
+    display_a11y_node *n = &display_a11y[i];
+    NSRect v = NSMakeRect(n->x / sc, view.bounds.size.height - (n->y + n->h) / sc, n->w / sc, n->h / sc);
+    NSRect f = [view.window convertRectToScreen:[view convertRect:v toView:nil]];
+    NSString *label = n->name ? [NSString stringWithUTF8String:n->name] : nil;
+    NSAccessibilityElement *e = [NSAccessibilityElement accessibilityElementWithRole:mac_role(n->role) frame:f label:label parent:view];
+    if (n->value) e.accessibilityValue = [NSString stringWithUTF8String:n->value];
+    else if (n->role == 4) e.accessibilityValue = @((n->flags & 4) ? 1 : 0);
+    e.accessibilityEnabled = !(n->flags & 2);
+    [els addObject:e];
+    byId[@(n->id)] = e;
+  }
+  for (int i = 0; i < display_a11y_count; i++) {
+    NSAccessibilityElement *p = byId[@(display_a11y[i].parent)];
+    if (p) [(NSAccessibilityElement *)els[(NSUInteger)i] setAccessibilityParent:p];
+  }
+  for (int i = 0; i < display_a11y_count; i++) {
+    NSAccessibilityElement *e = els[(NSUInteger)i];
+    NSMutableArray *kids = [NSMutableArray array];
+    for (int j = 0; j < display_a11y_count; j++)
+      if (display_a11y[j].parent == display_a11y[i].id) [kids addObject:els[(NSUInteger)j]];
+    if (kids.count) e.accessibilityChildren = kids;
+  }
+  a11y_elements = els;
+  a11y_focused = byId[@(display_a11y_focus)];
+  if (a11y_focused) a11y_focused.accessibilityFocused = YES;
+  if (focus_moved && a11y_focused) NSAccessibilityPostNotification(a11y_focused, NSAccessibilityFocusedUIElementChangedNotification);
+  else NSAccessibilityPostNotification(view, NSAccessibilityLayoutChangedNotification);
+}
+
+/* l'IME redemande sa place (firstRectForCharacterRange) */
+void backend_caret(void) { [view.inputContext invalidateCharacterCoordinates]; }
+
+/* NSCursor d'après le nom (ordre de display_cursor_names) ; ni oblique ni attente publics dans AppKit :
+ * croix et flèche */
+void backend_cursor(const char *name) {
+  NSCursor *c = [NSCursor arrowCursor];
+  if (strcmp(name, "text") == 0) c = [NSCursor IBeamCursor];
+  else if (strcmp(name, "hand") == 0) c = [NSCursor pointingHandCursor];
+  else if (strcmp(name, "resize") == 0) c = [NSCursor crosshairCursor];
+  else if (strcmp(name, "resizeH") == 0) c = [NSCursor resizeLeftRightCursor];
+  else if (strcmp(name, "resizeV") == 0) c = [NSCursor resizeUpDownCursor];
+  else if (strcmp(name, "move") == 0) c = [NSCursor openHandCursor];
+  else if (strcmp(name, "forbidden") == 0) c = [NSCursor operationNotAllowedCursor];
+  cursor = c;
+  if (wwin[display_target]) [wwin[display_target] invalidateCursorRectsForView:wview[display_target]];
+  [c set];
+}
 
 void backend_clipboard_set(const char *text) {
   NSString *s = [NSString stringWithUTF8String:text];

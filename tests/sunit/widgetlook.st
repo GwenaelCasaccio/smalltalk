@@ -154,3 +154,155 @@ TestCase subclass: PixelLookTest [
     (self expect: h) to equal: 1140402012
   ]
 ]
+
+"zone en pixels (épique #522, étape 9) : programme de dessin enregistré à la taille en pixels des
+ cellules, rejoué par l'hôte ; texte de repli au terminal"
+TestCase subclass: PixelZoneTest [
+  zone [
+    ^PixelView draw: [:p |
+      p clear: 16rFFFFFF.
+      p fill: (Rect x: 4 y: 4 width: 10 height: 6) color: 16rC8102E.
+      p frame: (Rect x: 0 y: 0 width: p width height: p height) color: 0.
+      p text: 'Zone' x: 20 y: 2 role: #sans size: 12 color: 0]
+  ]
+  testRecordedAtTheSizeOfTheCells [
+    | s v d |
+    s := Screen width: 20 height: 6. s collectDecorations.
+    v := self zone.
+    v bounds: (Rect x: 2 y: 1 width: 10 height: 3).
+    v drawOn: ((Canvas on: s) sub: v bounds).
+    d := s decorations detect: [:e | e first == #pixels].
+    (self expect: (d at: 2)) to equal: (Rect x: 2 y: 1 width: 10 height: 3).
+    (self expect: ((d at: 4) copyFrom: 1 to: 2)) to equal: {10 * PixelView cellPixels first. 3 * PixelView cellPixels last}.
+    (self expect: ((d at: 4) at: 3) size) to equal: 4.
+    (self expect: (PixelLook isValid: #pixels data: (d at: 4))) to beTrue
+  ]
+  "rejoué en pixels : la couleur du rectangle là où il est, à l'échelle du rectangle de l'écran"
+  testReplayedInPixels [
+    | s v p f r |
+    s := Screen width: 20 height: 6. s collectDecorations.
+    (Canvas on: s) fill: s bounds attr: Attr plain.
+    v := self zone.
+    v bounds: (Rect x: 2 y: 1 width: 10 height: 3).
+    v drawOn: ((Canvas on: s) sub: v bounds).
+    p := CellPainter theme: MonolitheTheme default.
+    p paint: s.
+    r := p pixelsOf: v bounds.
+    f := p form.
+    (self expect: (f pixelAtX: r x + (6 * r width quo: v pixelWidth) y: r y + (6 * r height quo: v pixelHeight))) to equal: 16rC8102E.
+    (self expect: (f pixelAtX: r x y: r y)) to equal: 0
+  ]
+  testTerminalShowsTheFallback [
+    | s v |
+    s := Screen width: 20 height: 2.
+    v := self zone.
+    v alt: 'graphique'.
+    v bounds: s bounds.
+    v drawOn: (Canvas on: s).
+    (self expect: ((s lineAt: 0) startsWith: 'graphique')) to beTrue.
+    v fallback: [:c | c text: 'repli' x: 0 y: 0 width: c width attr: 0].
+    v drawOn: (Canvas on: s).
+    (self expect: ((s lineAt: 0) startsWith: 'repli')) to beTrue
+  ]
+  "données d'une VM enfant : opérations vérifiées, tailles bornées"
+  testPixelDataIsChecked [
+    (self expect: (PixelLook isValid: #pixels data: #(10 10 #(#(#fill 0 0 5 5 255))))) to beTrue.
+    (self expect: (PixelLook isValid: #pixels data: #(10 10 #(#(#fill 0 0 5 5 -1))))) to beFalse.
+    (self expect: (PixelLook isValid: #pixels data: #(0 10 #()))) to beFalse.
+    (self expect: (PixelLook isValid: #pixels data: #(10 10 #(#(#text 0 0 'x' #serif 12 0))))) to beFalse.
+    (self expect: (PixelLook isValid: #pixels data: #(10 10 #(#(#frame 0 0 5 5 0 0))))) to beFalse.
+    (self expect: (PixelLook isValid: #pixels data: #(10 10 #(#(#eval 'Smalltalk'))))) to beFalse.
+    (self expect: (PixelLook isValid: #pixels data: {10. 10. Array new: 4097 withAll: #(#fill 0 0 1 1 0)})) to beFalse.
+    (self expect: (PixelLook isValid: #pixels data: {10. 10. {{#image. 0. 0. 2. 2. {2. 2. ByteArray new: 12}}}})) to beTrue.
+    (self expect: (PixelLook isValid: #pixels data: {10. 10. {{#image. 0. 0. 2. 2. {2. 2. ByteArray new: 11}}}})) to beFalse
+  ]
+  "les graphiques du Tableur passent par la zone en pixels"
+  testChartWindowUsesThePixelZone [
+    | s v |
+    s := Screen width: 30 height: 8. s collectDecorations.
+    v := ChartView new source: [#(1 4 9) barChart]; yourself.
+    v bounds: s bounds.
+    v drawOn: (Canvas on: s).
+    (self expect: (s decorations anySatisfy: [:e | e first == #pixels and: [PixelLook isValid: #pixels data: (e at: 4)]])) to beTrue.
+    (self expect: (s decorations anySatisfy: [:e | e first == #chart])) to beFalse
+  ]
+]
+
+"texte proportionnel (épique #522, étape 10) : vraies largeurs des glyphes, coupure en pixels,
+ sélection et curseur ; le code reste en chasse fixe"
+TestCase subclass: ProseViewTest [
+  view: aString width: w height: h [
+    | v |
+    v := ProseView text: aString.
+    v bounds: (Rect x: 0 y: 0 width: w height: h).
+    ^v
+  ]
+  testGlyphsHaveTheirOwnWidths [
+    | v l |
+    v := self view: 'iiiiMMMM' width: 30 height: 2.
+    l := v layout first.
+    (self expect: (v xOf: 4 in: l) - (v xOf: 0 in: l) < ((v xOf: 8 in: l) - (v xOf: 4 in: l))) to beTrue
+  ]
+  "coupure aux espaces, chaque ligne dans la largeur en pixels"
+  testLinesAreWrappedInPixels [
+    | v lines |
+    v := self view: 'un texte assez long pour tenir sur plusieurs lignes de la zone' width: 12 height: 8.
+    lines := v layout.
+    (self expect: lines size) to beGreaterThan: 1.
+    lines do: [:l | (self expect: (v xOf: (l at: 2) in: l)) to beAtMost: v pixelWidth].
+    (self expect: ((lines collect: [:l | v text copyFrom: (l at: 1) + 1 to: (l at: 2)]) allSatisfy: [:s | (s startsWith: ' ') not])) to beTrue
+  ]
+  testTitlesAndBullets [
+    | v lines |
+    v := self view: '# Titre
+- point
+texte' width: 30 height: 6.
+    lines := v layout.
+    (self expect: lines size) to equal: 3.
+    (self expect: (lines first at: 4)) to beGreaterThan: (lines last at: 4).
+    (self expect: ((lines at: 2) at: 7)) to beTrue.
+    (self expect: ((lines at: 2) at: 5)) to beGreaterThan: (lines last at: 5)
+  ]
+  "le point d'une position redonne la position"
+  testIndexAtAPointIsExact [
+    | v l |
+    v := self view: 'Wilma mange une pomme' width: 30 height: 2.
+    l := v layout first.
+    0 to: v text size do: [:i | (self expect: (v indexAtX: (v xOf: i in: l) y: 2)) to equal: i]
+  ]
+  testSelectionWithMouseAndKeys [
+    | v |
+    v := self view: 'Wilma mange une pomme' width: 30 height: 2.
+    v handleMouse: (MouseEvent button: 0 action: 0 x: 0 y: 0).
+    (self expect: v caret) to equal: 0.
+    v handleKey: Key right + 16777216; handleKey: Key right + 16777216.
+    (self expect: v selectedText) to equal: 'Wi'.
+    v handleKey: 67108864 + $c value.
+    (self expect: TextView clipboard) to equal: 'Wi'.
+    v handleKey: Key end.
+    (self expect: v selection) to equal: #(21 21).
+    v handleKey: 67108864 + $a value.
+    (self expect: v selectedText) to equal: 'Wilma mange une pomme'
+  ]
+  "décoré : des opérations vérifiées ; la sélection est un fond sous son texte"
+  testDecorationIsChecked [
+    | s v d |
+    s := Screen width: 30 height: 3. s collectDecorations.
+    v := self view: 'Wilma mange une pomme' width: 30 height: 3.
+    v select: 0 to: 5.
+    v drawOn: (Canvas on: s).
+    d := s decorations detect: [:e | e first == #pixels].
+    (self expect: (PixelLook isValid: #pixels data: (d at: 4))) to beTrue.
+    (self expect: (((d at: 4) at: 3) anySatisfy: [:op | op first == #text and: [op size = 8 and: [(op at: 4) = 'Wilma']]])) to beTrue
+  ]
+  testTerminalShowsTheTextInCells [
+    | s v |
+    s := Screen width: 10 height: 3.
+    v := self view: 'abcdefghijklm
+z' width: 10 height: 3.
+    v drawOn: (Canvas on: s).
+    (self expect: (s lineAt: 0)) to equal: 'abcdefghij'.
+    (self expect: (s lineAt: 1)) to equal: 'klm'.
+    (self expect: (s lineAt: 2)) to equal: 'z'
+  ]
+]

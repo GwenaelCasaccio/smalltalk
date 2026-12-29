@@ -1065,8 +1065,15 @@ Desktop extend [
     entry := Array with: aString with: aSymbol.
     self toasts add: entry.
     damage := #all.
+    "écran natif : la nouvelle notification (en bas) glisse depuis la droite (épique #522, étape 11)"
+    self motion: {#slide. self toastRectOf: aString}.
     ms > 0 ifTrue: [self after: ms do: [self toasts remove: entry ifAbsent: [nil]. damage := #all]].
     ^entry
+  ]
+  toastRectOf: text [
+    | w |
+    w := ((Utf8 columnsOf: text) + 4) min: (screen width // 2 max: 20).
+    ^Rect x: (screen width - w - 1 max: 0) y: (screen height - 4 max: 0) width: w height: 3
   ]
   toasts [ ^(self propertyAt: #toasts) ifNil: [self propertyAt: #toasts put: OrderedCollection new] ]
   dismissToasts [ self toasts removeAll. damage := #all ]

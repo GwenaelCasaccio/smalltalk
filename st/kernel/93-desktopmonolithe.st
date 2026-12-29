@@ -210,6 +210,8 @@ Desktop extend [
     self active isNil ifFalse: [
       r add: (I18n ui: 'Plein écran (F3)') -> [self toggleZoom].
       r add: (I18n ui: 'Réduire en tuile') -> [self minimize: self active].
+      (self canDetach: self active) ifTrue: [r add: (I18n ui: 'Détacher en fenêtre du système') -> [self detach: self active]].
+      (self isDetached: self active) ifTrue: [r add: (I18n ui: 'Garder dans le bureau') -> [self attach: self active]].
       r add: (I18n ui: 'Fermer la fenêtre (F4)') -> [self close: self active]].
     opened size > 1 ifTrue: [r add: (I18n ui: 'Fenêtre suivante (F8)') -> [self cycleWindows: 1]].
     ^r asArray
@@ -469,7 +471,8 @@ Application subclass: PreferencesTool [
       {'Menus'. 'menus'. UiSettings menuModes. #('barre et verticaux' 'barre du GEM' 'verticaux de NeXT')}.
       {'Icônes'. 'icons'. UiSettings iconModes. #('sur une grille' 'libres')}.
       {'Échelle'. 'scale'. UiSettings scales collect: [:e | e first]. UiSettings scales collect: [:e | e first]}.
-      {'Code'. 'codeSize'. #('10' '11' '12' '13' '14' '16' '18' '20'). #('10' '11' '12' '13' '14' '16' '18' '20')}}
+      {'Code'. 'codeSize'. #('10' '11' '12' '13' '14' '16' '18' '20'). #('10' '11' '12' '13' '14' '16' '18' '20')}.
+      {'Animations'. 'motion'. UiSettings motionModes. #('courtes' 'aucune')}}
   ]
   settings [ ^settings ]
   choices [ ^choices ]

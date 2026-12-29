@@ -361,6 +361,13 @@ Application subclass: SheetTool [
   fs [ ^Fs ]
   "--- fichiers : format du tableur (.sheet, 99-sheetfile.st) ; une feuille lue est sans autorité"
   openFile [ desktop chooseFile: 'Ouvrir une feuille' in: (path ifNotNil: [:p | self fs dirname: p]) filter: '*.sheet' then: [:p | self loadFile: p] ]
+  "une feuille déposée sur la fenêtre (la première .sheet) : le tableur l'ouvre"
+  SheetTool class >> acceptsDroppedFiles [ ^true ]
+  acceptFiles: paths [
+    (paths detect: [:p | p endsWith: '.sheet'] ifNone: [nil])
+      ifNil: [desktop message: 'Pas de feuille (.sheet) parmi les fichiers déposés']
+      ifNotNil: [:p | self loadFile: p]
+  ]
   loadFile: aPath [
     | s |
     s := [Sheet fromBytes: (self fs read: aPath)] on: Error do: [:e | ^desktop message: 'Lecture impossible : ' , e messageText].

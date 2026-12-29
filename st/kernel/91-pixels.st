@@ -19,6 +19,9 @@ Object subclass: PixelCache [
   "nombre d'entrées au-delà duquel une sorte est vidée (256 par défaut)"
   limit: n for: kind [ | d | d := Dictionary new. limits keysAndValuesDo: [:k :v | d at: k put: v]. d at: kind put: n. limits := d ]
   limitFor: kind [ ^limits at: kind ifAbsent: [256] ]
+  "tout oublier (changement d'échelle de l'écran : polices, icônes et décorations à l'ancienne
+   taille ne resserviront pas)"
+  flush [ tables := Dictionary new ]
   at: key in: kind [
     | t |
     t := tables at: kind ifAbsent: [^nil].
@@ -235,6 +238,11 @@ Object subclass: Form [
    src peut être self : l'ordre des lignes suit le sens du déplacement (défilement)"
   copy: src rect: srcRect toX: x y: y [
     | s dx dy d srcStride dstStride n rows down sb so do |
+    "le plus souvent (glyphes, lignes en cache) : tout tient des deux côtés, sans rectangle à couper"
+    (src ~~ self and: [damage isNil]) ifTrue: [ | l t w h |
+      l := srcRect left. t := srcRect top. w := srcRect width. h := srcRect height.
+      ((l >= 0 and: [t >= 0]) and: [(l + w <= src width and: [t + h <= src height]) and: [(x >= 0 and: [y >= 0]) and: [x + w <= width and: [y + h <= height]]]])
+        ifTrue: [^self copyBits: src left: l top: t width: w height: h toX: x y: y]].
     s := srcRect intersect: src bounds.
     "décalage dû à la découpe de la source"
     dx := x + (s left - srcRect left). dy := y + (s top - srcRect top).
@@ -259,6 +267,26 @@ Object subclass: Form [
     self damaged: d
   ]
   draw: src atX: x y: y [ ^self copy: src rect: src bounds toX: x y: y ]
+  "toute src en (x, y) ; sans rectangle quand elle tient dans l'image et que rien ne note les dommages"
+  drawWhole: src atX: x y: y [
+    | w h |
+    w := src width. h := src height.
+    ((damage isNil and: [src ~~ self]) and: [(x >= 0 and: [y >= 0]) and: [x + w <= width and: [y + h <= height]]])
+      ifTrue: [^self copyBits: src left: 0 top: 0 width: w height: h toX: x y: y].
+    ^self copy: src rect: src bounds toX: x y: y
+  ]
+  "copie d'un rectangle de src déjà coupé aux deux images (src n'est pas self)"
+  copyBits: src left: l top: t width: w height: h toX: x y: y [
+    | srcStride dstStride n rows sb so do |
+    (w <= 0 or: [h <= 0]) ifTrue: [^self].
+    srcStride := src width * 4. dstStride := width * 4. n := w * 4 - 1.
+    sb := src bits. rows := h.
+    so := t * srcStride + (l * 4) + 1.
+    do := y * dstStride + (x * 4) + 1.
+    [rows > 0] whileTrue: [
+      bits primReplaceFrom: do to: do + n with: sb startingAt: so.
+      so := so + srcStride. do := do + dstStride. rows := rows - 1]
+  ]
   "copie d'une partie, nouvelle image"
   copyRect: aRect [
     | r f |
@@ -369,7 +397,14 @@ Object subclass: PixelCanvas [
       ifFalse: [form stripes: (f withoutTop: n - ((f top - (r top + oy)) \\ n)) color: c every: n]
   ]
   "pose une image (ou une partie srcRect) en x y local"
-  draw: aForm atX: x y: y [ self draw: aForm rect: aForm bounds atX: x y: y ]
+  draw: aForm atX: x y: y [
+    | fx fy w h |
+    "toute la Form dans la découpe (un glyphe dans sa ligne) : sans rectangle"
+    fx := x + ox. fy := y + oy. w := aForm width. h := aForm height.
+    ((fx >= clip left and: [fy >= clip top]) and: [fx + w <= clip right and: [fy + h <= clip bottom]])
+      ifTrue: [^form drawWhole: aForm atX: fx y: fy].
+    self draw: aForm rect: aForm bounds atX: x y: y
+  ]
   draw: aForm rect: srcRect atX: x y: y [
     | d s |
     d := self toForm: (Rect x: x y: y width: srcRect width height: srcRect height).
