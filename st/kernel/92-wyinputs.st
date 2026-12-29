@@ -550,6 +550,18 @@ Widget subclass: ColorPicker [
     ^v
   ]
   "indice du cube ou des gris le plus proche (les 16 de base dépendent du thème : jamais choisis)"
+  "indice proche sans parcourir les 240 couleurs (images) : niveau le plus proche de chaque
+   composante dans le cube, ou le gris si la couleur est presque grise"
+  ColorPicker class >> quickIndexOf: rgb [
+    | r g b near m |
+    r := (rgb bitShift: -16) bitAnd: 255. g := (rgb bitShift: -8) bitAnd: 255. b := rgb bitAnd: 255.
+    ((r max: (g max: b)) - (r min: (g min: b))) < 12 ifTrue: [
+      m := r + g + b quo: 3.
+      m < 4 ifTrue: [^16]. m > 246 ifTrue: [^231].
+      ^232 + (((m - 8 max: 0) + 5 quo: 10) min: 23)].
+    near := [:v | v < 48 ifTrue: [0] ifFalse: [((v - 35) quo: 40) min: 5]].
+    ^16 + (36 * (near value: r)) + (6 * (near value: g)) + (near value: b)
+  ]
   ColorPicker class >> nearestIndexOf: rgb [
     | best bestD |
     rgb isNil ifTrue: [^nil].
@@ -621,3 +633,5 @@ Widget subclass: ColorPicker [
     c width >= 4 ifTrue: [c text: ' ▾' x: c width - 2 y: 0 attr: a]
   ]
 ]
+
+"requires: Array Attr Calendar Character Date Error Input Key Rect String Theme Utf8 View Widget WriteStream"

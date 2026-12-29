@@ -823,5 +823,6 @@ Widget subclass: Calendar [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Character Collection Date Dictionary IdentityDictionary Key Magnitude Object
-  OrderedCollection ProgressBar Rect RichText SequenceableCollection Set SmallInteger String Theme Utf8 View Widget WriteStream"
+"requires: Array Attr Badge Character Collection Date Dictionary IdentityDictionary Key Magnitude Object
+  OrderedCollection ProgressBar Rect RichText SequenceableCollection Set SmallInteger String Theme Utf8 View
+  Widget WriteStream"

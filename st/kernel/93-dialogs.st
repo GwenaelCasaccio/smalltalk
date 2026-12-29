@@ -146,6 +146,7 @@ View subclass: Dialog [
     | c |
     c := Key code: ev.
     c = Key escape ifTrue: [self cancel. ^true].
+    (View focusMnemonic: ev in: self) ifTrue: [^true].
     (c = Key tab and: [Key shift: ev]) ifTrue: [self cycleFocus: -1. ^true].
     (c = Key tab and: [focus isNil or: [focus wantsTab not]]) ifTrue: [self cycleFocus: 1. ^true].
     (focus notNil and: [focus handleKey: ev]) ifTrue: [^true].
@@ -156,7 +157,7 @@ View subclass: Dialog [
     | v |
     v := self viewAtX: m x y: m y.
     v == self ifTrue: [^true].
-    (m isPress and: [v canFocus]) ifTrue: [self focusView: v].
+    m isPress ifTrue: [v focusTarget ifNotNil: [:f | (f == self or: [f == window]) ifFalse: [self focusView: f]]].
     ^v handleMouse: (m translatedX: self absoluteX - v absoluteX y: self absoluteY - v absoluteY)
   ]
   "--- dessin"
@@ -402,6 +403,6 @@ Application extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Attr BuildError Button Checkbox Constraint Dictionary Error FileDialog Fs Grid Input Key
-  Label OrderedCollection Processor ProgressBar RadioSet Rect RichLabel Select Semaphore Theme Utf8 Vertical View
-  Window"
+"requires: Application Array Attr BuildError Button Checkbox Constraint Dictionary Error FileDialog FormLayout
+  Fs Input Key Label OrderedCollection Processor ProgressBar RadioSet Rect RichLabel Select Semaphore Theme
+  Utf8 Vertical View Window"

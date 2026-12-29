@@ -89,4 +89,4 @@ Dialog subclass: Wizard [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Button Constraint Dialog Label OrderedCollection Theme Utf8 Vertical"
+"requires: Array Button Constraint Dialog Label OrderedCollection Theme Utf8 Vertical"

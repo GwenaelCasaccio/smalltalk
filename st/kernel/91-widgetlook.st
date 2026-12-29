@@ -6,7 +6,7 @@
 Object subclass: PixelLook [
   | theme form cellW cellH |
   PixelLook class >> theme: t cellWidth: w height: h [ ^self basicNew setTheme: t cellWidth: w height: h ]
-  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #wedge #shadow #menubar #dock #deskicon #chart #slidetext #eventblock #tab #squiggle #peercaret #slider #toolbutton) ]
+  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #wedge #shadow #menubar #dock #deskicon #chart #slidetext #eventblock #tab #squiggle #peercaret #slider #toolbutton #image) ]
   setTheme: t cellWidth: w height: h [ theme := t. cellW := w. cellH := h ]
 
   "--- décorations d'une autre VM (fenêtre distante) : rectangles en tableaux pour le Wire, puis
@@ -58,6 +58,10 @@ Object subclass: PixelLook [
       ^d size = 4 and: [(str value: d first) and: [(str value: (d at: 2)) and: [(#(#red #green #yellow #blue #magenta #cyan) includes: (d at: 3)) and: [bool value: (d at: 4)]]]]].
     kind == #tab ifTrue: [^d size = 2 and: [(str value: d first) and: [bool value: (d at: 2)]]].
     kind == #squiggle ifTrue: [^d isEmpty].
+    "image (ImageView) : largeur, hauteur (1 à 128), octets RGB, ajustement"
+    kind == #image ifTrue: [
+      ^d size = 4 and: [(d first isInteger and: [d first between: 1 and: 128]) and: [((d at: 2) isInteger and: [(d at: 2) between: 1 and: 128]) and: [
+        ((d at: 3) class == ByteArray and: [(d at: 3) size = (d first * (d at: 2) * 3)]) and: [#(#fit #fill #actual) includes: (d at: 4)]]]]].
     "bouton d'une barre d'outils (épique #504) : libellé, icône du thème ou nil, état, enfoncé ?"
     kind == #toolbutton ifTrue: [
       ^d size = 4 and: [(str value: d first) and: [((d at: 2) isNil or: [Icons names includes: (d at: 2)]) and: [(sym value: (d at: 3)) and: [bool value: (d at: 4)]]]]].
@@ -130,6 +134,7 @@ Object subclass: PixelLook [
     kind == #menubar ifTrue: [^self menuBar: c width: w height: h segments: d first right: (d at: 2)].
     kind == #tab ifTrue: [^self tab: c width: w height: h label: d first on: (d at: 2)].
     kind == #squiggle ifTrue: [^self squiggle: c width: w height: h].
+    kind == #image ifTrue: [^self image: c width: w height: h data: d].
     kind == #peercaret ifTrue: [^c fill: (Rect x: 0 y: 0 width: w height: h) color: ((theme cellColors: (Attr fg: -1 bg: (#(#red #green #yellow #blue #magenta #cyan) indexOf: d first))) at: 2)].
     kind == #dock ifTrue: [^self dockTile: c width: w height: h icon: d first state: (d at: 2) title: (d at: 3) badge: (d at: 4)].
     kind == #button ifTrue: [^self button: c width: w height: h label: d first state: (d at: 2) kind: (d at: 3)].
@@ -177,6 +182,23 @@ Object subclass: PixelLook [
   ]
   "graphique : barres (couleur de la sélection, cernées d'encre) ou ligne, sur une ligne de base ;
    valeurs de 0 à 1000 (hauteur pleine)"
+  "image mise à l'échelle (point le plus proche), par segments d'une même couleur"
+  image: c width: w height: h data: d [
+    | iw ih bytes place |
+    iw := d first. ih := d at: 2. bytes := d at: 3.
+    place := ImageView placeWidth: iw height: ih in: w by: h mode: (d at: 4).
+    0 to: (place height min: h - place y) - 1 do: [:y | | sy run start |
+      sy := y * ih quo: (place height max: 1).
+      run := nil. start := 0.
+      0 to: place width do: [:x | | col sx o |
+        x < place width
+          ifTrue: [sx := x * iw quo: (place width max: 1). o := (sy * iw + sx) * 3.
+            col := ((bytes at: o + 1) bitShift: 16) + ((bytes at: o + 2) bitShift: 8) + (bytes at: o + 3)]
+          ifFalse: [col := nil].
+        col = run ifFalse: [
+          run isNil ifFalse: [c fill: (Rect x: place x + start y: place y + y width: x - start height: 1) color: run].
+          run := col. start := x]]]
+  ]
   chart: c width: w height: h kind: kind values: vs [
     | n bw gap base top ink bar prev |
     n := vs size.
@@ -746,5 +768,5 @@ Object subclass: PixelLook [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Color Fonts Form IconPalette Icons Object OrderedCollection Path PixelCanvas PopupMenu
-  Rasterizer Rect String"
+"requires: Array Attr ByteArray Color Fonts Form IconPalette Icons ImageView Object OrderedCollection Path
+  PixelCanvas PopupMenu Rasterizer Rect String"

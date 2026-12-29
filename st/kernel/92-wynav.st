@@ -416,3 +416,6 @@ RichText class extend [
     ^nil
   ]
 ]
+
+"requires: Array Attr Button Collapsible Constraint Dictionary Key Object OrderedCollection Rect RichLabel
+  RichText Tabs Theme Utf8 Vertical View Widget"

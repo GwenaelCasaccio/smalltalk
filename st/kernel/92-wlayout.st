@@ -473,28 +473,30 @@ View subclass: ScrollView [
     child isNil ifTrue: [^self].
     child bounds: (Rect x: self contentX - offsetX y: offsetY negated width: self contentWidth height: self contentHeight)
   ]
-  "{position. taille} de l'ascenseur en rangées, nil si tout le contenu se voit"
-  thumb [
-    | h total size |
-    total := self contentHeight.
-    h := bounds height.
-    total > h ifFalse: [^nil].
-    size := (h * h // total) max: 1.
-    ^{(h - size) * offsetY // (self maxOffsetY max: 1). size}
+  "barre de défilement (ScrollBar, 92-wyviews.st), réglée sur le contenu"
+  bar [
+    | b |
+    b := (self propertyAt: #bar) ifNil: [
+      b := ScrollBar new.
+      b parent: self.
+      b onScroll: [:p | self scrollTo: p].
+      self propertyAt: #bar put: b].
+    b total: self contentHeight visible: bounds height position: offsetY.
+    b bounds: (Rect x: self barX y: 0 width: self barWidth height: bounds height).
+    ^b
   ]
+  "{position. taille} de l'ascenseur en rangées, nil si tout le contenu se voit"
+  thumb [ ^self bar thumb ]
   drawOn: c [
-    | h t x |
+    | b |
     c fill: c bounds attr: self style attr.
     child isNil ifFalse: [
       child bounds x > 0
         ifTrue: [child drawOn: ((c sub: (Rect x: self barWidth y: 0 width: bounds width - self barWidth height: bounds height))
           sub: (child bounds translateX: self barWidth negated y: 0))]
         ifFalse: [child drawOn: (c sub: child bounds)]].
-    t := self thumb.
-    t isNil ifTrue: [^self].
-    h := bounds height. x := self barX.
-    0 to: h - 1 do: [:i | c text: ((i >= t first and: [i < (t first + t last)]) ifTrue: ['█'] ifFalse: ['│']) x: x y: i attr: (Attr fg: 8)].
-    c isDecorating ifTrue: [c decorate: #scroll rect: (Rect x: x y: 0 width: self barWidth height: h) data: t]
+    b := self bar.
+    b isNeeded ifTrue: [b drawOn: (c sub: b bounds)]
   ]
   handleKey: ev [
     | k |
@@ -512,12 +514,10 @@ View subclass: ScrollView [
   handleMouse: m [
     m isWheelUp ifTrue: [self scrollBy: -3. ^true].
     m isWheelDown ifTrue: [self scrollBy: 3. ^true].
-    "clic ou glisser sur la barre : la position suit le pointeur"
-    "écran natif : les flèches groupées en bas de la barre (NeXT)"
-    (m isPress and: [self barWidth > 1 and: [(self isOnBarX: m x) and: [self thumb notNil and: [m y >= (bounds height - 2)]]]]) ifTrue: [
-      self scrollBy: (m y = (bounds height - 2) ifTrue: [-1] ifFalse: [1]). ^true].
+    "clic ou glisser sur la barre : la position suit le pointeur ; écran natif : les flèches groupées
+     en bas de la barre (NeXT)"
     ((m isPress or: [m isDrag]) and: [(self isOnBarX: m x) and: [self thumb notNil]]) ifTrue: [
-      self scrollTo: self maxOffsetY * m y // (bounds height - 1 max: 1). ^true].
+      ^self bar handleMouse: (m translatedX: self barX negated y: 0)].
     ^false
   ]
   "la vue sous le point est cherchée dans l'enfant décalé"
@@ -575,4 +575,4 @@ View subclass: Block [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Dictionary IdentityDictionary Key Object OrderedCollection Rect Theme View"
+"requires: Array Attr Dictionary IdentityDictionary Key Object OrderedCollection Rect ScrollBar Theme View"

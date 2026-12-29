@@ -274,6 +274,8 @@ View subclass: Window [
     c := Key code: ev.
     "dialogue de la fenêtre : il reçoit toutes les touches"
     self dialog isNil ifFalse: [^self dialog handleKey: ev].
+    (c = Key escape and: [self dragSession notNil]) ifTrue: [^self cancelDrag].
+    (View focusMnemonic: ev in: self) ifTrue: [^true].
     (onKey notNil and: [onKey value: ev]) ifTrue: [^true].
     c = (Key function: 6) ifTrue: [self cycleFocus: ((Key shift: ev) ifTrue: [-1] ifFalse: [1]). ^true].
     v := self focusView.
@@ -343,6 +345,7 @@ View subclass: Window [
   handleMouse: m [
     | target |
     self dialog isNil ifFalse: [^self dialogMouse: m].
+    self dragSession isNil ifFalse: [^self dragSessionMouse: m].
     target := capture.
     target isNil ifTrue: [ | hit |
       ((m x between: 1 and: bounds width - 1 - self rightFrame) and: [m y between: 1 and: bounds height - 2]) ifFalse: [^false].
@@ -351,12 +354,57 @@ View subclass: Window [
       target := content viewAtX: m x - 1 y: m y - 1].
     m isPress ifTrue: [
       capture := target.
+      self propertyAt: #pressAt put: {m x. m y}.
       "clic droit aussi : le menu contextuel (Couper, Copier, Coller…) vise la vue cliquée"
-      (target canFocus and: [m isLeft or: [m isRight]]) ifTrue: [self focusView: target]].
+      (m isLeft or: [m isRight]) ifTrue: [target focusTarget ifNotNil: [:f | self focusView: f]]].
+    (m isDrag and: [self startDragWith: m]) ifTrue: [^true].
     m isRelease ifTrue: [capture := nil].
     ^target handleMouse: (m translatedX: bounds x - target absoluteX y: bounds y - target absoluteY)
   ]
   releaseCapture [ capture := nil ]
+  "--- glisser-déposer (92-wzdrag.st) : le pointeur s'éloigne de deux cellules de l'appui sur une
+   vue qui offre un objet ; avec un bureau, il suit le glissé (même vers une autre fenêtre), sans
+   bureau la fenêtre le fait"
+  startDragWith: m [
+    | p o s v |
+    p := self propertyAt: #pressAt.
+    (p isNil or: [capture isNil or: [m isLeft not]]) ifTrue: [^false].
+    ((m x - p first) abs + (m y - p last) abs) < 2 ifTrue: [^false].
+    v := capture.
+    self propertyAt: #pressAt put: nil.
+    o := v dragObjectAtX: p first + bounds x - v absoluteX y: p last + bounds y - v absoluteY.
+    o isNil ifTrue: [^false].
+    s := DragSession source: v object: o.
+    s window: self.
+    capture := nil.
+    desktop isNil
+      ifTrue: [s moveToX: m x y: m y. self propertyAt: #drag put: s. needsFull := true]
+      ifFalse: [s moveToX: m x + bounds x y: m y + bounds y. desktop beginDrag: s].
+    ^true
+  ]
+  dragSession [ ^self propertyAt: #drag ]
+  dragSessionMouse: m [
+    | s t ok |
+    s := self dragSession.
+    s moveToX: m x y: m y.
+    t := s targetIn: self atWindowX: m x y: m y.
+    s target: (t isNil ifTrue: [nil] ifFalse: [t first]).
+    needsFull := true.
+    m isRelease ifFalse: [^true].
+    self propertyAt: #drag put: nil.
+    ok := s dropIn: self atWindowX: m x y: m y.
+    s source dragFinished: s accepted: ok.
+    ^true
+  ]
+  cancelDrag [
+    | s |
+    s := self dragSession.
+    s isNil ifTrue: [^false].
+    self propertyAt: #drag put: nil.
+    needsFull := true.
+    s source dragFinished: s accepted: false.
+    ^true
+  ]
   "vue sous le point (coordonnées de la fenêtre) et point local : #(vue x y), ou nil hors du contenu"
   viewAtWindowX: lx y: ly [
     | v |
@@ -1289,6 +1337,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     self drawTopBarOn: c.
     self drawWindowsOn: c.
     self drawTooltipOn: c.
+    self drawDragOn: c.
     self drawToastsOn: c.
     screen isDecorating
       ifTrue: [self drawDockOn: c. self drawMessageOn: c]
@@ -1410,6 +1459,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   ]
   handleKey: ev [
     | c alt ctrl shift |
+    (self dragSession notNil and: [(Key code: ev) = Key escape]) ifTrue: [^self cancelDrag].
     (self handlePaste: ev) ifTrue: [^true].
     (overlay isNil and: [self isEmergencyKey: ev]) ifTrue: [^self interruptApplication: self unresponsiveActive].
     self hideHoverTip.
@@ -1571,10 +1621,52 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
         r isNil ifFalse: [^r]]].
     ^nil
   ]
+  "--- glisser-déposer d'un objet (92-wzdrag.st) : commencé par une fenêtre, suivi par le bureau ;
+   le dépôt se fait dans le processus de l'application visée, la fin dans celui de la source"
+  beginDrag: aSession [ drag := Array with: #object with: aSession with: 0 with: 0. damage := #all ]
+  dragSession [ ^(drag notNil and: [drag first == #object]) ifTrue: [drag at: 2] ifFalse: [nil] ]
+  dragObjectMouse: m [
+    | s w lx ly |
+    s := drag at: 2.
+    s moveToX: m x y: m y.
+    m isRelease ifFalse: [^true].
+    drag := nil.
+    w := self windowAtX: m x y: m y.
+    w isNil ifTrue: [^self finishDrag: s accepted: false].
+    lx := m x - w bounds x. ly := m y - w bounds y.
+    w isAsync ifTrue: [w application post: [self finishDrag: s accepted: (s dropIn: w atWindowX: lx y: ly)]. ^true].
+    ^self finishDrag: s accepted: (s dropIn: w atWindowX: lx y: ly)
+  ]
+  finishDrag: s accepted: aBoolean [
+    | src |
+    src := s window.
+    (src notNil and: [src isAsync]) ifTrue: [src application post: [s source dragFinished: s accepted: aBoolean]. ^true].
+    s source dragFinished: s accepted: aBoolean.
+    ^true
+  ]
+  cancelDrag [
+    | s |
+    s := self dragSession.
+    s isNil ifTrue: [^false].
+    drag := nil.
+    damage := #all.
+    ^self finishDrag: s accepted: false
+  ]
+  "libellé de l'objet glissé, à droite du pointeur"
+  drawDragOn: c [
+    | s w x |
+    s := self dragSession.
+    (s isNil or: [s x isNil]) ifTrue: [^self].
+    w := (Utf8 columnsOf: s label) + 2.
+    x := (s x + 1 min: screen width - w) max: 0.
+    c fill: (Rect x: x y: s y width: w height: 1) attr: self theme menu.
+    c text: ' ' , s label x: x y: s y attr: self theme menu
+  ]
   dragMouse: m [
     | kind w r t |
     kind := drag at: 1. w := drag at: 2.
     kind == #icon ifTrue: [^self dragIcon: m].
+    kind == #object ifTrue: [^self dragObjectMouse: m].
     m isRelease ifTrue: [
       (kind == #move and: [mode == #tiling]) ifTrue: [
         t := self windowAtX: m x y: m y.
@@ -1873,7 +1965,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
 Eval [ Desktop initWakeCapability ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: ActionSet Ansi Application Array Attr BlockClosure Canvas Capability Character Delay Error I18n
-  IdentitySet Key KeyChord KeyDispatcher KeyLayer Keymap LineInput LowSpaceWatcher MouseEvent NativeCellDevice
-  Object OrderedCollection PopupMenu Process Processor Rect Screen Semaphore SharedQueue Smalltalk String
-  Terminal TextView Theme Transcript UserInterrupt Utf8 View WriteStream"
+"requires: ActionSet Ansi Application Array Attr BlockClosure Canvas Capability Character Delay DragSession
+  Error I18n IdentitySet Key KeyChord KeyDispatcher KeyLayer Keymap LineInput LowSpaceWatcher MouseEvent
+  NativeCellDevice Object OrderedCollection PopupMenu Process Processor Rect Screen Semaphore SharedQueue
+  Smalltalk String Terminal TextView Theme Transcript UserInterrupt Utf8 View WriteStream"

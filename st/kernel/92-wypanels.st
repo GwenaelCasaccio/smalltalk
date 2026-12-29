@@ -275,3 +275,6 @@ View subclass: DockView [
     center isNil ifFalse: [center drawOn: (c sub: center bounds)]
   ]
 ]
+
+"requires: Array Attr Checkbox Constraint Container DatePicker Dictionary Input Label NumberInput Object
+  OrderedCollection RadioSet Rect Theme Utf8 View"
