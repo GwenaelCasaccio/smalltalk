@@ -108,9 +108,13 @@ TestCase subclass: InventoryTest [
    21 -> 22 (2026-12-28) : NetWatch Hub, les abonnés des outils réseau (partagée : un outil ouvert suit
    tout le système ; épique #149, étape 0) ; #writtenClassVariables 209 -> 210 : VatConnection Tracer,
    le traceur des messages CapTP (partagée ; lue sans envoi de message : coupée, la sonde ne coûte
-   qu'un test par message ; épique #149, étape 5)"
+   qu'un test par message ; épique #149, étape 5) ; #serviceMethods 829 -> 831 (2026-12-29) :
+   Desktop >> dropFiles:atX:y:, qui vérifie qu'un fichier déposé depuis le système existe et
+   l'accorde à l'application qui le prend, et NativeCellDevice class >> fs, le seul nom des
+   fichiers du périphérique natif (fichiers déposés dans la page, écrits dans ~/Dépôts ; épique
+   #522, étape 6)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 829) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 831) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

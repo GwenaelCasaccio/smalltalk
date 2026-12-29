@@ -264,6 +264,8 @@ Application subclass: RemoteApplication [
   "réglages changés sur l'hôte : le côté des barres de défilement passe à l'enfant (son thème est à
    lui), qui redessine ses fenêtres"
   uiSettingsChanged: aUiSettings [ ^self sendEvent: 'settings' with: {aUiSettings scrollSide} ]
+  "fichiers déposés (accordés à la VM par le bureau) : à l'application de l'enfant"
+  acceptFiles: paths [ ^self sendEvent: 'files' with: {paths asArray} ]
   send: anEvent id: n with: args [
     (channel isNil or: [channel isClosed]) ifTrue: [^nil].
     lock critical: [
@@ -556,6 +558,7 @@ Object subclass: RemoteAppServer [
     aMethod = 'action' ifTrue: [^self runAction: a first].
     aMethod = 'answer' ifTrue: [^self answer: (a at: 1) value: (a at: 2)].
     aMethod = 'settings' ifTrue: [^self applySettings: a].
+    aMethod = 'files' ifTrue: [^((a notEmpty and: [a first isArray]) and: [app notNil]) ifTrue: [app acceptFiles: (a first select: [:p | p isString])]].
     w isNil ifTrue: [^nil].
     aMethod = 'bounds' ifTrue: [^w bounds: (Rect x: (a at: 1) y: (a at: 2) width: (a at: 3) height: (a at: 4))].
     aMethod = 'active' ifTrue: [^a first == true ifTrue: [desktop activate: w] ifFalse: [w active: false]].

@@ -3,7 +3,7 @@
  (DisplaySession), peint l'écran de cellules aux couleurs du thème Monolithe (CellPainter) et
  traduit les événements en ceux du terminal : touches telles quelles, souris en cellules."
 Object subclass: NativeCellDevice [
-  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize lastSubY pressAt releaseAt nudgeTarget nudgeStamp preedit |
+  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize lastSubY pressAt releaseAt nudgeTarget nudgeStamp preedit incoming filesTarget |
   "fenêtre de 100 × 32 cellules aux réglages de ~/.st/ui-settings"
   NativeCellDevice class >> open [
     | d |
@@ -95,6 +95,8 @@ Object subclass: NativeCellDevice [
     ev first == #size ifTrue: [self resize: ev. queue nextPut: Key signal].
     ev first == #close ifTrue: [queue nextPut: -1. ^false].
     ev first == #preedit ifTrue: [preedit := (ev at: 2) isEmpty ifTrue: [nil] ifFalse: [ev at: 2]. queue nextPut: Key signal].
+    ev first == #files ifTrue: [self dropFiles: (ev at: 4) atPixelX: (ev at: 2) y: (ev at: 3)].
+    ev first == #fileData ifTrue: [self fileData: ev].
     ev first == #wheelRest ifTrue: [self wheelRest: (ev at: 3) atX: (ev at: 4) y: (ev at: 5)].
     "page web : le texte collé, comme un collage du terminal (au plus 1 Mo)"
     (ev first == #paste and: [(ev at: 2) isString]) ifTrue: [
@@ -137,6 +139,8 @@ Object subclass: NativeCellDevice [
    la vue revient à la grille. nudgeTarget : bloc du bureau, cellule -> rectangle (cellules) de la vue
    qui défile, ou nil"
   nudgeTarget: aBlock [ nudgeTarget := aBlock ]
+  "à qui vont les fichiers déposés : bloc [:chemins :cx :cy | …] posé par le bureau"
+  filesTarget: aBlock [ filesTarget := aBlock ]
   NativeCellDevice class >> nudgeDelayMs [ ^150 ]
   wheelRest: ry atX: px y: py [
     | rect dy stamp |
@@ -180,6 +184,44 @@ Object subclass: NativeCellDevice [
     rects isEmpty ifTrue: [^self].
     session show: painter form rects: rects.
     session present
+  ]
+  "--- fichiers déposés depuis le système (version 6) : au bureau, sous la cellule du point de dépôt
+   (traité par le compositeur)"
+  dropFiles: paths atPixelX: x y: y [
+    filesTarget isNil ifTrue: [^self].
+    filesTarget value: paths value: (((x max: 0) quo: painter cellWidth) min: columns - 1) value: (((y max: 0) quo: painter cellHeight) min: rows - 1).
+    queue nextPut: Key signal
+  ]
+  "page web : le contenu d'un fichier déposé arrive par morceaux ; écrit au fil de l'eau dans
+   ~/Dépôts (nom rendu sûr et unique), puis déposé comme un fichier du système ; un morceau qui ne
+   suit pas le précédent ou un fichier de plus de 32 Mo abandonne l'arrivée"
+  fileData: ev [
+    | off bytes p |
+    off := ev at: 5. bytes := ev at: 6.
+    off = 0 ifTrue: [incoming := {self class depositPathFor: (ev at: 4). 0}. self class fs write: incoming first with: ''].
+    (incoming isNil or: [(incoming at: 2) ~= off or: [off + bytes size > 33554432]]) ifTrue: [^incoming := nil].
+    self class fs append: incoming first with: bytes.
+    incoming at: 2 put: off + bytes size.
+    (ev at: 7) ifFalse: [^self].
+    p := incoming first.
+    incoming := nil.
+    self dropFiles: {p} atPixelX: (ev at: 2) y: (ev at: 3)
+  ]
+  "chemin libre dans ~/Dépôts pour un fichier de ce nom (sans répertoire, sans . en tête)"
+  "le seul nom du service des fichiers du périphérique"
+  NativeCellDevice class >> fs [ ^Fs ]
+  NativeCellDevice class >> depositPathFor: aName [
+    | fs dir n p i |
+    fs := self fs.
+    dir := fs absolute: '~/Dépôts'.
+    (fs isDirectory: dir) ifFalse: [Mkdir new parents: dir].
+    n := aName collect: [:c | (c = $/ or: [c value < 32]) ifTrue: [$_] ifFalse: [c]].
+    [n notEmpty and: [n first = $.]] whileTrue: [n := n copyFrom: 2 to: n size].
+    n isEmpty ifTrue: [n := 'fichier'].
+    p := fs join: dir with: n.
+    i := 1.
+    [fs exists: p] whileTrue: [i := i + 1. p := fs join: dir with: n , ' (' , i printString , ')'].
+    ^p
   ]
   "saisie composée : le texte en composition (touche morte, IME), montré souligné au curseur de
    texte le temps d'une peinture, dans les cellules de l'écran (les cellules d'avant sont rendues :
@@ -235,5 +277,33 @@ Select extend [ cursorWhenEnabled [ ^#hand ] ]
 Tabs extend [ cursorWhenEnabled [ ^#hand ] ]
 Collapsible extend [ cursorWhenEnabled [ ^#hand ] ]
 
+"Fichiers déposés depuis le système (écran natif, version 6) sur la cellule (x, y) : chemins non
+ fiables, gardés s'ils existent ; donnés (accordés à son accès) à l'application de la fenêtre
+ dessous si elle les prend (acceptsDroppedFiles), sinon ouverts chacun dans l'éditeur (8 au plus)"
+Desktop extend [
+  dropFiles: paths atX: x y: y [
+    | ok w app files |
+    ok := paths select: [:p | (DisplaySession isDroppedPath: p) and: [Fs exists: p]].
+    ok isEmpty ifTrue: [^self].
+    w := self windowAtX: x y: y.
+    app := w isNil ifTrue: [nil] ifFalse: [w application].
+    (app notNil and: [app appClass acceptsDroppedFiles]) ifTrue: [
+      Capability system isNil ifFalse: [ok do: [:p | app grantPath: p by: Capability system]].
+      self activate: w.
+      app isAsync ifTrue: [app post: [app acceptFiles: ok]] ifFalse: [app acceptFiles: ok].
+      ^self].
+    files := ok reject: [:p | Fs isDirectory: p].
+    (files copyFrom: 1 to: (files size min: 8)) do: [:p | TextEditor openIn: self file: p]
+  ]
+]
+Application class extend [
+  "l'application prend les fichiers déposés sur ses fenêtres (acceptFiles:)"
+  acceptsDroppedFiles [ ^false ]
+]
+Application extend [
+  "fichiers déposés sur une de ses fenêtres (chemins absolus qui existent, accordés à son accès)"
+  acceptFiles: paths [ ^nil ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Button CellPainter Checkbox Collapsible Color Delay Desktop DisplaySession Key MonolitheTheme MouseEvent Object RadioSet Rect Screen Select SharedQueue String Tabs TextView UiSettings View Widget"
+"requires: Application Array Attr Button Capability CellPainter Checkbox Collapsible Color Delay Desktop DisplaySession Fs Key Mkdir MonolitheTheme MouseEvent Object OrderedCollection RadioSet Rect Screen Select SharedQueue String Tabs TextEditor TextView UiSettings View Widget"

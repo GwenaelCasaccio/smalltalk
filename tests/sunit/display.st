@@ -121,6 +121,18 @@ TestCase subclass: DisplayTest [
     session caret: (Rect x: 14 y: 34 width: 2 height: 17).
     (self expect: session lastCaret) to equal: #(14 34 2 17)
   ]
+  "fichiers déposés (version 6) : chemins absolus gardés, bornés ; morceaux de la page vérifiés"
+  testDroppedFilesAreChecked [
+    | evs |
+    session echo: #(#files 3 4 #('/a' 'b' 42 '')); echo: #(#files 3 4 #('b')); echo: #(#files 'x' 4 #('/a')).
+    session echo: #(#fileData 1 2 'n' 0 #[1 2] true); echo: #(#fileData 1 2 '' 0 #[1] true); echo: #(#fileData 1 2 'n' -1 #[1] true); echo: #(#fileData 1 2 'n' 0 'texte' true).
+    session sync.
+    evs := OrderedCollection new.
+    [session hasEvents] whileTrue: [evs add: session nextEvent].
+    (self expect: evs size) to equal: 2.
+    (self expect: evs first) to equal: #(#files 3 4 #('/a')).
+    (self expect: (evs last at: 6) asArray) to equal: #(1 2)
+  ]
   testOtherEventsPassThrough [
     session echo: #(#focus true); echo: #(#close).
     session sync.

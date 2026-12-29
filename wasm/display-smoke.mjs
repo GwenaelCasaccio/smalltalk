@@ -58,8 +58,8 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
     return h;
   };
   const check = (what) => { if (sum() !== expected()) quit(1, `lift : empreinte fausse après ${what}`); };
-  d.serve([S("hello"), 5]);
-  if (replies.pop()[1] !== 5) quit(1, "lift : l'écran de la page n'annonce pas la version 5");
+  d.serve([S("hello"), 6]);
+  if (replies.pop()[1] !== 6) quit(1, "lift : l'écran de la page n'annonce pas la version 6");
   fill(0, 0, W, H, 40); fill(10, 10, 60, 40, 200);
   d.serve([S("lift"), 10, 10, 60, 40, 15, 12]);
   check("lift");
@@ -117,6 +117,16 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
   d.serve([S("caret"), 1, "x", 2, 3]); d.serve([S("caret"), 1]);
   if (String(d.caretAt) !== "14,34,2,17") quit(1, "caret : place du curseur de texte");
   console.log("caret : ok");
+  // fichiers déposés (version 6) : contenu en morceaux de 128 Ko, le dernier marqué
+  replies.length = 0;
+  const big = new Uint8Array(300000).map((_, i) => i & 255);
+  await d.dropFiles([{ name: "a.txt", size: 3, arrayBuffer: async () => Uint8Array.from([104, 105, 10]).buffer },
+    { name: "b.bin", size: big.length, arrayBuffer: async () => big.buffer }], 7, 9);
+  const drops = replies.splice(0);
+  const shape = drops.map((m) => `${m[0].name}:${m[3]}:${m[4]}:${m[5].length}:${m[6]}`).join(" ");
+  if (shape !== "fileData:a.txt:0:3:true fileData:b.bin:0:131072:false fileData:b.bin:131072:131072:false fileData:b.bin:262144:37856:true")
+    quit(1, `drop : morceaux ${shape}`);
+  console.log("drop : ok");
 }
 
 let vm = null, screenId = null, woken = false, opened = 0, closed = 0;

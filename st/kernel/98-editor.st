@@ -128,6 +128,9 @@ Application subclass: TextEditor [
   TextEditor class >> defaultPlacement [ ^#vm ]
   start [ self openIn: desktop ]
   openDocument: aPath [ self loadFile: aPath ]
+  "un fichier déposé sur la fenêtre : l'éditeur ouvre le premier"
+  TextEditor class >> acceptsDroppedFiles [ ^true ]
+  acceptFiles: paths [ self loadFile: paths first ]
   barMode [ ^barMode ]
   openIn: aDesktop [
     self attachTo: aDesktop.

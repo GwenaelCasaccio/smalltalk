@@ -254,6 +254,27 @@ static int gtk_button(NSEvent *e) {
   send_key(e, 1);
 }
 
+/* --- fichiers déposés depuis le Finder (VM de version 6) */
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info {
+  return display_vm_version >= 6 ? NSDragOperationCopy : NSDragOperationNone;
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)info {
+  if (display_vm_version < 6) return NO;
+  NSArray<NSURL *> *urls = [info.draggingPasteboard readObjectsForClasses:@[ [NSURL class] ]
+                                                                  options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+  const char *paths[DISPLAY_MAX_DROP];
+  int n = 0;
+  for (NSURL *u in urls) {
+    if (n >= DISPLAY_MAX_DROP) break;
+    if (u.fileURL && u.path) paths[n++] = u.path.UTF8String;
+  }
+  NSPoint p = [self convertPoint:info.draggingLocation fromView:nil];
+  display_send_drop((int64_t)(p.x * display_scale), (int64_t)((self.bounds.size.height - p.y) * display_scale), n, paths);
+  return n > 0;
+}
+
 /* --- NSTextInputClient : saisie composée */
 
 static NSString *plain_string(id s) { return [s isKindOfClass:[NSAttributedString class]] ? [(NSAttributedString *)s string] : (NSString *)s; }
@@ -366,6 +387,7 @@ void backend_open(const char *title, int w, int h) {
   window.acceptsMouseMovedEvents = YES;
   window.delegate = delegate;
   view = [[StView alloc] initWithFrame:r];
+  [view registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
   window.contentView = view;
   [window center];
   [window makeKeyAndOrderFront:nil];

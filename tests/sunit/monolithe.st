@@ -256,6 +256,40 @@ TestCase subclass: NativeDesktopTest [
     (self expect: (move value: 60 value: 18)) to equal: #arrow.
     (self expect: (move value: 5 value: 0)) to equal: #arrow
   ]
+  "fichiers déposés depuis le système : à l'application de la fenêtre dessous (ici le shell, qui
+   insère les chemins cités) ; un chemin absent ou relatif est laissé"
+  testDroppedFilesGoToTheApplicationUnderThem [
+    | t w r |
+    (Fs isDirectory: '/depot') ifFalse: [Fs mkdir: '/depot'].
+    Fs write: '/depot/a b.txt' with: 'x'. Fs write: '/depot/l''x' with: 'y'.
+    t := ShellTool openIn: desktop.
+    desktop refresh.
+    w := t window.
+    r := device painter pixelsOf: (Rect x: w bounds x + 2 y: w bounds y + 2 width: 1 height: 1).
+    device handle: {#files. r left. r top. #('/depot/a b.txt' '/absent' 'relatif' '/depot/l''x')}.
+    (self expect: t input text) to equal: '''/depot/a b.txt'' ''/depot/l''\''''x'' '.
+    device handle: {#files. r left. r top. #('/absent')}.
+    (self expect: t input text) to equal: '''/depot/a b.txt'' ''/depot/l''\''''x'' '
+  ]
+  "page web : un fichier déposé arrive par morceaux, écrit dans ~/Dépôts sous un nom sûr, puis
+   déposé ; un morceau qui ne suit pas abandonne l'arrivée"
+  testDroppedFileContentIsWrittenThenDropped [
+    | t w r p |
+    t := ShellTool openIn: desktop.
+    desktop refresh.
+    w := t window.
+    r := device painter pixelsOf: (Rect x: w bounds x + 2 y: w bounds y + 2 width: 1 height: 1).
+    p := Fs join: (Fs absolute: '~/Dépôts') with: '_x.txt'.
+    (Fs exists: p) ifTrue: [Fs unlink: p].
+    device handle: {#fileData. r left. r top. '../x.txt'. 0. #[104 105]. false}.
+    device handle: {#fileData. r left. r top. '../x.txt'. 2. #[10]. true}.
+    (self expect: (Fs read: p)) to equal: 'hi
+'.
+    (self expect: t input text) to equal: '''' , p , ''' '.
+    device handle: {#fileData. r left. r top. 'y.txt'. 0. #[1]. false}.
+    device handle: {#fileData. r left. r top. 'y.txt'. 5. #[1]. true}.
+    (self expect: t input text) to equal: '''' , p , ''' '
+  ]
   "saisie composée : le texte en composition se montre souligné au curseur de texte, sans toucher
    aux cellules du bureau ; fini, l'image revient à celle d'avant ; la place du curseur part vers
    l'assistant (fenêtre de l'IME)"

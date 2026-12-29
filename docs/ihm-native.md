@@ -134,6 +134,20 @@ côte dans `target/ihm-ref/`) : un outil de travail, jamais un test.
   touches, Cocoa par `NSTextInputClient` (`interpretKeyEvents:`), la page par une zone de texte
   cachée posée au curseur (`compositionupdate`, `compositionend`). Les raccourcis et les touches
   spéciales restent des touches. Avec une VM plus ancienne, rien ne change.
+- **Fichiers déposés depuis le système** (version 6). L'assistant envoie `{#files. x. y. chemins}`.
+  Le bureau garde les chemins absolus qui existent (64 au plus). Si l'application de la fenêtre
+  sous le point les prend (`Application class >> acceptsDroppedFiles`), il les accorde à son accès
+  (powerbox) et lui envoie `acceptFiles:` dans son processus. Sinon, l'éditeur ouvre chacun des
+  fichiers, 8 au plus.
+  - L'éditeur ouvre le premier fichier.
+  - Le tableur ouvre la première feuille `.sheet`.
+  - Le shell insère les chemins, entre apostrophes, au curseur.
+  - Une application dans sa VM reçoit les chemins par l'événement `files`.
+
+  La page n'a pas les chemins : elle envoie le contenu par morceaux de 128 Ko
+  (`{#fileData. x. y. nom. début. octets. fini}`). La VM l'écrit dans `~/Dépôts`, sous un nom
+  rendu sûr et unique, dans son système de fichiers gardé dans l'OPFS, puis le traite comme un
+  fichier déposé.
 - **Avec un assistant de version 1, déplacer une fenêtre ne la repeint pas** : `Desktop>>moved:from:` décale l'image déjà peinte
   (`CellPainter>>scroll:dx:dy:on:` : `Form>>scroll:dx:dy:` sur l'englobant des deux positions, le
   même `#scroll` dans l'image de l'écran, sans renvoyer de pixels) et le rendu précédent des cellules

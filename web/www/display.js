@@ -5,6 +5,8 @@
 // ffi/st-display.c) : image gardée en B G R x comme les Form de la VM, rectangles de dommages
 // copiés puis montrés par putImageData à #present, événements renvoyés en trames.
 const FRAME_LIMIT = 262144;
+const DROP_CHUNK = 131072;
+const DROP_MAX = 32 * 1024 * 1024;
 const MAX_VALUES = 100000;
 
 // symbole du Wire (type 5), distinct d'une chaîne (type 4)
@@ -334,7 +336,7 @@ export class CanvasDisplay {
   }
   serve(m) {
     const k = m[0].name;
-    if (k === "hello") { if (Number.isInteger(m[1])) this.vmVersion = m[1]; return this.reply([sym("hello"), 5, "st-display (page)"]); }
+    if (k === "hello") { if (Number.isInteger(m[1])) this.vmVersion = m[1]; return this.reply([sym("hello"), 6, "st-display (page)"]); }
     if (k === "caret") return this.caret(m[1], m[2], m[3], m[4]);
     if (k === "cursor") { const c = m[1] instanceof Sym ? CURSORS[m[1].name] : undefined; if (c) this.canvas.style.cursor = c; return; }
     if (k === "open") {
@@ -361,6 +363,18 @@ export class CanvasDisplay {
     }
     if (k === "echo") return this.reply(m[1]);
     if (k === "close") return this.close();
+  }
+  // contenu des fichiers déposés, envoyé à la VM par morceaux (16 fichiers de 32 Mo au plus)
+  async dropFiles(files, x, y) {
+    for (const f of files.slice(0, 16)) {
+      if (f.size > DROP_MAX) continue;
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      for (let off = 0; ; off += DROP_CHUNK) {
+        const last = off + DROP_CHUNK >= bytes.length;
+        this.reply([sym("fileData"), x, y, f.name, off, bytes.subarray(off, Math.min(bytes.length, off + DROP_CHUNK)), last]);
+        if (last) break;
+      }
+    }
   }
   // place du curseur de texte (pixels de l'image) : la zone de saisie cachée s'y met, la fenêtre de
   // l'IME aussi
@@ -437,6 +451,16 @@ export class CanvasDisplay {
       this.reply([sym("wheel"), v(e.deltaX), v(e.deltaY), ...pos(e), mods(e)]);
     }, { passive: false });
     c.addEventListener("contextmenu", (e) => e.preventDefault());
+    // fichiers déposés (VM de version 6) : la page n'a pas leurs chemins ; leur contenu part en
+    // morceaux de DROP_CHUNK octets ({#fileData. x. y. nom. début. octets. fini}), que la VM écrit dans
+    // son système de fichiers (gardé dans l'OPFS de la page) avant de les traiter comme déposés
+    c.addEventListener("dragover", (e) => { if (this.open && this.vmVersion >= 6) e.preventDefault(); });
+    c.addEventListener("drop", (e) => {
+      if (!this.open || this.vmVersion < 6) return;
+      e.preventDefault();
+      const [x, y] = pos(e);
+      this.dropFiles([...(e.dataTransfer?.files ?? [])], x, y);
+    });
     c.addEventListener("focus", () => { if (this.open) this.reply([sym("focus"), true]); });
     c.addEventListener("blur", () => { if (this.open) this.reply([sym("focus"), false]); });
     // coller : le texte du navigateur part comme un collage du terminal (Key pasteStart … pasteEnd)

@@ -29,6 +29,9 @@ void display_send_clipboard(const char *text); /* NULL : rien */
 /* saisie composée (version 5 de la VM) : texte en composition et curseur dedans (caractères), texte final */
 void display_send_preedit(const char *text, int64_t cursor);
 void display_send_commit(const char *text);
+/* fichiers déposés depuis le système (chemins absolus), en (x, y) pixels de l'image */
+#define DISPLAY_MAX_DROP 64
+void display_send_drop(int64_t x, int64_t y, int n, const char *const *paths);
 /* place du curseur de texte (x, y, l, h en pixels de l'image), donnée par la VM : fenêtre de l'IME */
 extern int64_t display_caret[4];
 

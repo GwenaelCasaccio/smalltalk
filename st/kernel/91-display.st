@@ -24,9 +24,9 @@ Object subclass: DisplaySession [
   DisplaySession class >> open [ ^self open: #() ]
   DisplaySession class >> open: options [ ^self on: (Platform current displayTransport: options) ]
   "un assistant simulé en mémoire"
-  DisplaySession class >> simulated [ ^self simulated: 5 ]
+  DisplaySession class >> simulated [ ^self simulated: 6 ]
   "un assistant simulé qui se dit de cette version (1 : sans lift ni drop ; 2 : sans nudge ; 3 : sans
-   cursor ; 4 : sans saisie composée)"
+   cursor ; 4 : sans saisie composée ; 5 : sans fichiers déposés)"
   DisplaySession class >> simulated: version [
     | pair |
     pair := RpcMemoryTransport pair.
@@ -39,8 +39,8 @@ Object subclass: DisplaySession [
     checksums := SharedQueue new. clipboard := SharedQueue new. buttons := 0. wheelRest := #(0 0).
     reader := [self readLoop] fork.
     "3 : la VM cumule les parts de cran de la molette (l'assistant les envoie sans les arrondir) ;
-     5 : elle sait la saisie composée (preedit, commit)"
-    self send: #(#hello 5)
+     5 : elle sait la saisie composée (preedit, commit) ; 6 : les fichiers déposés (files, fileData)"
+    self send: #(#hello 6)
   ]
   send: anArray [ transport send: (Wire encode: anArray) ]
 
@@ -152,6 +152,8 @@ Object subclass: DisplaySession [
     k == #preedit ifTrue: [^(self preeditEvent: msg) ifNotNil: [:ev | events nextPut: ev]].
     k == #commit ifTrue: [^(self commitKeys: msg) do: [:cp | events nextPut: cp]].
     k == #wheel ifTrue: [^(self wheelEvents: msg) do: [:ev | events nextPut: ev]].
+    k == #files ifTrue: [^(self filesEvent: msg) ifNotNil: [:ev | events nextPut: ev]].
+    k == #fileData ifTrue: [^(self fileDataEvent: msg) ifNotNil: [:ev | events nextPut: ev]].
     events nextPut: msg
   ]
   "{#key. nom. point de code. modificateurs. appuyée?} -> entier du terminal (Key), nil pour un
@@ -167,6 +169,28 @@ Object subclass: DisplaySession [
     "une touche imprimable porte déjà Maj dans son caractère"
     (special isNil and: [cp > 32]) ifTrue: [mods := mods bitAnd: 14].
     ^code + ((mods bitAnd: 1) * 16777216) + ((mods // 2 bitAnd: 1) * 67108864) + ((mods // 4 bitAnd: 1) * 33554432) + ((mods // 8 bitAnd: 1) * 134217728)
+  ]
+  "{#files. x. y. chemins} (version 6) : fichiers déposés depuis le système ; chemins absolus, sans
+   octet nul, au plus 64 de moins de 4096 octets ; nil s'il est mal formé (les chemins restent non
+   fiables : le bureau vérifie qu'ils existent et ne les donne qu'à l'application qui les prend)"
+  filesEvent: msg [
+    | ps |
+    (msg size = 4 and: [(msg at: 2) isInteger and: [(msg at: 3) isInteger and: [(msg at: 4) isArray]]]) ifFalse: [^nil].
+    ps := (((msg at: 4) copyFrom: 1 to: ((msg at: 4) size min: 64)) select: [:p | self class isDroppedPath: p]) asArray.
+    ps isEmpty ifTrue: [^nil].
+    ^{#files. msg at: 2. msg at: 3. ps}
+  ]
+  DisplaySession class >> isDroppedPath: p [
+    ^p isString and: [p notEmpty and: [p size < 4096 and: [(p at: 1) = $/ and: [(p includes: (Character value: 0)) not]]]]
+  ]
+  "{#fileData. x. y. nom. début. octets. fini} (page web, version 6) : un morceau d'un fichier
+   déposé, dont la page n'a pas le chemin ; morceaux de 256 Ko au plus, nom de 255 caractères au
+   plus ; nil s'il est mal formé"
+  fileDataEvent: msg [
+    (msg size = 7 and: [(msg at: 2) isInteger and: [(msg at: 3) isInteger and: [(msg at: 4) isString and: [(msg at: 5) isInteger]]]]) ifFalse: [^nil].
+    ((msg at: 4) isEmpty or: [(msg at: 4) size > 255 or: [(msg at: 5) < 0]]) ifTrue: [^nil].
+    (((msg at: 6) isKindOf: ByteArray) and: [(msg at: 6) size <= 262144 and: [(msg at: 7) == true or: [(msg at: 7) == false]]]) ifFalse: [^nil].
+    ^msg
   ]
   "{#preedit. texte. curseur} : le texte en composition (au plus 256 caractères), le curseur borné ;
    nil s'il est mal formé"
@@ -238,7 +262,7 @@ Object subclass: DisplaySession [
  gardée, empreinte FNV-1a, écho), sans fenêtre. Les événements se jouent par echo:."
 Object subclass: DisplaySimulator [
   | transport image version |
-  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 5 ]
+  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 6 ]
   DisplaySimulator class >> serve: aTransport version: v [ | s | s := self basicNew setTransport: aTransport version: v. [s loop] fork. ^s ]
   setTransport: t version: v [ transport := t. version := v ]
   image [ ^image ]
@@ -327,4 +351,4 @@ Object subclass: NativeScreenDemo [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Delay Dictionary Error Fonts Form IconPalette Icons Key MouseEvent Object OrderedCollection PixelCanvas Platform Rect RpcMemoryTransport Semaphore SharedQueue Wire"
+"requires: Array ByteArray Character Delay Dictionary Error Fonts Form IconPalette Icons Key MouseEvent Object OrderedCollection PixelCanvas Platform Rect RpcMemoryTransport Semaphore SharedQueue String Wire"

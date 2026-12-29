@@ -255,6 +255,26 @@ void display_send_commit(const char *text) {
   wbuf_free(&b);
 }
 
+/* fichiers déposés depuis le système (version 6) : chemins, en (x, y) pixels de l'image ; au plus
+ * DISPLAY_MAX_DROP chemins de moins de 4096 octets (les autres sont laissés) */
+void display_send_drop(int64_t x, int64_t y, int n, const char *const *paths) {
+  int k = 0;
+  for (int i = 0; i < n && k < DISPLAY_MAX_DROP; i++)
+    if (paths[i] && strlen(paths[i]) < 4096) k++;
+  if (k == 0) return;
+  wbuf b;
+  wbuf_init(&b);
+  wire_array(&b, 4);
+  wire_sym(&b, "files");
+  wire_int(&b, x);
+  wire_int(&b, y);
+  wire_array(&b, (size_t)k);
+  for (int i = 0, j = 0; i < n && j < k; i++)
+    if (paths[i] && strlen(paths[i]) < 4096) wire_str(&b, paths[i]), j++;
+  send_buf(&b);
+  wbuf_free(&b);
+}
+
 void display_send_clipboard(const char *text) {
   wbuf b;
   wbuf_init(&b);
@@ -369,7 +389,7 @@ static void serve(const wval *m) {
     int vm = 1;
     int64_t v = int_arg(m, 1, &vm);
     if (vm) display_vm_version = (int)v;
-    wire_int(&b, 5); /* 2 : lift, drop, pointer ; 3 : nudge, shown, molette fine ; 4 : cursor ; 5 : saisie composée */
+    wire_int(&b, 6); /* 2 : lift, drop, pointer ; 3 : nudge, shown, molette fine ; 4 : cursor ; 5 : saisie composée ; 6 : fichiers déposés */
     wire_str(&b, "st-display");
     send_buf(&b);
     wbuf_free(&b);

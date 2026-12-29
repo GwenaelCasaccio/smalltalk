@@ -1137,3 +1137,34 @@ Une touche ne repeint qu'une rangée, du caractère tapé à la fin de la ligne 
 - `wasm/display-smoke.mjs` : `caret`.
 
 Les dorsaux GTK et Cocoa ne sont pas essayés avec une vraie méthode de saisie : la CI construit Cocoa (`ffi-macos`) et ouvre une fenêtre, sans IME.
+
+### Fichiers déposés depuis le système (#529, étape 6 de l'épique #522, 2026-12-29)
+
+**Ce qui est fait** (version 6 ; l'assistant n'accepte un dépôt qu'avec une VM de version 6) :
+
+*Assistants*
+- Le cœur C envoie `{#files. x. y. chemins}` : 64 chemins au plus, de moins de 4096 octets chacun (`display_send_drop`). Le nom `drop` sert déjà à la VM pour poser une fenêtre soulevée.
+- GTK : un `GtkDropTarget` de `GdkFileList` sur la zone de dessin (`g_file_get_path`).
+- Cocoa : `registerForDraggedTypes:` (URL de fichiers), `draggingEntered:`, `performDragOperation:`.
+- Page : `dragover` et `drop` sur le canvas. La page n'a pas les chemins des fichiers : elle envoie leur contenu, par morceaux de 128 Ko (`{#fileData. x. y. nom. début. octets. fini}`, 16 fichiers de 32 Mo au plus).
+
+*VM*
+- `DisplaySession` ne garde que des chemins absolus sans octet nul, et vérifie la forme des morceaux (nom de 255 caractères au plus, début positif, octets de 256 Ko au plus).
+- `NativeCellDevice` écrit les morceaux au fil de l'eau dans `~/Dépôts`. Le nom est rendu sûr (sans `/` ni caractères de contrôle, sans `.` en tête) et unique (`nom (2)`…). Un morceau qui ne suit pas le précédent, ou un fichier qui dépasse 32 Mo, abandonne l'arrivée. Le fichier complet est ensuite déposé comme un fichier du système.
+- Le bureau reçoit le dépôt par un bloc (`filesTarget:`) exécuté dans le compositeur (`deferUI:`). `Desktop>>dropFiles:atX:y:` garde les chemins qui existent :
+  - si l'application de la fenêtre sous le point les prend (`acceptsDroppedFiles`), il les lui accorde (`grantPath:by:`, comme le dialogue des fichiers) puis lui poste `acceptFiles:` ;
+  - sinon, l'éditeur ouvre chacun des fichiers, 8 au plus.
+- Les chemins viennent d'un geste de l'utilisateur, comme un choix dans le dialogue des fichiers. Ils restent non fiables : l'application qui ne les prend pas n'a rien.
+
+*Applications*
+- L'éditeur ouvre le premier fichier.
+- Le tableur ouvre la première feuille `.sheet`.
+- Le shell insère les chemins cités (`'…'`, apostrophe écrite `'\''`).
+- `RemoteApplication` passe les chemins à l'application de sa VM (événement `files`).
+
+**Cliquet** : `#serviceMethods` passe de 829 à 831. Il compte `Desktop >> dropFiles:atX:y:` et `NativeCellDevice class >> fs`, le seul nom des fichiers du périphérique (justifié dans `tests/sunit/inventory.st`).
+
+**Tests** :
+- `tests/sunit/display.st` : `testDroppedFilesAreChecked`.
+- `tests/sunit/monolithe.st` : `testDroppedFilesGoToTheApplicationUnderThem` (shell, chemins absents ou relatifs laissés) et `testDroppedFileContentIsWrittenThenDropped` (morceaux, nom rendu sûr, morceau qui ne suit pas).
+- `wasm/display-smoke.mjs` : `drop` (découpe en morceaux).

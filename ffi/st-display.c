@@ -47,6 +47,7 @@
  *   {#preedit. texte. curseur}             (VM de version 5) texte en composition (touche morte, IME),
  *                                          vide à la fin ; curseur en caractères
  *   {#commit. texte}                       (VM de version 5) texte composé, à insérer
+ *   {#files. x. y. chemins}                (version 6) fichiers déposés depuis le système (au plus 64)
  *   {#focus. bool}   {#close}   {#synced. n}   {#checksum. n}   {#clipboard. texte}
  * modificateurs : 1 Maj, 2 Ctrl, 4 Alt, 8 Super. */
 #include "display-core.h"
@@ -94,6 +95,12 @@ static struct {
   const char *(*gdk_keyval_name)(guint);
   void (*gdk_clipboard_set_text)(gp, const char *);
   gp (*gtk_im_multicontext_new)(void);
+  gp (*gtk_drop_target_new)(unsigned long, int);
+  unsigned long (*gdk_file_list_get_type)(void);
+  gp (*gdk_file_list_get_files)(gp);
+  gp (*g_value_get_boxed)(gp);
+  char *(*g_file_get_path)(gp);
+  void (*g_slist_free)(gp);
   void (*gtk_event_controller_key_set_im_context)(gp, gp);
   void (*gtk_im_context_set_client_widget)(gp, gp);
   void (*gtk_im_context_get_preedit_string)(gp, char **, gp *, int *);
@@ -251,6 +258,28 @@ static void on_clipboard_text(gp clip, gp res, gp data) {
   if (t) G.g_free(t);
 }
 
+/* fichiers déposés (GtkDropTarget de GdkFileList) : leurs chemins, en pixels de l'image */
+struct gslist {
+  gp data;
+  struct gslist *next;
+};
+
+static gboolean on_drop(gp target, gp value, double x, double y, gp data) {
+  (void)target;
+  (void)data;
+  struct gslist *files = G.gdk_file_list_get_files(G.g_value_get_boxed(value)), *l;
+  char *paths[DISPLAY_MAX_DROP];
+  int n = 0;
+  for (l = files; l && n < DISPLAY_MAX_DROP; l = l->next) {
+    char *p = G.g_file_get_path(l->data);
+    if (p) paths[n++] = p;
+  }
+  G.g_slist_free(files);
+  display_send_drop((int64_t)(x * display_scale), (int64_t)(y * display_scale), n, (const char *const *)paths);
+  for (int i = 0; i < n; i++) G.g_free(paths[i]);
+  return n > 0;
+}
+
 static void sig_connect(gp obj, const char *sig, gp cb) { G.g_signal_connect_data(obj, sig, cb, NULL, NULL, 0); }
 
 /* --- le dorsal (display-core.h) */
@@ -294,6 +323,11 @@ void backend_open(const char *title, int w, int h) {
   sig_connect(f, "enter", (gp)on_focus_in);
   sig_connect(f, "leave", (gp)on_focus_out);
   G.gtk_widget_add_controller(area, f);
+  if (display_vm_version >= 6) {
+    gp d = G.gtk_drop_target_new(G.gdk_file_list_get_type(), 1 /* GDK_ACTION_COPY */);
+    sig_connect(d, "drop", (gp)on_drop);
+    G.gtk_widget_add_controller(area, d);
+  }
   G.gtk_window_present(window);
   G.gtk_widget_grab_focus(area);
 }
@@ -377,6 +411,12 @@ static void load(void) {
   SYM(gdk_keyval_name);
   SYM(gdk_clipboard_set_text);
   SYM(gtk_im_multicontext_new);
+  SYM(gtk_drop_target_new);
+  SYM(gdk_file_list_get_type);
+  SYM(gdk_file_list_get_files);
+  SYM(g_value_get_boxed);
+  SYM(g_file_get_path);
+  SYM(g_slist_free);
   SYM(gtk_event_controller_key_set_im_context);
   SYM(gtk_im_context_set_client_widget);
   SYM(gtk_im_context_get_preedit_string);
