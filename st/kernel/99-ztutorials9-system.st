@@ -184,7 +184,7 @@ Eval [
   example := TutorialExample id: #replicatedSum title: 'Two participants share one replicated model'
     source: '| reflector first second results |
 reflector := Reflector new.
-reflector listenOn: 47990.
+reflector listenAddress: ''127.0.0.1:47990'' options: ''''.
 [first := ReplicatedSession join: ''tutorial'' at: ''localhost:47990''.
  first load: ''Object subclass: TutorialSum [
   | total |
