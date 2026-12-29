@@ -6,7 +6,7 @@
 Object subclass: PixelLook [
   | theme form cellW cellH |
   PixelLook class >> theme: t cellWidth: w height: h [ ^self basicNew setTheme: t cellWidth: w height: h ]
-  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #wedge #shadow #menubar #dock #deskicon #chart #slidetext #eventblock #tab #squiggle #peercaret #slider) ]
+  PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #wedge #shadow #menubar #dock #deskicon #chart #slidetext #eventblock #tab #squiggle #peercaret #slider #toolbutton) ]
   setTheme: t cellWidth: w height: h [ theme := t. cellW := w. cellH := h ]
 
   "--- décorations d'une autre VM (fenêtre distante) : rectangles en tableaux pour le Wire, puis
@@ -58,6 +58,9 @@ Object subclass: PixelLook [
       ^d size = 4 and: [(str value: d first) and: [(str value: (d at: 2)) and: [(#(#red #green #yellow #blue #magenta #cyan) includes: (d at: 3)) and: [bool value: (d at: 4)]]]]].
     kind == #tab ifTrue: [^d size = 2 and: [(str value: d first) and: [bool value: (d at: 2)]]].
     kind == #squiggle ifTrue: [^d isEmpty].
+    "bouton d'une barre d'outils (épique #504) : libellé, icône du thème ou nil, état, enfoncé ?"
+    kind == #toolbutton ifTrue: [
+      ^d size = 4 and: [(str value: d first) and: [((d at: 2) isNil or: [Icons names includes: (d at: 2)]) and: [(sym value: (d at: 3)) and: [bool value: (d at: 4)]]]]].
     "curseur à glisser (épique #504) : position en millièmes, état, orientation"
     kind == #slider ifTrue: [^d size = 3 and: [(int value: d first) and: [(d first between: 0 and: 1000) and: [(sym value: (d at: 2)) and: [#(#horizontal #vertical) includes: (d at: 3)]]]]].
     kind == #peercaret ifTrue: [^d size = 1 and: [#(#red #green #yellow #blue #magenta #cyan) includes: d first]].
@@ -134,6 +137,7 @@ Object subclass: PixelLook [
     kind == #switch ifTrue: [^self switch: c width: w height: h on: d first state: (d at: 2) paper: paper].
     kind == #radio ifTrue: [^self radio: c width: w height: h on: d first state: (d at: 2) paper: paper].
     kind == #progress ifTrue: [^self progress: c width: w height: h fraction: d first phase: (d at: 2)].
+    kind == #toolbutton ifTrue: [^self toolButton: c width: w height: h label: d first icon: (d at: 2) state: (d at: 3) down: (d at: 4)].
     kind == #slider ifTrue: [^self slider: c width: w height: h fraction: d first state: (d at: 2) orientation: (d at: 3) paper: paper].
     kind == #chart ifTrue: [^self chart: c width: w height: h kind: d first values: (d at: 2)].
     kind == #slidetext ifTrue: [^self slideText: c width: w height: h text: d first role: (d at: 2) align: (d at: 3) paper: paper].
@@ -281,6 +285,27 @@ Object subclass: PixelLook [
         done > 0 ifTrue: [
           c fill: (inner withWidth: done) color: (theme color: #focus).
           done < inner width ifTrue: [c fill: (Rect x: inner left + done y: inner top width: 1 height: inner height) color: (theme color: #ink)]]]
+  ]
+  "bouton d'une barre d'outils : plat sur la barre, en relief au focus, creusé quand il est enfoncé
+   (bascule) ; l'icône si elle tient, sinon le libellé"
+  toolButton: c width: w height: h label: label icon: icon state: state down: down [
+    | b face f text tw px |
+    face := theme color: #face.
+    b := Rect x: 0 y: 0 width: w height: h.
+    c fill: b color: face.
+    (down or: [state == #focus]) ifTrue: [
+      c frame: b color: (theme color: #ink).
+      down
+        ifTrue: [c bevel: (b insetBy: 1) light: (theme color: #shade) dark: (theme color: #hi)]
+        ifFalse: [c bevel: (b insetBy: 1) light: (theme color: #hi) dark: (theme color: #shade)]].
+    state == #focus ifTrue: [c frame: (b insetBy: 2) color: (theme color: #focus)].
+    px := h - 4.
+    (icon notNil and: [px >= 8 and: [w >= (px + 4)]]) ifTrue: [
+      ^c draw: (Icons form: icon size: px palette: self iconPalette background: face) atX: (w - px) // 2 y: 2].
+    f := theme font: #sans.
+    text := f fit: label width: w - 4.
+    tw := f widthOf: text.
+    f draw: text on: c atX: (w - tw) // 2 y: (h - f height) // 2 ink: (self ink: state) paper: face
   ]
   "curseur à glisser : rainure creusée (comme la barre de progression), part déjà parcourue de la
    couleur du focus, bouton en relief de la taille d'une marque ; filet du focus autour de la

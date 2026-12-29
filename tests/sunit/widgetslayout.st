@@ -154,3 +154,127 @@ TestCase subclass: FlowLayoutTest [
     (self expect: (f preferredHeightForWidth: 10)) to equal: 0
   ]
 ]
+
+"étape 13 : disposition selon la largeur, formulaire ; étape 14 : panneaux ancrés (92-wypanels.st)"
+TestCase subclass: PanelLayoutTest [
+  adaptive [
+    | a side |
+    side := Label text: 'barre'.
+    side hideBelow: 40.
+    side layoutSize: (Constraint fixed: 10).
+    a := Adaptive new.
+    a add: side; add: (Label text: 'main').
+    a breakpoint: 60.
+    ^a
+  ]
+  testAdaptiveSideBySideWhenWide [
+    | a |
+    a := self adaptive.
+    a bounds: (Rect x: 0 y: 0 width: 80 height: 10).
+    (self expect: a isWide) to beTrue.
+    (self expect: (a children collect: [:k | k bounds]) asArray) to equal: {Rect x: 0 y: 0 width: 10 height: 10. Rect x: 10 y: 0 width: 70 height: 10}
+  ]
+  testAdaptiveStacksWhenNarrow [
+    | a |
+    a := self adaptive.
+    a bounds: (Rect x: 0 y: 0 width: 50 height: 10).
+    (self expect: a isWide) to beFalse.
+    (self expect: (a children collect: [:k | k bounds]) asArray) to equal: {Rect x: 0 y: 0 width: 50 height: 5. Rect x: 0 y: 5 width: 50 height: 5}
+  ]
+  "sous hideBelow:, l'enfant n'est plus dans l'arbre (ni dessiné, ni focalisable)"
+  testAdaptiveHidesBelow [
+    | a |
+    a := self adaptive.
+    a bounds: (Rect x: 0 y: 0 width: 30 height: 10).
+    (self expect: a children size) to equal: 1.
+    (self expect: a children first bounds) to equal: (Rect x: 0 y: 0 width: 30 height: 10)
+  ]
+  form [
+    | f n |
+    f := FormLayout new.
+    n := f add: #nom label: 'Nom' field: Input new.
+    n validator: [:t | t size < 3 ifTrue: ['trop court'] ifFalse: [nil]].
+    f add: #age label: 'Âge' field: (NumberInput new min: 0 max: 150; yourself).
+    f add: #actif label: 'Actif' field: (Checkbox label: '').
+    f bounds: (Rect x: 0 y: 0 width: 30 height: 8).
+    ^f
+  ]
+  "étiquettes de la largeur de la plus longue ; sous un champ invalide, son message"
+  testFormRowsAndErrors [
+    | f |
+    f := self form.
+    (self expect: ((f widgets collect: [:w | w bounds]) asArray)) to equal: {Rect x: 6 y: 0 width: 24 height: 1. Rect x: 6 y: 2 width: 24 height: 1. Rect x: 6 y: 3 width: 24 height: 1}.
+    (self expect: f invalidNames asArray) to equal: #(#nom).
+    (f field: #nom) text: 'Ada'.
+    f refresh.
+    (self expect: f isValid) to beTrue.
+    (self expect: (f field: #age) bounds y) to equal: 1.
+    (self expect: (f preferredHeightForWidth: 30)) to equal: 3
+  ]
+  testFormValues [
+    | f v |
+    f := self form.
+    (f field: #nom) text: 'Ada'.
+    (f field: #age) text: '36'.
+    (f field: #actif) value: true.
+    v := f values.
+    (self expect: (v at: #nom)) to equal: 'Ada'.
+    (self expect: (v at: #age)) to equal: 36.
+    (self expect: (v at: #actif)) to beTrue
+  ]
+  "le message suit la frappe (#changed d'un champ)"
+  testFormErrorFollowsTyping [
+    | f n |
+    f := self form.
+    n := f field: #nom.
+    n bounds: (n bounds).
+    'Ada' do: [:ch | n handleKey: ch value].
+    (self expect: f isValid) to beTrue.
+    (self expect: (f field: #age) bounds y) to equal: 1
+  ]
+  dock [
+    | d |
+    d := DockView new.
+    d center: (Label text: 'centre').
+    d add: (Label text: 'arbre') title: 'Classes' edge: #left size: 12.
+    d add: (Label text: 'log') title: 'Journal' edge: #bottom size: 4.
+    d bounds: (Rect x: 0 y: 0 width: 60 height: 20).
+    ^d
+  ]
+  testDockRegions [
+    | d |
+    d := self dock.
+    (self expect: d center bounds) to equal: (Rect x: 13 y: 0 width: 47 height: 15).
+    (self expect: (d panelTitled: 'Classes') view bounds) to equal: (Rect x: 0 y: 1 width: 12 height: 14).
+    (self expect: (d panelTitled: 'Journal') view bounds) to equal: (Rect x: 0 y: 17 width: 60 height: 3)
+  ]
+  "glisser le séparateur redimensionne ; replier laisse une colonne"
+  testDockResizeAndCollapse [
+    | d p |
+    d := self dock.
+    p := d panelTitled: 'Classes'.
+    d handleMouse: (MouseEvent button: 0 action: 0 x: 12 y: 5).
+    d handleMouse: (MouseEvent button: 0 action: 2 x: 20 y: 5).
+    d handleMouse: (MouseEvent button: 0 action: 1 x: 20 y: 5).
+    (self expect: p size) to equal: 20.
+    (self expect: d center bounds x) to equal: 21.
+    d handleMouse: (MouseEvent button: 0 action: 0 x: 17 y: 0).
+    (self expect: p isCollapsed) to beTrue.
+    (self expect: d center bounds x) to equal: 1.
+    (self expect: (d children includes: p view)) to beFalse
+  ]
+  "⇄ passe le panneau au bord suivant ; la disposition se garde et se reprend"
+  testDockMoveAndState [
+    | d e s |
+    d := self dock.
+    d handleMouse: (MouseEvent button: 0 action: 0 x: 11 y: 0).
+    (self expect: (d panelTitled: 'Classes') edge) to equal: #right.
+    s := d layoutState.
+    (self expect: s first) to equal: #('Classes' #right 12 false).
+    e := self dock.
+    e layoutState: s.
+    (self expect: e center bounds) to equal: d center bounds.
+    e layoutState: #(#('Classes' #nowhere 3 false)).
+    (self expect: (e panelTitled: 'Classes') edge) to equal: #right
+  ]
+]

@@ -352,7 +352,11 @@ Widget subclass: Tabs [
   tabRanges [
     | x r |
     x := 0. r := OrderedCollection new.
-    titles do: [:t | | w | w := (Utf8 columnsOf: t) + 2. r add: (Array with: x with: w). x := x + w + 1].
+    titles doWithIndex: [:t :i | | w b |
+      w := (Utf8 columnsOf: t) + 2.
+      b := (self propertyAt: #badges) isNil ifTrue: [nil] ifFalse: [(self propertyAt: #badges) at: i ifAbsent: [nil]].
+      b isNil ifFalse: [w := w + (Utf8 columnsOf: b) + 1].
+      r add: (Array with: x with: w). x := x + w + 1].
     ^r
   ]
   handleKey: ev [
@@ -375,7 +379,10 @@ Widget subclass: Tabs [
       a := i = active
         ifTrue: [(focused == true ifTrue: [t selectedFocus] ifFalse: [t selected])]
         ifFalse: [t dim].
-      c text: ' ' , (titles at: i) , ' ' x: (r at: 1) y: 0 attr: a]
+      c text: ' ' , (titles at: i) , ' ' x: (r at: 1) y: 0 attr: a.
+      "pastille (badge:at:, 92-wynav.st)"
+      ((self propertyAt: #badges) notNil and: [((self propertyAt: #badges) at: i ifAbsent: [nil]) notNil]) ifTrue: [
+        c text: ((self propertyAt: #badges) at: i) x: (r at: 1) + (Utf8 columnsOf: (titles at: i)) + 2 y: 0 attr: (Badge attrFor: #accent)]]
   ]
 ]
 

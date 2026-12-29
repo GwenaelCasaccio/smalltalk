@@ -91,8 +91,9 @@ View subclass: Window [
     | inner p |
     inner := aCanvas sub: (Rect x: 1 y: 1 width: aCanvas width - 1 - self rightFrame height: aCanvas height - 2).
     content drawOn: (inner sub: content bounds).
+    "avec un dialogue, la surimpression est dessinée au-dessus de lui (drawDialogOn:)"
     p := self popup.
-    p isNil ifFalse: [p drawOn: (inner sub: p bounds)]
+    (p notNil and: [self dialog isNil]) ifTrue: [p drawOn: (inner sub: p bounds)]
   ]
   "--- surimpression d'un composant (liste d'une ComboBox, calendrier d'un DatePicker, palette ;
    épique #504) : une vue posée au-dessus du contenu, à ses coordonnées, dessinée après lui ; elle
@@ -119,6 +120,22 @@ View subclass: Window [
     self propertyAt: #popupOwner put: aWidget.
     needsFull := true.
     ^aView
+  ]
+  "un appui (m en coordonnées de la fenêtre) hors de la surimpression et de son propriétaire la
+   ferme ; dans la surimpression : rend la vue qui le reçoit et le point local, sinon nil"
+  popupMouse: m [
+    | p o ox oy |
+    p := self popup.
+    p isNil ifTrue: [^nil].
+    (p bounds containsX: m x - self contentX y: m y - self contentY) ifTrue: [ | v |
+      v := p viewAtX: m x - self contentX - p bounds x y: m y - self contentY - p bounds y.
+      ^{v. m translatedX: bounds x - v absoluteX y: bounds y - v absoluteY}].
+    m isPress ifTrue: [
+      o := self popupOwner.
+      ox := m x + bounds x. oy := m y + bounds y.
+      (o notNil and: [ox >= o absoluteX and: [ox < (o absoluteX + o width) and: [oy >= o absoluteY and: [oy < (o absoluteY + o height)]]]])
+        ifFalse: [self closePopup]].
+    ^nil
   ]
   closePopup [
     | p o |
@@ -327,15 +344,11 @@ View subclass: Window [
     | target |
     self dialog isNil ifFalse: [^self dialogMouse: m].
     target := capture.
-    target isNil ifTrue: [ | p |
+    target isNil ifTrue: [ | hit |
       ((m x between: 1 and: bounds width - 1 - self rightFrame) and: [m y between: 1 and: bounds height - 2]) ifFalse: [^false].
-      p := self popup.
-      (p notNil and: [p bounds containsX: m x - 1 y: m y - 1])
-        ifTrue: [target := p viewAtX: m x - 1 - p bounds x y: m y - 1 - p bounds y]
-        ifFalse: [
-          "un appui hors de la surimpression la ferme (sauf sur son propriétaire, qui en décide)"
-          (p notNil and: [m isPress]) ifTrue: [| t | t := content viewAtX: m x - 1 y: m y - 1. t == self popupOwner ifFalse: [self closePopup]].
-          target := content viewAtX: m x - 1 y: m y - 1]].
+      hit := self popupMouse: m.
+      hit isNil ifFalse: [^hit first handleMouse: hit last].
+      target := content viewAtX: m x - 1 y: m y - 1].
     m isPress ifTrue: [
       capture := target.
       "clic droit aussi : le menu contextuel (Couper, Copier, Coller…) vise la vue cliquée"

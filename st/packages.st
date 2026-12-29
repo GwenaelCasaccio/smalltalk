@@ -52,8 +52,8 @@
   #('Bureau' 'bureau, écran, widgets, pixels, applications'
     #('Compilateur' 'Noyau' 'Système' 'Terminal' 'Vats')
     #('88-clipboard' '88-i18n' '89-views' '91-display' '91-fonts' '91-icons' '91-keys' '91-pixels' '91-raster'
-      '91-screen' '91-theme' '91-widgetlook' '92-widgets' '92-wlayout' '92-wmsg' '92-wparts' '92-wxdata' '92-wyinputs' '93-desktop'
-      '93-desktopapps' '93-desktopmonolithe' '93-desktopnative' '93-desktopvat' '93-dialogs' '93-filedialog' '93-i18nui'
+      '91-screen' '91-theme' '91-widgetlook' '92-widgets' '92-wlayout' '92-wmsg' '92-wparts' '92-wxdata' '92-wyinputs' '92-wynav' '92-wypanels' '93-desktop'
+      '93-desktopapps' '93-desktopmonolithe' '93-desktopnative' '93-desktopvat' '93-dialogs' '93-dialogswizard' '93-filedialog' '93-i18nui'
       '93-remoteapp' '99-zzwarmup'))
   #('Outils' 'navigateur, workspace, inspecteur, débogueur, éditeur, profileur'
     #('Bureau' 'Noyau' 'Système')

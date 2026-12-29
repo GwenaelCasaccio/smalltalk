@@ -40,7 +40,9 @@ Widget subclass: Button [
   "#default #primary #error… : genre de style (#button par défaut)"
   variant: aSymbol [ variant := aSymbol ]
   styleKind [ ^variant ifNil: [#button] ]
-  preferredWidth [ ^(Utf8 columnsOf: self label) + 4 ]
+  preferredWidth [ ^(Utf8 columnsOf: self shownLabel) + 4 ]
+  "libellé et pastille (badge:, 92-wynav.st)"
+  shownLabel [ | b | b := self propertyAt: #badge. ^b isNil ifTrue: [self label] ifFalse: [self label , ' ' , b] ]
   press [
     self disabled ifTrue: [^false].
     action isNil ifFalse: [action numArgs = 0 ifTrue: [action value] ifFalse: [action value: self]].
@@ -55,13 +57,16 @@ Widget subclass: Button [
   ]
   handleMouse: m [ (self isClick: m) ifTrue: [self press]. ^true ]
   drawOn: c [
-    | a t x |
+    | a t x bg tw |
     a := self style attr.
     c fill: c bounds attr: a.
     t := ' ' , self label , ' '.
-    x := (c width - (Utf8 columnsOf: t)) // 2 max: 0.
+    bg := self propertyAt: #badge.
+    tw := (Utf8 columnsOf: t) + (bg isNil ifTrue: [0] ifFalse: [(Utf8 columnsOf: bg) + 1]).
+    x := (c width - tw) // 2 max: 0.
     c text: t x: x y: c height // 2 width: c width - x attr: a.
-    c isDecorating ifTrue: [c decorate: #button rect: c bounds data: {self label. self styleState. self styleKind}]
+    bg isNil ifFalse: [c text: bg x: x + (Utf8 columnsOf: t) y: c height // 2 attr: (Badge attrFor: #accent)].
+    c isDecorating ifTrue: [c decorate: #button rect: c bounds data: {self shownLabel. self styleState. self styleKind}]
   ]
 ]
 
@@ -277,6 +282,8 @@ Object subclass: RichText [
     flush value.
     ^r
   ]
+  "balise d'un lien : link:nom (RichLabel onLink:, 92-wynav.st)"
+  RichText class >> isLinkTag: t [ ^t size > 5 and: [t asString startsWith: 'link:'] ]
   setSegments: s [ segments := s ]
   segments [ ^segments ]
   plainText [ ^segments inject: '' into: [:a :s | a , (s at: 1)] ]
@@ -287,9 +294,11 @@ Object subclass: RichText [
       t == #b ifTrue: [a := a + Attr bold] ifFalse: [
       t == #i ifTrue: [a := a + Attr italic] ifFalse: [
       t == #u ifTrue: [a := a + Attr underline] ifFalse: [
-      t == #lk ifFalse: [
-        st := Theme current styleFor: t state: #normal.
-        a := a + st attr]]]]].
+      (t == #lk or: [RichText isLinkTag: t])
+        ifTrue: [(RichText isLinkTag: t) ifTrue: [a := a + (Theme current styleFor: #accent state: #normal) attr + Attr underline]]
+        ifFalse: [
+          st := Theme current styleFor: t state: #normal.
+          a := a + st attr]]]]].
     "lk : marque d'un lien (MarkdownViewer), sans style propre"
     ^a
   ]

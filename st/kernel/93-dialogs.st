@@ -35,12 +35,18 @@ Window extend [
     d bounds = r ifFalse: [d bounds: r]
   ]
   drawDialogOn: c [
+    | p |
     self layoutDialog.
-    self dialog drawOn: (c sub: (self dialog bounds translateX: 1 y: 1))
+    self dialog drawOn: (c sub: (self dialog bounds translateX: 1 y: 1)).
+    "surimpression d'un composant du dialogue (liste, calendrier) : au-dessus de lui"
+    p := self popup.
+    p isNil ifFalse: [p drawOn: (c sub: (p bounds translateX: self contentX y: self contentY))]
   ]
   "m en coordonnées de la fenêtre ; hors du dialogue : ignoré (la fenêtre est bloquée)"
   dialogMouse: m [
-    | d r |
+    | d r hit |
+    hit := self popupMouse: m.
+    hit isNil ifFalse: [^hit first handleMouse: hit last].
     d := self dialog.
     r := d bounds translateX: 1 y: 1.
     (r containsX: m x y: m y) ifFalse: [^true].
@@ -121,7 +127,12 @@ View subclass: Dialog [
   "--- focus"
   focusables [ ^(self children inject: OrderedCollection new into: [:acc :v | acc addAll: v focusableViews. acc]) ]
   focusView [ ^focus ]
-  focusView: aView [ focus isNil ifFalse: [focus focused: false]. focus := aView. aView isNil ifFalse: [aView focused: true] ]
+  focusView: aView [
+    focus isNil ifFalse: [focus focused: false].
+    (window notNil and: [window popupOwner notNil and: [window popupOwner ~~ aView]]) ifTrue: [window closePopup].
+    focus := aView.
+    aView isNil ifFalse: [aView focused: true]
+  ]
   focusFirst [ | fs | fs := self focusables. fs isEmpty ifFalse: [self focusView: fs first] ]
   cycleFocus: n [
     | fs i |
@@ -223,9 +234,10 @@ Dialog subclass: FormDialog [
   FormDialog class >> title: aTitle [ ^self new setUpTitle: aTitle ]
   setUpTitle: aTitle [
     fields := OrderedCollection new.
-    grid := Grid new.
-    grid columns: {Constraint fixed: 14. Constraint fr: 1}.
-    grid gap: 1.
+    "la mise en page d'un formulaire (FormLayout, 92-wypanels.st) : étiquettes de 14 colonnes, message
+     sous un champ invalide"
+    grid := FormLayout new.
+    grid labelWidth: 14.
     self setTitle: aTitle body: grid.
     self addButton: 'OK' do: [self values].
     self addButton: 'Annuler' do: [nil].
@@ -233,9 +245,7 @@ Dialog subclass: FormDialog [
   ]
   add: aName label: aLabel field: aWidget [
     fields add: (Array with: aName with: aWidget).
-    grid add: (Label text: aLabel).
-    grid add: aWidget.
-    grid rows: ((1 to: fields size) collect: [:i | Constraint fixed: (((fields at: i) at: 2) preferredHeight ifNil: [1])]).
+    grid add: aName label: aLabel field: aWidget.
     ^aWidget
   ]
   field: aName [ ^(fields detect: [:f | (f at: 1) = aName] ifNone: [nil]) ifNotNil: [:f | f at: 2] ]
@@ -248,7 +258,7 @@ Dialog subclass: FormDialog [
     ^nil
   ]
   values [ | d | d := Dictionary new. fields do: [:f | d at: (f at: 1) put: (self valueOf: (f at: 2))]. ^d ]
-  preferredHeight [ ^(fields inject: 0 into: [:a :f | a + ((f at: 2) preferredHeight ifNil: [1])]) + 5 ]
+  preferredHeight [ ^(grid preferredHeightForWidth: 56) + 5 ]
   preferredWidth [ ^60 ]
   close: aValue [
     (aValue notNil and: [fields anySatisfy: [:f | ((f at: 2) isKindOf: Input) and: [(f at: 2) isValid not]]]) ifTrue: [^self].
