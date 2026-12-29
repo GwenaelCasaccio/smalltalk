@@ -135,6 +135,16 @@ h add: (Block on: detail title: 'Détail') size: ((Constraint fr: 2) min: 20; yo
 
 `Constraint fixed: n`, `percent: p`, `fr: f` (une part du reste), `auto` (taille préférée), bornes `min:` / `max:`. Conteneurs : `Vertical`, `Horizontal`, `Grid` (`columns:`, `rows:`, `span:`), `Stack` (couches), `ScrollView on:` (défilement), `Block on:title:` (cadre, titre, `padding:`). `SplitView` (frontière déplaçable à la souris) reste disponible.
 
+Alignement (`Vertical`, `Horizontal`) : `align: #start | #center | #end | #stretch` sur l'axe secondaire (défaut `#stretch`), `justify: #start | #center | #end | #spaceBetween | #spaceAround` sur l'axe principal quand il reste de la place, `alignSelf:` pour un enfant ; `Grid verticalAlign:`. Une vue dont la hauteur dépend de la largeur répond à `preferredHeightForWidth:` (texte replié, `Flow`).
+
+| Mise en page | Usage |
+|---|---|
+| `Flow` | enfants à la suite, passent à la ligne (`gap:`, `rowGap:`) : étiquettes, boutons d'une barre étroite |
+| `Adaptive` | côte à côte au-dessus de `breakpoint:` (60 colonnes), empilés au-dessous ; `hideBelow: n` retire un enfant sous n colonnes, `narrowSize:` sa contrainte empilé |
+| `FormLayout` | formulaire hors des dialogues : `add:label:field:`, étiquettes alignées, message sous un champ invalide, `values`, `isValid` (`FormDialog` s'en sert) |
+| `DockView` | panneaux ancrés autour d'un centre : `center:`, `add:title:edge:size:` ; glisser le séparateur, ▾ replie, ⇄ change de bord ; `layoutState` / `layoutState:` gardent la disposition |
+| `Accordion` | sections repliables, une ouverte à la fois (`multiple: true` : plusieurs) |
+
 Plein écran : `desktop fullScreen: aWindow` montre une seule fenêtre sur tout l'écran, sans cadre, barre des menus ni ligne d'état (les dialogues ouverts ensuite passent par-dessus) ; `desktop exitFullScreen` en sort, la fermeture de la fenêtre aussi (`isFullScreen`). Le mode présentation des Présentations s'en sert (`docs/presentation.md`).
 
 ## Composants
@@ -156,6 +166,30 @@ Plein écran : `desktop fullScreen: aWindow` montre une seule fenêtre sur tout 
 | `Tabs titles:`, `TabbedContent` | `add:title:`, Ctrl-PageUp / PageDown |
 | `RichLog`, `MarkdownViewer` | journal, texte Markdown (liens `[texte](cible)` : clic, Tab puis Entrée → `onLink:`) |
 | `Sparkline`, `BarChart`, `Calendar` | graphiques, dates |
+
+Épique #504 (`92-wyinputs.st`, `92-wynav.st`, `92-wypanels.st`, `92-wyviews.st`, `92-wzdrag.st`, `92-wzfocus.st`, `93-dialogswizard.st`) :
+
+| Composant | Usage |
+|---|---|
+| `Slider` | `min:max:`, `step:`, `value:`, `vertical:` ; flèches, pages, souris, molette ; `#changed` |
+| `NumberInput` | nombre exact (`decimals:`), `min:max:`, `step:`, ↑↓ et boutons −/+, message d'erreur sous la borne |
+| `ComboBox`, `Input suggestions:` | liste filtrée sous le champ (`options:` ou `source: [:texte | …]`, `restricted:`) ; `#selected` |
+| `DatePicker`, `ColorPicker` | date AAAA-MM-JJ avec calendrier, couleur des 256 avec palette et `#rrggbb` |
+| `Toolbar` | `add:icon:do:`, `addToggle:do:`, `addAction:target:` (une `Action`), `addSeparator` ; ce qui ne tient pas passe dans le menu » |
+| `Breadcrumb`, `Pagination` | chemin cliquable (`onSelect:`), pages `‹ 1 … 4 [5] 6 … 20 ›` (`#changed`) |
+| `Badge`, `badge:` | pastille seule, ou sur un `Button` et un onglet de `Tabs` (`badge:at:`) |
+| `LinkButton`, liens du texte riche | lien souligné ; `[link:nom]…[/link]` dans un `RichLabel` avec `onLink:` (clic, Tab puis Entrée) |
+| `ListBox` | `items:` ou paresseuse `count:item:` (un élément n'est demandé que pour être montré), `multiple: true` : Maj étend, Ctrl bascule, Ctrl+A ; `onOpen:` |
+| `TreeTable` | arbre à colonnes (`DataColumn key:`, `align: #right`), tri par l'en-tête au sein de chaque parent |
+| `ScrollBar` | barre commune (`total:visible:position:`, `onScroll:`) : `ScrollView`, `ListBox`, `TreeTable` |
+| `ImageView form:`, `DrawingView` | image (demi-blocs au terminal, décoration `#image` à l'écran natif ; `mode: #fit | #fill | #actual`) ; dessin de l'application `drawBlock: [:pixelCanvas | …]`, refait par `redraw`, `onMouse:` en pixels |
+| `Wizard title:` | dialogue en pages : `addPage:title:validate:`, Précédent / Suivant / Terminer, `finish:` |
+
+Les champs qui ouvrent une liste (`ComboBox`, `DatePicker`, `ColorPicker`) la posent en surimpression de leur fenêtre, même dans un dialogue (`openPopup:for:`, `closePopup`) : elle reçoit la souris d'abord, un clic ailleurs la ferme.
+
+Focus : Tab / Maj-Tab / F6 parcourent les vues (`tabIndex:`) ; un clic sur une vue qui ne prend pas le focus le donne à son plus proche parent qui le prend (`focusTarget`) ; `mnemonic: $n` donne une touche d'accès Alt+lettre (soulignée sur un bouton, qu'elle presse).
+
+Glisser-déposer : une vue offre un objet (`dragObjectAtX:y:`, `dragLabelFor:`), une autre l'accepte (`acceptsDrop:`, `drop:atX:y:`) ; le glissé part à deux cellules de l'appui, Échap l'annule, la source apprend la fin (`dragFinished:accepted:`). `ListBox draggable: true` et `onDrop:accepts:` ; un texte se dépose dans un champ modifiable. Vers une autre application, seule une donnée simple passe (texte, nombre, symbole, booléen, tableaux de ces valeurs), copiée comme par le presse-papiers ; dans une même application, l'objet tel quel.
 
 ## Messages entre vues
 

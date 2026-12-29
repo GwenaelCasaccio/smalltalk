@@ -1775,7 +1775,9 @@ fn a_busy_application_does_not_freeze_the_desktop() {
     let mut later = tool('W');
     later.extend(typed("3 + 4"));
     later.push(ctrl('p'));
-    let s = loop_app_screen(vec![(10_000_000, later), (40_000_000, vec![ctrl('q')])]);
+    // 60 s : la première évaluation du Workspace, en partage avec la boucle, s'allonge avec les
+    // déclarations de types (40 s suffisaient sans celles des widgets de l'épique #504, plus avec)
+    let s = loop_app_screen(vec![(10_000_000, later), (60_000_000, vec![ctrl('q')])]);
     assert!(s.contains("3 + 4 7"), "{s}");
     assert!(
         s.contains("1:Boucle") && s.contains("2:Workspace") && s.contains("Boucle (ne répond pas)"),
