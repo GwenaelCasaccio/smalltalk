@@ -463,18 +463,25 @@ Object subclass: CellPainter [
    décorations qui y sont entières, gardés à l'appui ; au lâcher (placeLiftedBy:dy:on:), reposés à la
    nouvelle place au lieu d'être repeints. Ce qui diffère ensuite (cellules, décorations coupées,
    curseur, bords d'un texte proportionnel voisin) est repeint par la comparaison suivante"
-  keepLifted: r on: aScreen [
-    | k px |
+  keepLifted: r on: aScreen [ ^self keepLifted: r on: aScreen hole: nil ]
+  "hole (cellules, ou nil) : partie transparente de la fenêtre (on y voit ce qui est dessous) ; ses
+   pixels et les décorations qui la touchent ne sont pas à la fenêtre : au lâcher, ses cellules sont
+   repeintes depuis l'écran (ce qui est dessous à la nouvelle place), jamais reposées"
+  keepLifted: r on: aScreen hole: hole [
+    | k px h |
     lifted := nil.
     (form isNil or: [aScreen width ~= columns or: [aScreen height ~= rows]]) ifTrue: [^self].
     k := r intersect: aScreen bounds.
     k isEmpty ifTrue: [^self].
     px := Form width: k width * cellW height: k height * cellH.
     px copy: form rect: (self pixelsOf: k) toX: 0 y: 0.
+    h := hole isNil ifTrue: [nil] ifFalse: [hole intersect: k].
+    (h notNil and: [h isEmpty]) ifTrue: [h := nil].
     lifted := {k. px. aScreen renderedRowsIn: k.
-      lastDecorations select: [:d | (d at: 3) isEmpty not and: [((d at: 3) intersect: k) = (d at: 3)]].
+      lastDecorations select: [:d | (d at: 3) isEmpty not and: [((d at: 3) intersect: k) = (d at: 3) and: [h isNil or: [((d at: 3) intersects: h) not]]]].
       lastDecorations select: [:d | ((d at: 3) intersects: k) and: [((d at: 3) intersect: k) ~= (d at: 3)]].
-      (cursor notNil and: [k containsX: cursor first y: cursor last]) ifTrue: [cursor] ifFalse: [nil]}
+      (cursor notNil and: [k containsX: cursor first y: cursor last]) ifTrue: [cursor] ifFalse: [nil].
+      h}
   ]
   forgetLifted [ lifted := nil ]
   placeLiftedBy: dx dy: dy on: aScreen [
@@ -501,6 +508,8 @@ Object subclass: CellPainter [
     (lifted at: 5) do: [:d | aScreen invalidateRect: (((d at: 3) translateX: dx y: dy) intersect: dest)].
     lastDecorations := decos asArray.
     (lifted at: 6) isNil ifFalse: [aScreen invalidateX: (lifted at: 6) first + dx y: (lifted at: 6) last + dy].
+    "la partie transparente montre ce qui est dessous à la nouvelle place : repeinte, pas reposée"
+    (lifted at: 7) isNil ifFalse: [aScreen invalidateRect: (((lifted at: 7) translateX: dx y: dy) intersect: dest)].
     self invalidateEdgesOf: dest on: aScreen.
     pasted := pasted isNil ifTrue: [self pixelsOf: dest] ifFalse: [pasted merge: (self pixelsOf: dest)].
     lifted := nil
@@ -565,6 +574,10 @@ Object subclass: CellPainter [
       k := d at: 3.
       k top to: k bottom - 1 do: [:y | self addSpan: {k left. y. k right} to: spans]].
     spans := self proportionalSpans: spans of: aScreen.
+    "les cellules cachées par une décoration ordinaire dessinée en entier ici ne se peignent pas"
+    fresh isEmpty ifFalse: [ | covers |
+      covers := (fresh reject: [:d | Screen isOverlay: d first]) collect: [:d | d at: 3].
+      covers isEmpty ifFalse: [spans := self spans: spans without: covers asArray on: aScreen]].
     damage := OrderedCollection new.
     "englobant des plages (cellules) : une décoration qui ne le touche pas n'a rien de repeint"
     reach := nil.
@@ -713,6 +726,50 @@ Object subclass: CellPainter [
     out isNil ifTrue: [^spans].
     out do: [:xyEnd | self addSpan: xyEnd to: spans].
     ^spans
+  ]
+  "plages sans les cellules que couvre une décoration ordinaire (pas un calque) dessinée en entier
+   dans cette image : son image est opaque sur tout son rectangle (PixelLook>>imageOf:..., fond
+   compris), les cellules dessous ne se voient pas. Un menu qui s'ouvre ne fait plus peindre les
+   cellules qu'il cache (près de la moitié du coût de son ouverture)"
+  spans: spans without: covers on: aScreen [
+    | cells w out |
+    cells := aScreen cells. w := aScreen width.
+    out := Dictionary new.
+    spans keysAndValuesDo: [:y :list | | pieces |
+      pieces := OrderedCollection new.
+      list do: [:span | pieces addAll: (self piecesOf: {span first. span last min: w} row: y covers: covers cells: cells width: w)].
+      pieces isEmpty ifFalse: [out at: y put: pieces asArray]].
+    ^out
+  ]
+  "une plage {x0. x1} de la rangée y sans les cellules des rectangles covers. Elle n'est coupée
+   qu'au bord d'une suite (voir proportionalSpans:of:) : sinon elle reste entière, les glyphes de
+   la partie visible ne tomberaient pas où un repeint complet les met"
+  piecesOf: span row: y covers: covers cells: cells width: w [
+    | todo |
+    todo := OrderedCollection with: span.
+    covers do: [:k |
+      (y >= k top and: [y < k bottom]) ifTrue: [ | next |
+        next := OrderedCollection new.
+        todo do: [:p | | a b l r |
+          a := p first. b := p last. l := k left max: a. r := k right min: b.
+          l >= r
+            ifTrue: [next add: p]
+            ifFalse: [
+              ((l = a or: [self isRunEdge: l row: y cells: cells width: w]) and: [r = b or: [self isRunEdge: r row: y cells: cells width: w]])
+                ifTrue: [
+                  a < l ifTrue: [next add: {a. l}].
+                  r < b ifTrue: [next add: {r. b}]]
+                ifFalse: [next add: p]]].
+        todo := next]].
+    ^todo
+  ]
+  "entre les colonnes x - 1 et x de la rangée y, une suite de texte proportionnel ne continue pas"
+  isRunEdge: x row: y cells: cells width: w [
+    | base a |
+    (x <= 0 or: [x >= w]) ifTrue: [^true].
+    base := y * w.
+    a := (cells at: base + x) bitShift: -24.
+    ^(self isProportional: a) not or: [((cells at: base + x + 1) bitShift: -24) ~= a]
   ]
   "attribut d'un texte en police d'interface (proportionnelle : voir paintRun:attr:on:)"
   isProportional: a [ ^((Attr styleOf: a) bitAnd: 96) ~= 0 ]

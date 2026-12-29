@@ -75,6 +75,34 @@ TestCase subclass: DisplayHelperTest [
     session send: #(#lift 0 0 -5 10); send: #(#lift 0 0 99999999 10); send: #(#lift 1 2); send: #(#pointer 3); send: #(#drop 1).
     (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f)
   ]
+  "zone transparente de la fenêtre soulevée (version 10) : on y voit l'image dessous, à la position
+   courante ; le reste du soulevé est dessiné ; l'image et son empreinte restent celles de la VM ;
+   zone mal formée, hors du soulevé ou sans soulevé : ignorée"
+  testLiftHoleShowsTheImageBelow [
+    | f l g |
+    session openTitle: 'essai' width: 300 height: 200.
+    session nextEvent.
+    session sync.
+    (self expect: session canLiftHole) to beTrue.
+    f := self pattern: 300 height: 200.
+    session showAll: f.
+    session send: #(#liftHole 0 0 10 10).
+    session send: #(#lift 10 5 100 60 20 10).
+    session liftHole: (Rect x: 40 y: 5 width: 70 height: 15).
+    session send: #(#liftHole 0 0 -5 10); send: #(#liftHole 1 2).
+    session send: #(#pointer 120 90).
+    l := f copyRect: (Rect x: 10 y: 5 width: 100 height: 60).
+    g := f copyRect: f bounds.
+    g copy: l rect: (Rect x: 0 y: 0 width: 30 height: 15) toX: 110 y: 85.
+    g copy: l rect: (Rect x: 0 y: 15 width: 100 height: 45) toX: 110 y: 100.
+    (self expect: session shownChecksum) to equal: (DisplaySimulator checksumOf: g).
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f).
+    "une zone qui dépasse est bornée au soulevé"
+    session send: #(#liftHole 0 0 9999 9999).
+    (self expect: session shownChecksum) to equal: (DisplaySimulator checksumOf: f).
+    session drop.
+    (self expect: session shownChecksum) to equal: (DisplaySimulator checksumOf: f)
+  ]
   "bande décalée (version 3) : ce qui est montré change, l'image et son empreinte restent celles de
    la VM, à travers un dommage dessous et un soulèvement par-dessus ; dy = 0 remet la grille"
   testNudgeLeavesTheImageToTheVm [

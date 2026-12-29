@@ -62,7 +62,7 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
   // version 9 : le réglage « réduire les animations » suit le hello (jamais réduit sous Node)
   const motion = replies.pop();
   const hello = replies.pop();
-  if (hello[1] !== 9 || hello[3]?.[0]?.name !== "oneWindow") quit(1, "lift : l'écran de la page n'annonce pas la version 9 avec une seule fenêtre");
+  if (hello[1] !== 10 || hello[3]?.[0]?.name !== "oneWindow") quit(1, "lift : l'écran de la page n'annonce pas la version 10 avec une seule fenêtre");
   if (motion?.[0]?.name !== "motion" || motion[1] !== 0) quit(1, "motion : réglage absent après hello");
   fill(0, 0, W, H, 40); fill(10, 10, 60, 40, 200);
   d.serve([S("lift"), 10, 10, 60, 40, 15, 12]);
@@ -77,6 +77,19 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
   if (d.lifted) quit(1, "lift : drop n'a pas reposé la fenêtre");
   d.serve([S("lift"), 0, 0, -5, 10]);
   if (d.lifted) quit(1, "lift : un rectangle mal formé est accepté");
+  // zone transparente (liftHole, version 10) : on y voit l'image dessous, à la position courante
+  d.serve([S("lift"), 10, 10, 60, 40, 15, 12]);
+  d.serve([S("liftHole"), 30, 10, 40, 8]);
+  d.serve([S("liftHole"), 0, 0, -5, 8]);
+  d.pointer(115, 82);
+  const shownAt = (x, y) => d.bgrx[(y * W + x) * 4];
+  // soulevé pris dans le remplissage à 90, posé en (110, 80) sur le fond à 40 ; zone : colonnes 20-59, rangées 0-7
+  if (d.lifted.x !== 110 || d.lifted.y !== 80) quit(1, "liftHole : la fenêtre ne suit pas le pointeur");
+  if (shownAt(110 + 25, 80 + 2) !== 40) quit(1, "liftHole : la zone transparente ne montre pas l'image dessous");
+  if (shownAt(110 + 5, 80 + 2) !== 90 || shownAt(110 + 25, 80 + 20) !== 90) quit(1, "liftHole : le reste du soulevé n'est pas dessiné");
+  check("liftHole");
+  d.serve([S("drop")]);
+  check("drop après liftHole");
   console.log("lift : ok");
   // bande décalée (nudge, version 3) : ce qui est montré est le contenu décalé, la bande découverte
   // répète la rangée du bord ; l'empreinte reste celle de la VM, à travers un dommage dessous

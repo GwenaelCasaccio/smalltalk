@@ -208,8 +208,11 @@ Object subclass: DeoptPoint [
  littéral de la méthode optimisée"
 Object subclass: DeoptMap [
   | points pcs origins scopes ssaMethod |
+  "points : les points, dans l'ordre de pcs (leurs pcs) ; pas de Dictionary : pointAt: est lu par le piège
+   d'une garde avant que la version ne soit déliée, sans envoi qu'une version optimisée puisse prendre
+   (Deoptimizer class>>mapOf:). pcs est lu par le runtime (opt-map-has?)"
   DeoptMap class >> new [ ^self basicNew setPoints ]
-  setPoints [ points := Dictionary new. pcs := #() ]
+  setPoints [ points := #(). pcs := #() ]
   "pour le profileur (opt-prof-frames!, étape 8) : origins, triplets (pc optimisé, portée, pc
    d'origine) par instruction d'origine émise ; scopes, par portée #(méthode parent pcDuSite) (parent
    -1 : la méthode optimisée)"
@@ -233,7 +236,14 @@ Object subclass: DeoptMap [
       o := d at: 3. s := d at: 2].
     ^r
   ]
-  at: pc put: aPoint [ (points includesKey: pc) ifFalse: [pcs := pcs , (Array with: pc)]. points at: pc put: aPoint ]
+  at: pc put: aPoint [
+    | i |
+    i := self indexOfPc: pc.
+    i = 0
+      ifTrue: [pcs := pcs , (Array with: pc). points := points , (Array with: aPoint)]
+      ifFalse: [points at: i put: aPoint]
+  ]
+  indexOfPc: pc [ 1 to: pcs size do: [:i | (pcs at: i) = pc ifTrue: [^i]]. ^0 ]
   "prend les portées src (celles de la version de l'optimiseur dont cette carte est l'abaissement : elles
    gardent les inlinées sans état) ; chaque portée d'ici va à la portée de src de même méthode sous la
    même parente, au site le plus proche avant le sien (sinon à la parente), et les origines suivent"
@@ -255,8 +265,8 @@ Object subclass: DeoptMap [
   ]
   "portées : #(méthode parent pcDuSite) par portée, la première est la méthode optimisée"
   scopes [ ^scopes ifNil: [#()] ]
-  pointAt: pc [ ^points at: pc ifAbsent: [nil] ]
-  points [ ^points values ]
+  pointAt: pc [ | i | i := self indexOfPc: pc. i = 0 ifTrue: [^nil]. ^points at: i ]
+  points [ ^points copy ]
 ]
 
 Object subclass: Deoptimizer [
@@ -272,10 +282,16 @@ Object subclass: Deoptimizer [
   Deoptimizer class >> deoptimize: aContext above: above at: aPoint [
     ^Optimizer mirror deoptimize: aContext above: above frames: (aPoint valuesIn: aContext inSend: above notNil)
   ]
-  "carte de désoptimisation de la méthode (nil : méthode non optimisée)"
+  "carte de désoptimisation de la méthode (nil : méthode non optimisée). Boucle en ligne, sans bloc passé
+   à une méthode générique : le piège d'une garde (Context>>deoptimizeUncommon) la cherche avant de
+   délier la version ; si elle passait par une version optimisée (do: des littéraux) dont la garde
+   échoue, le piège reviendrait sans fin (récursion dans le code traduit, sans point d'interruption :
+   le bureau ne reprenait plus la main)"
   Deoptimizer class >> mapOf: aMethod [
-    aMethod literals isNil ifTrue: [^nil].
-    aMethod literals do: [:l | l class == DeoptMap ifTrue: [^l]].
+    | lits |
+    lits := aMethod literals.
+    lits isNil ifTrue: [^nil].
+    lits size to: 1 by: -1 do: [:i | (lits at: i) class == DeoptMap ifTrue: [^lits at: i]].
     ^nil
   ]
   "désoptimise chaque activation optimisée de la chaîne sous aContext (qui reste) ; une activation
@@ -312,8 +328,9 @@ Context extend [
    l'activation reprend dans les méthodes d'origine, à l'envoi"
   deoptimizeUncommon [
     | point |
+    "jusqu'à la déliaison, aucun envoi qu'une version optimisée puisse prendre (mapOf:, pointAt:, at:)"
     point := (Deoptimizer mapOf: method) pointAt: pc.
-    Optimizer mirror linkOptimized: nil for: point frames first method dependencies: #().
+    Optimizer mirror linkOptimized: nil for: (point frames at: 1) method dependencies: #().
     ^Deoptimizer resume: self at: point
   ]
 ]

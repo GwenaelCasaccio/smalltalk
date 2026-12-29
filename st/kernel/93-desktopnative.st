@@ -137,8 +137,15 @@ Object subclass: NativeCellDevice [
    cellules arrondies (là où l'assistant montrait la fenêtre, à moins d'une demi-cellule près)"
   canLift [ ^session canLift ]
   lift: aRect [ session lift: (painter pixelsOf: aRect) ]
-  "lift: avec les pixels de aRect gardés par le peintre, pour les reposer au lâcher (placeLifted:)"
-  lift: aRect on: aScreen [ painter keepLifted: aRect on: aScreen. self lift: aRect ]
+  "lift: avec les pixels de aRect gardés par le peintre, pour les reposer au lâcher (placeLifted:) ;
+   hole (cellules, ou nil) : la partie transparente de la fenêtre (rangée du titre hors de l'onglet),
+   que l'assistant ne dessine pas avec elle (version 10) et que le peintre ne repose pas : repeinte
+   depuis l'écran à la nouvelle place"
+  lift: aRect on: aScreen hole: hole [
+    painter keepLifted: aRect on: aScreen hole: hole.
+    self lift: aRect.
+    (hole notNil and: [session canLiftHole]) ifTrue: [session liftHole: (painter pixelsOf: hole)]
+  ]
   drop [ session drop ]
   "la fenêtre soulevée est posée à from décalé de dx dy (cellules) ; dx = nil : elle ne l'est pas"
   placeLiftedBy: dx dy: dy on: aScreen [

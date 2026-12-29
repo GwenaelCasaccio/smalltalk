@@ -24,10 +24,10 @@ Object subclass: DisplaySession [
   DisplaySession class >> open [ ^self open: #() ]
   DisplaySession class >> open: options [ ^self on: (Platform current displayTransport: options) ]
   "un assistant simulé en mémoire"
-  DisplaySession class >> simulated [ ^self simulated: 9 ]
+  DisplaySession class >> simulated [ ^self simulated: 10 ]
   "un assistant simulé qui se dit de cette version (1 : sans lift ni drop ; 2 : sans nudge ; 3 : sans
    cursor ; 4 : sans saisie composée ; 5 : sans fichiers déposés ; 6 : sans fenêtres du système ; 7 : sans accessibilité ;
-   8 : sans réglage des animations)"
+   8 : sans réglage des animations ; 9 : sans zone transparente d'une fenêtre soulevée)"
   DisplaySession class >> simulated: version [
     | pair |
     pair := RpcMemoryTransport pair.
@@ -43,7 +43,7 @@ Object subclass: DisplaySession [
      5 : elle sait la saisie composée (preedit, commit) ; 6 : les fichiers déposés (files, fileData) ;
      7 : les fenêtres du système (événements après from) ; 8 : l'arbre d'accessibilité ; 9 : le
      réglage « réduire les animations » (motion)"
-    self send: #(#hello 9)
+    self send: #(#hello 10)
   ]
   send: anArray [ transport send: (Wire encode: anArray) ]
   "assistant simulé en mémoire (harnais) : pas d'animation (empreintes stables)"
@@ -74,6 +74,11 @@ Object subclass: DisplaySession [
    au-dessus de son image en suivant le pointeur, sans aller-retour avec la VM, jusqu'à drop"
   canLift [ ^self version >= 2 ]
   lift: aRect [ self send: {#lift. aRect left. aRect top. aRect width. aRect height} ]
+  "zone transparente de la fenêtre soulevée (version 10) : aRect, en pixels de l'image à la place du
+   lift, n'est pas dessiné avec elle ; on y voit l'image dessous, à la position courante (la rangée du
+   titre hors de l'onglet montre ce qui est sous la fenêtre, pas ce qui était sous elle à l'appui)"
+  canLiftHole [ ^self version >= 10 ]
+  liftHole: aRect [ self send: {#liftHole. aRect left. aRect top. aRect width. aRect height} ]
   drop [ self send: #(#drop) ]
   "défilement au pixel près (version 3) : l'assistant montre le contenu de aRect (pixels) décalé de dy
    pixels, sans changer son image ; dy = 0 : fin"
@@ -303,7 +308,7 @@ Object subclass: DisplaySession [
  gardée, empreinte FNV-1a, écho), sans fenêtre. Les événements se jouent par echo:."
 Object subclass: DisplaySimulator [
   | transport image version forms current a11y a11yFocus |
-  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 9 ]
+  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 10 ]
   DisplaySimulator class >> serve: aTransport version: v [ | s | s := self basicNew setTransport: aTransport version: v. [s loop] fork. ^s ]
   setTransport: t version: v [ transport := t. version := v ]
   image [ ^image ]
@@ -364,7 +369,7 @@ Object subclass: DisplaySimulator [
     k == #checksum ifTrue: [^self reply: {#checksum. DisplaySimulator checksumOf: image}].
     k == #clipboardGet ifTrue: [^self reply: #(#clipboard nil)].
     k == #echo ifTrue: [^self reply: (msg at: 2)]
-    "lift, drop, pointer, nudge, cursor, caret : la fenêtre soulevée et la bande décalée ne sont pas dans l'image (ni
+    "lift, liftHole, drop, pointer, nudge, cursor, caret : la fenêtre soulevée et la bande décalée ne sont pas dans l'image (ni
      dans l'empreinte ; le simulateur ne les montre pas)"
   ]
   "FNV-1a 32 bits des octets B G R de chaque pixel (comme l'assistant)"

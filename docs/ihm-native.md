@@ -59,7 +59,9 @@ changer un de ces réglages à la main quitte le thème. Le bureau suit les rend
   l'ancien tas, date), relue une fois par minute. Pas de liste des fenêtres : menu Fenêtre et Dock.
 - **Menus** : déroulants du GEM (coche, raccourcis `^D` `⇧^D` `◆T`, traits pointillés entre les
   groupes : `Action startsGroup`) ; menus de NeXT en cascade (titre noir, sous-menu à droite de son
-  parent), qu'on peut détacher.
+  parent), qu'on peut détacher. Quand les menus sont ceux de NeXT seulement (`menus vertical`,
+  thème Nuit), un menu surgissant (clic droit, menu d'une vue) en prend l'allure, avec pour titre
+  l'application active (`Desktop>>popupMenuTitle`).
 - **Fenêtres** : onglet de BeOS aussi large que le titre, cases de fermeture (à gauche), de
   réduction en tuile et de plein écran (au bout) ; filets d'un pixel, ombre portée, barre de
   redimensionnement de NeXT, barres de défilement de deux colonnes.
@@ -102,6 +104,11 @@ côte dans `target/ihm-ref/`) : un outil de travail, jamais un test.
   l'assistant et son empreinte restent celles de la VM (ce que la fenêtre soulevée recouvre est gardé
   et remis avant chaque dommage, défilement ou empreinte). La fenêtre glissée montre son contenu tel
   qu'il était quand on l'a saisie.
+  La rangée du titre hors de l'onglet est transparente : on y voit ce qui est sous la fenêtre. Elle
+  n'est donc pas prise dans les pixels gardés (version 10 : `{#liftHole. x. y. l. h}`, envoyé après
+  `lift` par `NativeCellDevice>>lift:on:hole:`, zone donnée par `Desktop>>seeThroughOf:`).
+  L'assistant ne dessine pas la fenêtre soulevée dans cette zone, qui montre son image à la position
+  courante. Au lâcher, le peintre ne la repose pas : il la repeint depuis l'écran.
 - **Le défilement suit le pavé tactile au pixel près** (protocole version 3 : `nudge`, `shown`). La
   VM annonce la version 3 dans son `hello` ; l'assistant envoie alors la molette en parts de cran,
   sans arrondi (`{#wheel. dx. dy …}` en crans × 100). `DisplaySession>>wheelEvents:` les cumule : un
