@@ -141,7 +141,8 @@
       '99-xunitstub' '99-zfuzz'))
   #('Tutoriels' 'tutoriels, assistant, galerie'
     #('Noyau' 'Plans' 'Système' 'Tests' 'Types')
-    #('99-xtutorial' '99-ztutorials2-collections' '99-ztutorials3-language' '99-ztutorials4-tools'))
+    #('99-xtutorial' '99-ztutorials2-collections' '99-ztutorials3-language' '99-ztutorials4-tools'
+      '99-ztutorials6-reference'))
   #('Tutoriels-outils' 'outils du bureau : tutoriels, assistant, galerie'
     #('Base objet' 'Bureau' 'Code' 'Conteneurs' 'Noyau' 'Outils' 'Système' 'Tutoriels' 'Vats')
     #('99-xtutorialtools' '99-zassistant' '99-zgallery' '99-ztutorials' '99-ztutorials5-system'))

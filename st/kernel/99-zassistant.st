@@ -327,6 +327,14 @@ TutorialAssistant class extend [
       #('OutlineTool' #outlines) #('AgendaTool' #outlines) #('TestRunnerTool' #tests)
       #('ProfileViewer' #profiler) #('CollectionViewer' #collections) #('WidgetGallery' #applications))
   ]
+  "the live class selected in a Browser, nil otherwise"
+  referenceClassFor: anApplication [
+    | mirror |
+    (anApplication isKindOf: Browser) ifFalse: [^nil].
+    mirror := anApplication current.
+    (mirror isNil or: [anApplication environment ~~ LiveEnvironment default]) ifTrue: [^nil].
+    ^Smalltalk at: mirror name asSymbol ifAbsent: [nil]
+  ]
   pageIdFor: anApplication [
     | c |
     anApplication isNil ifTrue: [^#welcome].
@@ -338,7 +346,7 @@ TutorialAssistant class extend [
     ^#welcome
   ]
   "ordre de lecture : par thème, puis dans l'ordre d'enregistrement"
-  topicOrder [ ^#('Getting started' 'Language' 'Collections' 'Tools' 'Concurrency' 'Modules' 'Persistence' 'Applications' 'System') ]
+  topicOrder [ ^#('Getting started' 'Language' 'Collections' 'Tools' 'Concurrency' 'Modules' 'Persistence' 'Applications' 'System' 'Reference') ]
   orderedPages: pages [
     | order keyed |
     order := self topicOrder.
@@ -357,7 +365,16 @@ TutorialAssistant class extend [
 ]
 
 Desktop extend [
-  showTutorials [ ^self showTutorialPage: (TutorialAssistant pageIdFor: self activeApplication) ]
+  "Shift-F1: the page of the active tool; in a Browser on the live system, the reference page of
+   the selected class (built from reflection when none has been written)"
+  showTutorials [
+    | cls assistant |
+    cls := TutorialAssistant referenceClassFor: self activeApplication.
+    cls isNil ifTrue: [^self showTutorialPage: (TutorialAssistant pageIdFor: self activeApplication)].
+    assistant := TutorialAssistant launchIn: self.
+    assistant post: [assistant visit: (ReferencePage forClass: cls)].
+    ^assistant
+  ]
   showTutorialPage: id [
     | assistant |
     assistant := TutorialAssistant launchIn: self.
@@ -392,5 +409,5 @@ Eval [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array Browser Desktop Error Fs I18n IdentityDictionary Input Label ListView
-  MarkdownViewer Object OrderedCollection Platform Set SplitView String ToolJob TutorialError TutorialLibrary
-  TutorialLinks TutorialTools UserInterrupt WriteStream"
+  LiveEnvironment MarkdownViewer Object OrderedCollection Platform ReferencePage Set Smalltalk SplitView String ToolJob
+  TutorialError TutorialLibrary TutorialLinks TutorialTools UserInterrupt WriteStream"
