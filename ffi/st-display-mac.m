@@ -41,6 +41,9 @@ static double wheel_x, wheel_y;
 static NSCursor *cursor;
 /* saisie composée (VM de version 5) : texte en composition, et l'événement en cours (une commande
  * que l'IME ne prend pas, comme Retour ou Effacement, repart en touche) */
+/* arbre d'accessibilité (version 8) : un élément par nœud, refait à chaque changement */
+static NSMutableArray *a11y_elements;
+static NSAccessibilityElement *a11y_focused;
 static NSString *marked;
 static NSEvent *current_key;
 
@@ -273,6 +276,19 @@ static int gtk_button(NSEvent *e) {
   send_key(e, 1);
 }
 
+/* --- accessibilité (VM de version 8) : les nœuds de la VM, enfants de la vue principale */
+
+- (NSArray *)accessibilityChildren {
+  return self.wid == 0 && a11y_elements ? [a11y_elements filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id e, NSDictionary *b) {
+    return [e accessibilityParent] == self;
+  }]]
+                                        : [super accessibilityChildren];
+}
+
+- (id)accessibilityFocusedUIElement {
+  return self.wid == 0 && a11y_focused ? a11y_focused : [super accessibilityFocusedUIElement];
+}
+
 /* --- fichiers déposés depuis le Finder (VM de version 6) */
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info {
@@ -455,6 +471,62 @@ void backend_close_window(int id) {
 void backend_title(const char *title) { wwin[display_target].title = [NSString stringWithUTF8String:title] ?: @""; }
 
 void backend_present(void) { wview[display_target].needsDisplay = YES; }
+
+static NSAccessibilityRole mac_role(int r) {
+  switch (r) {
+  case 1: return NSAccessibilityGroupRole;
+  case 2: return NSAccessibilityStaticTextRole;
+  case 3: return NSAccessibilityButtonRole;
+  case 4: return NSAccessibilityCheckBoxRole;
+  case 5: return NSAccessibilityRadioGroupRole;
+  case 6: return NSAccessibilityPopUpButtonRole;
+  case 7: return NSAccessibilityTextAreaRole;
+  case 8: return NSAccessibilityListRole;
+  case 9: return NSAccessibilityStaticTextRole;
+  case 10: return NSAccessibilityProgressIndicatorRole;
+  case 11: return NSAccessibilitySliderRole;
+  case 12: return NSAccessibilityTabGroupRole;
+  case 13: return NSAccessibilityRadioButtonRole;
+  case 14: return NSAccessibilityMenuRole;
+  default: return NSAccessibilityGroupRole;
+  }
+}
+
+/* les éléments refaits d'après les nœuds : bornes en pixels de l'image, vers l'écran */
+void backend_a11y(int focus_moved) {
+  if (!view) return;
+  NSMutableArray *els = [NSMutableArray arrayWithCapacity:(NSUInteger)display_a11y_count];
+  NSMutableDictionary *byId = [NSMutableDictionary dictionary];
+  double sc = display_scale;
+  for (int i = 0; i < display_a11y_count; i++) {
+    display_a11y_node *n = &display_a11y[i];
+    NSRect v = NSMakeRect(n->x / sc, view.bounds.size.height - (n->y + n->h) / sc, n->w / sc, n->h / sc);
+    NSRect f = [view.window convertRectToScreen:[view convertRect:v toView:nil]];
+    NSString *label = n->name ? [NSString stringWithUTF8String:n->name] : nil;
+    NSAccessibilityElement *e = [NSAccessibilityElement accessibilityElementWithRole:mac_role(n->role) frame:f label:label parent:view];
+    if (n->value) e.accessibilityValue = [NSString stringWithUTF8String:n->value];
+    else if (n->role == 4) e.accessibilityValue = @((n->flags & 4) ? 1 : 0);
+    e.accessibilityEnabled = !(n->flags & 2);
+    [els addObject:e];
+    byId[@(n->id)] = e;
+  }
+  for (int i = 0; i < display_a11y_count; i++) {
+    NSAccessibilityElement *p = byId[@(display_a11y[i].parent)];
+    if (p) [(NSAccessibilityElement *)els[(NSUInteger)i] setAccessibilityParent:p];
+  }
+  for (int i = 0; i < display_a11y_count; i++) {
+    NSAccessibilityElement *e = els[(NSUInteger)i];
+    NSMutableArray *kids = [NSMutableArray array];
+    for (int j = 0; j < display_a11y_count; j++)
+      if (display_a11y[j].parent == display_a11y[i].id) [kids addObject:els[(NSUInteger)j]];
+    if (kids.count) e.accessibilityChildren = kids;
+  }
+  a11y_elements = els;
+  a11y_focused = byId[@(display_a11y_focus)];
+  if (a11y_focused) a11y_focused.accessibilityFocused = YES;
+  if (focus_moved && a11y_focused) NSAccessibilityPostNotification(a11y_focused, NSAccessibilityFocusedUIElementChangedNotification);
+  else NSAccessibilityPostNotification(view, NSAccessibilityLayoutChangedNotification);
+}
 
 /* l'IME redemande sa place (firstRectForCharacterRange) */
 void backend_caret(void) { [view.inputContext invalidateCharacterCoordinates]; }

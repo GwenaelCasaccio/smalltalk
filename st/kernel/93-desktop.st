@@ -796,7 +796,8 @@ View subclass: Desktop [
       screen collectDecorations. Theme current scrollSide: aDevice settings scrollSide.
       (aDevice respondsTo: #nudgeTarget:) ifTrue: [aDevice nudgeTarget: [:cx :cy | self wheelViewRectAtX: cx y: cy]].
       (aDevice respondsTo: #filesTarget:) ifTrue: [aDevice filesTarget: [:paths :cx :cy | self deferUI: [self dropFiles: paths atX: cx y: cy]]].
-      (aDevice respondsTo: #windowTarget:) ifTrue: [aDevice windowTarget: [:w :ev | self deferUI: [self detachedEvent: ev for: w]]]]
+      (aDevice respondsTo: #windowTarget:) ifTrue: [aDevice windowTarget: [:w :ev | self deferUI: [self detachedEvent: ev for: w]]].
+      (aDevice respondsTo: #a11yTarget:) ifTrue: [aDevice a11yTarget: [{self accessibilityNodes. self a11yFocus}]]]
   ]
   "forme du pointeur de l'écran natif sous l'événement m (le périphérique ne l'envoie que si elle change)"
   updateCursorFor: m [ device cursor: (self cursorAtX: m x y: m y) ]

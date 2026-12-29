@@ -44,6 +44,22 @@ int display_window_open(int id);
 const uint8_t *display_window_image(int id, int *iw, int *ih);
 void display_resize_window(int id, int w, int h);
 
+/* arbre d'accessibilité (version 8) : nœuds posés par la VM ; états : 1 focus, 2 désactivé, 4 coché,
+ * 8 choisi, 16 déplié ; rôle : indice dans display_a11y_roles ; bornes en pixels de l'image */
+#define DISPLAY_A11Y_MAX 2048
+#define DISPLAY_A11Y_TEXT 1024
+#define DISPLAY_A11Y_ROLES 15
+typedef struct {
+  int64_t id, parent, flags, x, y, w, h;
+  int role;
+  char *name, *value;
+} display_a11y_node;
+extern display_a11y_node display_a11y[DISPLAY_A11Y_MAX];
+extern int display_a11y_count;
+extern int64_t display_a11y_focus;
+extern const char *const display_a11y_roles[DISPLAY_A11Y_ROLES];
+display_a11y_node *display_a11y_find(int64_t id);
+
 /* une trame lue sur l'entrée standard et servie : 1 servie, 0 fin, -1 invalide */
 int display_serve_next(void);
 /* boucle du mode --headless (sans fenêtre) : rend le code de sortie */
@@ -62,6 +78,8 @@ void backend_clipboard_set(const char *text);
  * forbidden), déjà vérifié */
 void backend_cursor(const char *name);
 extern const char *const display_cursor_names[9];
+/* l'arbre d'accessibilité a changé (focus_moved : le focus aussi) */
+void backend_a11y(int focus_moved);
 /* le curseur de texte a bougé (display_caret) */
 void backend_caret(void);
 /* répond plus tard par display_send_clipboard */

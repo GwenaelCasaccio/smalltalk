@@ -16,7 +16,7 @@
 Error subclass: DisplayError [ ]
 
 Object subclass: DisplaySession [
-  | transport events reader syncs syncCount sizeInfo clipboard checksums buttons version wheelRest lastNudge lastCursor lastCaret from target |
+  | transport events reader syncs syncCount sizeInfo clipboard checksums buttons version wheelRest lastNudge lastCursor lastCaret from target limits |
   "octets de pixels par message de dommages (sous la limite d'une trame)"
   ChunkBytes := 196608.
   DisplaySession class >> on: aTransport [ ^self basicNew setTransport: aTransport ]
@@ -24,9 +24,9 @@ Object subclass: DisplaySession [
   DisplaySession class >> open [ ^self open: #() ]
   DisplaySession class >> open: options [ ^self on: (Platform current displayTransport: options) ]
   "un assistant simulé en mémoire"
-  DisplaySession class >> simulated [ ^self simulated: 7 ]
+  DisplaySession class >> simulated [ ^self simulated: 8 ]
   "un assistant simulé qui se dit de cette version (1 : sans lift ni drop ; 2 : sans nudge ; 3 : sans
-   cursor ; 4 : sans saisie composée ; 5 : sans fichiers déposés ; 6 : sans fenêtres du système)"
+   cursor ; 4 : sans saisie composée ; 5 : sans fichiers déposés ; 6 : sans fenêtres du système ; 7 : sans accessibilité)"
   DisplaySession class >> simulated: version [
     | pair |
     pair := RpcMemoryTransport pair.
@@ -40,8 +40,8 @@ Object subclass: DisplaySession [
     reader := [self readLoop] fork.
     "3 : la VM cumule les parts de cran de la molette (l'assistant les envoie sans les arrondir) ;
      5 : elle sait la saisie composée (preedit, commit) ; 6 : les fichiers déposés (files, fileData) ;
-     7 : les fenêtres du système (événements après from)"
-    self send: #(#hello 7)
+     7 : les fenêtres du système (événements après from) ; 8 : l'arbre d'accessibilité"
+    self send: #(#hello 8)
   ]
   send: anArray [ transport send: (Wire encode: anArray) ]
 
@@ -102,7 +102,11 @@ Object subclass: DisplaySession [
   "fenêtres du système (version 7) : la fenêtre id (1 à 15) s'ouvre à côté de la principale ; les
    messages de dessin vont à la cible (target:, 0 : la principale), ses événements reviennent
    enveloppés (post:)"
-  canOpenWindows [ ^self version >= 7 ]
+  "arbre d'accessibilité (version 8) : nœuds {id. parent. rôle. nom. valeur. états. x. y. l. h}
+   posés ou changés, ids retirés, id du focus"
+  canAccessibility [ ^self version >= 8 ]
+  accessibility: sets removed: ids focus: id [ self send: {#a11y. sets asArray. ids asArray. id} ]
+  canOpenWindows [ ^self version >= 7 and: [((limits ifNil: [#()]) includes: #oneWindow) not] ]
   openWindow: id title: aString width: w height: h [ self send: {#openWindow. id. aString. w. h} ]
   closeWindow: id [
     self send: {#closeWindow. id}.
@@ -135,6 +139,8 @@ Object subclass: DisplaySession [
   remoteChecksum [ self send: #(#checksum). ^checksums next ]
   "empreinte de ce que l'assistant montre, calques compris (fenêtre soulevée, bande décalée)"
   shownChecksum [ self send: #(#shown). ^checksums next ]
+  "l'arbre d'accessibilité gardé par l'assistant : {focus. nœuds} (tests)"
+  remoteAccessibility [ self send: #(#a11yDump). ^checksums next ]
   clipboardText: aString [ self send: {#clipboardSet. aString} ]
   clipboardText [ self send: #(#clipboardGet). ^clipboard next ]
   "événement renvoyé tel quel par l'assistant (tests du chemin retour)"
@@ -159,8 +165,13 @@ Object subclass: DisplaySession [
     k := msg first.
     k == #synced ifTrue: [^(syncs removeKey: (msg at: 2) ifAbsent: [nil]) ifNotNil: [:s | s signal]].
     (k == #checksum or: [k == #shown]) ifTrue: [^checksums nextPut: (msg at: 2)].
+    k == #a11yDump ifTrue: [^checksums nextPut: (msg copyFrom: 2 to: 3)].
     k == #clipboard ifTrue: [^clipboard nextPut: (msg at: 2)].
-    k == #hello ifTrue: [version := msg at: 2. ^self].
+    k == #hello ifTrue: [
+      version := msg at: 2.
+      "limites de l'assistant : #oneWindow (la page) ; au plus 16 noms"
+      limits := (msg size >= 4 and: [(msg at: 4) isArray]) ifTrue: [((msg at: 4) copyFrom: 1 to: ((msg at: 4) size min: 16)) select: [:x | x isSymbol]] ifFalse: [#()].
+      ^self].
     k == #from ifTrue: [from := (msg size = 2 and: [(msg at: 2) isInteger and: [(msg at: 2) between: 1 and: 15]]) ifTrue: [msg at: 2] ifFalse: [nil]. ^self].
     k == #size ifTrue: [from isNil ifTrue: [sizeInfo := msg copyFrom: 2 to: 4]. ^self post: msg].
     k == #key ifTrue: [^(self keyEvent: msg) ifNotNil: [:ev | self post: ev]].
@@ -283,11 +294,14 @@ Object subclass: DisplaySession [
 "L'assistant en mémoire, pour le harnais : même protocole que ffi/st-display --headless (image
  gardée, empreinte FNV-1a, écho), sans fenêtre. Les événements se jouent par echo:."
 Object subclass: DisplaySimulator [
-  | transport image version forms current |
-  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 7 ]
+  | transport image version forms current a11y a11yFocus |
+  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 8 ]
   DisplaySimulator class >> serve: aTransport version: v [ | s | s := self basicNew setTransport: aTransport version: v. [s loop] fork. ^s ]
   setTransport: t version: v [ transport := t. version := v ]
   image [ ^image ]
+  "arbre d'accessibilité reçu : id -> nœud, et le focus"
+  a11yNodes [ ^a11y ifNil: [Dictionary new] ]
+  a11yFocus [ ^a11yFocus ]
   "image de la fenêtre du système id (0 : la principale), nil si elle n'est pas ouverte"
   imageOf: id [
     id = (current ifNil: [0]) ifTrue: [^image].
@@ -322,6 +336,12 @@ Object subclass: DisplaySimulator [
       self reply: {#from. msg at: 2}; reply: {#size. msg at: 4. msg at: 5. 1}.
       ^self reply: #(#from 0)].
     k == #target ifTrue: [^self target: (msg at: 2)].
+    k == #a11y ifTrue: [
+      a11y isNil ifTrue: [a11y := Dictionary new].
+      (msg at: 3) do: [:id | a11y removeKey: id ifAbsent: [nil]].
+      (msg at: 2) do: [:n | a11y at: n first put: n].
+      ^a11yFocus := msg at: 4].
+    k == #a11yDump ifTrue: [^self reply: {#a11yDump. a11yFocus ifNil: [0]. (self a11yNodes values asArray sort: [:a :b | a first <= b first]; yourself)}].
     k == #closeWindow ifTrue: [
       (msg at: 2) = current ifTrue: [self target: 0].
       ^forms isNil ifFalse: [forms removeKey: (msg at: 2) ifAbsent: [nil]]].

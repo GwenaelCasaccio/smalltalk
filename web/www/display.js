@@ -336,10 +336,11 @@ export class CanvasDisplay {
   }
   serve(m) {
     const k = m[0].name;
-    if (k === "hello") { if (Number.isInteger(m[1])) this.vmVersion = m[1]; return this.reply([sym("hello"), 6, "st-display (page)"]); }
+    if (k === "hello") { if (Number.isInteger(m[1])) this.vmVersion = m[1]; return this.reply([sym("hello"), 8, "st-display (page)", [sym("oneWindow")]]); }
+    if (k === "a11y") return this.accessibility(m[1], m[2], m[3]);
     if (k === "caret") return this.caret(m[1], m[2], m[3], m[4]);
-    // fenêtres du système (version 7) : la page garde une seule fenêtre et se dit de version 6 ; une
-    // fenêtre demandée quand même est refermée tout de suite (la VM la garde dans le bureau)
+    // fenêtres du système (version 7) : la page garde une seule fenêtre (limite #oneWindow du hello) ;
+    // une fenêtre demandée quand même est refermée tout de suite (la VM la garde dans le bureau)
     if (k === "openWindow") {
       if (Number.isInteger(m[1]) && m[1] > 0) { this.reply([sym("from"), m[1]]); this.reply([sym("close")]); this.reply([sym("from"), 0]); }
       return;
@@ -370,6 +371,55 @@ export class CanvasDisplay {
     }
     if (k === "echo") return this.reply(m[1]);
     if (k === "close") return this.close();
+  }
+  // arbre d'accessibilité (version 8 de la VM) : nœuds {id parent rôle nom valeur états x y l h}
+  // gardés (this.a11y) et montrés au lecteur d'écran par un arbre ARIA caché ; le nœud qui a le
+  // focus est dit par une région vivante
+  accessibility(sets, removes, focus) {
+    if (!Array.isArray(sets) || !Array.isArray(removes) || !Number.isInteger(focus)) return;
+    this.a11y ??= new Map();
+    for (const id of removes) if (Number.isInteger(id)) { this.a11y.delete(id); this.a11yEls?.get(id)?.remove(); this.a11yEls?.delete(id); }
+    for (const n of sets.slice(0, 2048)) {
+      if (!Array.isArray(n) || n.length !== 10 || !Number.isInteger(n[0]) || n[0] <= 0) continue;
+      const text = (v) => (typeof v === "string" ? v.slice(0, 1024) : null);
+      this.a11y.set(n[0], { id: n[0], parent: n[1], role: n[2]?.name ?? "group", name: text(n[3]), value: text(n[4]), flags: n[5] | 0 });
+    }
+    const moved = focus !== this.a11yFocus;
+    this.a11yFocus = focus;
+    if (globalThis.document?.createElement && document.body) this.ariaTree(moved);
+  }
+  ariaTree(moved) {
+    const ROLES = { group: "group", window: "dialog", label: "note", button: "button", checkbox: "checkbox", radio: "radiogroup",
+      combo: "combobox", text: "textbox", list: "list", item: "listitem", progress: "progressbar", slider: "slider", tabs: "tablist",
+      tab: "tab", menu: "menu" };
+    if (!this.a11yRoot) {
+      const r = document.createElement("div");
+      Object.assign(r.style, { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" });
+      r.setAttribute("role", "application");
+      r.setAttribute("aria-label", "Bureau Smalltalk");
+      const live = document.createElement("div");
+      live.setAttribute("aria-live", "polite");
+      r.appendChild(live);
+      document.body.appendChild(r);
+      this.a11yRoot = r; this.a11yLive = live; this.a11yEls = new Map();
+    }
+    for (const n of this.a11y.values()) {
+      let e = this.a11yEls.get(n.id);
+      if (!e) { e = document.createElement("div"); e.id = `st-a11y-${n.id}`; this.a11yEls.set(n.id, e); }
+      e.setAttribute("role", ROLES[n.role] ?? "group");
+      if (n.name) e.setAttribute("aria-label", n.name); else e.removeAttribute("aria-label");
+      if (n.role === "checkbox") e.setAttribute("aria-checked", String((n.flags & 4) !== 0));
+      if (n.flags & 2) e.setAttribute("aria-disabled", "true"); else e.removeAttribute("aria-disabled");
+      if (n.role === "progress" || n.role === "slider") e.setAttribute("aria-valuetext", n.value ?? "");
+      e.textContent = n.role === "text" || n.role === "label" ? (n.value ?? n.name ?? "") : "";
+    }
+    for (const n of this.a11y.values()) {
+      const e = this.a11yEls.get(n.id), p = this.a11yEls.get(n.parent) ?? this.a11yRoot;
+      if (e.parentNode !== p) p.appendChild(e);
+    }
+    const f = this.a11y.get(this.a11yFocus);
+    if (f && moved) this.a11yLive.textContent = [f.name, f.value].filter(Boolean).join(" : ");
+    if (this.input) this.input.setAttribute("aria-activedescendant", f ? `st-a11y-${f.id}` : "");
   }
   // contenu des fichiers déposés, envoyé à la VM par morceaux (16 fichiers de 32 Mo au plus)
   async dropFiles(files, x, y) {

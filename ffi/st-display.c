@@ -41,6 +41,12 @@
  *   {#closeWindow. id}                     (version 7) la referme
  *   {#target. id}                          (version 7) les messages de dessin (damage, scroll, present,
  *                                          checksum, title, cursor…) vont à la fenêtre id (0 : principale)
+ *   {#a11y. posés. retirés. focus}         (version 8) arbre d'accessibilité par différences : posés =
+ *                                          {{id. parent. rôle. nom. valeur. états. x. y. l. h}…}
+ *                                          (rôles : group window label button checkbox radio combo
+ *                                          text list item progress slider tabs tab menu ; états : 1 focus,
+ *                                          2 désactivé, 4 coché, 8 choisi, 16 déplié), retirés = ids
+ *   {#a11yDump}                            → {#a11yDump. focus. nœuds} (tests)
  *   {#cursor. nom}                         (version 4) forme du pointeur : #arrow #text #hand #resize
  *                                          #resizeH #resizeV #move #wait #forbidden (un autre nom est ignoré)
  *   {#close}                               ferme la fenêtre et finit
@@ -103,6 +109,9 @@ static struct {
   const char *(*gdk_keyval_name)(guint);
   void (*gdk_clipboard_set_text)(gp, const char *);
   gp (*gtk_im_multicontext_new)(void);
+  /* facultatives (GTK ≥ 4.14 pour l'annonce) : sans elles, rien n'est dit au lecteur d'écran */
+  void (*gtk_accessible_update_property)(gp, int, ...);
+  void (*gtk_accessible_announce)(gp, const char *, int);
   gp (*gtk_drop_target_new)(unsigned long, int);
   unsigned long (*gdk_file_list_get_type)(void);
   gp (*gdk_file_list_get_files)(gp);
@@ -386,6 +395,22 @@ void backend_caret(void) {
   G.gtk_im_context_set_cursor_location(im, r);
 }
 
+/* arbre d'accessibilité (version 8) : GTK 4 ne donne pas, par dlopen et sans sous-classe de
+ * GtkAccessible, d'arbre à soi ; la zone de dessin porte le nœud qui a le focus (« rôle nom :
+ * valeur », dans son libellé) et l'annonce quand le focus change */
+static const char *const a11y_said[DISPLAY_A11Y_ROLES] = {"",       "fenêtre", "",      "bouton", "case à cocher", "bouton radio", "liste déroulante",
+                                                          "texte",  "liste",   "élément", "progression", "curseur", "onglets", "onglet", "menu"};
+
+void backend_a11y(int focus_moved) {
+  display_a11y_node *n = display_a11y_find(display_a11y_focus);
+  if (!n || !G.gtk_accessible_update_property || !area) return;
+  char text[2 * DISPLAY_A11Y_TEXT + 64];
+  snprintf(text, sizeof text, "%s%s%s%s%s%s", a11y_said[n->role], *a11y_said[n->role] ? " " : "", n->name ? n->name : "",
+           (n->flags & 4) ? " (coché)" : "", n->value ? " : " : "", n->value ? n->value : "");
+  G.gtk_accessible_update_property(area, 4 /* GTK_ACCESSIBLE_PROPERTY_LABEL */, text, -1);
+  if (focus_moved && G.gtk_accessible_announce) G.gtk_accessible_announce(area, text, 1 /* MEDIUM */);
+}
+
 /* noms CSS des curseurs (gdk_cursor_new_from_name), dans l'ordre de display_cursor_names */
 void backend_cursor(const char *name) {
   static const char *css[9] = {"default", "text", "pointer", "nwse-resize", "ew-resize", "ns-resize", "move", "wait", "not-allowed"};
@@ -453,6 +478,8 @@ static void load(void) {
   SYM(gdk_keyval_name);
   SYM(gdk_clipboard_set_text);
   SYM(gtk_im_multicontext_new);
+  *(void **)&G.gtk_accessible_update_property = dlsym(h, "gtk_accessible_update_property");
+  *(void **)&G.gtk_accessible_announce = dlsym(h, "gtk_accessible_announce");
   SYM(gtk_drop_target_new);
   SYM(gdk_file_list_get_type);
   SYM(gdk_file_list_get_files);

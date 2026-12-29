@@ -140,6 +140,24 @@ TestCase subclass: DisplayHelperTest [
     session echo: #(#preedit '' 0).
     (self expect: session nextEvent) to equal: #(#preedit '' 0)
   ]
+  "arbre d'accessibilité (version 8) : nœuds posés, changés, retirés ; nœud mal formé, rôle inconnu
+   (#group), textes bornés"
+  testAccessibilityTree [
+    | r long |
+    session sync.
+    (self expect: session canAccessibility) to beTrue.
+    long := String new: 3000 withAll: $a.
+    session accessibility: {#(1 0 #window 'Texte' nil 0 0 0 100 50). #(2 1 #button 'OK' nil 3 4 4 20 10). #(3 1 #inconnu nil nil 0 0 0 1 1). #(0 0 #button 'x' nil 0 0 0 1 1). #(4 1 #button)} removed: #() focus: 2.
+    r := session remoteAccessibility.
+    (self expect: r first) to equal: 2.
+    (self expect: (r last collect: [:n | n first]) asArray) to equal: #(1 2 3).
+    (self expect: ((r last detect: [:n | n first = 3]) at: 3)) to equal: #group.
+    session accessibility: {{2. 1. #button. long. nil. 1. 4. 4. 20. 10}} removed: #(3) focus: 1.
+    r := session remoteAccessibility.
+    (self expect: (r last collect: [:n | n first]) asArray) to equal: #(1 2).
+    (self expect: ((r last detect: [:n | n first = 2]) at: 4) size) to equal: 1024.
+    (self expect: r first) to equal: 1
+  ]
   "un message inconnu ou mal formé est ignoré, l'assistant continue"
   testBadMessagesAreIgnored [
     session send: #(#zorglub 1 2); send: #(#damage 0 0 10 10 'pas des pixels'); send: #(#damage 0 0 -1 99999999 #[1 2 3]); send: #(#scroll 1 2).

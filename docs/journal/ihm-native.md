@@ -1208,3 +1208,33 @@ Les dorsaux GTK et Cocoa ne sont pas essayés avec une vraie méthode de saisie 
 - `wasm/display-smoke.mjs` : `windows`.
 
 **Piège** : après un changement d'un fichier du noyau, le harnais recompile ce fichier par-dessus `kernel.stobj`. Une méthode d'un `extend` peut alors perdre contre la méthode qu'elle remplace (ici `Button>>label` de `93-i18nui.st` : `I18nTest>>testDialogCancelIsNotEditorUndo` échouait). `st/boot/regen.sh` refait l'image du noyau, et le test passe.
+
+### Arbre d'accessibilité (#531, étape 8 de l'épique #522, 2026-12-29)
+
+**Protocole** (version 8) :
+- `{#a11y. posés. retirés. focus}` envoie l'arbre par différences. Un nœud posé s'écrit `{id. parent. rôle. nom. valeur. états. x. y. l. h}`, bornes en pixels de l'image.
+- Rôles : group window label button checkbox radio combo text list item progress slider tabs tab menu. Un rôle inconnu devient `group`.
+- États : 1 focus, 2 désactivé, 4 coché, 8 choisi, 16 déplié.
+- `{#a11yDump}` (tests) rend l'arbre gardé.
+- Le `hello` de l'assistant porte ses limites : la page dit `#(#oneWindow)`. Elle se dit donc de version 8 sans offrir de fenêtres du système (`DisplaySession>>canOpenWindows`).
+
+**Cœur C** : il garde au plus 2048 nœuds, avec des textes de 1024 octets au plus ; un nœud mal formé est laissé. Il appelle `backend_a11y(focus_moved)`.
+
+**Dorsaux** :
+- Cocoa : un `NSAccessibilityElement` par nœud (rôle, cadre à l'écran, libellé, valeur, activé), avec ses parents et enfants. La vue rend les nœuds de premier niveau (`accessibilityChildren`) et le focus (`accessibilityFocusedUIElement`). Le focus est notifié quand il change.
+- GTK 4 : un arbre à soi demanderait une sous-classe de `GtkAccessible`, que l'assistant chargé par `dlopen` sans en-têtes ne peut pas faire. Le nœud qui a le focus est donc mis dans le libellé de la zone de dessin (« bouton Valider », « case à cocher Garder (coché) », « texte : ligne… »). Il est annoncé quand le focus change (`gtk_accessible_announce`, GTK ≥ 4.14 ; symboles facultatifs).
+- Page : un arbre ARIA caché (rôles ARIA, `aria-label`, `aria-checked`, `aria-disabled`, `aria-valuetext`). Une région `aria-live` dit le nœud du focus, et `aria-activedescendant` est posé sur la zone de saisie.
+
+**VM** :
+- `View` répond à `a11yRole` (`#group` par défaut), `a11yName`, `a11yValue` et `a11yFlags`. Bouton, case, choix, liste déroulante, étiquette, texte (valeur : la ligne du curseur), liste, progression et fenêtre donnent les leurs.
+- `Desktop>>accessibilityNodes` parcourt les fenêtres montrées. Une vue `#group` sans nom n'est pas un nœud : ses enfants vont à son parent.
+- `NativeCellDevice>>noteAccessibility` (depuis `present:`) refait l'arbre au plus toutes les 250 ms. Il garde un numéro par vue et n'envoie que les nœuds changés, les ids disparus et le focus.
+
+**Coût** : banc `typing` 22,0 M par unité, contre 21,4 M sans l'arbre (+3 %). Au terminal, rien : le bloc n'est posé que pour le périphérique natif (`desktop` 1,746 M, référence 1,744 M).
+
+**Tests** :
+- `tests/sunit/monolithe.st` : `testAccessibilityTreeFollowsTheViews` (fenêtre, bouton, case cochée puis décochée, focus, fenêtre fermée).
+- `ffi/tests/display.st` : `testAccessibilityTree` (posés, changés, retirés, mal formés, textes bornés).
+- `wasm/display-smoke.mjs` : `a11y`.
+
+**Limite** : les nœuds d'une fenêtre détachée (étape 7) ne sont pas envoyés.

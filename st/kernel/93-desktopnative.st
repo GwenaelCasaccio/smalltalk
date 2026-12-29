@@ -3,7 +3,7 @@
  (DisplaySession), peint l'écran de cellules aux couleurs du thème Monolithe (CellPainter) et
  traduit les événements en ceux du terminal : touches telles quelles, souris en cellules."
 Object subclass: NativeCellDevice [
-  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize lastSubY pressAt releaseAt nudgeTarget nudgeStamp preedit incoming filesTarget systemWindows windowTarget |
+  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize lastSubY pressAt releaseAt nudgeTarget nudgeStamp preedit incoming filesTarget systemWindows windowTarget a11yTarget a11yIds a11yNext a11yLast a11yFocus a11yStamp |
   "fenêtre de 100 × 32 cellules aux réglages de ~/.st/ui-settings"
   NativeCellDevice class >> open [
     | d |
@@ -145,6 +145,8 @@ Object subclass: NativeCellDevice [
   "à qui vont les événements des fenêtres du système : bloc [:fenêtre :événement | …] posé par le
    bureau"
   windowTarget: aBlock [ windowTarget := aBlock ]
+  "d'où vient l'arbre d'accessibilité : bloc [ {nœuds. vue du focus} ] posé par le bureau"
+  a11yTarget: aBlock [ a11yTarget := aBlock ]
   NativeCellDevice class >> nudgeDelayMs [ ^150 ]
   wheelRest: ry atX: px y: py [
     | rect dy stamp |
@@ -181,6 +183,7 @@ Object subclass: NativeCellDevice [
     rects := painter paint: aScreen.
     saved isNil ifFalse: [saved do: [:p | aScreen cells at: p first put: p last]].
     self noteCaretOf: aScreen.
+    a11yTarget isNil ifFalse: [self noteAccessibility].
     rects isNil ifTrue: [
       columns := painter columns max: 1. rows := painter rows max: 1.
       queue nextPut: Key signal.
@@ -188,6 +191,41 @@ Object subclass: NativeCellDevice [
     rects isEmpty ifTrue: [^self].
     session show: painter form rects: rects.
     session present
+  ]
+  "--- arbre d'accessibilité (version 8) : tiré des vues du bureau au plus tous les 250 ms (pendant
+   la frappe, l'arbre ne coûte qu'une lecture d'horloge par image), envoyé par différences"
+  noteAccessibility [
+    | now |
+    session canAccessibility ifFalse: [^self].
+    now := Delay millisecondClock.
+    (a11yStamp notNil and: [now - a11yStamp < 250]) ifTrue: [^self].
+    a11yStamp := now.
+    self updateAccessibility
+  ]
+  updateAccessibility [
+    | r ids next sets removes fid |
+    r := a11yTarget value.
+    ids := IdentityDictionary new.
+    (r at: 1) do: [:n |
+      ids at: n first put: ((a11yIds ifNil: [IdentityDictionary new]) at: n first ifAbsent: [a11yNext := (a11yNext ifNil: [0]) + 1])].
+    next := Dictionary new.
+    (r at: 1) do: [:n | | px |
+      px := painter pixelsOf: (n at: 7).
+      next at: (ids at: n first) put: {ids at: n first. (n at: 2) isNil ifTrue: [0] ifFalse: [ids at: (n at: 2) ifAbsent: [0]]. n at: 3.
+        self class a11yText: (n at: 4). self class a11yText: (n at: 5). n at: 6. px left. px top. px width. px height}].
+    sets := next values reject: [:p | ((a11yLast ifNil: [Dictionary new]) at: p first ifAbsent: [nil]) = p].
+    removes := (a11yLast ifNil: [Dictionary new]) keys reject: [:id | next includesKey: id].
+    fid := (r at: 2) isNil ifTrue: [0] ifFalse: [ids at: (r at: 2) ifAbsent: [0]].
+    a11yIds := ids. a11yLast := next.
+    (sets isEmpty and: [removes isEmpty and: [fid = a11yFocus]]) ifTrue: [^self].
+    a11yFocus := fid.
+    session accessibility: (sets asArray sort: [:a :b | a first <= b first]; yourself) removed: removes asArray focus: fid
+  ]
+  NativeCellDevice class >> a11yText: x [
+    | s |
+    x isNil ifTrue: [^nil].
+    s := x isString ifTrue: [x] ifFalse: [x displayString].
+    ^s size > 256 ifTrue: [s copyFrom: 1 to: 256] ifFalse: [s]
   ]
   "--- fenêtres du système (version 7 ; la page, qui garde une seule fenêtre, se dit de version 6) :
    une fenêtre du bureau détachée (Desktop>>detach:) est montrée dans une fenêtre à elle, peinte
@@ -323,6 +361,12 @@ Object subclass: NativeCellDevice [
 "Forme du pointeur sur l'écran natif (Desktop>>updateCursorFor:) : la vue sous le pointeur la donne,
  en coordonnées locales ; une flèche par défaut"
 View extend [
+  "--- accessibilité (écran natif, version 8) : rôle (Desktop>>accessibilityNodes ; #group sans nom
+   n'est pas un nœud), nom, valeur, états (1 focus, 2 désactivé, 4 coché, 8 choisi, 16 déplié)"
+  a11yRole [ ^#group ]
+  a11yName [ ^nil ]
+  a11yValue [ ^nil ]
+  a11yFlags [ ^self hasFocus == true ifTrue: [1] ifFalse: [0] ]
   cursorAtX: x y: y [ ^#arrow ]
 ]
 TextView extend [
@@ -333,10 +377,20 @@ Widget extend [
   cursorAtX: x y: y [ ^self disabled ifTrue: [#forbidden] ifFalse: [self cursorWhenEnabled] ]
   cursorWhenEnabled [ ^#arrow ]
 ]
-Button extend [ cursorWhenEnabled [ ^#hand ] ]
-Checkbox extend [ cursorWhenEnabled [ ^#hand ] ]
-RadioSet extend [ cursorWhenEnabled [ ^#hand ] ]
-Select extend [ cursorWhenEnabled [ ^#hand ] ]
+Button extend [ cursorWhenEnabled [ ^#hand ] a11yRole [ ^#button ] a11yName [ ^self label ] ]
+Checkbox extend [
+  cursorWhenEnabled [ ^#hand ]
+  a11yRole [ ^#checkbox ]
+  a11yName [ ^self label ]
+  a11yFlags [ ^super a11yFlags + (self value ifTrue: [4] ifFalse: [0]) ]
+]
+RadioSet extend [ cursorWhenEnabled [ ^#hand ] a11yRole [ ^#radio ] a11yValue [ ^self selectedOption ] ]
+Select extend [ cursorWhenEnabled [ ^#hand ] a11yRole [ ^#combo ] a11yValue [ ^self value ] ]
+Label extend [ a11yRole [ ^#label ] a11yName [ ^self text ] ]
+TextView extend [ a11yRole [ ^#text ] a11yValue [ ^self currentLine ] ]
+ListView extend [ a11yRole [ ^#list ] a11yValue [ ^self selectedItem ] ]
+ProgressBar extend [ a11yRole [ ^#progress ] a11yValue [ ^self value ] ]
+Window extend [ a11yRole [ ^#window ] a11yName [ ^self title ] ]
 Tabs extend [ cursorWhenEnabled [ ^#hand ] ]
 Collapsible extend [ cursorWhenEnabled [ ^#hand ] ]
 
@@ -421,6 +475,29 @@ Desktop extend [
     ^[self handleMouse: (m translatedX: w bounds x y: w bounds y)] ensure: [self propertyAt: #mouseWindow put: nil]
   ]
 ]
+Desktop extend [
+  "nœuds d'accessibilité des fenêtres montrées : {vue. vue parente (nil). rôle. nom. valeur. états.
+   Rect en cellules}, 2048 au plus ; une vue #group sans nom n'en est pas un (ses enfants vont à
+   son parent)"
+  accessibilityNodes [
+    | out |
+    out := OrderedCollection new.
+    windows do: [:w | (w isMinimized or: [self isDetached: w]) ifFalse: [self a11yNodesOf: w parent: nil into: out]].
+    ^out
+  ]
+  a11yNodesOf: v parent: p into: out [
+    | role name q |
+    out size >= 2048 ifTrue: [^self].
+    role := v a11yRole. name := v a11yName.
+    q := p.
+    (role == #group and: [name isNil]) ifFalse: [
+      out add: {v. p. role. name. v a11yValue. v a11yFlags. Rect x: v absoluteX y: v absoluteY width: v width height: v height}.
+      q := v].
+    v children do: [:c | self a11yNodesOf: c parent: q into: out]
+  ]
+  "la vue qui a le focus au clavier (sinon la fenêtre active)"
+  a11yFocus [ ^self active isNil ifTrue: [nil] ifFalse: [self active focusView ifNil: [self active]] ]
+]
 Application class extend [
   "l'application prend les fichiers déposés sur ses fenêtres (acceptFiles:)"
   acceptsDroppedFiles [ ^false ]
@@ -431,4 +508,4 @@ Application extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Attr Button Capability CellPainter Checkbox Collapsible Color Delay Desktop DisplaySession Fs IdentityDictionary Key Mkdir MonolitheTheme MouseEvent Object OrderedCollection RadioSet Rect Screen Select SharedQueue String Tabs TextEditor TextView UiSettings View Widget"
+"requires: Application Array Attr Button Capability CellPainter Checkbox Collapsible Color Delay Desktop Dictionary DisplaySession Fs IdentityDictionary Key Label ListView Mkdir MonolitheTheme MouseEvent Object OrderedCollection ProgressBar RadioSet Rect Screen Select SharedQueue String Tabs TextEditor TextView UiSettings View Widget Window"

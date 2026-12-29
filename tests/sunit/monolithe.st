@@ -322,6 +322,37 @@ TestCase subclass: NativeDesktopTest [
     (self expect: device systemWindowIds) to equal: #().
     (self expect: (desktop windowAtX: b x + 2 y: b y + 2)) to beIdenticalTo: w
   ]
+  "arbre d'accessibilité (version 8) : tiré des vues (fenêtre, bouton, case cochée), envoyé par
+   différences ; focus au clavier ; une fenêtre fermée retire ses nœuds"
+  testAccessibilityTreeFollowsTheViews [
+    | box ok cb w r nodes byRole |
+    ok := Button label: 'Valider'.
+    cb := Checkbox label: 'Garder' value: true.
+    box := Container new.
+    box add: ok; add: cb.
+    w := desktop open: box title: 'Dialogue'.
+    desktop refresh.
+    device updateAccessibility.
+    r := device session remoteAccessibility.
+    nodes := r last.
+    byRole := Dictionary new.
+    nodes do: [:n | byRole at: (n at: 3) put: n].
+    (self expect: (byRole at: #window) ) to equal: (byRole at: #window).
+    (self expect: ((byRole at: #window) at: 4)) to equal: 'Dialogue'.
+    (self expect: ((byRole at: #button) at: 4)) to equal: 'Valider'.
+    (self expect: ((byRole at: #button) at: 2)) to equal: (byRole at: #window) first.
+    (self expect: (((byRole at: #checkbox) at: 6) bitAnd: 4)) to equal: 4.
+    (self expect: r first) to equal: (byRole at: #button) first.
+    cb value: false.
+    desktop refresh.
+    device updateAccessibility.
+    r := device session remoteAccessibility.
+    (self expect: (((r last detect: [:n | (n at: 3) == #checkbox]) at: 6) bitAnd: 4)) to equal: 0.
+    desktop close: w.
+    desktop refresh.
+    device updateAccessibility.
+    (self expect: device session remoteAccessibility last) to equal: #()
+  ]
   "saisie composée : le texte en composition se montre souligné au curseur de texte, sans toucher
    aux cellules du bureau ; fini, l'image revient à celle d'avant ; la place du curseur part vers
    l'assistant (fenêtre de l'IME)"

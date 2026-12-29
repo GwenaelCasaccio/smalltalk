@@ -58,8 +58,9 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
     return h;
   };
   const check = (what) => { if (sum() !== expected()) quit(1, `lift : empreinte fausse après ${what}`); };
-  d.serve([S("hello"), 7]);
-  if (replies.pop()[1] !== 6) quit(1, "lift : l'écran de la page n'annonce pas la version 6 (une seule fenêtre)");
+  d.serve([S("hello"), 8]);
+  const hello = replies.pop();
+  if (hello[1] !== 8 || hello[3]?.[0]?.name !== "oneWindow") quit(1, "lift : l'écran de la page n'annonce pas la version 8 avec une seule fenêtre");
   fill(0, 0, W, H, 40); fill(10, 10, 60, 40, 200);
   d.serve([S("lift"), 10, 10, 60, 40, 15, 12]);
   check("lift");
@@ -134,6 +135,12 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
   const ws = replies.splice(0).map((m) => m.map((x) => x?.name ?? x).join(" ")).join(", ");
   if (ws !== "from 2, close, from 0") quit(1, `windows : ${ws}`);
   console.log("windows : ok");
+  // arbre d'accessibilité (version 8) : nœuds posés puis retirés, mal formés laissés, focus
+  d.serve([S("a11y"), [[1, 0, S("window"), "Texte", null, 0, 0, 0, 100, 50], [2, 1, S("button"), "OK", null, 3, 4, 4, 20, 10], [0, 0], "x"], [], 2]);
+  if (d.a11y.size !== 2 || d.a11y.get(2).name !== "OK" || d.a11yFocus !== 2) quit(1, "a11y : nœuds posés");
+  d.serve([S("a11y"), [], [2], 1]);
+  if (d.a11y.size !== 1 || d.a11yFocus !== 1) quit(1, "a11y : nœud retiré");
+  console.log("a11y : ok");
 }
 
 let vm = null, screenId = null, woken = false, opened = 0, closed = 0;

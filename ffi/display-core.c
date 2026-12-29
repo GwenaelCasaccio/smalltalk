@@ -416,6 +416,69 @@ static void present(void) {
   if (!display_headless && opened) backend_present();
 }
 
+static const wval *arg(const wval *m, size_t i, int type);
+static int64_t int_arg(const wval *m, size_t i, int *ok);
+
+/* --- arbre d'accessibilité (version 8) : nœuds posés et retirés par la VM, par différences ; le
+ * dorsal le montre au lecteur d'écran (backend_a11y) */
+display_a11y_node display_a11y[DISPLAY_A11Y_MAX];
+int display_a11y_count;
+int64_t display_a11y_focus;
+const char *const display_a11y_roles[DISPLAY_A11Y_ROLES] = {"group", "window", "label", "button", "checkbox", "radio",  "combo",
+                                                            "text",  "list",   "item",  "progress", "slider", "tabs", "tab", "menu"};
+
+display_a11y_node *display_a11y_find(int64_t id) {
+  for (int i = 0; i < display_a11y_count; i++)
+    if (display_a11y[i].id == id) return &display_a11y[i];
+  return NULL;
+}
+
+static char *a11y_text(const wval *v) {
+  if (!v || v->type != WV_STR) return NULL;
+  size_t n = v->len > DISPLAY_A11Y_TEXT ? DISPLAY_A11Y_TEXT : v->len;
+  char *s = malloc(n + 1);
+  if (!s) return NULL;
+  memcpy(s, v->s, n);
+  s[n] = 0;
+  return s;
+}
+
+static void a11y_free(display_a11y_node *n) {
+  free(n->name);
+  free(n->value);
+  n->name = n->value = NULL;
+}
+
+static void a11y_remove(int64_t id) {
+  display_a11y_node *n = display_a11y_find(id);
+  if (!n) return;
+  a11y_free(n);
+  *n = display_a11y[--display_a11y_count];
+}
+
+/* {id. parent. rôle. nom. valeur. états. x. y. l. h} ; mal formé : laissé */
+static void a11y_set(const wval *v) {
+  int ok = 1;
+  if (v->type != WV_ARR || v->n != 10) return;
+  int64_t id = int_arg(v, 0, &ok), parent = int_arg(v, 1, &ok), flags = int_arg(v, 5, &ok);
+  int64_t x = int_arg(v, 6, &ok), y = int_arg(v, 7, &ok), w = int_arg(v, 8, &ok), h = int_arg(v, 9, &ok);
+  const wval *role = arg(v, 2, WV_SYM);
+  if (!ok || !role || id <= 0) return;
+  int r = 0;
+  for (int i = 0; i < DISPLAY_A11Y_ROLES; i++)
+    if (strcmp(role->s, display_a11y_roles[i]) == 0) r = i;
+  display_a11y_node *n = display_a11y_find(id);
+  if (!n) {
+    if (display_a11y_count >= DISPLAY_A11Y_MAX) return;
+    n = &display_a11y[display_a11y_count++];
+    memset(n, 0, sizeof *n);
+  } else
+    a11y_free(n);
+  n->id = id, n->parent = parent, n->role = r, n->flags = flags, n->x = x, n->y = y, n->w = w < 0 ? 0 : w, n->h = h < 0 ? 0 : h;
+  n->name = a11y_text(&v->items[3]);
+  n->value = a11y_text(&v->items[4]);
+}
+
 /* --- messages de la VM */
 
 static const wval *arg(const wval *m, size_t i, int type) {
@@ -448,8 +511,8 @@ static void serve(const wval *m) {
     int vm = 1;
     int64_t v = int_arg(m, 1, &vm);
     if (vm) display_vm_version = (int)v;
-    wire_int(&b, 7); /* 2 : lift, drop, pointer ; 3 : nudge, shown, molette fine ; 4 : cursor ; 5 : saisie composée ; 6 : fichiers
-                        déposés ; 7 : fenêtres du système */
+    wire_int(&b, 8); /* 2 : lift, drop, pointer ; 3 : nudge, shown, molette fine ; 4 : cursor ; 5 : saisie composée ; 6 : fichiers
+                        déposés ; 7 : fenêtres du système ; 8 : arbre d'accessibilité */
     wire_str(&b, "st-display");
     send_buf(&b);
     wbuf_free(&b);
@@ -487,6 +550,42 @@ static void serve(const wval *m) {
   } else if (strcmp(s, "target") == 0) {
     int64_t id = int_arg(m, 1, &ok);
     if (ok && id >= 0 && id < DISPLAY_MAX_WINDOWS && display_window_open((int)id)) select_target((int)id);
+  } else if (strcmp(s, "a11y") == 0) {
+    const wval *sets = arg(m, 1, WV_ARR), *removes = arg(m, 2, WV_ARR);
+    int64_t focus = int_arg(m, 3, &ok);
+    if (!sets || !removes || !ok) return;
+    for (size_t i = 0; i < removes->n; i++)
+      if (removes->items[i].type == WV_INT) a11y_remove(removes->items[i].i);
+    for (size_t i = 0; i < sets->n; i++) a11y_set(&sets->items[i]);
+    int moved = focus != display_a11y_focus;
+    display_a11y_focus = focus;
+    if (!display_headless && opened) backend_a11y(moved);
+  } else if (strcmp(s, "a11yDump") == 0) {
+    /* les nœuds gardés (tests) : {#a11yDump. focus. {{id. parent. rôle. nom. valeur. états. x. y. l. h}…}} */
+    wbuf b;
+    wbuf_init(&b);
+    wire_array(&b, 3);
+    wire_sym(&b, "a11yDump");
+    wire_int(&b, display_a11y_focus);
+    wire_array(&b, (size_t)display_a11y_count);
+    for (int i = 0; i < display_a11y_count; i++) {
+      display_a11y_node *n = &display_a11y[i];
+      wire_array(&b, 10);
+      wire_int(&b, n->id);
+      wire_int(&b, n->parent);
+      wire_sym(&b, display_a11y_roles[n->role]);
+      if (n->name) wire_str(&b, n->name);
+      else wire_nil(&b);
+      if (n->value) wire_str(&b, n->value);
+      else wire_nil(&b);
+      wire_int(&b, n->flags);
+      wire_int(&b, n->x);
+      wire_int(&b, n->y);
+      wire_int(&b, n->w);
+      wire_int(&b, n->h);
+    }
+    send_buf(&b);
+    wbuf_free(&b);
   } else if (strcmp(s, "title") == 0) {
     const wval *t = arg(m, 1, WV_STR);
     if (t && !display_headless && opened) backend_title(t->s);

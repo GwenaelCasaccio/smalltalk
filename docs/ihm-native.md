@@ -155,6 +155,15 @@ côte dans `target/ihm-ref/`) : un outil de travail, jamais un test.
   reviennent à la place de la fenêtre. La refermer, ou « Garder dans le bureau », la rattache.
   Une seule fenêtre reste le défaut. La page n'a qu'une fenêtre : elle se dit de version 6 et
   l'entrée n'y est pas.
+- **Accessibilité** (version 8). Le périphérique natif tire un arbre des vues du bureau au plus
+  toutes les 250 ms : rôle (`a11yRole`), nom, valeur, états, bornes. Il l'envoie par différences
+  avec le focus au clavier (`{#a11y. posés. retirés. focus}`). Une vue nouvelle se rend accessible
+  en répondant à `a11yRole`, `a11yName`, `a11yValue` et `a11yFlags`. Le lecteur d'écran l'entend
+  ainsi :
+  - Cocoa : un `NSAccessibilityElement` par nœud ;
+  - page : un arbre ARIA caché et une région vivante qui dit le focus ;
+  - GTK 4 : le nœud qui a le focus seulement, dans le libellé de la zone de dessin et par une
+    annonce (sans sous-classe de `GtkAccessible`, pas d'arbre à soi).
 - **Avec un assistant de version 1, déplacer une fenêtre ne la repeint pas** : `Desktop>>moved:from:` décale l'image déjà peinte
   (`CellPainter>>scroll:dx:dy:on:` : `Form>>scroll:dx:dy:` sur l'englobant des deux positions, le
   même `#scroll` dans l'image de l'écran, sans renvoyer de pixels) et le rendu précédent des cellules
