@@ -88,9 +88,49 @@ View subclass: Window [
   layout [ content bounds: (Rect x: 0 y: 0 width: (bounds width - 1 - self rightFrame max: 0) height: (bounds height - 2 max: 0)) ]
   rightFrame [ ^self isNativeFrame ifTrue: [0] ifFalse: [1] ]
   drawChildrenOn: aCanvas [
-    | inner |
+    | inner p |
     inner := aCanvas sub: (Rect x: 1 y: 1 width: aCanvas width - 1 - self rightFrame height: aCanvas height - 2).
-    content drawOn: (inner sub: content bounds)
+    content drawOn: (inner sub: content bounds).
+    p := self popup.
+    p isNil ifFalse: [p drawOn: (inner sub: p bounds)]
+  ]
+  "--- surimpression d'un composant (liste d'une ComboBox, calendrier d'un DatePicker, palette ;
+   épique #504) : une vue posée au-dessus du contenu, à ses coordonnées, dessinée après lui ; elle
+   reçoit la souris d'abord, un appui ailleurs la ferme. Les touches restent à la vue focalisée :
+   le composant propriétaire les transmet. Fermée aussi quand le focus quitte le propriétaire."
+  popup [ ^self propertyAt: #popup ]
+  popupOwner [ ^self propertyAt: #popupOwner ]
+  "place aView sous aWidget (au-dessus s'il n'y a pas la place), au moins aussi large que lui"
+  openPopup: aView for: aWidget [
+    | ox oy w h cw ch |
+    self closePopup.
+    cw := content bounds width. ch := content bounds height.
+    ox := aWidget absoluteX - bounds x - self contentX.
+    oy := aWidget absoluteY - bounds y - self contentY.
+    w := ((aView preferredWidth ifNil: [aWidget width]) max: aWidget width) min: cw.
+    h := (aView preferredHeight ifNil: [6]) min: ch.
+    ox := (ox min: cw - w) max: 0.
+    oy := (oy + aWidget height + h <= ch or: [oy < h])
+      ifTrue: [(oy + aWidget height) min: (ch - h max: 0)]
+      ifFalse: [oy - h].
+    aView parent: self.
+    aView bounds: (Rect x: ox y: oy width: w height: h).
+    self propertyAt: #popup put: aView.
+    self propertyAt: #popupOwner put: aWidget.
+    needsFull := true.
+    ^aView
+  ]
+  closePopup [
+    | p o |
+    p := self popup.
+    p isNil ifTrue: [^false].
+    o := self popupOwner.
+    self propertyAt: #popup put: nil.
+    self propertyAt: #popupOwner put: nil.
+    p parent: nil.
+    needsFull := true.
+    (o notNil and: [o respondsTo: #popupClosed]) ifTrue: [o popupClosed].
+    ^true
   ]
   "--- processus de l'application : le code des vues y est exécuté (mise en page, focus,
    événements) ; sans processus (ou si on y est déjà) : tout de suite"
@@ -121,6 +161,7 @@ View subclass: Window [
   ]
   focusView: aView [
     self focusView isNil ifFalse: [focusView focused: false].
+    (self popupOwner notNil and: [self popupOwner ~~ aView]) ifTrue: [self closePopup].
     focusView := aView.
     aView focused: active
   ]
@@ -276,6 +317,8 @@ View subclass: Window [
     (d isNil or: [d isEmpty]) ifTrue: [^false].
     d do: [:v | (v enclosingWindow == self) ifFalse: [^false]].
     d do: [:v | v drawOn: (aCanvas sub: (Rect x: v absoluteX y: v absoluteY width: v width height: v height))].
+    "une surimpression reste au-dessus de ce qui vient d'être redessiné"
+    self popup isNil ifFalse: [| v | v := self popup. v drawOn: (aCanvas sub: (Rect x: v absoluteX y: v absoluteY width: v width height: v height))].
     self padFrameOn: (aCanvas sub: bounds).
     ^true
   ]
@@ -284,9 +327,15 @@ View subclass: Window [
     | target |
     self dialog isNil ifFalse: [^self dialogMouse: m].
     target := capture.
-    target isNil ifTrue: [
+    target isNil ifTrue: [ | p |
       ((m x between: 1 and: bounds width - 1 - self rightFrame) and: [m y between: 1 and: bounds height - 2]) ifFalse: [^false].
-      target := content viewAtX: m x - 1 y: m y - 1].
+      p := self popup.
+      (p notNil and: [p bounds containsX: m x - 1 y: m y - 1])
+        ifTrue: [target := p viewAtX: m x - 1 - p bounds x y: m y - 1 - p bounds y]
+        ifFalse: [
+          "un appui hors de la surimpression la ferme (sauf sur son propriétaire, qui en décide)"
+          (p notNil and: [m isPress]) ifTrue: [| t | t := content viewAtX: m x - 1 y: m y - 1. t == self popupOwner ifFalse: [self closePopup]].
+          target := content viewAtX: m x - 1 y: m y - 1]].
     m isPress ifTrue: [
       capture := target.
       "clic droit aussi : le menu contextuel (Couper, Copier, Coller…) vise la vue cliquée"
