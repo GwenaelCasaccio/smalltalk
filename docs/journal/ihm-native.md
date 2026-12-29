@@ -1454,6 +1454,7 @@ La partie transparente n'appartient pourtant pas à la fenêtre. Là où les cel
   - Quand un menu est dessiné en entier dans l'image (`fresh`), `CellPainter>>spans:without:on:` retire ses cellules des plages à peindre.
   - Une plage n'est coupée qu'au bord d'une suite de texte proportionnel (`isRunEdge:row:cells:width:`) ; sinon elle reste entière.
   - Limitée aux menus : sous toute décoration fraîche, les morceaux de rangées coupées manquaient le cache des rangées entières (banc `decorations` +8 %).
+  - **Pieces are not cached** (`spans:without:on:cut:`, `paintRow:from:to:of:cache:`). Under `ST_GC_STEP=200 ST_GC_YOUNG=65536`, `glitches.st` filled the 64 MB heap (trap 2), while it passes on master. The cut pieces each entered the row cache and filled it faster. Each reset of that cache leaves up to four screens of pixels for the collector, and stepped marking collects them too late. Pieces cut beside a menu are now painted without entering the cache. Benches unchanged: `decorations` 52.79 M per unit, `desktop` 1.78 M.
 
 Mesures, deux Navigateurs ouverts, clic droit dans le second (temps de composition et de peinture du bureau, horloge réelle) :
 

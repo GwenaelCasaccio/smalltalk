@@ -542,7 +542,7 @@ Object subclass: CellPainter [
    changement de taille) ; rend les rectangles changés (pixels), nil quand l'image de la nouvelle
    taille n'a pas de place (rien n'est peint : l'appareil revient à columns × rows)"
   paint: aScreen [
-    | out spans damage decos fresh changed extra reach |
+    | out spans damage decos fresh changed extra reach cut |
     (form isNil or: [aScreen width ~= columns or: [aScreen height ~= rows]]) ifTrue: [
       (self formColumns: aScreen width rows: aScreen height) ifFalse: [^nil].
       cursor := nil. lastDecorations := #(). movedOverlays := nil.
@@ -579,7 +579,9 @@ Object subclass: CellPainter [
      décoration fraîche faisait manquer le cache des rangées entières (banc decorations, +8 %)"
     fresh isEmpty ifFalse: [ | covers |
       covers := (fresh select: [:d | d first == #menu]) collect: [:d | d at: 3].
-      covers isEmpty ifFalse: [spans := self spans: spans without: covers asArray on: aScreen]].
+      covers isEmpty ifFalse: [
+        cut := IdentitySet new.
+        spans := self spans: spans without: covers asArray on: aScreen cut: cut]].
     damage := OrderedCollection new.
     "englobant des plages (cellules) : une décoration qui ne le touche pas n'a rien de repeint"
     reach := nil.
@@ -587,7 +589,7 @@ Object subclass: CellPainter [
       list do: [:span | | x0 x1 |
         x0 := span first. x1 := span last min: columns.
         x0 < x1 ifTrue: [ | r |
-          self paintRow: y from: x0 to: x1 of: aScreen.
+          self paintRow: y from: x0 to: x1 of: aScreen cache: (cut isNil or: [(cut includes: span) not]).
           damage add: (self rectX: x0 y: y columns: x1 - x0).
           r := Rect x: x0 y: y width: x1 - x0 height: 1.
           reach := reach isNil ifTrue: [r] ifFalse: [reach merge: r]]]].
@@ -687,7 +689,11 @@ Object subclass: CellPainter [
   "rangée y, colonnes x0 à x1 (exclu). La plage se reconnaît à ses cellules (copie d'un bloc du
    tableau) : déjà peinte, elle est reposée d'une copie par rangée de pixels (écran redessiné,
    défilement, fenêtres qui reviennent) ; sinon elle est faite suite par suite"
-  paintRow: y from: x0 to: x1 of: aScreen [
+  paintRow: y from: x0 to: x1 of: aScreen [ ^self paintRow: y from: x0 to: x1 of: aScreen cache: true ]
+  "cache false: a piece of a row cut beside an opening menu (spans:without:on:cut:) is painted but not
+   kept: such pieces are seldom seen again, and caching them filled the row cache faster, each reset
+   leaving four screens of old pixels to the collector (heap full under ST_GC_STEP=200)"
+  paintRow: y from: x0 to: x1 of: aScreen cache: aBoolean [
     | cells w base x e slice f |
     cells := aScreen cells. w := aScreen width. base := y * w.
     x := x0. e := x1.
@@ -696,6 +702,7 @@ Object subclass: CellPainter [
     [e < w and: [((cells at: base + e + 1) bitAnd: 16777215) = 0]] whileTrue: [e := e + 1].
     slice := cells copyFrom: base + x + 1 to: base + e.
     f := self cachedRow: slice.
+    (f isNil and: [aBoolean not]) ifTrue: [f := self rowForm: slice].
     f isNil ifTrue: [
       f := self rowForm: slice.
       rowBytes := rowBytes + f bits size.
@@ -733,20 +740,21 @@ Object subclass: CellPainter [
    dans cette image : son image est opaque sur tout son rectangle (PixelLook>>imageOf:..., fond
    compris), les cellules dessous ne se voient pas. Un menu qui s'ouvre ne fait plus peindre les
    cellules qu'il cache (près de la moitié du coût de son ouverture)"
-  spans: spans without: covers on: aScreen [
+  spans: spans without: covers on: aScreen cut: cut [
     | cells w out |
     cells := aScreen cells. w := aScreen width.
     out := Dictionary new.
     spans keysAndValuesDo: [:y :list | | pieces |
       pieces := OrderedCollection new.
-      list do: [:span | pieces addAll: (self piecesOf: {span first. span last min: w} row: y covers: covers cells: cells width: w)].
+      list do: [:span | pieces addAll: (self piecesOf: {span first. span last min: w} row: y covers: covers cells: cells width: w cut: cut)].
       pieces isEmpty ifFalse: [out at: y put: pieces asArray]].
     ^out
   ]
-  "une plage {x0. x1} de la rangée y sans les cellules des rectangles covers. Elle n'est coupée
+  "une plage {x0. x1} de la rangée y sans les cellules des rectangles covers (les morceaux coupés
+   sont notés dans cut : peints sans entrer dans le cache des rangées). Elle n'est coupée
    qu'au bord d'une suite (voir proportionalSpans:of:) : sinon elle reste entière, les glyphes de
    la partie visible ne tomberaient pas où un repeint complet les met"
-  piecesOf: span row: y covers: covers cells: cells width: w [
+  piecesOf: span row: y covers: covers cells: cells width: w cut: cut [
     | todo |
     todo := OrderedCollection with: span.
     covers do: [:k |
@@ -759,8 +767,8 @@ Object subclass: CellPainter [
             ifFalse: [
               ((l = a or: [self isRunEdge: l row: y cells: cells width: w]) and: [r = b or: [self isRunEdge: r row: y cells: cells width: w]])
                 ifTrue: [
-                  a < l ifTrue: [next add: {a. l}].
-                  r < b ifTrue: [next add: {r. b}]]
+                  a < l ifTrue: [next add: (cut add: {a. l})].
+                  r < b ifTrue: [next add: (cut add: {r. b})]]
                 ifFalse: [next add: p]]].
         todo := next]].
     ^todo
