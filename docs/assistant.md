@@ -34,6 +34,21 @@ plain data in `$HOME/.st/tutorial-progress` (`/.st/tutorial-progress` on the web
 The native binary and the web image embed all pages and examples; no checkout or documentation
 server is needed. Web preferences and progress use the page's existing OPFS persistence.
 
+## Class reference
+
+The **Reference** topic has one page per class (`ReferencePage`, `st/kernel/99-ztutorials6-reference.st`).
+
+- **Written by hand:** what the class is for, its main messages (one sentence each, class side and instance side), and runnable examples like any other page.
+- **Computed when the page is shown:** the superclass chain and the messages the class defines but the page does not describe. A page therefore never lists a message that no longer exists.
+- **Linking:** every selector links to its method in the Browser.
+- **Classes without a written page:** in a Browser on the live system, Shift-F1 opens the page of the selected class. When nobody has written one, it is built from reflection alone (`ReferencePage class>>forClass:`).
+
+To add a page, use
+`ReferencePage on: aClass summary: '…' messages: #(#(#selector 'sentence') #(#class #selector 'sentence')) examples: {…}`
+and register it with `TutorialLibrary register:`.
+
+`TutorialTest>>testReferenceMessagesExist` fails when a described message is no longer understood by its class.
+
 ## Examples and sessions
 
 Each `TutorialPage` contains `TutorialExample` objects. An example owns exactly one `source`

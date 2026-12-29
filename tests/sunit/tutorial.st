@@ -37,7 +37,40 @@ TestCase subclass: TutorialTest [
   testLibrarySearchAndIdentity [
     (self expect: (TutorialLibrary search: 'SEND message') first id) to equal: #welcome.
     (self expect: [TutorialLibrary page: #unknown]) to raise: TutorialError.
-    (self expect: [TutorialLibrary register: (TutorialLibrary page: #welcome)]) to raise: TutorialError
+    "registered again under the same id: replaces the page in place (a reloaded kernel file)"
+    (self expect: ([:n :i | TutorialLibrary register: (TutorialLibrary page: #welcome).
+        {TutorialLibrary pages size = n. (TutorialLibrary pages indexOf: (TutorialLibrary page: #welcome)) = i}]
+      value: TutorialLibrary pages size value: (TutorialLibrary pages indexOf: (TutorialLibrary page: #welcome)))) to equal: #(true true)
+  ]
+  "every message a reference page describes is understood by its class: the text cannot outlive
+   the code"
+  testReferenceMessagesExist [
+    | missing |
+    missing := OrderedCollection new.
+    ReferencePage all do: [:page | page missingMessages do: [:m | missing add: page subject name , ' ' , m printString]].
+    (self expect: missing asArray) to equal: #()
+  ]
+  "a class without a written page gets one from reflection: its superclasses and own messages"
+  testReferencePageFromReflection [
+    | page text |
+    page := ReferencePage forClass: TutorialSession.
+    (self expect: page isAuthored) to beFalse.
+    (self expect: (TutorialLibrary pages includes: page)) to beFalse.
+    text := page prose.
+    (self expect: (text indexOfSubstring: '[Object](cls:Object)') > 0) to beTrue.
+    (self expect: (text indexOfSubstring: '(cls:TutorialSession>>evaluate)') > 0) to beTrue.
+    (self expect: (text indexOfSubstring: '(meta:TutorialSession>>for:)') > 0) to beTrue
+  ]
+  "an authored page: documented messages first, the others after, with links; no message twice"
+  testReferencePageListsDocumentedThenOtherMessages [
+    | page text |
+    page := ReferencePage forClass: Object.
+    (self expect: page isAuthored) to beTrue.
+    (self expect: page topic) to equal: 'Reference'.
+    text := page prose.
+    (self expect: (text indexOfSubstring: '## Messages') > 0) to beTrue.
+    (self expect: (text indexOfSubstring: '[`printOn:`](cls:Object>>printOn:) — ') > 0) to beTrue.
+    (self expect: ((page undocumentedSelectorsMeta: false) includes: 'printOn:')) to beFalse
   ]
   publishedPages [ ^TutorialLibrary pages asArray ]
   testPublishedExamples: page [
