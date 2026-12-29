@@ -291,7 +291,7 @@ Object subclass: Deoptimizer [
     | lits |
     lits := aMethod literals.
     lits isNil ifTrue: [^nil].
-    lits size to: 1 by: -1 do: [:i | (lits at: i) class == DeoptMap ifTrue: [^lits at: i]].
+    1 to: lits size do: [:i | (lits at: i) class == DeoptMap ifTrue: [^lits at: i]].
     ^nil
   ]
   "désoptimise chaque activation optimisée de la chaîne sous aContext (qui reste) ; une activation
