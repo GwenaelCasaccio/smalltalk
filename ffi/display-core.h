@@ -43,6 +43,10 @@ extern int display_target, display_from;
 int display_window_open(int id);
 const uint8_t *display_window_image(int id, int *iw, int *ih);
 void display_resize_window(int id, int w, int h);
+/* échelle par moniteur (étape 12) : la taille d'une fenêtre du système avec l'échelle de son
+ * moniteur ; display_scale_of(id) : celle d'une fenêtre (0 : la principale, display_scale) */
+void display_resize_window_scaled(int id, int w, int h, int scale);
+int display_scale_of(int id);
 
 /* arbre d'accessibilité (version 8) : nœuds posés par la VM ; états : 1 focus, 2 désactivé, 4 coché,
  * 8 choisi, 16 déplié ; rôle : indice dans display_a11y_roles ; bornes en pixels de l'image */

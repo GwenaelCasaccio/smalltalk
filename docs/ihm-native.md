@@ -190,6 +190,10 @@ côte dans `target/ihm-ref/`) : un outil de travail, jamais un test.
   réglage « réduire les animations » du système les coupe aussi : GTK `gtk-enable-animations`,
   macOS « Réduire les animations », page `prefers-reduced-motion`. Elles sont coupées dans les
   harnais (assistant simulé).
+- **Échelle par moniteur.** Quand la fenêtre passe sur un écran d'une autre densité, l'image suit
+  à chaud : polices, icônes et décorations sont refaites à la nouvelle échelle. Une fenêtre détachée
+  a l'échelle de son propre moniteur. Les dorsaux suivent GTK `scale-factor`, Cocoa
+  `backingScaleFactor` et, dans la page, `devicePixelRatio`.
 - **Avec un assistant de version 1, déplacer une fenêtre ne la repeint pas** : `Desktop>>moved:from:` décale l'image déjà peinte
   (`CellPainter>>scroll:dx:dy:on:` : `Form>>scroll:dx:dy:` sur l'englobant des deux positions, le
   même `#scroll` dans l'image de l'écran, sans renvoyer de pixels) et le rendu précédent des cellules

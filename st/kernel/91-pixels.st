@@ -19,6 +19,9 @@ Object subclass: PixelCache [
   "nombre d'entrées au-delà duquel une sorte est vidée (256 par défaut)"
   limit: n for: kind [ | d | d := Dictionary new. limits keysAndValuesDo: [:k :v | d at: k put: v]. d at: kind put: n. limits := d ]
   limitFor: kind [ ^limits at: kind ifAbsent: [256] ]
+  "tout oublier (changement d'échelle de l'écran : polices, icônes et décorations à l'ancienne
+   taille ne resserviront pas)"
+  flush [ tables := Dictionary new ]
   at: key in: kind [
     | t |
     t := tables at: kind ifAbsent: [^nil].

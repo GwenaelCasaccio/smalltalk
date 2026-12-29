@@ -147,6 +147,23 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
   d.serve([S("hello"), 8]);
   if (replies.length && replies[replies.length - 1]?.[0]?.name === "motion") quit(1, "motion : envoyé à une VM de version 8");
   console.log("motion : ok");
+  // échelle par moniteur (étape 12) : devicePixelRatio change, size porte l'échelle, même quand la
+  // taille en pixels ne change pas
+  d.open = true;
+  const r = d.canvas.getBoundingClientRect();
+  globalThis.devicePixelRatio = 1;
+  d.resize();
+  d.w = Math.floor(r.width * 2); d.h = Math.floor(r.height * 2);
+  replies.length = 0;
+  globalThis.devicePixelRatio = 2;
+  d.resize();
+  const hi = replies.pop();
+  if (hi?.[0]?.name !== "size" || hi[1] !== Math.floor(r.width * 2) || hi[3] !== 2) quit(1, `scale : ${JSON.stringify(hi)}`);
+  globalThis.devicePixelRatio = 1;
+  d.resize();
+  const back = replies.pop();
+  if (back?.[0]?.name !== "size" || back[1] !== Math.floor(r.width) || back[3] !== 1) quit(1, "scale : retour à 1");
+  console.log("scale : ok");
 }
 
 let vm = null, screenId = null, woken = false, opened = 0, closed = 0;

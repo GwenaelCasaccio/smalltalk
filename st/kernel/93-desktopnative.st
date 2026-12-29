@@ -39,6 +39,8 @@ Object subclass: NativeCellDevice [
     columns := 1. rows := 1
   ]
   useTheme: aTheme [ theme := aTheme. painter := CellPainter theme: aTheme ]
+  "échelle venue de l'assistant (non fiable) : un entier de 1 à 8"
+  NativeCellDevice class >> isScale: s [ ^s isInteger and: [s between: 1 and: 8] ]
   settings [ ^settings ]
   "nouveaux réglages (Préférences) : thème et peintre refaits, grille recalculée pour la taille de
    la fenêtre (l'échelle et la taille du code changent celle des cellules) ; le bureau suit par le
@@ -110,8 +112,13 @@ Object subclass: NativeCellDevice [
     ^true
   ]
   "{#size. largeur. hauteur. échelle} : nouvelle grille ; le thème suit l'échelle de l'écran"
+  "l'échelle du moniteur (HiDPI) arrive avec la taille ; un changement de moniteur la change à chaud
+   (épique #522, étape 12) : thème et peintre refaits, caches vidés, tout repeint"
   resize: ev [
-    (ev at: 4) = theme deviceScale ifFalse: [self useTheme: (theme withDeviceScale: (ev at: 4))].
+    (self class isScale: (ev at: 4)) ifFalse: [^self].
+    (ev at: 4) = theme deviceScale ifFalse: [
+      Color caches flush.
+      self useTheme: (theme withDeviceScale: (ev at: 4))].
     pixelSize := {ev at: 2. ev at: 3}.
     columns := painter columnsFor: (ev at: 2).
     rows := painter rowsFor: (ev at: 3)
@@ -361,6 +368,11 @@ Object subclass: NativeCellDevice [
     ev first == #close ifTrue: [windowTarget value: w value: #close].
     (ev first == #focus and: [(ev at: 2) == true]) ifTrue: [windowTarget value: w value: #focus].
     (ev first == #size and: [(ev at: 2) isInteger and: [(ev at: 3) isInteger]]) ifTrue: [
+      "une fenêtre sur un moniteur d'une autre échelle a son propre peintre (étape 12)"
+      (ev size >= 4 and: [(self class isScale: (ev at: 4)) and: [(ev at: 4) ~= p theme deviceScale]]) ifTrue: [
+        Color caches flush.
+        p := CellPainter theme: (theme withDeviceScale: (ev at: 4)).
+        (systemWindows at: w) at: 2 put: p].
       windowTarget value: w value: {#size. (ev at: 2) quo: p cellWidth. (ev at: 3) quo: p cellHeight}].
     queue nextPut: Key signal
   ]

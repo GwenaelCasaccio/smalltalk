@@ -94,6 +94,56 @@ TestCase subclass: NativeDesktopTest [
     d notify: 'note'.
     (self expect: true) to beTrue
   ]
+  "échelle par moniteur (épique #522, étape 12) : la fenêtre passe sur un moniteur de densité double ;
+   thème, peintre et caches refaits à chaud, image peinte identique à celle d'un écran ouvert à cette
+   échelle (l'assistant simulé garde son image : la taille vient ici du test)"
+  testScaleChangeIsFollowedHot [
+    | w h cw hot fresh d dk win |
+    win := desktop open: (TextView new text: 'bonjour'; yourself) title: 'Texte'.
+    desktop refresh.
+    w := device painter form width. h := device painter form height.
+    cw := device painter cellWidth.
+    device handle: {#size. w * 2. h * 2. 2}.
+    (self expect: device theme deviceScale) to equal: 2.
+    (self expect: device painter cellWidth) to equal: cw * 2.
+    (self expect: device columns) to equal: 70.
+    desktop refresh.
+    hot := self pixelsOf: win on: device.
+    d := NativeCellDevice on: DisplaySession simulated settings: UiSettings new.
+    [d openTitle: 'essai' columns: 70 rows: 24.
+     d handle: {#size. w * 2. h * 2. 2}.
+     dk := Desktop on: (Screen width: 70 height: 24).
+     dk device: d.
+     win := dk open: (TextView new text: 'bonjour'; yourself) title: 'Texte'.
+     dk refresh.
+     fresh := self pixelsOf: win on: d] ensure: [d close].
+    (self expect: hot) to equal: fresh
+  ]
+  "empreinte des pixels d'une fenêtre (l'heure de la barre du haut change d'un écran à l'autre)"
+  pixelsOf: aWindow on: aDevice [ ^DisplaySimulator checksumOf: (aDevice painter form copyRect: (aDevice painter pixelsOf: aWindow bounds)) ]
+  "échelle non fiable : ignorée"
+  testBadScaleIsIgnored [
+    | s |
+    s := device theme deviceScale.
+    device handle: #(#size 100 100 0).
+    device handle: #(#size 100 100 99).
+    device handle: #(#size 100 100 #deux).
+    (self expect: device theme deviceScale) to equal: s
+  ]
+  "une fenêtre détachée sur un autre moniteur a sa propre échelle"
+  testDetachedWindowHasItsMonitorScale [
+    | w |
+    w := desktop open: (TextView new text: 'bonjour'; yourself) title: 'Texte'.
+    desktop refresh.
+    desktop detach: w.
+    desktop refresh.
+    (self expect: (device painterOfWindow: w) theme deviceScale) to equal: 1.
+    device handle: {#inWindow. 1. #(#size 800 600 2)}.
+    (self expect: (device painterOfWindow: w) theme deviceScale) to equal: 2.
+    (self expect: device theme deviceScale) to equal: 1.
+    desktop refresh.
+    (self expect: (device painterOfWindow: w) form width) to equal: w buffer width * device painter cellWidth * 2
+  ]
   "au terminal, aucune décoration et ni Dock ni icônes"
   testTerminalDesktopIsUnchanged [
     | d |

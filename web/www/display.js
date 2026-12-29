@@ -187,8 +187,9 @@ export class CanvasDisplay {
   }
   resize() {
     if (!this.open) return;
+    const was = this.scale;
     const [w, h] = this.measure();
-    if (w === this.w && h === this.h) return;
+    if (w === this.w && h === this.h && this.scale === was) return;
     this.drop(); // la VM repeint tout à la nouvelle taille
     this.nudgeUndraw(); this.nudged = null;
     const old = this.bgrx, ow = this.w, oh = this.h;
@@ -540,5 +541,14 @@ export class CanvasDisplay {
       this.reply([sym("paste"), text]);
     });
     addEventListener("resize", () => this.resize());
+    this.watchScale();
+  }
+  // échelle par moniteur (étape 12) : devicePixelRatio change quand la fenêtre passe sur un écran
+  // d'une autre densité (sans forcément changer de taille CSS) ; la requête se refait à chaque fois
+  watchScale() {
+    if (typeof matchMedia !== "function") return;
+    const q = matchMedia(`(resolution: ${globalThis.devicePixelRatio || 1}dppx)`);
+    const again = () => { this.resize(); this.watchScale(); };
+    if (q.addEventListener) q.addEventListener("change", again, { once: true });
   }
 }

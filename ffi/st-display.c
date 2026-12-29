@@ -96,6 +96,8 @@ static struct {
   gboolean (*gtk_widget_grab_focus)(gp);
   void (*gtk_widget_add_controller)(gp, gp);
   int (*gtk_widget_get_scale_factor)(gp);
+  int (*gtk_widget_get_width)(gp);
+  int (*gtk_widget_get_height)(gp);
   gp (*gtk_widget_get_clipboard)(gp);
   gp (*gtk_event_controller_key_new)(void);
   gp (*gtk_event_controller_motion_new)(void);
@@ -166,7 +168,8 @@ static void on_draw(gp a, gp cr, int w, int h, gp data) {
   /* une surface neuve sur l'image à chaque dessin : GTK garde un instantané de celle qu'il a peinte
      (une surface gardée et marquée modifiée ensuite déclenche une assertion de Cairo) */
   gp surface = G.cairo_image_surface_create_for_data(img, 1 /* RGB24 */, iw, ih, iw * 4);
-  G.cairo_scale(cr, 1.0 / display_scale, 1.0 / display_scale);
+  double sc = display_scale_of(WID(data));
+  G.cairo_scale(cr, 1.0 / sc, 1.0 / sc);
   G.cairo_set_source_surface(cr, surface, 0, 0);
   G.cairo_pattern_set_filter(G.cairo_get_source(cr), 3 /* NEAREST */);
   G.cairo_paint(cr);
@@ -175,7 +178,9 @@ static void on_draw(gp a, gp cr, int w, int h, gp data) {
 
 static void on_resize(gp a, int w, int h, gp data) {
   if (WID(data) != 0) {
-    display_resize_window(WID(data), w * display_scale, h * display_scale);
+    int s = G.gtk_widget_get_scale_factor(a);
+    if (s < 1) s = 1;
+    display_resize_window_scaled(WID(data), w * s, h * s, s);
     return;
   }
   display_from = 0;
@@ -205,7 +210,8 @@ static void on_key_released(gp c, guint keyval, guint code, guint state, gp data
 }
 
 static void send_mouse(const char *what, double x, double y, int button, guint state) {
-  display_send_mouse(what, (int64_t)(x * display_scale), (int64_t)(y * display_scale), button, mods_of(state));
+  int sc = display_scale_of(display_from);
+  display_send_mouse(what, (int64_t)(x * sc), (int64_t)(y * sc), button, mods_of(state));
 }
 
 static double last_x, last_y;
@@ -232,7 +238,7 @@ static void on_released(gp g, int n, double x, double y, gp data) {
 
 static gboolean on_scroll(gp c, double dx, double dy, gp data) {
   FROM(data);
-  int64_t v[5] = {(int64_t)(dx * 100), (int64_t)(dy * 100), (int64_t)(last_x * display_scale), (int64_t)(last_y * display_scale),
+  int64_t v[5] = {(int64_t)(dx * 100), (int64_t)(dy * 100), (int64_t)(last_x * display_scale_of(display_from)), (int64_t)(last_y * display_scale_of(display_from)),
                   mods_of(G.gtk_event_controller_get_current_event_state(c))};
   display_send_event("wheel", 5, v);
   return 1;
@@ -316,6 +322,12 @@ static void sig_connect(gp obj, const char *sig, gp cb) { G.g_signal_connect_dat
 /* --- le dorsal (display-core.h) */
 
 /* une fenêtre du système et ses contrôleurs ; la principale (0) a aussi l'IME et le dépôt */
+/* changement de moniteur d'une autre échelle : la taille logique reste, l'échelle change (étape 12) */
+static void on_scale_factor(gp a, gp pspec, gp data) {
+  (void)pspec;
+  on_resize(a, G.gtk_widget_get_width(a), G.gtk_widget_get_height(a), data);
+}
+
 static void make_window(int id, const char *title, int w, int h) {
   gp window, area;
   sig_id = id;
@@ -327,6 +339,7 @@ static void make_window(int id, const char *title, int w, int h) {
   G.gtk_widget_set_focusable(area, 1);
   G.gtk_window_set_child(window, area);
   sig_connect(area, "resize", (gp)on_resize);
+  sig_connect(area, "notify::scale-factor", (gp)on_scale_factor);
   sig_connect(window, "close-request", (gp)on_close_request);
   gp k = G.gtk_event_controller_key_new();
   sig_connect(k, "key-pressed", (gp)on_key_pressed);
@@ -484,6 +497,8 @@ static void load(void) {
   SYM(gtk_widget_grab_focus);
   SYM(gtk_widget_add_controller);
   SYM(gtk_widget_get_scale_factor);
+  SYM(gtk_widget_get_width);
+  SYM(gtk_widget_get_height);
   SYM(gtk_widget_get_clipboard);
   SYM(gtk_event_controller_key_new);
   SYM(gtk_event_controller_motion_new);

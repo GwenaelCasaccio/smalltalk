@@ -1707,6 +1707,8 @@ TypeDeclarations subclass: BureauWidgetsTypes [
       'play: any areas: any before: any -> any'
       'motion: Array frame: Integer of: Integer before: Form after: Form area: Rect -> Form'
       'lastPointerPixels -> Array | nil').
+    env classSide: 'NativeCellDevice' sigs: #('isScale: any -> Boolean').
+    env class: 'PixelCache' sigs: #('flush -> self').
     env class: 'DisplaySession' sigs: #('beSimulated -> self' 'isSimulated -> Boolean' 'reducedMotion -> Boolean').
     env class: 'UiSettings' sigs: #('motion -> Symbol' 'motion: any -> self').
     env classSide: 'UiSettings' sigs: #('motionModes -> Array').

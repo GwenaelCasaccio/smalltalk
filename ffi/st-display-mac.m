@@ -126,7 +126,10 @@ static void send_key(NSEvent *e, int down) {
 /* une fenêtre du système autre que la principale : son image suit la taille de sa vue */
 static void update_size_of(StView *v) {
   NSSize b = v.bounds.size;
-  display_resize_window(v.wid, (int)(b.width * display_scale + 0.5), (int)(b.height * display_scale + 0.5));
+  /* échelle du moniteur de cette fenêtre (étape 12) */
+  int s = v.window ? (int)(v.window.backingScaleFactor + 0.5) : display_scale;
+  if (s < 1) s = 1;
+  display_resize_window_scaled(v.wid, (int)(b.width * s + 0.5), (int)(b.height * s + 0.5), s);
 }
 
 static void update_size(void) {
@@ -183,7 +186,7 @@ static void update_size(void) {
                                           kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
   CGImageRef img = bm ? CGBitmapContextCreateImage(bm) : NULL;
   if (img) {
-    double w = (double)iw / display_scale, h = (double)ih / display_scale;
+    double w = (double)iw / display_scale_of(self.wid), h = (double)ih / display_scale_of(self.wid);
     CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
     /* vue non retournée : origine en bas ; le haut de l'image au haut de la vue */
     CGContextDrawImage(ctx, CGRectMake(0, self.bounds.size.height - h, w, h), img);
@@ -196,7 +199,8 @@ static void update_size(void) {
 /* position du pointeur en pixels de l'image (origine en haut à gauche) */
 - (NSPoint)pixelOf:(NSEvent *)e {
   NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
-  return NSMakePoint(p.x * display_scale, (self.bounds.size.height - p.y) * display_scale);
+  double s = display_scale_of(self.wid);
+  return NSMakePoint(p.x * s, (self.bounds.size.height - p.y) * s);
 }
 
 - (void)mouse:(const char *)what event:(NSEvent *)e button:(int)button {

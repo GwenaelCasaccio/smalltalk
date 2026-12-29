@@ -1325,3 +1325,32 @@ Le simulateur répond aussi `{#motion. 0}` après `hello` en version 9. `Display
   - terminal.
 - `ffi/tests/display.st` : réglage après `hello`.
 - `wasm/display-smoke.mjs` : `motion` (version 9 annoncée, rien pour une VM de version 8).
+
+### Échelle par moniteur (#535, étape 12 de l'épique #522, 2026-12-29)
+
+**Avant** : l'échelle de l'écran arrivait déjà avec `size` et la VM refaisait thème et peintre quand elle changeait (`NativeCellDevice>>resize:`). Mais rien ne l'annonçait quand la fenêtre changeait de moniteur sans changer de taille logique. Les fenêtres du système (étape 7) prenaient l'échelle de la principale.
+
+**Dorsaux** :
+- **GTK.** Un `notify::scale-factor` sur chaque zone de dessin relit la taille logique (`gtk_widget_get_width`/`height`) et refait l'image. Pour une fenêtre du système, l'échelle de son widget est envoyée.
+- **Cocoa.** `viewDidChangeBackingProperties` existait déjà. Une fenêtre du système prend le `backingScaleFactor` de sa propre fenêtre, pour l'image, le dessin et le pointeur.
+- **Page.** Une requête `(resolution: Ndppx)` est refaite à chaque changement. `resize` envoie `size` aussi quand seule l'échelle change.
+
+**Cœur** :
+- échelle par fenêtre (`wins[id].scale`) ;
+- `display_scale_of(id)` sert au dessin et aux coordonnées du pointeur ;
+- `display_resize_window_scaled` envoie `size` avec l'échelle de la fenêtre.
+
+Le protocole ne change pas : `size` portait déjà l'échelle.
+
+**VM** :
+- L'échelle est non fiable : un entier de 1 à 8 (`NativeCellDevice class>>isScale:`), sinon l'événement est ignoré.
+- Un changement d'échelle vide les caches des pixels (`PixelCache>>flush` sur `Color caches`). Les polices, lignes, icônes et décorations d'avant ne resserviront pas et prendraient la place des nouvelles.
+- Une fenêtre détachée dont `size` porte une autre échelle reçoit son propre peintre (thème à cette échelle). Sa taille en cellules se compte avec lui.
+
+**Tests** :
+- `monolithe.st` :
+  - changement à chaud 1 → 2 : cellules doublées, même grille ; pixels de la fenêtre identiques à ceux d'un écran ouvert à l'échelle 2 (la fenêtre seule : l'heure de la barre du haut change) ;
+  - échelle forgée ignorée ;
+  - fenêtre détachée à l'échelle de son moniteur, la principale inchangée.
+- `wasm/display-smoke.mjs` : `scale` (devicePixelRatio 1 → 2 → 1, même à taille égale).
+- `ffi/test.sh` : les fenêtres du système passent par la taille avec échelle.

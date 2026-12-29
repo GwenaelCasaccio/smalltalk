@@ -179,7 +179,7 @@ static void lift_pointer(int64_t x, int64_t y) {
  * des messages de dessin ({#target. id}) */
 static struct {
   uint8_t *image;
-  int iw, ih, open;
+  int iw, ih, open, scale; /* scale : échelle du moniteur de la fenêtre (0 : celle de la principale) */
 } wins[DISPLAY_MAX_WINDOWS];
 int display_target;
 int display_from;
@@ -374,15 +374,26 @@ void display_resize_image(int w, int h) {
 }
 
 /* une fenêtre du système a changé de taille (dorsal) : son image suit, la VM l'apprend */
-void display_resize_window(int id, int w, int h) {
+/* échelle par moniteur (épique #522, étape 12) : chaque fenêtre du système a la sienne, envoyée
+ * dans son événement size */
+int display_scale_of(int id) {
+  if (id <= 0 || id >= DISPLAY_MAX_WINDOWS || wins[id].scale <= 0) return display_scale;
+  return wins[id].scale;
+}
+
+void display_resize_window_scaled(int id, int w, int h, int scale) {
   if (!display_window_open(id)) return;
+  if (scale >= 1 && scale <= 8) wins[id].scale = scale;
   int old = display_target;
   select_target(id);
   display_resize_image(w, h);
   display_from = id;
-  display_send_size();
+  int64_t v[3] = {display_iw, display_ih, display_scale_of(id)};
+  display_send_event("size", 3, v);
   select_target(old);
 }
+
+void display_resize_window(int id, int w, int h) { display_resize_window_scaled(id, w, h, 0); }
 
 /* copie d'un rectangle reçu, coupé aux bords de l'image */
 static void damage(int64_t x, int64_t y, int64_t w, int64_t h, const uint8_t *p, size_t len) {
