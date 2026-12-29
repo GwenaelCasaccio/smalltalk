@@ -156,9 +156,9 @@ Une application prend son icône du Dock par `Desktop class >> iconForAppNamed:`
 
 Bancs déterministes (`./bench/check.sh`) : `pixels` (remplissage, trame, copie, défilement),
 `raster` (rastérisation), `fonts` (texte), `icons`, `cells` (écran de cellules peint),
-`decorations` (bureau complet avec ses décorations), `windowmove` (fenêtre déplacée pas à pas). Temps réel : `bench/realtime/pixels.st`.
+`decorations` (bureau complet avec ses décorations), `windowmove` (fenêtre déplacée pas à pas), `typing` (une touche tapée dans un texte zoomé, puis le bureau peint : coût d'un caractère de bout en bout). Temps réel : `bench/realtime/pixels.st`.
 Ordres de grandeur (natif, 100 × 32 cellules) : repeint complet ≈ 60 ms après la première image,
-un caractère 5 à 14 ms ; un pas de fenêtre (70 × 30 cellules, écran de 182 × 47) ≈ 22 ms (JIT chaud) au lieu de
+un caractère ≈ 6 ms dans un éditeur (banc `typing` : 11,9 millions d'instructions par touche, dont ≈ 70 % pour peindre la rangée touchée et 25 % pour la composition) ; un pas de fenêtre (70 × 30 cellules, écran de 182 × 47) ≈ 22 ms (JIT chaud) au lieu de
 ≈ 68 ms en la repeignant. Dans la page, il n'y a pas de JIT des méthodes ; la première image prend ≈ 1 s, parce que l'image de la page
 emporte les caches du rendu (`Platform>>warmUpImage`). Sans eux, elle prenait ≈ 10 s. L'image du
 binaire `st` les emporte aussi (`Platform class>>warmUpBinaryImage`, appelé seulement quand une

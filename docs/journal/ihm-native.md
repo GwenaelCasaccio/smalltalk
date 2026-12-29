@@ -1047,3 +1047,22 @@ Côté bureau (`93-desktop.st`) :
   - `testWindowMoveByBitBltEqualsFullRepaint` passe à un assistant de version 1.
 - `ffi/tests/display.st` : `testLiftLeavesTheImageToTheVm` (le vrai assistant en `--headless`, aussi compilé sous AddressSanitizer) : empreinte de la VM à travers dommages sous la fenêtre, pointeur hors de l'image, défilement, lâcher ; soulèvements mal formés ignorés.
 - `wasm/display-smoke.mjs` : la même chose pour `display.js`, sans la VM.
+
+### Latence de frappe (#523 étape 1 de l'épique #522, 2026-12-29)
+
+**Mesure** : nouveau banc déterministe `bench/typing.st`. On tape 100 touches dans un texte de 40 lignes, dans une fenêtre zoomée sur un bureau natif de 100 × 32 cellules (écran simulé), et le bureau est peint après chaque touche. On le lance avec 0, 100 et 300 touches pour retirer la mise en place. Au départ, une touche coûtait 17,4 millions d'instructions, soit ≈ 7 ms réels (JIT chaud). Répartition par étape (profil `--st-profile`, différence avec et sans frappe) :
+- l'application (`TextView>>handleKey:`) : 2 % ;
+- la composition (`Desktop>>drawDamaged`) : 25 % ;
+- la peinture (`CellPainter>>paint:`) : 69 %, dont 43 % pour la rangée de pixels refaite (`rowForm:`) ;
+- l'envoi à l'assistant : 2 %.
+
+Une touche ne repeint qu'une rangée, du caractère tapé à la fin de la ligne (le texte se décale), soit ≈ 50 glyphes. Ce n'était pas la quantité de travail qui coûtait, mais le coût de chaque glyphe : cinq `Rect` alloués par copie de glyphe, et un crénage nul multiplié par l'échelle de la police (une fraction, donc `retry:coercing:` à chaque glyphe).
+
+**Ce qui est fait** :
+- `Form>>copy:rect:toX:y:` et `PixelCanvas>>draw:atX:y:` ont un chemin sans rectangle quand la source tient entière dans l'image et dans la découpe, et qu'aucun dommage n'est noté : `Form>>drawWhole:atX:y:` et `copyBits:left:top:width:height:toX:y:`.
+- `Font>>layout:do:` saute un crénage nul.
+- Le cache des rangées de `CellPainter` est rangé par une empreinte de toutes les cellules (`rowHash:`, `cachedRow:`, `cacheRow:form:`). Le hachage des tableaux ne lit que seize éléments, si bien que les versions successives d'une ligne qu'on tape tombaient dans la même case et se comparaient en entier.
+
+**Résultat** : 11,9 millions d'instructions par touche (−32 %), ≈ 6 ms réels. Les autres bancs de l'écran baissent aussi : `pixels` −10 %, `fonts` −9 %, `cells` −18 %, `decorations` −9 %, `windowmove` −13 %, `raster` −7 %, `desktop` −2 % (référence non réécrite). La cible de 5 ms n'est pas encore atteinte. Ce qui reste : la copie des glyphes rangée par rangée (≈ 16 appels de primitive par glyphe), la comparaison des décorations à chaque peinture (`decos = lastDecorations`, 4 %) et leur découpe à chaque remplissage (`Screen>>clearDecorationsIn:overlays:`, 10 %).
+
+**Tests** : `tests/sunit/pixels.st` `testWholeCopyMatchesTheClippedCopy` (mêmes pixels que la copie coupée, dedans comme à cheval sur un bord, dommages notés) ; `tests/sunit/theme.st` `testRowCacheKeepsEachVersionOfALine`.

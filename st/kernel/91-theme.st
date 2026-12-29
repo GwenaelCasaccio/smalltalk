@@ -598,13 +598,33 @@ Object subclass: CellPainter [
     [x > 0 and: [((cells at: base + x + 1) bitAnd: 16777215) = 0]] whileTrue: [x := x - 1].
     [e < w and: [((cells at: base + e + 1) bitAnd: 16777215) = 0]] whileTrue: [e := e + 1].
     slice := cells copyFrom: base + x + 1 to: base + e.
-    f := rowCache at: slice ifAbsent: [nil].
+    f := self cachedRow: slice.
     f isNil ifTrue: [
       f := self rowForm: slice.
       rowBytes := rowBytes + f bits size.
       rowBytes > self rowBudget ifTrue: [rowCache := Dictionary new. rowBytes := f bits size].
-      rowCache at: slice put: f].
+      self cacheRow: slice form: f].
     form copy: f rect: f bounds toX: x * cellW y: y * cellH
+  ]
+  "plages gardées par empreinte de toutes leurs cellules (celle des tableaux n'en lit que seize :
+   les versions successives d'une ligne qu'on tape tomberaient toutes dans la même case), chaque
+   case une liste de {cellules. Form}"
+  rowHash: slice [
+    | h |
+    h := slice size.
+    1 to: slice size do: [:i | h := (h * 31 + (slice at: i)) bitAnd: 1073741823].
+    ^h
+  ]
+  cachedRow: slice [
+    | bucket |
+    bucket := rowCache at: (self rowHash: slice) ifAbsent: [^nil].
+    bucket do: [:e | e first = slice ifTrue: [^e last]].
+    ^nil
+  ]
+  cacheRow: slice form: f [
+    | h |
+    h := self rowHash: slice.
+    rowCache at: h put: {{slice. f}} , (rowCache at: h ifAbsent: [#()])
   ]
   "les plages gardées pèsent au plus quatre images de l'écran (2 Mo au moins), puis repartent de rien"
   rowBudget [ ^form bits size * 4 max: 2097152 ]
