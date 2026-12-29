@@ -276,4 +276,9 @@ Eval [ Smalltalk at: #Lisp put: LispEnvironment runtime ]
  (ImageContract class >> current)"
 Eval [ (Smalltalk at: #ImageContract ifAbsent: [nil]) ifNotNil: [:c | c current] ]
 
-"requires: Array Dictionary Error Object Smalltalk String WriteStream"
+"the symbol table of the runtime (an object: see SymbolTable)"
+SymbolTable class extend [
+  current [ ^(LispEnvironment runtime globalNamed: 'sym-table') object ]
+]
+
+"requires: Array Dictionary Error Object Smalltalk String SymbolTable WriteStream"

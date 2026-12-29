@@ -1853,7 +1853,7 @@ Object subclass: SysRuntime [
     <lisp: ''global-symbol?''>
     <arg: #o type: ''Oop''>
     | s |
-    ^(self isPtr: o) and: [((self oopClass: o) = (Lisp at: ''cls-symbol'')) and: [((Lisp at: ''sym-table'') ~= 0) and: [s := Lisp call: ''oop-cstr'' with: o. (SysRtBase strlen: s) = (self oopSize: o) and: [(SysRtBase hashGet: (Lisp at: ''sym-table'') k: s) = o]]]]
+    ^(self isPtr: o) and: [((self oopClass: o) = (Lisp at: ''cls-symbol'')) and: [((Lisp at: ''sym-table'') ~= 0) and: [s := Lisp call: ''oop-cstr'' with: o. (SysRtBase strlen: s) = (self oopSize: o) and: [(Lisp call: ''sym-find'' with: s with: (self oopSize: o)) = o]]]]
   ]
   SysRtVerify class >> vsymNew: a [
     <lisp: ''vsym-new''>
@@ -4293,9 +4293,9 @@ Object subclass: SysRuntime [
     <var: #o type: ''Oop''>
     <arg: #p type: ''Oop''>
     | off o name i pr |
-    Lisp at: ''sym-table'' put: (SysRtBase hashNew: 1).
+    Lisp at: ''sym-table'' put: (Lisp call: ''sym-table-new'' with: 1024).
     off := 0.
-    [off < n] whileTrue: [o := p + off. ((Memory at: o) = (Lisp at: ''cls-symbol'') and: [(self oopFmt: o) = self fmtBytes]) ifTrue: [SysRtBase hashPut: (Lisp at: ''sym-table'') k: (SysRtBase strdup: (Lisp call: ''oop-cstr'' with: o)) v: o]. off := off + ((Lisp call: ''heap-next'' with: o) - (o as: ''Word''))].
+    [off < n] whileTrue: [o := p + off. ((Memory at: o) = (Lisp at: ''cls-symbol'') and: [((self oopFmt: o) = self fmtBytes) and: [(Lisp call: ''sym-find'' with: o + 24 with: (self oopSize: o)) = 0]]) ifTrue: [Lisp call: ''sym-insert!'' with: o]. off := off + ((Lisp call: ''heap-next'' with: o) - (o as: ''Word''))].
     Lisp at: ''glob-index'' put: (SysRtBase hashNew: 1).
     Lisp at: ''glob-names'' put: (SysRtBase vecNew).
     Lisp at: ''glob-count'' put: 0.
@@ -4303,6 +4303,7 @@ Object subclass: SysRuntime [
     Lisp at: ''st-ready-n'' put: 0.
     (Lisp at: ''st-ready'') ifTrue: [[(Lisp at: ''st-ready-n'') < (self oopSize: (Lisp at: ''st-ready'')) and: [(self oopAt: (Lisp at: ''st-ready'') i: (Lisp at: ''st-ready-n'')) ~= (Lisp at: ''st-nil'')]] whileTrue: [Lisp at: ''st-ready-n'' put: (Lisp at: ''st-ready-n'') + 1]].
     (Lisp at: ''st-procs'') ifTrue: [i := 0. [i < (self oopSize: (Lisp at: ''st-procs''))] whileTrue: [pr := self oopAt: (Lisp at: ''st-procs'') i: i. ((self isPtr: pr) and: [(pr ~= (Lisp at: ''st-nil'')) and: [(self isInt: (self oopAt: pr i: 2)) and: [(Lisp call: ''proc-state'' with: pr) >= 5]]]) ifTrue: [Lisp call: ''oop-at-put!'' with: (Lisp at: ''st-procs'') with: i with: (Lisp at: ''st-nil'')]. i := i + 1]. ^0].
+    Lisp call: ''sym-adopt!''.
     ^0
   ]
   SysRtImage class >> imageSetWeak: w p: p [
@@ -5215,6 +5216,28 @@ Object subclass: SysRuntime [
     o < (Lisp at: ''nur-lo'') ifTrue: [((Lisp call: ''ct-big?'' with: o) not or: [(self isYoung: class) or: [self isYoung: (Lisp at: ''st-nil'')]]) ifTrue: [Lisp call: ''remember!'' with: o]. Lisp call: ''gc-color-new!'' with: o. total > (Lisp at: ''young-max'') ifTrue: [Lisp call: ''by-new!'' with: o with: total]].
     ^o as: ''Oop''
   ]
+  SysRtObject class >> oopAllocOld: class fmt: fmt n: n [
+    <lisp: ''oop-alloc-old''>
+    "like oop-alloc, always in the old heap and never a big young object (by-new!): symbols and the
+     symbol table, which live as long as the system; allocated black while marking (gc-color-new!)"
+    <barrier>
+    <returns: ''Oop''>
+    <arg: #class type: ''Oop''>
+    | words total o |
+    words := self dataWords: fmt n: n.
+    total := 24 + (8 * words).
+    o := Lisp call: ''old-alloc'' with: total.
+    o = 0 ifTrue: [Sys trap: 2].
+    Lisp at: ''gc-alloc-acc'' put: (Lisp at: ''gc-alloc-acc'') + total.
+    Memory at: o put: class.
+    Memory at: o + 8 put: (Lisp at: ''next-oid'').
+    Lisp at: ''next-oid'' put: (Lisp at: ''next-oid'') + 1.
+    Memory at: o + 16 put: ((n << 8) bitOr: fmt).
+    self fillWords: o + 24 end: o + total v: (fmt = self fmtPtr ifTrue: [(Lisp at: ''st-nil'') as: ''Word''] ifFalse: [0]).
+    ((Lisp call: ''ct-big?'' with: o) not or: [(self isYoung: class) or: [self isYoung: (Lisp at: ''st-nil'')]]) ifTrue: [Lisp call: ''remember!'' with: o].
+    Lisp call: ''gc-color-new!'' with: o.
+    ^o as: ''Oop''
+  ]
   SysRtObject class >> fillWords: p end: end v: v [
     <lisp: ''fill-words!''>
     p < end ifTrue: [^Memory fill: p words: (end - p) >> 3 with: v].
@@ -5277,15 +5300,107 @@ Object subclass: SysRuntime [
   SysRtObject class >> stSymbol: s [
     <lisp: ''st-symbol''>
     <returns: ''Oop''>
+    <var: #o type: ''Oop''>
     | n o |
-    (Lisp at: ''sym-table'') = 0 ifTrue: [Lisp at: ''sym-table'' put: (SysRtBase hashNew: 1)].
-    (SysRtBase hashHas: (Lisp at: ''sym-table'') k: s) ifTrue: [^(SysRtBase hashGet: (Lisp at: ''sym-table'') k: s) as: ''Oop''].
+    (Lisp at: ''sym-table'') = 0 ifTrue: [Lisp at: ''sym-table'' put: (self symTableNew: 1024)].
     n := SysRtBase strlen: s.
-    o := self oopAlloc: (Lisp at: ''cls-symbol'') fmt: self fmtBytes n: n.
+    o := self symFind: s n: n.
+    o ifTrue: [^o].
+    o := self oopAllocOld: (Lisp at: ''cls-symbol'') fmt: self fmtBytes n: n.
     SysRtBase memcpy: o + 24 src: s n: n.
     Lisp call: ''freeze!'' with: o.
-    SysRtBase hashPut: (Lisp at: ''sym-table'') k: (SysRtBase strdup: s) v: o.
+    self symInsert: o.
+    self symAdopt.
     ^o
+  ]
+  "The symbol table of the host is an object of the old heap, a SymbolTable (a Set) once the kernel
+   defines that class, an Array of three before: {dict (unused). tally. slots}. slots is an Array
+   whose size is a power of two, nil for an empty slot, probed linearly from the hash of the
+   characters (Memory hash:count: masked on 30 bits, that is String>>hash). Symbols are allocated
+   old too: the table never points to a young object, so a minor collection never visits it, and
+   writes into it go through the write barrier like any other."
+  SysRtObject class >> symTableNew: cap [
+    <lisp: ''sym-table-new''>
+    <returns: ''Oop''>
+    <var: #t type: ''Oop''>
+    <var: #slots type: ''Oop''>
+    | t slots |
+    t := self oopAllocOld: (Lisp at: ''cls-array'') fmt: self fmtPtr n: 3.
+    slots := self oopAllocOld: (Lisp at: ''cls-array'') fmt: self fmtPtr n: cap.
+    Lisp call: ''freeze!'' with: slots.
+    self oopAtPut: t i: 1 v: (self stInt: 0).
+    self oopAtPut: t i: 2 v: slots.
+    Lisp call: ''freeze!'' with: t.
+    ^t
+  ]
+  "the symbol whose characters are the n bytes at s, or 0"
+  SysRtObject class >> symFind: s n: n [
+    <lisp: ''sym-find''>
+    <returns: ''Oop''>
+    <var: #slots type: ''Oop''>
+    <var: #e type: ''Oop''>
+    | slots mask i e |
+    slots := self oopAt: ((Lisp at: ''sym-table'') as: ''Oop'') i: 2.
+    mask := (self oopSize: slots) - 1.
+    i := ((Memory hash: s count: n) bitAnd: 1073741823) bitAnd: mask.
+    e := self oopAt: slots i: i.
+    [e ~= (Lisp at: ''st-nil'')] whileTrue: [
+      ((self oopSize: e) = n and: [(Memory compare: e + 24 with: s count: n) = 0]) ifTrue: [^e].
+      i := (i + 1) bitAnd: mask.
+      e := self oopAt: slots i: i].
+    ^(0) as: ''Oop''
+  ]
+  "adds the symbol o (not already there), growing the slots past three quarters"
+  SysRtObject class >> symInsert: o [
+    <lisp: ''sym-insert!''>
+    <arg: #o type: ''Oop''>
+    <var: #slots type: ''Oop''>
+    | n slots |
+    n := (self intVal: (self oopAt: ((Lisp at: ''sym-table'') as: ''Oop'') i: 1)) + 1.
+    slots := self oopAt: ((Lisp at: ''sym-table'') as: ''Oop'') i: 2.
+    (n * 4) > ((self oopSize: slots) * 3) ifTrue: [slots := self symGrow].
+    self symPut: o in: slots.
+    ^self oopAtPut: ((Lisp at: ''sym-table'') as: ''Oop'') i: 1 v: (self stInt: n)
+  ]
+  SysRtObject class >> symPut: o in: slots [
+    <lisp: ''sym-put!''>
+    <arg: #o type: ''Oop''>
+    <arg: #slots type: ''Oop''>
+    | mask i |
+    mask := (self oopSize: slots) - 1.
+    i := ((Memory hash: o + 24 count: (self oopSize: o)) bitAnd: 1073741823) bitAnd: mask.
+    [(self oopAt: slots i: i) ~= (Lisp at: ''st-nil'')] whileTrue: [i := (i + 1) bitAnd: mask].
+    ^self oopAtPut: slots i: i v: o
+  ]
+  SysRtObject class >> symGrow [
+    <lisp: ''sym-grow!''>
+    <returns: ''Oop''>
+    <var: #old type: ''Oop''>
+    <var: #new type: ''Oop''>
+    <var: #e type: ''Oop''>
+    | old new i e |
+    old := self oopAt: ((Lisp at: ''sym-table'') as: ''Oop'') i: 2.
+    new := self oopAllocOld: (self oopClass: old) fmt: self fmtPtr n: 2 * (self oopSize: old).
+    i := 0.
+    [i < (self oopSize: old)] whileTrue: [e := self oopAt: old i: i. e ~= (Lisp at: ''st-nil'') ifTrue: [self symPut: e in: new]. i := i + 1].
+    Lisp call: ''freeze!'' with: new.
+    self oopAtPut: ((Lisp at: ''sym-table'') as: ''Oop'') i: 2 v: new.
+    ^new
+  ]
+  "the table takes the class SymbolTable as soon as the kernel defines it (same shape: three fields)"
+  SysRtObject class >> symAdopt [
+    <lisp: ''sym-adopt!''>
+    <var: #t type: ''Oop''>
+    <var: #c type: ''Oop''>
+    | t c |
+    t := (Lisp at: ''sym-table'') as: ''Oop''.
+    ((Lisp at: ''glob-index'') = 0 or: [(self oopClass: t) ~= (Lisp at: ''cls-array'')]) ifTrue: [^0].
+    c := self globalFind: ''SymbolTable''.
+    c ifFalse: [^0].
+    "a global is an association: the class is its value"
+    c := self oopAt: c i: 1.
+    ((self isPtr: c) and: [(Lisp call: ''class-obj?'' with: c) and: [(self classFixed: c) = 3]]) ifTrue: [self setOopClass: t c: c].
+    ^0
   ]
   SysRtObject class >> stPutStr: o [
     <lisp: ''st-put-str''>
@@ -5513,9 +5628,15 @@ Object subclass: SysRuntime [
   ]
   SysRtObject class >> fixSymbolClasses [
     <lisp: ''fix-symbol-classes!''>
-    | i |
+    "symbols and their table made before the classes Symbol and Array"
+    <var: #slots type: ''Oop''>
+    <var: #e type: ''Oop''>
+    | slots i e |
+    slots := self oopAt: ((Lisp at: ''sym-table'') as: ''Oop'') i: 2.
+    self setOopClass: ((Lisp at: ''sym-table'') as: ''Oop'') c: (Lisp at: ''cls-array'').
+    self setOopClass: slots c: (Lisp at: ''cls-array'').
     i := 0.
-    [i < (Memory at: (Lisp at: ''sym-table'') + 16)] whileTrue: [(Memory at: (Memory at: (Lisp at: ''sym-table'') + 0) + (i * 8)) ifTrue: [self setOopClass: ((Memory at: (Memory at: (Lisp at: ''sym-table'') + 8) + (i * 8)) as: ''Oop'') c: (Lisp at: ''cls-symbol'')]. i := i + 1]
+    [i < (self oopSize: slots)] whileTrue: [e := self oopAt: slots i: i. e ~= (Lisp at: ''st-nil'') ifTrue: [self setOopClass: e c: (Lisp at: ''cls-symbol'')]. i := i + 1]
   ]
   SysRtObject class >> omInit: bytes [
     <lisp: ''om-init!''>
@@ -5541,9 +5662,11 @@ Object subclass: SysRuntime [
     Lisp at: ''mc-data'' put: (self omPresetMc ifTrue: [self omPresetMc] ifFalse: [SysRtBase malloc: self mcSize * 32]).
     self fillWords: (Lisp at: ''mc-data'') end: (Lisp at: ''mc-data'') + (self mcSize * 32) v: 0.
     self mcFlush.
-    Lisp at: ''st-nil'' put: (self oopAlloc: (0 as: ''Oop'') fmt: self fmtPtr n: 0).
-    Lisp at: ''st-true'' put: (self oopAlloc: (0 as: ''Oop'') fmt: self fmtPtr n: 0).
-    Lisp at: ''st-false'' put: (self oopAlloc: (0 as: ''Oop'') fmt: self fmtPtr n: 0).
+    "nil, true and false in the old heap from the start: the symbols and their table, old too, are
+     filled with nil, and a young nil would move under their cards"
+    Lisp at: ''st-nil'' put: (self oopAllocOld: (0 as: ''Oop'') fmt: self fmtPtr n: 0).
+    Lisp at: ''st-true'' put: (self oopAllocOld: (0 as: ''Oop'') fmt: self fmtPtr n: 0).
+    Lisp at: ''st-false'' put: (self oopAllocOld: (0 as: ''Oop'') fmt: self fmtPtr n: 0).
     Lisp at: ''cls-object'' put: (self makeClass: ''Object'' super: (Lisp at: ''st-nil'') fmt: self fmtPtr fixed: 0).
     behavior := (self makeClass: ''Behavior'' super: (Lisp at: ''cls-object'') fmt: self fmtPtr fixed: self clsSlots) as: ''Oop''.
     Lisp at: ''cls-class'' put: (self makeClass: ''Class'' super: behavior fmt: self fmtPtr fixed: self clsSlots).
@@ -13318,18 +13441,6 @@ Object subclass: SysRuntime [
     (m bitAnd: self metaMark) ifTrue: [^1].
     ^2
   ]
-  SysRtGc class >> gcSymStep: n [
-    <lisp: ''gc-sym-step!''>
-    | i e k cases |
-    (Lisp at: ''gc-sym-pos'') < 0 ifTrue: [^0].
-    i := (Lisp at: ''gc-sym-pos'').
-    e := self min: (Memory at: (Lisp at: ''sym-table'') + 16) b: (Lisp at: ''gc-sym-pos'') + n.
-    k := 0.
-    [i < e] whileTrue: [(Memory at: (Memory at: (Lisp at: ''sym-table'') + 0) + (i * 8)) ifTrue: [Memory at: (Memory at: (Lisp at: ''sym-table'') + 8) + (i * 8) put: (self gcMarkVal: (Memory at: (Memory at: (Lisp at: ''sym-table'') + 8) + (i * 8))). k := k + 1]. i := i + 1].
-    cases := e - (Lisp at: ''gc-sym-pos'').
-    Lisp at: ''gc-sym-pos'' put: (e >= (Memory at: (Lisp at: ''sym-table'') + 16) ifTrue: [-1] ifFalse: [e]).
-    ^(1 + k) + (cases quo: 8)
-  ]
   SysRtGc class >> gcStartCycle [
     <lisp: ''gc-start-cycle!''>
     | o n |
@@ -13340,8 +13451,7 @@ Object subclass: SysRuntime [
     Lisp at: ''gc-phase'' put: 1.
     Lisp at: ''gc-marking'' put: 1.
     Lisp at: ''fwd-cycle-base'' put: (Lisp at: ''fwd-count'').
-    self gcMapRootsButSymbols: #gcMarkVal:.
-    Lisp at: ''gc-sym-pos'' put: ((Lisp at: ''sym-table'') ifTrue: [0] ifFalse: [-1]).
+    self gcMapRoots: #gcMarkVal:.
     Lisp at: ''gc-perm-pos'' put: ((Lisp at: ''perm-hi'') > 0 ifTrue: [0] ifFalse: [-1]).
     o := self survFirst.
     [o] whileTrue: [self gcMarkFields: o. n := self heapNext: o. o := n < (Lisp at: ''surv-free'') ifTrue: [n] ifFalse: [0]]
@@ -13349,17 +13459,16 @@ Object subclass: SysRuntime [
   SysRtGc class >> gcMarkStep: budget [
     <lisp: ''gc-mark-step!''>
     | k |
-    k := (self gcSymStep: 8 * budget) + (self gcPermStep: 64 * budget).
+    k := self gcPermStep: 64 * budget.
     [k < budget and: [(Memory at: (Lisp at: ''gc-stack'') + 8) > 0]] whileTrue: [k := k + (self gcMarkPop)].
     Lisp at: ''gc-marked-cycle'' put: (Lisp at: ''gc-marked-cycle'') + k.
-    ((Memory at: (Lisp at: ''gc-stack'') + 8) = 0 and: [((Lisp at: ''gc-sym-pos'') < 0) and: [(Lisp at: ''gc-perm-pos'') < 0]]) ifTrue: [^self gcRemark].
+    ((Memory at: (Lisp at: ''gc-stack'') + 8) = 0 and: [(Lisp at: ''gc-perm-pos'') < 0]) ifTrue: [^self gcRemark].
     ^0
   ]
   SysRtGc class >> gcRemark [
     <lisp: ''gc-remark!''>
     | t i e o o2 n d |
     Lisp at: ''gc-pt-remark'' put: (Lisp call: ''instr-count'').
-    Lisp at: ''gc-sym-pos'' put: -1.
     t := self gcClock.
     self gcMinorInner: 0.
     self gcMapRoots: #gcMarkVal:.
@@ -13501,7 +13610,7 @@ Object subclass: SysRuntime [
   SysRtGc class >> gcIdleWork [
     <lisp: ''gc-idle-work!''>
     | k |
-    (Lisp at: ''gc-phase'') = 1 ifTrue: [k := self gcSymStep: 8 * (Lisp at: ''gc-mark-budget''). [k < (Lisp at: ''gc-mark-budget'') and: [(Memory at: (Lisp at: ''gc-stack'') + 8) > 0]] whileTrue: [k := k + (self gcMarkPop)]. ^0].
+    (Lisp at: ''gc-phase'') = 1 ifTrue: [k := 0. [k < (Lisp at: ''gc-mark-budget'') and: [(Memory at: (Lisp at: ''gc-stack'') + 8) > 0]] whileTrue: [k := k + (self gcMarkPop)]. ^0].
     (Lisp at: ''gc-phase'') = 2 ifTrue: [^self gcSweepStep: (Lisp at: ''gc-sweep-budget'')].
     ^0
   ]
@@ -13694,18 +13803,13 @@ Object subclass: SysRuntime [
     (Lisp at: ''opt-sem'') ifTrue: [Lisp at: ''opt-sem'' put: (f value: (Lisp at: ''opt-sem''))].
     (Lisp at: ''opt-map-class'') ifTrue: [Lisp at: ''opt-map-class'' put: (f value: (Lisp at: ''opt-map-class''))].
     (Lisp at: ''cls-proxy'') ifTrue: [Lisp at: ''cls-proxy'' put: (f value: (Lisp at: ''cls-proxy''))].
-    (Lisp at: ''proxy-sels'') ifTrue: [Lisp at: ''proxy-sels'' put: (f value: (Lisp at: ''proxy-sels'')). ^0].
+    (Lisp at: ''proxy-sels'') ifTrue: [Lisp at: ''proxy-sels'' put: (f value: (Lisp at: ''proxy-sels''))].
+    (Lisp at: ''sym-table'') ifTrue: [Lisp at: ''sym-table'' put: (f value: (Lisp at: ''sym-table''))].
     ^0
   ]
   SysRtGc class >> gcMapRoots: f [
     <lisp: ''gc-map-roots!''>
-    | i |
-    self gcMapRootsButSymbols: f.
-    (Lisp at: ''sym-table'') ifTrue: [i := 0. [i < (Memory at: (Lisp at: ''sym-table'') + 16)] whileTrue: [(Memory at: (Memory at: (Lisp at: ''sym-table'') + 0) + (i * 8)) ifTrue: [Memory at: (Memory at: (Lisp at: ''sym-table'') + 8) + (i * 8) put: (f value: (Memory at: (Memory at: (Lisp at: ''sym-table'') + 8) + (i * 8)))]. i := i + 1]. ^0].
-    ^0
-  ]
-  SysRtGc class >> gcMapRootsButSymbols: f [
-    <lisp: ''gc-map-roots-but-symbols!''>
+    "the symbol table is one of the roots (roots-map!): an ordinary object of the old heap"
     | i |
     self rootsMap: f.
     i := 0.
@@ -18178,8 +18282,8 @@ Object subclass: SysRuntime [
   ]
   SysRtInit class >> init88Image [
     <lisp: ''init@88-image''>
-    Lisp at: ''image-root-names'' put: ''st-nil st-true st-false cls-object cls-class cls-metaclass cls-undefined cls-boolean cls-true cls-false cls-smallint cls-float cls-smallfloat cls-boxedfloat cls-lpi cls-lni cls-array cls-string cls-symbol cls-bytearray cls-method cls-context cls-block cls-assoc cls-character cls-process cls-smirror cls-vatsyms cls-vat st-smirror cls-capa cls-pcell st-capa st-chartab st-globals ip-ctx prim-method st-result st-procs st-ready weak-sem low-space-sem step-proc step-ctx step-home step-target step-last step-block step-stop-ctx ip-proc st-irq-rcv st-irq-method st-idle-proc st-inject-method st-input-sem st-sys-early st-dirty prof-objs stjit-profiles opt-entries opt-queue opt-sem opt-map-class cls-proxy proxy-sels''.
-    Lisp at: ''image-transient-roots'' put: ''ip-ctx prim-method st-result step-proc step-ctx step-home step-target step-last step-block step-stop-ctx ip-proc st-sys-early st-dirty prof-objs stjit-profiles opt-entries opt-queue opt-map-class proxy-sels''.
+    Lisp at: ''image-root-names'' put: ''st-nil st-true st-false cls-object cls-class cls-metaclass cls-undefined cls-boolean cls-true cls-false cls-smallint cls-float cls-smallfloat cls-boxedfloat cls-lpi cls-lni cls-array cls-string cls-symbol cls-bytearray cls-method cls-context cls-block cls-assoc cls-character cls-process cls-smirror cls-vatsyms cls-vat st-smirror cls-capa cls-pcell st-capa st-chartab st-globals ip-ctx prim-method st-result st-procs st-ready weak-sem low-space-sem step-proc step-ctx step-home step-target step-last step-block step-stop-ctx ip-proc st-irq-rcv st-irq-method st-idle-proc st-inject-method st-input-sem st-sys-early st-dirty prof-objs stjit-profiles opt-entries opt-queue opt-sem opt-map-class cls-proxy proxy-sels sym-table''.
+    Lisp at: ''image-transient-roots'' put: ''ip-ctx prim-method st-result step-proc step-ctx step-home step-target step-last step-block step-stop-ctx ip-proc st-sys-early st-dirty prof-objs stjit-profiles opt-entries opt-queue opt-map-class proxy-sels sym-table''.
     Lisp at: ''image-contract-classes'' put: ''Object Behavior Class Metaclass UndefinedObject Boolean True False Magnitude Number Integer SmallInteger Float SmallFloat64 BoxedFloat64 LargePositiveInteger LargeNegativeInteger Collection SequenceableCollection ArrayedCollection Array String Symbol ByteArray CompiledMethod Context BlockClosure Association Character Process Semaphore Message Screen Rect''.
     Lisp at: ''image-required-roots'' put: ''st-nil st-true st-false cls-object cls-class cls-metaclass cls-undefined cls-boolean cls-true cls-false cls-smallint cls-float cls-smallfloat cls-boxedfloat cls-lpi cls-lni cls-array cls-string cls-symbol cls-bytearray cls-method cls-context cls-block cls-assoc cls-character st-chartab st-globals''
   ]
@@ -18410,7 +18514,6 @@ global gc-pt-full 0
 global gc-pt-compact 0
 global gc-mark-chunk 4096
 global hp-next 0
-global gc-sym-pos -1
 global gc-freed-cycle 0
 global gc-freed-last 0
 global low-space-sem 0
@@ -18877,7 +18980,7 @@ global load-ok 1
 global load-capture 0
 global cat-loaded 0
 global load-unit 0
-global image-contract-version 6
+global image-contract-version 7
 global image-root-names 0
 global image-transient-roots 0
 global image-contract-classes 0

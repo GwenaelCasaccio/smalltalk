@@ -599,6 +599,34 @@ Collection subclass: Set [
   do: aBlock [ dict keysDo: aBlock ]
 ]
 
+"The table of the symbols of the system, kept by the runtime (its global sym-table, one of its
+ roots). Like its symbols, it lives in the old heap: it never points to a young object, and a
+ minor collection never visits it. The runtime fills it when a symbol is made (asSymbol, the
+ compilers, an image being loaded). slots is an Array whose size is a power of two, nil for an empty
+ slot, probed linearly from the hash of the characters (String>>hash): the runtime (sym-find,
+ sym-put!) probes it the same way. Read only from Smalltalk: SymbolTable current."
+Set subclass: SymbolTable [
+  | tally slots |
+  SymbolTable class >> new [ ^self shouldNotImplement ]
+  size [ ^tally ]
+  capacity [ ^slots size ]
+  do: aBlock [ slots do: [:each | each isNil ifFalse: [aBlock value: each]] ]
+  includes: anObject [ ^anObject isSymbol and: [(self like: anObject) == anObject] ]
+  "the symbol made of the characters of aString, or nil"
+  like: aString [
+    | n i each |
+    n := slots size.
+    i := (aString hash bitAnd: n - 1) + 1.
+    [(each := slots at: i) isNil] whileFalse: [
+      (each size = aString size and: [each asString = aString asString]) ifTrue: [^each].
+      i := i \\ n + 1].
+    ^nil
+  ]
+  add: anObject [ ^self error: 'symbols are made by asSymbol' ]
+  remove: anObject [ ^self error: 'symbols are never removed' ]
+  remove: anObject ifAbsent: aBlock [ ^self remove: anObject ]
+]
+
 "clés comparées par identité (==) et hachées par identityHash (numéro de l'objet : stable à travers
  les collectes et les migrations) : deux chaînes égales mais distinctes sont deux clés ; une clé
  modifiée après son insertion est toujours retrouvée"

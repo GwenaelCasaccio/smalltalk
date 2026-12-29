@@ -387,3 +387,35 @@ Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VE
 - **Cause** : le nombre de tableaux gardés était calculé une fois, d'après les vivants mesurés avant de les allouer. Si cette base comptait des déchets que la collecte rend ensuite, il y avait moins de vivants que les 90 % voulus. Or chaque cycle rend les déchets accumulés depuis le précédent : avec la réserve de 2 Mo, la marge sous le seuil de 10 % rendus n'est que d'environ 2 Mo. Avec moins de vivants, chaque cycle rendait plus de 10 %, et rien n'était compté.
 - **Correction** : après la collecte, le test complète les tableaux gardés jusqu'à 90 % de vivants mesurés.
 - **Vérification** : sous `ST_GC_VERIFY=1` avec un eden de 32, 48, 64, 96 et 128 Ko, l'ancien test échoue pour les trois premiers et le nouveau passe partout. Il passe aussi en mode normal, avec `ST_GC_STEP=200` et avec `ST_JIT_THRESHOLD=1`.
+
+## The symbol table, an object of the old heap (2026-12-30)
+- **Finding**: the runtime kept the symbols in a malloc'd hash table, outside the heap and outside
+  the write barrier. Every minor collection mapped all its slots as roots (65,536 slots for 16,398
+  symbols: about 2.6 M instructions per minor), and the marking walked it in slices (`gc-sym-pos`).
+  With a 64 KB eden (`ST_GC_YOUNG=65536`), `optimizer testOptimizationCostRatchet` measured 16.55 M
+  against its 16 M limit.
+- **Change** (`99-xsystemzruntime.st`):
+  - the table is a heap object, `{dict. tally. slots}`, of class `SymbolTable` (a `Set`,
+    `40-collection.st`) once the kernel defines it (`sym-adopt!`). `slots` is an `Array` whose size
+    is a power of two, nil for an empty slot, probed linearly from `String>>hash`; it doubles past
+    three quarters (`sym-find`, `sym-insert!`, `sym-put!`, `sym-grow!`);
+  - symbols and the table are allocated in the old heap (`oop-alloc-old`): they live as long as the
+    system, a minor collection never visits them, and the global `sym-table` is an ordinary root
+    (`rootsMap:`, image root `sym-table`, transient: an import rebuilds it from the heap);
+  - `gcSymStep:`, `gcMapRootsButSymbols:` and `gc-sym-pos` are gone;
+  - `nil`, `true` and `false` are allocated in the old heap by `om-init!`. A young nil moves at each
+    minor collection, and the slots array, a big old object filled with nil, is scanned by its cards:
+    with a heap of 8 MB or less, the slots kept the old address of nil, looked full, and `sym-find`
+    probed forever (the outline sandbox, a 4 MB child, never answered: `date`, `54-outline-sandbox`);
+  - contract 7 (root `sym-table`).
+- **Smalltalk side**: `SymbolTable current` (read only: `like:`, `includes:`, `do:`, `size`,
+  `capacity`); `add:` and `remove:` are refused.
+- **Measures** (instructions per unit, against `bench/baseline.txt`): `gc` 1,621 (1,911), `gcpause`
+  4,269 (4,664), `stcompile` 4,876,021 (5,051,089), `compile` 4,757,377 (5,028,613). Under
+  `ST_GC_YOUNG=65536`, the loop of `date testRoundTrip` costs 0.1 M instructions of GC instead of
+  24 M, and the first outline load 0.7 M instead of 16 M.
+- **Tests**: `tests/sunit/symboltable.st` (the runtime and `SymbolTable>>like:` agree on every
+  symbol, growth, collections, read only); the optimizer ratchet passes again under
+  `ST_GC_YOUNG=65536`. `date testDueDatesInTheDsl` still exceeds its 5 s under
+  `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, as on master: the first outline load makes the sandbox template
+  (4.6 s virtual).
