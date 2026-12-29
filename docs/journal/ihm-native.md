@@ -1066,3 +1066,22 @@ Une touche ne repeint qu'une rangée, du caractère tapé à la fin de la ligne 
 **Résultat** : 11,9 millions d'instructions par touche (−32 %), ≈ 6 ms réels. Les autres bancs de l'écran baissent aussi : `pixels` −10 %, `fonts` −9 %, `cells` −18 %, `decorations` −9 %, `windowmove` −13 %, `raster` −7 %, `desktop` −2 % (référence non réécrite). La cible de 5 ms n'est pas encore atteinte. Ce qui reste : la copie des glyphes rangée par rangée (≈ 16 appels de primitive par glyphe), la comparaison des décorations à chaque peinture (`decos = lastDecorations`, 4 %) et leur découpe à chaque remplissage (`Screen>>clearDecorationsIn:overlays:`, 10 %).
 
 **Tests** : `tests/sunit/pixels.st` `testWholeCopyMatchesTheClippedCopy` (mêmes pixels que la copie coupée, dedans comme à cheval sur un bord, dommages notés) ; `tests/sunit/theme.st` `testRowCacheKeepsEachVersionOfALine`.
+
+### Défilement au pixel près (#525, étape 2 de l'épique #522, 2026-12-29)
+
+**Constat** : le bureau défile par rangées de cellules, trois par cran. Un pavé tactile envoie des parts de cran. GTK les transmettait telles quelles et la VM en comptait au moins un cran par message, d'où un défilement bien trop rapide ; Cocoa et la page les arrondissaient au cran. Le défilement sautait de trois rangées.
+
+**Ce qui est fait** (version 3 du protocole, dans `ffi/display-core.c`, donc GTK et Cocoa, dans `web/www/display.js` et dans `DisplaySimulator`) :
+- La VM annonce sa version dans `hello` (3). L'assistant la garde (`display_vm_version`, `vmVersion` de la page) et envoie alors la molette sans arrondi : Cocoa ne cumule plus jusqu'au cran, et la page convertit `deltaY` (100 pixels, 3 lignes ou un tiers de page font un cran). Avec une VM plus ancienne, rien ne change.
+- `{#nudge. x. y. l. h. dy}` : l'assistant montre le contenu du rectangle décalé de dy pixels. La bande découverte répète la rangée du bord, et dy = 0 met fin au décalage. C'est un calque comme la fenêtre soulevée : retiré puis remis autour de chaque dommage, défilement ou empreinte, sous une éventuelle fenêtre soulevée. L'image et son empreinte restent celles de la VM.
+- `{#shown}` → `{#shown. empreinte}` : l'empreinte de ce qui est montré, calques compris, pour les tests.
+- `DisplaySession>>wheelEvents:` cumule les parts de cran (`wheelRest`). Un cran entier devient un événement de molette, et le reste s'annonce par `{#wheelRest. dx. dy. x. y}` quand il change.
+- `NativeCellDevice>>wheelRest:atX:y:` demande au bureau la vue qui défile sous le pointeur, c'est-à-dire la première qui comprend `scrollBy:` en remontant depuis la vue visée (`Desktop>>wheelViewRectAtX:y:`, bloc posé par `Desktop>>device:`). Il envoie `nudge` avec le reste converti en pixels (trois rangées par cran). Quand un cran entier fait défiler la vue de trois rangées, le reste repart de là, donc le contenu avance de façon continue. Après 150 ms sans molette, un processus remet la vue à la grille (`endNudge` : `nudge` à 0, reste oublié).
+
+**Limites** : au bout du texte, la vue ne peut plus défiler, mais le décalage montre quand même la bande du bord jusqu'au retour à la grille. Le retour à la grille n'est pas animé (l'étape 11 le fera). Le défilement horizontal reste au cran.
+
+**Tests** :
+- `tests/sunit/display.st` : `testWheelPartsAccumulate`, `testWheelPartsWithAnOlderAssistant`.
+- `tests/sunit/monolithe.st` : `testWheelPartNudgesTheTextUnderThePointer` (rectangle et décalage envoyés, empreinte inchangée, retour à la grille, rien hors d'une vue qui défile).
+- `ffi/tests/display.st` : `testNudgeLeavesTheImageToTheVm` (le vrai assistant : ce qui est montré change, l'empreinte de la VM non, à travers un dommage et un soulèvement ; décalages mal formés ignorés).
+- `wasm/display-smoke.mjs` : bande montrée décalée, empreinte, dommage dessous, fin, décalage démesuré refusé.

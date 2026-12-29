@@ -149,6 +149,8 @@ export class CanvasDisplay {
     this.open = false;
     this.lifted = null;    // fenêtre soulevée (lift), ou null
     this.pressAt = [0, 0]; // dernier appui de bouton (point saisi d'un lift sans gx, gy)
+    this.nudged = null;    // bande décalée (nudge), ou null
+    this.vmVersion = 1;    // version annoncée par la VM (3 : elle cumule les crans partiels)
     this.listen();
   }
   reply(v) { this.sendBytes(frame(wireEncode(v))); }
@@ -173,6 +175,7 @@ export class CanvasDisplay {
     const [w, h] = this.measure();
     if (w === this.w && h === this.h) return;
     this.drop(); // la VM repeint tout à la nouvelle taille
+    this.nudgeUndraw(); this.nudged = null;
     const old = this.bgrx, ow = this.w, oh = this.h;
     this.w = w; this.h = h;
     this.canvas.width = w; this.canvas.height = h;
@@ -274,6 +277,45 @@ export class CanvasDisplay {
     this.liftDraw();
     this.present();
   }
+  // Bande décalée (défilement au pixel près, version 3) : le contenu montré du rectangle décalé de dy
+  // pixels, la bande découverte répétant la rangée du bord ; gardée et remise comme la fenêtre soulevée
+  nudgeClip() {
+    const N = this.nudged;
+    return [Math.max(0, N.x), Math.max(0, N.y), Math.min(this.w, N.x + N.w), Math.min(this.h, N.y + N.h)];
+  }
+  nudgeUndraw() {
+    const N = this.nudged;
+    if (!N || !N.drawn) return;
+    const [l, t, r, b] = this.nudgeClip();
+    for (let y = t; y < b; y++) this.bgrx.set(N.under.subarray((y - t) * N.w * 4, (y - t) * N.w * 4 + (r - l) * 4), (y * this.w + l) * 4);
+    N.drawn = false;
+    if (r > l && b > t) this.touch(l, t, r - l, b - t);
+  }
+  nudgeDraw() {
+    const N = this.nudged;
+    if (!N || N.drawn || !this.bgrx) return;
+    const [l, t, r, b] = this.nudgeClip();
+    if (r <= l || b <= t) return;
+    const n = (r - l) * 4;
+    for (let y = t; y < b; y++) N.under.set(this.bgrx.subarray((y * this.w + l) * 4, (y * this.w + l) * 4 + n), (y - t) * N.w * 4);
+    for (let y = t; y < b; y++) {
+      const sy = Math.min(b - 1, Math.max(t, y - N.dy));
+      this.bgrx.set(N.under.subarray((sy - t) * N.w * 4, (sy - t) * N.w * 4 + n), (y * this.w + l) * 4);
+    }
+    N.drawn = true;
+    this.touch(l, t, r - l, b - t);
+  }
+  overlaysUndraw() { this.liftUndraw(); this.nudgeUndraw(); }
+  overlaysDraw() { this.nudgeDraw(); this.liftDraw(); }
+  nudge(x, y, w, h, dy) {
+    this.liftUndraw();
+    this.nudgeUndraw();
+    this.nudged = null;
+    if (this.bgrx && dy && w > 0 && h > 0 && w <= 16384 && h <= 16384 && Math.abs(dy) <= h)
+      this.nudged = { x, y, w, h, dy, under: new Uint8Array(w * h * 4), drawn: false };
+    this.overlaysDraw();
+    this.present();
+  }
   // FNV-1a 32 bits des octets B G R de chaque pixel
   checksum() {
     let h = 2166136261;
@@ -287,7 +329,7 @@ export class CanvasDisplay {
   }
   serve(m) {
     const k = m[0].name;
-    if (k === "hello") return this.reply([sym("hello"), 2, "st-display (page)"]);
+    if (k === "hello") { if (Number.isInteger(m[1])) this.vmVersion = m[1]; return this.reply([sym("hello"), 3, "st-display (page)"]); }
     if (k === "open") {
       this.open = true;
       this.onOpen(String(m[1] ?? ""));
@@ -295,14 +337,16 @@ export class CanvasDisplay {
       return requestAnimationFrame(() => { this.resize(); this.canvas.focus(); });
     }
     if (k === "title") return void (document.title = String(m[1] ?? ""));
-    if (k === "damage") { this.liftUndraw(); this.damage(m[1], m[2], m[3], m[4], m[5]); return this.liftDraw(); }
-    if (k === "scroll") { this.liftUndraw(); this.scroll(m[1], m[2], m[3], m[4], m[5], m[6]); return this.liftDraw(); }
+    if (k === "damage") { this.overlaysUndraw(); this.damage(m[1], m[2], m[3], m[4], m[5]); return this.overlaysDraw(); }
+    if (k === "scroll") { this.overlaysUndraw(); this.scroll(m[1], m[2], m[3], m[4], m[5], m[6]); return this.overlaysDraw(); }
+    if (k === "nudge") return this.nudge(m[1], m[2], m[3], m[4], m[5]);
+    if (k === "shown") return this.reply([sym("shown"), this.checksum()]);
     if (k === "lift") return this.lift(m[1], m[2], m[3], m[4], m[5], m[6]);
     if (k === "drop") return this.drop();
     if (k === "pointer") return this.pointer(m[1], m[2]);
     if (k === "present") return this.present();
     if (k === "sync") { this.present(); return this.reply([sym("synced"), m[1]]); }
-    if (k === "checksum") { this.liftUndraw(); const c = this.checksum(); this.liftDraw(); return this.reply([sym("checksum"), c]); }
+    if (k === "checksum") { this.overlaysUndraw(); const c = this.checksum(); this.overlaysDraw(); return this.reply([sym("checksum"), c]); }
     if (k === "clipboardSet") { navigator.clipboard?.writeText(String(m[1] ?? "")).catch(() => {}); return; }
     if (k === "clipboardGet") {
       const p = navigator.clipboard?.readText ? navigator.clipboard.readText() : Promise.reject();
@@ -340,7 +384,11 @@ export class CanvasDisplay {
     c.addEventListener("wheel", (e) => {
       if (!this.open) return;
       e.preventDefault();
-      this.reply([sym("wheel"), Math.sign(e.deltaX) * 100, Math.sign(e.deltaY) * 100, ...pos(e), mods(e)]);
+      // une VM de version 3 cumule les parts de cran (défilement au pixel près) : 100 pixels, 3 lignes ou
+      // un tiers de page font un cran ; une plus ancienne compte un cran par message
+      const k = e.deltaMode === 1 ? 100 / 3 : e.deltaMode === 2 ? 300 : 1;
+      const v = (d) => this.vmVersion >= 3 ? Math.round(d * k) : Math.sign(d) * 100;
+      this.reply([sym("wheel"), v(e.deltaX), v(e.deltaY), ...pos(e), mods(e)]);
     }, { passive: false });
     c.addEventListener("contextmenu", (e) => e.preventDefault());
     c.addEventListener("focus", () => { if (this.open) this.reply([sym("focus"), true]); });

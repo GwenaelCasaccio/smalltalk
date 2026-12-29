@@ -792,7 +792,23 @@ View subclass: Desktop [
   device [ ^device ]
   device: aDevice [
     device := aDevice.
-    aDevice isNative ifTrue: [screen collectDecorations. Theme current scrollSide: aDevice settings scrollSide]
+    aDevice isNative ifTrue: [
+      screen collectDecorations. Theme current scrollSide: aDevice settings scrollSide.
+      (aDevice respondsTo: #nudgeTarget:) ifTrue: [aDevice nudgeTarget: [:cx :cy | self wheelViewRectAtX: cx y: cy]]]
+  ]
+  "rectangle (cellules de l'écran) de la vue qui défile sous la cellule (cx, cy), ou nil : celle que la
+   molette ferait défiler (défilement au pixel près de l'écran natif)"
+  wheelViewRectAtX: cx y: cy [
+    | w r v |
+    (overlay notNil or: [drag notNil]) ifTrue: [^nil].
+    w := self windowAtX: cx y: cy.
+    w isNil ifTrue: [^nil].
+    r := w viewAtWindowX: cx - w bounds x y: cy - w bounds y.
+    r isNil ifTrue: [^nil].
+    v := r first.
+    [v notNil and: [(v respondsTo: #scrollBy:) not]] whileTrue: [v := v parent].
+    v isNil ifTrue: [^nil].
+    ^(Rect x: v absoluteX y: v absoluteY width: v bounds width height: v bounds height) intersect: w bounds
   ]
   stats [ ^stats ]
   "--- raccourcis : couches du dispatcher (vue focalisée, fenêtre active, bureau)"

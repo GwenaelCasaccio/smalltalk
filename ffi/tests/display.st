@@ -75,6 +75,33 @@ TestCase subclass: DisplayHelperTest [
     session send: #(#lift 0 0 -5 10); send: #(#lift 0 0 99999999 10); send: #(#lift 1 2); send: #(#pointer 3); send: #(#drop 1).
     (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f)
   ]
+  "bande décalée (version 3) : ce qui est montré change, l'image et son empreinte restent celles de
+   la VM, à travers un dommage dessous et un soulèvement par-dessus ; dy = 0 remet la grille"
+  testNudgeLeavesTheImageToTheVm [
+    | f sum |
+    session openTitle: 'essai' width: 300 height: 200.
+    session nextEvent.
+    session sync.
+    (self expect: session canNudge) to beTrue.
+    f := self pattern: 300 height: 200.
+    session showAll: f.
+    sum := DisplaySimulator checksumOf: f.
+    session nudge: (Rect x: 0 y: 0 width: 120 height: 80) dy: -9.
+    (self expect: session remoteChecksum) to equal: sum.
+    (self expect: session shownChecksum = sum) to beFalse.
+    f fill: (Rect x: 5 y: 5 width: 40 height: 20) color: 16r2E6BC8.
+    session show: f rect: (Rect x: 5 y: 5 width: 40 height: 20).
+    sum := DisplaySimulator checksumOf: f.
+    (self expect: session remoteChecksum) to equal: sum.
+    session send: #(#lift 10 5 100 60 20 10).
+    session send: #(#pointer 60 40).
+    (self expect: session remoteChecksum) to equal: sum.
+    session drop.
+    session nudge: (Rect x: 0 y: 0 width: 120 height: 80) dy: 0.
+    (self expect: session shownChecksum) to equal: sum.
+    session send: #(#nudge 0 0 10 10 999); send: #(#nudge 0 0 -3 10 2); send: #(#nudge 1 2).
+    (self expect: session shownChecksum) to equal: sum
+  ]
   "un message inconnu ou mal formé est ignoré, l'assistant continue"
   testBadMessagesAreIgnored [
     session send: #(#zorglub 1 2); send: #(#damage 0 0 10 10 'pas des pixels'); send: #(#damage 0 0 -1 99999999 #[1 2 3]); send: #(#scroll 1 2).

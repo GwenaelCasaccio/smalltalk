@@ -208,6 +208,31 @@ TestCase subclass: NativeDesktopTest [
     (self expect: device session remoteChecksum) to equal: (DisplaySimulator checksumOf: device painter form).
     (self expect: (DisplaySimulator checksumOf: device painter form)) to equal: self fullRepaintChecksum
   ]
+  "défilement au pixel près : une part de cran décale dans l'assistant la vue de texte sous le
+   pointeur (trois rangées par cran), son image et son empreinte restant celles de la VM ; sans
+   molette, la vue revient à la grille ; hors d'une vue qui défile, rien"
+  testWheelPartNudgesTheTextUnderThePointer [
+    | s w tv px py n ch before |
+    s := WriteStream on: String new.
+    1 to: 60 do: [:i | s nextPutAll: 'ligne ' , i printString; nl].
+    tv := TextView new text: s contents; yourself.
+    w := desktop open: tv title: 'Texte'.
+    desktop refresh.
+    before := device session remoteChecksum.
+    ch := device painter cellHeight.
+    px := (tv absoluteX + 2) * device painter cellWidth. py := (tv absoluteY + 3) * ch.
+    device handle: {#wheelRest. 0. 40. px. py}.
+    n := device session lastNudge.
+    (self expect: n notNil) to beTrue.
+    (self expect: n last) to equal: ((0 - 40) * 3 * ch quo: 100).
+    (self expect: n first) to equal: (device painter pixelsOf: ((Rect x: tv absoluteX y: tv absoluteY width: tv bounds width height: tv bounds height) intersect: w bounds)).
+    (self expect: device session remoteChecksum) to equal: before.
+    (Delay forMilliseconds: NativeCellDevice nudgeDelayMs + 50) wait.
+    (self expect: device session lastNudge) to beNil.
+    (self expect: device session wheelRest) to equal: #(0 0).
+    device handle: {#wheelRest. 0. 40. 1. 1}.
+    (self expect: device session lastNudge) to beNil
+  ]
   "un déplacement de moins d'une demi-cellule ne bouge pas la fenêtre ; au terminal, rien n'est soulevé"
   testWindowLiftRoundsToTheNearestCell [
     | w d |

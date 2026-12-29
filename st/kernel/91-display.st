@@ -16,7 +16,7 @@
 Error subclass: DisplayError [ ]
 
 Object subclass: DisplaySession [
-  | transport events reader syncs syncCount sizeInfo clipboard checksums buttons version |
+  | transport events reader syncs syncCount sizeInfo clipboard checksums buttons version wheelRest lastNudge |
   "octets de pixels par message de dommages (sous la limite d'une trame)"
   ChunkBytes := 196608.
   DisplaySession class >> on: aTransport [ ^self basicNew setTransport: aTransport ]
@@ -24,8 +24,8 @@ Object subclass: DisplaySession [
   DisplaySession class >> open [ ^self open: #() ]
   DisplaySession class >> open: options [ ^self on: (Platform current displayTransport: options) ]
   "un assistant simulé en mémoire"
-  DisplaySession class >> simulated [ ^self simulated: 2 ]
-  "un assistant simulé qui se dit de cette version (1 : sans lift ni drop)"
+  DisplaySession class >> simulated [ ^self simulated: 3 ]
+  "un assistant simulé qui se dit de cette version (1 : sans lift ni drop ; 2 : sans nudge)"
   DisplaySession class >> simulated: version [
     | pair |
     pair := RpcMemoryTransport pair.
@@ -35,9 +35,10 @@ Object subclass: DisplaySession [
 
   setTransport: t [
     transport := t. events := SharedQueue new. syncs := Dictionary new. syncCount := 0.
-    checksums := SharedQueue new. clipboard := SharedQueue new. buttons := 0.
+    checksums := SharedQueue new. clipboard := SharedQueue new. buttons := 0. wheelRest := #(0 0).
     reader := [self readLoop] fork.
-    self send: #(#hello 1)
+    "3 : la VM cumule les parts de cran de la molette (l'assistant les envoie sans les arrondir)"
+    self send: #(#hello 3)
   ]
   send: anArray [ transport send: (Wire encode: anArray) ]
 
@@ -64,6 +65,18 @@ Object subclass: DisplaySession [
   canLift [ ^self version >= 2 ]
   lift: aRect [ self send: {#lift. aRect left. aRect top. aRect width. aRect height} ]
   drop [ self send: #(#drop) ]
+  "défilement au pixel près (version 3) : l'assistant montre le contenu de aRect (pixels) décalé de dy
+   pixels, sans changer son image ; dy = 0 : fin"
+  canNudge [ ^self version >= 3 ]
+  nudge: aRect dy: dy [
+    lastNudge := dy = 0 ifTrue: [nil] ifFalse: [{aRect. dy}].
+    self send: {#nudge. aRect left. aRect top. aRect width. aRect height. dy}
+  ]
+  "dernier décalage envoyé {rectangle. dy}, nil sans décalage"
+  lastNudge [ ^lastNudge ]
+  "parts de cran de la molette pas encore rendues en crans {dx. dy} (crans × 100)"
+  wheelRest [ ^wheelRest ]
+  resetWheelRest [ wheelRest := #(0 0) ]
   "défilement fait par l'assistant dans son image (sans renvoyer les pixels)"
   scroll: aRect dx: dx dy: dy [ self send: {#scroll. aRect left. aRect top. aRect width. aRect height. dx. dy} ]
   present [ self send: #(#present) ]
@@ -80,6 +93,8 @@ Object subclass: DisplaySession [
   ]
   "empreinte (FNV-1a 32 bits) de l'image que garde l'assistant"
   remoteChecksum [ self send: #(#checksum). ^checksums next ]
+  "empreinte de ce que l'assistant montre, calques compris (fenêtre soulevée, bande décalée)"
+  shownChecksum [ self send: #(#shown). ^checksums next ]
   clipboardText: aString [ self send: {#clipboardSet. aString} ]
   clipboardText [ self send: #(#clipboardGet). ^clipboard next ]
   "événement renvoyé tel quel par l'assistant (tests du chemin retour)"
@@ -103,7 +118,7 @@ Object subclass: DisplaySession [
     (msg isArray and: [msg notEmpty]) ifFalse: [^self].
     k := msg first.
     k == #synced ifTrue: [^(syncs removeKey: (msg at: 2) ifAbsent: [nil]) ifNotNil: [:s | s signal]].
-    k == #checksum ifTrue: [^checksums nextPut: (msg at: 2)].
+    (k == #checksum or: [k == #shown]) ifTrue: [^checksums nextPut: (msg at: 2)].
     k == #clipboard ifTrue: [^clipboard nextPut: (msg at: 2)].
     k == #hello ifTrue: [version := msg at: 2. ^self].
     k == #size ifTrue: [sizeInfo := msg copyFrom: 2 to: 4. ^events nextPut: msg].
@@ -147,10 +162,26 @@ Object subclass: DisplaySession [
     what == #up ifTrue: [buttons := 0. ^MouseEvent encode: b action: 1 x: x y: y mods: (self mouseMods: (msg at: 6))].
     ^MouseEvent encode: (buttons = 0 ifTrue: [3] ifFalse: [buttons - 1]) action: 2 x: x y: y mods: (self mouseMods: (msg at: 6))
   ]
-  "{#wheel. dx. dy. x. y. mods} (crans × 100) -> un événement par cran (boutons 4 à 7)"
+  "{#wheel. dx. dy. x. y. mods} (crans × 100) -> un événement par cran (boutons 4 à 7). Avec un
+   assistant de version 3, les parts de cran se cumulent : un cran entier donne un événement, le reste
+   est annoncé par {#wheelRest. dx. dy. x. y} quand il change (défilement au pixel près)"
   wheelEvents: msg [
-    | r dx dy |
+    | r dx dy rx ry |
     r := OrderedCollection new. dx := msg at: 2. dy := msg at: 3.
+    self version >= 3 ifTrue: [
+      rx := wheelRest first + dx. ry := wheelRest last + dy.
+      dx := (rx quo: 100) * 100. dy := (ry quo: 100) * 100.
+      rx := rx - dx. ry := ry - dy.
+      r addAll: (self wheelEventsDx: dx dy: dy msg: msg).
+      {rx. ry} = wheelRest ifFalse: [
+        wheelRest := {rx. ry}.
+        r add: {#wheelRest. rx. ry. (msg at: 4) max: 0. (msg at: 5) max: 0}].
+      ^r].
+    ^self wheelEventsDx: dx dy: dy msg: msg
+  ]
+  wheelEventsDx: dx dy: dy msg: msg [
+    | r |
+    r := OrderedCollection new.
     (dy abs + 50 // 100 max: (dy = 0 ifTrue: [0] ifFalse: [1])) timesRepeat: [
       r add: (MouseEvent encode: (dy > 0 ifTrue: [5] ifFalse: [4]) action: 0 x: ((msg at: 4) max: 0) y: ((msg at: 5) max: 0) mods: (self mouseMods: (msg at: 6)))].
     (dx abs + 50 // 100 max: (dx = 0 ifTrue: [0] ifFalse: [1])) timesRepeat: [
@@ -163,7 +194,7 @@ Object subclass: DisplaySession [
  gardée, empreinte FNV-1a, écho), sans fenêtre. Les événements se jouent par echo:."
 Object subclass: DisplaySimulator [
   | transport image version |
-  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 2 ]
+  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 3 ]
   DisplaySimulator class >> serve: aTransport version: v [ | s | s := self basicNew setTransport: aTransport version: v. [s loop] fork. ^s ]
   setTransport: t version: v [ transport := t. version := v ]
   image [ ^image ]
@@ -179,6 +210,7 @@ Object subclass: DisplaySimulator [
     | k |
     k := msg first.
     k == #hello ifTrue: [^self reply: {#hello. version. 'st-display (simulé)'}].
+    k == #shown ifTrue: [^self reply: {#shown. DisplaySimulator checksumOf: image}].
     k == #open ifTrue: [image := Form width: (msg at: 3) height: (msg at: 4). ^self reply: {#size. msg at: 3. msg at: 4. 1}].
     k == #damage ifTrue: [ | f |
       f := Form width: (msg at: 4) height: (msg at: 5).
@@ -189,7 +221,8 @@ Object subclass: DisplaySimulator [
     k == #checksum ifTrue: [^self reply: {#checksum. DisplaySimulator checksumOf: image}].
     k == #clipboardGet ifTrue: [^self reply: #(#clipboard nil)].
     k == #echo ifTrue: [^self reply: (msg at: 2)]
-    "lift, drop, pointer : la fenêtre soulevée n'est pas dans l'image (ni dans l'empreinte)"
+    "lift, drop, pointer, nudge : la fenêtre soulevée et la bande décalée ne sont pas dans l'image (ni
+     dans l'empreinte ; le simulateur ne les montre pas)"
   ]
   "FNV-1a 32 bits des octets B G R de chaque pixel (comme l'assistant)"
   DisplaySimulator class >> checksumOf: aForm [

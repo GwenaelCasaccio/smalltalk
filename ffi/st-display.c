@@ -12,7 +12,8 @@
  * partagés avec le dorsal Cocoa de macOS (st-display-mac.m), construit sous le même nom.
  *
  * Messages de la VM (tableaux du Wire de base, premier élément un symbole) :
- *   {#hello. version}                      → {#hello. version. 'st-display'}
+ *   {#hello. version}                      → {#hello. version. 'st-display'} (version de la VM ; 3 :
+ *                                          elle cumule les crans partiels de la molette)
  *   {#open. titre. largeur. hauteur}       fenêtre de cette taille (pixels logiques)
  *   {#title. titre}
  *   {#damage. x. y. l. h. octets}          rectangle de l × h pixels (l × h × 4 octets B G R x)
@@ -28,12 +29,17 @@
  *                                          et son empreinte restent celles de la VM
  *   {#drop}                                (version 2) fin du soulèvement, sans affichage
  *   {#pointer. x. y}                       (version 2) comme un mouvement du pointeur (tests)
+ *   {#nudge. x. y. l. h. dy}               (version 3) montre le contenu du rectangle décalé de dy pixels
+ *                                          (défilement au pixel près ; la bande découverte répète la
+ *                                          rangée du bord) ; dy = 0 : fin ; l'image et son empreinte
+ *                                          restent celles de la VM
+ *   {#shown}                               (version 3) → {#shown. empreinte de ce qui est montré, calques compris}
  *   {#close}                               ferme la fenêtre et finit
  * Événements vers la VM (coordonnées en pixels de l'image, échelle de l'écran comprise) :
  *   {#size. largeur. hauteur. échelle}     au départ et à chaque redimensionnement
  *   {#key. nom. point de code|0. modificateurs. appuyée?}
  *   {#mouse. #down|#up|#move. x. y. bouton. modificateurs}
- *   {#wheel. dx. dy. x. y. modificateurs}  (dx, dy en crans × 100)
+ *   {#wheel. dx. dy. x. y. modificateurs}  (dx, dy en crans × 100 ; un pavé tactile en donne des parts)
  *   {#focus. bool}   {#close}   {#synced. n}   {#checksum. n}   {#clipboard. texte}
  * modificateurs : 1 Maj, 2 Ctrl, 4 Alt, 8 Super. */
 #include "display-core.h"

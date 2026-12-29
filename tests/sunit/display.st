@@ -70,6 +70,29 @@ TestCase subclass: DisplayTest [
     [session hasEvents] whileTrue: [evs add: (MouseEvent from: session nextEvent) describe].
     (self expect: evs asArray) to equal: #('mouse-left-press@300,200' 'mouse-left-drag@310,205' 'mouse-left-release@311,206' 'mouse-none-drag@5,6' 'mouse-right-press@7,8' 'mouse-wheeldown@40,50' 'mouse-wheeldown@40,50' 'mouse-wheelup@40,50')
   ]
+  "assistant de version 3 : les parts de cran se cumulent ; un cran entier donne un événement, le
+   reste s'annonce quand il change (défilement au pixel près)"
+  testWheelPartsAccumulate [
+    | evs |
+    #(#(#wheel 0 40 40 50 0) #(#wheel 0 70 40 50 0) #(#wheel 0 -10 40 50 0) #(#wheel 0 -100 40 50 0) #(#wheel 0 100 40 50 0)) do: [:e | session echo: e].
+    session sync.
+    evs := OrderedCollection new.
+    [session hasEvents] whileTrue: [ | ev |
+      ev := session nextEvent.
+      evs add: (ev isArray ifTrue: [ev] ifFalse: [(MouseEvent from: ev) describe])].
+    (self expect: evs asArray) to equal: {#(#wheelRest 0 40 40 50). 'mouse-wheeldown@40,50'. #(#wheelRest 0 10 40 50). #(#wheelRest 0 0 40 50). 'mouse-wheelup@40,50'. 'mouse-wheeldown@40,50'}.
+    (self expect: session wheelRest) to equal: #(0 0)
+  ]
+  "un assistant de version 2 : un cran au moins par message, rien de cumulé"
+  testWheelPartsWithAnOlderAssistant [
+    | old evs |
+    old := DisplaySession simulated: 2.
+    [old echo: #(#wheel 0 40 40 50 0); sync.
+     evs := OrderedCollection new.
+     [old hasEvents] whileTrue: [evs add: (MouseEvent from: old nextEvent) describe].
+     (self expect: evs asArray) to equal: #('mouse-wheeldown@40,50').
+     (self expect: old canNudge) to beFalse] ensure: [old close]
+  ]
   testOtherEventsPassThrough [
     session echo: #(#focus true); echo: #(#close).
     session sync.

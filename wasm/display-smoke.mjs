@@ -58,8 +58,8 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
     return h;
   };
   const check = (what) => { if (sum() !== expected()) quit(1, `lift : empreinte fausse après ${what}`); };
-  d.serve([S("hello"), 2]);
-  if (replies.pop()[1] !== 2) quit(1, "lift : l'écran de la page n'annonce pas la version 2");
+  d.serve([S("hello"), 3]);
+  if (replies.pop()[1] !== 3) quit(1, "lift : l'écran de la page n'annonce pas la version 3");
   fill(0, 0, W, H, 40); fill(10, 10, 60, 40, 200);
   d.serve([S("lift"), 10, 10, 60, 40, 15, 12]);
   check("lift");
@@ -74,6 +74,36 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
   d.serve([S("lift"), 0, 0, -5, 10]);
   if (d.lifted) quit(1, "lift : un rectangle mal formé est accepté");
   console.log("lift : ok");
+  // bande décalée (nudge, version 3) : ce qui est montré est le contenu décalé, la bande découverte
+  // répète la rangée du bord ; l'empreinte reste celle de la VM, à travers un dommage dessous
+  for (let r = 0; r < 40; r++) fill(20, 20 + r, 50, 1, 100 + r);
+  const shown = (img) => {
+    let h = 2166136261;
+    for (let i = 0; i < img.length; i++) if ((i & 3) !== 3) h = Math.imul(h ^ img[i], 16777619) >>> 0;
+    return h;
+  };
+  const nudged = (dy) => {
+    const img = vmImage.slice();
+    for (let y = 20; y < 60; y++) {
+      const sy = Math.min(59, Math.max(20, y - dy));
+      img.set(vmImage.subarray((sy * W + 20) * 4, (sy * W + 70) * 4), (y * W + 20) * 4);
+    }
+    return shown(img);
+  };
+  d.serve([S("nudge"), 20, 20, 50, 40, -7]);
+  check("nudge");
+  d.serve([S("shown")]);
+  if (replies.pop()[1] !== nudged(-7)) quit(1, "nudge : la bande montrée n'est pas décalée");
+  fill(25, 30, 10, 5, 7);
+  check("un dommage sous la bande");
+  d.serve([S("shown")]);
+  if (replies.pop()[1] !== nudged(-7)) quit(1, "nudge : la bande ne suit pas un dommage");
+  d.serve([S("nudge"), 20, 20, 50, 40, 0]);
+  d.serve([S("shown")]);
+  if (replies.pop()[1] !== expected() || d.nudged) quit(1, "nudge : dy = 0 ne remet pas la grille");
+  d.serve([S("nudge"), 20, 20, 50, 40, 999]);
+  if (d.nudged) quit(1, "nudge : un décalage démesuré est accepté");
+  console.log("nudge : ok");
 }
 
 let vm = null, screenId = null, woken = false, opened = 0, closed = 0;

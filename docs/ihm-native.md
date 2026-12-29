@@ -102,6 +102,17 @@ côte dans `target/ihm-ref/`) : un outil de travail, jamais un test.
   l'assistant et son empreinte restent celles de la VM (ce que la fenêtre soulevée recouvre est gardé
   et remis avant chaque dommage, défilement ou empreinte). La fenêtre glissée montre son contenu tel
   qu'il était quand on l'a saisie.
+- **Le défilement suit le pavé tactile au pixel près** (protocole version 3 : `nudge`, `shown`). La
+  VM annonce la version 3 dans son `hello` ; l'assistant envoie alors la molette en parts de cran,
+  sans arrondi (`{#wheel. dx. dy …}` en crans × 100). `DisplaySession>>wheelEvents:` les cumule : un
+  cran entier donne un événement de molette, comme avant, et le reste s'annonce par
+  `{#wheelRest. dx. dy. x. y}`. `NativeCellDevice>>wheelRest:atX:y:` trouve alors la vue qui défile
+  sous le pointeur (`Desktop>>wheelViewRectAtX:y:`) et demande à l'assistant d'en montrer le contenu
+  décalé du reste (trois rangées par cran, comme les vues) : `{#nudge. x. y. l. h. dy}`. La bande
+  découverte répète la rangée du bord. Comme pour la fenêtre soulevée, l'image de l'assistant et son
+  empreinte restent celles de la VM. Sans molette pendant 150 ms (`NativeCellDevice class>>nudgeDelayMs`),
+  la vue revient à la grille (`endNudge`). `{#shown}` rend l'empreinte de ce qui est montré, calques
+  compris (tests).
 - **Avec un assistant de version 1, déplacer une fenêtre ne la repeint pas** : `Desktop>>moved:from:` décale l'image déjà peinte
   (`CellPainter>>scroll:dx:dy:on:` : `Form>>scroll:dx:dy:` sur l'englobant des deux positions, le
   même `#scroll` dans l'image de l'écran, sans renvoyer de pixels) et le rendu précédent des cellules

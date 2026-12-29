@@ -14,6 +14,8 @@
 extern uint8_t *display_image;
 extern int display_iw, display_ih, display_scale;
 extern int display_headless;
+/* version du protocole que la VM a annoncée dans son hello (3 : elle cumule les crans partiels) */
+extern int display_vm_version;
 
 void display_resize_image(int w, int h);
 

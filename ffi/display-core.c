@@ -28,6 +28,15 @@ static int64_t press_x, press_y;
 
 static void present(void);
 
+/* Bande décalée (défilement au pixel près, version 3) : le contenu du rectangle montré décalé de dy
+ * pixels (la bande découverte répète la rangée du bord), par-dessus l'image, sans aller-retour ; comme
+ * la fenêtre soulevée, ce qu'elle recouvre est gardé et remis avant tout message qui lit ou change
+ * l'image. */
+static uint8_t *nudge_under;
+static int nudge_on, nudge_drawn;
+static int64_t nudge_x, nudge_y, nudge_w, nudge_h, nudge_dy;
+int display_vm_version = 1;
+
 /* rangées [r0, r1) du rectangle soulevé à sa place courante, coupées à l'image ; save : garde
  * d'abord ce qu'elles recouvrent ; restore : remet ce qui était dessous */
 static void lift_rows(int save, int restore) {
@@ -47,6 +56,53 @@ static void lift_rows(int save, int restore) {
   }
 }
 
+/* rectangle de la bande coupé à l'image : [l, r) × [t, b) ; faux s'il est vide */
+static int nudge_clip(int64_t *l, int64_t *t, int64_t *r, int64_t *b) {
+  *l = nudge_x < 0 ? 0 : nudge_x, *t = nudge_y < 0 ? 0 : nudge_y;
+  *r = nudge_x + nudge_w > display_iw ? display_iw : nudge_x + nudge_w;
+  *b = nudge_y + nudge_h > display_ih ? display_ih : nudge_y + nudge_h;
+  return *l < *r && *t < *b;
+}
+
+static void nudge_undraw(void) {
+  int64_t l, t, r, b;
+  if (nudge_on && nudge_drawn && nudge_clip(&l, &t, &r, &b))
+    for (int64_t y = t; y < b; y++)
+      memcpy(display_image + ((size_t)y * display_iw + (size_t)l) * 4, nudge_under + ((size_t)(y - t) * nudge_w) * 4, (size_t)(r - l) * 4);
+  nudge_drawn = 0;
+}
+
+static void nudge_draw(void) {
+  int64_t l, t, r, b;
+  if (!nudge_on || nudge_drawn || !display_image || !nudge_clip(&l, &t, &r, &b)) return;
+  size_t n = (size_t)(r - l) * 4;
+  for (int64_t y = t; y < b; y++) memcpy(nudge_under + ((size_t)(y - t) * nudge_w) * 4, display_image + ((size_t)y * display_iw + (size_t)l) * 4, n);
+  for (int64_t y = t; y < b; y++) {
+    int64_t sy = y - nudge_dy;
+    if (sy < t) sy = t;
+    if (sy >= b) sy = b - 1;
+    memcpy(display_image + ((size_t)y * display_iw + (size_t)l) * 4, nudge_under + ((size_t)(sy - t) * nudge_w) * 4, n);
+  }
+  nudge_drawn = 1;
+}
+
+static void nudge_end(void) {
+  nudge_undraw();
+  free(nudge_under);
+  nudge_under = NULL;
+  nudge_on = 0;
+}
+
+/* décale le contenu montré du rectangle de dy pixels (dy nul : fin) */
+static void nudge_begin(int64_t x, int64_t y, int64_t w, int64_t h, int64_t dy) {
+  nudge_end();
+  if (!display_image || dy == 0 || w <= 0 || h <= 0 || w > DISPLAY_MAX_SIDE || h > DISPLAY_MAX_SIDE || dy < -h || dy > h) return;
+  nudge_under = calloc((size_t)w * (size_t)h, 4);
+  if (!nudge_under) return;
+  nudge_x = x, nudge_y = y, nudge_w = w, nudge_h = h, nudge_dy = dy;
+  nudge_on = 1;
+}
+
 static void lift_undraw(void) {
   if (lift_on && lift_drawn) lift_rows(0, 1);
   lift_drawn = 0;
@@ -56,6 +112,17 @@ static void lift_draw(void) {
   if (!lift_on || lift_drawn || !display_image) return;
   lift_rows(1, 0);
   lift_drawn = 1;
+}
+
+/* les calques de l'assistant (bande décalée, puis fenêtre soulevée au-dessus) retirés, puis remis */
+static void overlays_undraw(void) {
+  lift_undraw();
+  nudge_undraw();
+}
+
+static void overlays_draw(void) {
+  nudge_draw();
+  lift_draw();
 }
 
 static void lift_end(void) {
@@ -182,6 +249,7 @@ void display_resize_image(int w, int h) {
   if (h > DISPLAY_MAX_SIDE) h = DISPLAY_MAX_SIDE;
   if (w == display_iw && h == display_ih && display_image) return;
   lift_end(); /* la VM repeint tout à la nouvelle taille */
+  nudge_end();
   uint8_t *n = calloc((size_t)w * (size_t)h, 4);
   if (!n) {
     fprintf(stderr, "st-display: no memory\n");
@@ -272,7 +340,10 @@ static void serve(const wval *m) {
     wbuf_init(&b);
     wire_array(&b, 3);
     wire_sym(&b, "hello");
-    wire_int(&b, 2); /* 2 : lift, drop, pointer */
+    int vm = 1;
+    int64_t v = int_arg(m, 1, &vm);
+    if (vm) display_vm_version = (int)v;
+    wire_int(&b, 3); /* 2 : lift, drop, pointer ; 3 : nudge, shown, molette fine */
     wire_str(&b, "st-display");
     send_buf(&b);
     wbuf_free(&b);
@@ -295,17 +366,17 @@ static void serve(const wval *m) {
     int64_t x = int_arg(m, 1, &ok), y = int_arg(m, 2, &ok), w = int_arg(m, 3, &ok), h = int_arg(m, 4, &ok);
     const wval *p = arg(m, 5, WV_BYTES);
     if (ok && p && display_image) {
-      lift_undraw();
+      overlays_undraw();
       damage(x, y, w, h, (const uint8_t *)p->s, p->len);
-      lift_draw();
+      overlays_draw();
     }
   } else if (strcmp(s, "scroll") == 0) {
     int64_t x = int_arg(m, 1, &ok), y = int_arg(m, 2, &ok), w = int_arg(m, 3, &ok), h = int_arg(m, 4, &ok);
     int64_t dx = int_arg(m, 5, &ok), dy = int_arg(m, 6, &ok);
     if (ok && display_image) {
-      lift_undraw();
+      overlays_undraw();
       scroll(x, y, w, h, dx, dy);
-      lift_draw();
+      overlays_draw();
     }
   } else if (strcmp(s, "present") == 0) {
     present();
@@ -315,10 +386,21 @@ static void serve(const wval *m) {
     int64_t v[1] = {n};
     display_send_event("synced", 1, v);
   } else if (strcmp(s, "checksum") == 0) {
-    lift_undraw();
+    overlays_undraw();
     int64_t v[1] = {checksum()};
-    lift_draw();
+    overlays_draw();
     display_send_event("checksum", 1, v);
+  } else if (strcmp(s, "shown") == 0) {
+    int64_t v[1] = {checksum()};
+    display_send_event("shown", 1, v);
+  } else if (strcmp(s, "nudge") == 0) {
+    int64_t x = int_arg(m, 1, &ok), y = int_arg(m, 2, &ok), w = int_arg(m, 3, &ok), h = int_arg(m, 4, &ok), dy = int_arg(m, 5, &ok);
+    if (ok) {
+      lift_undraw();
+      nudge_begin(x, y, w, h, dy);
+      overlays_draw();
+      present();
+    }
   } else if (strcmp(s, "lift") == 0) {
     int64_t x = int_arg(m, 1, &ok), y = int_arg(m, 2, &ok), w = int_arg(m, 3, &ok), h = int_arg(m, 4, &ok);
     int g = 1;

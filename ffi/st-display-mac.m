@@ -213,13 +213,15 @@ static int gtk_button(NSEvent *e) {
   [self mouse:"move" event:e button:0];
 }
 
-/* crans × 100 ; défilement précis (pavé tactile) : 10 points = un cran. Le reste attend l'événement
- * suivant : la VM compte au moins un cran par message non nul */
+/* crans × 100 ; défilement précis (pavé tactile) : 10 points = un cran. Une VM de version 3 cumule
+ * elle-même les parts de cran (défilement au pixel près) ; pour une plus ancienne, le reste attend
+ * l'événement suivant, car elle compte au moins un cran par message non nul */
 - (void)scrollWheel:(NSEvent *)e {
   double k = e.hasPreciseScrollingDeltas ? 10 : 100;
   wheel_x -= e.scrollingDeltaX * k;
   wheel_y -= e.scrollingDeltaY * k;
-  int64_t dx = (int64_t)(wheel_x / 100) * 100, dy = (int64_t)(wheel_y / 100) * 100;
+  int64_t q = display_vm_version >= 3 ? 1 : 100;
+  int64_t dx = (int64_t)(wheel_x / q) * q, dy = (int64_t)(wheel_y / q) * q;
   if (dx == 0 && dy == 0) return;
   wheel_x -= (double)dx;
   wheel_y -= (double)dy;

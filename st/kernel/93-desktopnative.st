@@ -3,7 +3,7 @@
  (DisplaySession), peint l'écran de cellules aux couleurs du thème Monolithe (CellPainter) et
  traduit les événements en ceux du terminal : touches telles quelles, souris en cellules."
 Object subclass: NativeCellDevice [
-  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize lastSubY pressAt releaseAt |
+  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize lastSubY pressAt releaseAt nudgeTarget nudgeStamp |
   "fenêtre de 100 × 32 cellules aux réglages de ~/.st/ui-settings"
   NativeCellDevice class >> open [
     | d |
@@ -94,6 +94,7 @@ Object subclass: NativeCellDevice [
     ev isArray ifFalse: [^true].
     ev first == #size ifTrue: [self resize: ev. queue nextPut: Key signal].
     ev first == #close ifTrue: [queue nextPut: -1. ^false].
+    ev first == #wheelRest ifTrue: [self wheelRest: (ev at: 3) atX: (ev at: 4) y: (ev at: 5)].
     "page web : le texte collé, comme un collage du terminal (au plus 1 Mo)"
     (ev first == #paste and: [(ev at: 2) isString]) ifTrue: [
       queue nextPut: Key pasteStart.
@@ -126,6 +127,30 @@ Object subclass: NativeCellDevice [
   liftDelta [
     (pressAt isNil or: [releaseAt isNil]) ifTrue: [^#(0 0)].
     ^{((releaseAt first - pressAt first) / painter cellWidth) rounded. ((releaseAt last - pressAt last) / painter cellHeight) rounded}
+  ]
+  "défilement au pixel près (assistant de version 3) : les parts de cran de la molette décalent dans
+   l'assistant la vue qui défile sous le pointeur (trois rangées par cran, comme les vues) ; un cran
+   entier fait défiler la vue d'autant, et le reste repart de là. Sans molette pendant NudgeDelay ms,
+   la vue revient à la grille. nudgeTarget : bloc du bureau, cellule -> rectangle (cellules) de la vue
+   qui défile, ou nil"
+  nudgeTarget: aBlock [ nudgeTarget := aBlock ]
+  NativeCellDevice class >> nudgeDelayMs [ ^150 ]
+  wheelRest: ry atX: px y: py [
+    | rect dy stamp |
+    nudgeStamp := (nudgeStamp ifNil: [0]) + 1.
+    (ry = 0 or: [nudgeTarget isNil or: [session canNudge not]]) ifTrue: [^self endNudge].
+    rect := nudgeTarget value: (px // painter cellWidth min: columns - 1) value: (py // painter cellHeight min: rows - 1).
+    rect isNil ifTrue: [^self endNudge].
+    dy := (0 - ry) * 3 * painter cellHeight quo: 100.
+    session nudge: (painter pixelsOf: rect) dy: dy.
+    stamp := nudgeStamp.
+    [(Delay forMilliseconds: self class nudgeDelayMs) wait.
+     stamp = nudgeStamp ifTrue: [self endNudge]] forkAt: Processor activePriority
+  ]
+  "la vue revient à la grille : fin du décalage, parts de cran oubliées"
+  endNudge [
+    session resetWheelRest.
+    session lastNudge isNil ifFalse: [session nudge: session lastNudge first dy: 0]
   ]
   enter [ ]
   "décale les cellules aRect de aScreen de dx dy dans l'image déjà peinte, puis dans celle de
