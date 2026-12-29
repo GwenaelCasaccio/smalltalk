@@ -6,7 +6,7 @@
  (GlitchTest class >> seeds) ; un échec nomme la graine, le pas et l'opération : il se rejoue en
  laissant cette seule graine."
 TestCase subclass: GlitchTest [
-  | device desktop random log |
+  | device desktop random log fresh |
   GlitchTest class >> defaultTimeoutMs [ ^600000 ]
   GlitchTest class >> seeds [ ^#(1 2 3 4 5 6 7 8) ]
   GlitchTest class >> steps [ ^40 ]
@@ -18,7 +18,7 @@ TestCase subclass: GlitchTest [
     desktop device: device.
     desktop mode: #floating
   ]
-  tearDown [ device close ]
+  tearDown [ device close. fresh := nil. desktop := nil ]
 
   testIncrementalPaintEqualsFullPaint: seed [
     <data: #seeds>
@@ -34,6 +34,62 @@ TestCase subclass: GlitchTest [
         ^self fail: 'glitch : graine ' , seed printString , ', pas ' , step printString , ' (' , op , ') ; opérations :' , (log inject: '' into: [:a :o | a , ' ' , o])]]
   ]
 
+  "les recompositions partielles (une fenêtre redessinée par son application : noteRendered:, une
+   fenêtre soulevée puis lâchée : ses pixels reposés) donnent l'image d'un peintre neuf, et l'écran
+   d'un dessin complet du bureau"
+  testPartialCompositionEqualsFullDraw: seed [
+    <data: #partialSeeds>
+    | ops |
+    random := ReplicaRandom seed: seed.
+    log := OrderedCollection new.
+    desktop refresh.
+    1 to: self class steps do: [:step | | op c cells decos |
+      ops := desktop windows size < 3
+        ifTrue: [#(#openText #openList #renderOne #liftDrop)]
+        ifFalse: [#(#renderOne #renderOne #liftDrop #liftDrop #type #activate #close #move #scroll)].
+      op := ops at: (self pick: ops size).
+      log add: op.
+      self perform: op.
+      desktop refresh.
+      c := DisplaySimulator checksumOf: device painter form.
+      c = self freshChecksum ifFalse: [
+        ^self fail: 'glitch : graine ' , seed printString , ', pas ' , step printString , ' (' , op , ') ; opérations :' , (log inject: '' into: [:a :o | a , ' ' , o]) , ' ; cellules qui diffèrent : ' , self differingCells printString].
+      cells := desktop screen cells copy.
+      decos := desktop screen decorations asArray.
+      desktop invalidate.
+      desktop refresh.
+      (DisplaySimulator checksumOf: device painter form) = c ifFalse: [
+        ^self fail: 'composition partielle : graine ' , seed printString , ', pas ' , step printString , ' (' , op , ') ; opérations :' , (log inject: '' into: [:a :o | a , ' ' , o]) , (self differencesFrom: cells decorations: decos)]]
+  ]
+  "englobant (cellules) des pixels qui diffèrent entre l'image du périphérique et celle d'un peintre neuf"
+  differingCells [
+    | a b w x0 y0 x1 y1 ab bb |
+    a := device painter form. b := fresh form.
+    ab := a bits. bb := b bits. w := a width.
+    x0 := w. y0 := a height. x1 := -1. y1 := -1.
+    0 to: a height - 1 do: [:y | 0 to: w - 1 do: [:x | | o |
+      o := y * w + x * 4 + 1.
+      ((ab at: o) = (bb at: o) and: [(ab at: o + 1) = (bb at: o + 1) and: [(ab at: o + 2) = (bb at: o + 2)]]) ifFalse: [
+        x0 := x0 min: x. y0 := y0 min: y. x1 := x1 max: x. y1 := y1 max: y]]].
+    x1 < 0 ifTrue: [^'aucune'].
+    ^{x0 // device painter cellWidth. y0 // device painter cellHeight. x1 // device painter cellWidth. y1 // device painter cellHeight}
+  ]
+  "ce qui diffère entre l'écran d'avant (cellules, décorations) et celui du dessin complet"
+  differencesFrom: cells decorations: decos [
+    | s now |
+    s := WriteStream on: String new.
+    now := desktop screen decorations asArray.
+    s nextPutAll: ' ; cellules :'.
+    (1 to: cells size) do: [:i | (cells at: i) = (desktop screen cells at: i) ifFalse: [
+      s space; print: (i - 1) \\ desktop screen width; nextPut: $,; print: (i - 1) // desktop screen width]].
+    s nextPutAll: ' ; en trop :'.
+    (decos reject: [:d | now includes: d]) do: [:d | s space; print: d].
+    s nextPutAll: ' ; en moins :'.
+    (now reject: [:d | decos includes: d]) do: [:d | s space; print: d].
+    ^s contents
+  ]
+  partialSeeds [ ^#(11 12 13 14) ]
+
   "image d'un peintre neuf qui peint tout l'écran du bureau (une copie : le rendu du terminal compare
    au rendu précédent de l'écran, que le périphérique garde)"
   freshChecksum [
@@ -46,6 +102,7 @@ TestCase subclass: GlitchTest [
     src isCursorShown ifTrue: [s showCursor] ifFalse: [s hideCursor].
     p := CellPainter theme: device theme.
     p paint: s.
+    fresh := p.
     ^DisplaySimulator checksumOf: p form
   ]
 
@@ -90,6 +147,27 @@ TestCase subclass: GlitchTest [
     desktop moved: w from: before
   ]
   activate [ desktop activate: (desktop windows at: (self pick: desktop windows size)) ]
+  "une fenêtre changée puis recomposée seule, comme par son application"
+  renderOne [
+    | w |
+    desktop windows isEmpty ifTrue: [^self].
+    w := desktop windows at: (self pick: desktop windows size).
+    (self pick: 3) timesRepeat: [w handleKey: (#(97 98 32 13) at: (self pick: 4))].
+    desktop noteRendered: {w}
+  ]
+  "la fenêtre active soulevée (glissé au pixel près), puis lâchée plus loin"
+  liftDrop [
+    | w cw ch px py |
+    w := desktop active.
+    (w isNil or: [(desktop canLift: w) not]) ifTrue: [^self].
+    cw := device painter cellWidth. ch := device painter cellHeight.
+    px := (w bounds x + 2) * cw + 1. py := w bounds y * ch + 1.
+    device handle: (MouseEvent encode: 0 action: 0 x: px y: py mods: 0).
+    desktop lift: w.
+    desktop refresh.
+    device handle: (MouseEvent encode: 0 action: 1 x: (px + ((self pick: 21) - 11 * cw) max: 0) y: (py + ((self pick: 9) - 5 * ch) max: 0) mods: 0).
+    desktop dropLifted
+  ]
   close [ desktop active isNil ifFalse: [desktop close: desktop active] ]
   zoom [ desktop toggleZoom ]
   "le menu de la barre ouvert puis refermé par Échap"

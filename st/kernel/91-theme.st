@@ -323,7 +323,7 @@ Object subclass: BoxGlyphs [
  attribut : fond, puis texte par les glyphes de la police, ou cellule par cellule (filets,
  caractères larges ou hors du latin). Rend les rectangles changés, en pixels."
 Object subclass: CellPainter [
-  | theme font boldFont cellW cellH form columns rows cursor rowCache rowBytes look lastDecorations movedOverlays |
+  | theme font boldFont cellW cellH form columns rows cursor rowCache rowBytes look lastDecorations movedOverlays decoSource decoSize lifted pasted |
   "écart (cellules) en dessous duquel deux plages d'une rangée se repeignent en une seule"
   SpanGap := 4.
   CellPainter class >> theme: aTheme [ ^self basicNew setTheme: aTheme ]
@@ -459,6 +459,52 @@ Object subclass: CellPainter [
       aScreen invalidateX: cursor first + dx y: cursor last + dy].
     ^self pixelsOf: r
   ]
+  "glissé au pixel près : les pixels des cellules r (la fenêtre soulevée), avec leur rendu et les
+   décorations qui y sont entières, gardés à l'appui ; au lâcher (placeLiftedBy:dy:on:), reposés à la
+   nouvelle place au lieu d'être repeints. Ce qui diffère ensuite (cellules, décorations coupées,
+   curseur, bords d'un texte proportionnel voisin) est repeint par la comparaison suivante"
+  keepLifted: r on: aScreen [
+    | k px |
+    lifted := nil.
+    (form isNil or: [aScreen width ~= columns or: [aScreen height ~= rows]]) ifTrue: [^self].
+    k := r intersect: aScreen bounds.
+    k isEmpty ifTrue: [^self].
+    px := Form width: k width * cellW height: k height * cellH.
+    px copy: form rect: (self pixelsOf: k) toX: 0 y: 0.
+    lifted := {k. px. aScreen renderedRowsIn: k.
+      lastDecorations select: [:d | (d at: 3) isEmpty not and: [((d at: 3) intersect: k) = (d at: 3)]].
+      lastDecorations select: [:d | ((d at: 3) intersects: k) and: [((d at: 3) intersect: k) ~= (d at: 3)]].
+      (cursor notNil and: [k containsX: cursor first y: cursor last]) ifTrue: [cursor] ifFalse: [nil]}
+  ]
+  forgetLifted [ lifted := nil ]
+  placeLiftedBy: dx dy: dy on: aScreen [
+    | k dest src decos |
+    lifted isNil ifTrue: [^self].
+    k := lifted at: 1.
+    (form isNil or: [aScreen width ~= columns or: [aScreen height ~= rows]]) ifTrue: [^lifted := nil].
+    dest := (k translateX: dx y: dy) intersect: aScreen bounds.
+    dest isEmpty ifTrue: [^lifted := nil].
+    src := dest translateX: 0 - dx y: 0 - dy.
+    form copy: (lifted at: 2) rect: (self pixelsOf: (src translateX: 0 - k left y: 0 - k top)) toX: dest left * cellW y: dest top * cellH.
+    aScreen putRendered: (lifted at: 3) of: k from: src at: dest.
+    "les décorations d'avant entièrement sous dest sont recouvertes ; celles qui en sortent restent
+     entières : coupées à l'écran, elles seront vues changées et leurs morceaux repeints (le fond
+     d'un morceau est celui de sa première cellule, pas celui de la décoration entière). Celles de
+     la fenêtre, entières dans dest, sont déplacées avec ses pixels"
+    decos := OrderedCollection new.
+    lastDecorations do: [:d | ((d at: 3) intersect: dest) = (d at: 3) ifFalse: [decos add: d]].
+    (lifted at: 4) do: [:d | | m |
+      m := (d at: 3) translateX: dx y: dy.
+      (m intersect: dest) = m
+        ifTrue: [decos add: {d at: 1. (d at: 2) translateX: dx y: dy. m. d at: 4}]
+        ifFalse: [aScreen invalidateRect: (m intersect: dest)]].
+    (lifted at: 5) do: [:d | aScreen invalidateRect: (((d at: 3) translateX: dx y: dy) intersect: dest)].
+    lastDecorations := decos asArray.
+    (lifted at: 6) isNil ifFalse: [aScreen invalidateX: (lifted at: 6) first + dx y: (lifted at: 6) last + dy].
+    self invalidateEdgesOf: dest on: aScreen.
+    pasted := pasted isNil ifTrue: [self pixelsOf: dest] ifFalse: [pasted merge: (self pixelsOf: dest)].
+    lifted := nil
+  ]
   "les colonnes contre les bords gauche et droit de la partie déplacée seront rendues : un texte en
    police proportionnelle d'à côté (fenêtre voisine) a pu y changer de bornes sans qu'aucune de ses
    cellules ne change, et son rendu en dépend (CellPainter>>proportionalSpans:of: l'étend en entier) ;
@@ -494,6 +540,12 @@ Object subclass: CellPainter [
       aScreen invalidate].
     out := aScreen render.
     spans := self spansIn: out.
+    "rien de neuf (survol, réveil, fenêtre d'une application qui n'a pas changé) : ni cellule, ni
+     décoration, ni calque déplacé, curseur au même endroit ; sans ce raccourci, chaque mouvement du
+     pointeur comparait toutes les décorations de l'écran (des millions d'instructions avec quelques
+     fenêtres ouvertes)"
+    (spans isEmpty and: [movedOverlays isNil and: [pasted isNil and: [self sameDecorationsAs: aScreen]]]) ifTrue: [
+      (aScreen isCursorShown ifTrue: [{aScreen cursorX. aScreen cursorY}] ifFalse: [nil]) = cursor ifTrue: [^#()]].
     cursor isNil ifFalse: [self addSpan: {cursor first. cursor last. cursor first + 1} to: spans].
     "décorations apparues, changées ou disparues : leurs cellules sont repeintes"
     "les calques (filets, ombres) après les décorations ordinaires"
@@ -552,7 +604,16 @@ Object subclass: CellPainter [
             paper := self paperOf: kc on: aScreen.
             boxes do: [:box | look draw: d clip: box paper: paper]]]].
     lastDecorations := decos.
+    pasted isNil ifFalse: [damage add: pasted. pasted := nil].
+    decoSource := aScreen decorations.
+    decoSize := decoSource isNil ifTrue: [0] ifFalse: [decoSource size].
     ^self merge: damage
+  ]
+  "les décorations de l'écran sont celles de la dernière image : la même collection, de la même taille
+   (Screen>>decorate:rect:clip:data: ajoute, un effacement en fait une nouvelle)"
+  sameDecorationsAs: aScreen [
+    aScreen isDecorating ifFalse: [^decoSource isNil].
+    ^aScreen decorations == decoSource and: [decoSource size = decoSize]
   ]
   "plages changées d'après la sortie du rendu : y -> plages {x0. x1} (x1 exclu) disjointes, dans
    l'ordre (addSpan:to:). La position suit les déplacements ESC[y;xH ; un texte avance de sa largeur
