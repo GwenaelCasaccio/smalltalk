@@ -181,6 +181,11 @@ image est écrite) : première image du bureau natif ≈ 0,2 s au lieu de 2,5 s,
   périphérique natif), `widgetlook.st` et `monolithe.st` (décorations, bureau natif, Préférences),
   `remoteapp.st` (décorations d'une VM enfant).
 - `ffi/test.sh` : l'assistant réel, `--headless`. Avec `FFI_GTK=1`, aussi GTK ; avec `FFI_WINDOW=1`, la fenêtre de l'assistant, GTK ou Cocoa. `FFI_DISPLAY_ONLY=1` ne construit que `st-display`, ce qui convient à macOS. Le job CI `ffi-macos` construit l'assistant Cocoa et le vérifie, en `--headless` puis avec une vraie fenêtre (`ffi/tests/display-window.st`).
+- `tests/sunit/glitches.st` : chasse aux glitchs. Des suites d'opérations tirées d'après une graine
+  (fenêtres ouvertes, déplacées, fermées, activées, texte tapé, défilé, zoom, menu) se jouent sur un
+  bureau natif. Après chaque opération, l'image peinte pas à pas doit être celle d'un peintre neuf
+  qui peint tout l'écran. Les graines sont versionnées dans `GlitchTest class >> seeds`, et un échec
+  nomme la graine, le pas et les opérations jouées.
 - `node wasm/display-smoke.mjs web/www/vm_web.wasm web/www/st.img` : l'écran de la page.
 
 Calque `#peercaret` (présence des sessions partagées, `docs/croquet.md`) : un filet vertical de deux pixels à gauche d'une cellule, de la couleur d'un participant. Données : `{couleur}`, l'une de `#red #green #yellow #blue #magenta #cyan`.

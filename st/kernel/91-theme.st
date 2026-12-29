@@ -432,6 +432,7 @@ Object subclass: CellPainter [
     form scroll: (self pixelsOf: r) dx: dx * cellW dy: dy * cellH.
     aScreen scrollRendered: r dx: dx dy: dy.
     self invalidate: r outside: (src translateX: dx y: dy) on: aScreen.
+    self invalidateEdgesOf: (src translateX: dx y: dy) on: aScreen.
     kept := lastDecorations collect: [:d | | k |
       k := d at: 3.
       (k isEmpty not and: [(k intersect: src) = k])
@@ -451,6 +452,19 @@ Object subclass: CellPainter [
     (cursor notNil and: [src containsX: cursor first y: cursor last]) ifTrue: [
       aScreen invalidateX: cursor first + dx y: cursor last + dy].
     ^self pixelsOf: r
+  ]
+  "les colonnes contre les bords gauche et droit de la partie déplacée seront rendues : un texte en
+   police proportionnelle d'à côté (fenêtre voisine) a pu y changer de bornes sans qu'aucune de ses
+   cellules ne change, et son rendu en dépend (CellPainter>>proportionalSpans:of: l'étend en entier) ;
+   seulement là où la cellule de bord est déjà d'un tel texte (les cellules hors de la partie
+   déplacée restent en général les mêmes)"
+  invalidateEdgesOf: dest on: aScreen [
+    | cells w |
+    cells := aScreen cells. w := aScreen width.
+    {dest left - 1. dest right} do: [:x |
+      (x between: 0 and: w - 1) ifTrue: [
+        (dest top max: 0) to: (dest bottom min: aScreen height) - 1 do: [:y |
+          (self isProportional: ((cells at: y * w + x + 1) bitShift: -24)) ifTrue: [aScreen invalidateX: x y: y]]]]
   ]
   "la partie de r hors de dest (bande découverte par un décalage) sera repeinte : ses pixels sont
    restés ceux d'avant, et ses cellules peuvent ne pas différer pour le rendu (un blanc de même fond
@@ -492,6 +506,7 @@ Object subclass: CellPainter [
     changed do: [:d | | k |
       k := d at: 3.
       k top to: k bottom - 1 do: [:y | self addSpan: {k left. y. k right} to: spans]].
+    spans := self proportionalSpans: spans of: aScreen.
     damage := OrderedCollection new.
     "englobant des plages (cellules) : une décoration qui ne le touche pas n'a rien de repeint"
     reach := nil.
@@ -606,6 +621,34 @@ Object subclass: CellPainter [
       self cacheRow: slice form: f].
     form copy: f rect: f bounds toX: x * cellW y: y * cellH
   ]
+  "un texte en police proportionnelle (styles ui, system) se place d'après toute sa suite de même
+   attribut (mots calés sur leur colonne, coupés avant le suivant ou la fin de la suite) : une plage
+   qui commence ou finit contre une telle suite, ou dedans, la prend en entier (elle a pu changer
+   de bornes), sinon ses glyphes ne tomberaient pas où un repeint complet les met (plages élargies avant d'être peintes : les décorations sont
+   redessinées sur tout ce qui l'a été)"
+  proportionalSpans: spans of: aScreen [
+    | cells w out |
+    cells := aScreen cells. w := aScreen width.
+    out := nil.
+    spans keysAndValuesDo: [:y :list | | base |
+      base := y * w.
+      list do: [:span | | x e |
+        x := span first. e := span last min: w.
+        (x > 0 and: [self isProportional: ((cells at: base + x) bitShift: -24)]) ifTrue: [ | a |
+          a := (cells at: base + x) bitShift: -24.
+          [x > 0 and: [((cells at: base + x) bitShift: -24) = a]] whileTrue: [x := x - 1]].
+        (e < w and: [self isProportional: ((cells at: base + e + 1) bitShift: -24)]) ifTrue: [ | a |
+          a := (cells at: base + e + 1) bitShift: -24.
+          [e < w and: [((cells at: base + e + 1) bitShift: -24) = a]] whileTrue: [e := e + 1]].
+        (x ~= span first or: [e ~= (span last min: w)]) ifTrue: [
+          out isNil ifTrue: [out := OrderedCollection new].
+          out add: {x. y. e}]]].
+    out isNil ifTrue: [^spans].
+    out do: [:xyEnd | self addSpan: xyEnd to: spans].
+    ^spans
+  ]
+  "attribut d'un texte en police d'interface (proportionnelle : voir paintRun:attr:on:)"
+  isProportional: a [ ^((Attr styleOf: a) bitAnd: 96) ~= 0 ]
   "plages gardées par empreinte de toutes leurs cellules (celle des tableaux n'en lit que seize :
    les versions successives d'une ligne qu'on tape tomberaient toutes dans la même case), chaque
    case une liste de {cellules. Form}"
