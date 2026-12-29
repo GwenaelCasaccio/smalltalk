@@ -937,9 +937,32 @@ View subclass: Desktop [
     ^self syncUI: aBlock
   ]
   "une application a redessiné ses fenêtres : recomposer l'écran"
-  noteRendered [
+  noteRendered [ self noteRendered: #all ]
+  "une application a redessiné les fenêtres ws (dans son processus) : le compositeur ne recompose
+   qu'elles et celles qui sont dessus (drawRendered:) ; #all : tout l'écran. La note passe par la
+   file du compositeur (runDeferred), seul à lire et écrire l'ensemble des fenêtres notées"
+  noteRendered: ws [
     InputLog isNil ifFalse: [InputLog add: {#rendered. Delay clock. damage}].
+    uiProcess isNil
+      ifTrue: [self addRendered: ws]
+      ifFalse: [deferred nextPut: {#rendered. ws}].
     damage isNil ifTrue: [damage := #composite]. Desktop wakeCompositor ]
+  addRendered: ws [
+    | r |
+    r := self propertyAt: #rendered.
+    r == #all ifTrue: [^self].
+    ws == #all ifTrue: [^self propertyAt: #rendered put: #all].
+    r isNil ifTrue: [r := IdentitySet new. self propertyAt: #rendered put: r].
+    r addAll: ws
+  ]
+  "fenêtres notées depuis le dernier dessin (nil, #all ou un ensemble), remises à nil"
+  takeRendered [
+    | r |
+    self hasProps ifFalse: [^nil].
+    r := self propertyAt: #rendered.
+    r isNil ifFalse: [self propertyAt: #rendered put: nil].
+    ^r
+  ]
   "exécute une action pour sa cible (dans le processus de l'application cible s'il y en a un) ;
    vrai si elle est active"
   run: anAction for: aTarget [
@@ -971,8 +994,11 @@ View subclass: Desktop [
   runDeferred [
     | b |
     [(b := deferred tryNext) notNil] whileTrue: [
-      damage := #all.
-      [b value] on: Error do: [:e | message := 'Erreur : ', e messageText. e return: nil]]
+      (b isArray and: [b size = 2 and: [b first == #rendered]])
+        ifTrue: [self addRendered: (b at: 2)]
+        ifFalse: [
+          damage := #all.
+          [b value] on: Error do: [:e | message := 'Erreur : ', e messageText. e return: nil]]]
   ]
   isZoomed [ ^zoomed ]
   "quitter ; demande confirmation si une fenêtre a des modifications non enregistrées"
@@ -1414,7 +1440,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     "une fenêtre d'une application qui a son processus : son dernier tampon (elle le redessine
      elle-même) ; la toute première fois, elle est priée de le dessiner"
     w isAsync
-      ifTrue: [w buffer isNil ifTrue: [w application post: [w renderDirty. self noteRendered]]]
+      ifTrue: [w buffer isNil ifTrue: [w application post: [w renderDirty. self noteRendered: {w}]]]
       ifFalse: [w renderBuffer].
     w compositeOn: screen clip: anArea.
     self decorateShadowOf: w in: anArea.
@@ -1422,14 +1448,6 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   ]
   "ombre portée de --drop pixels (écran natif, fenêtres flottantes) : calques à droite du cadre et
    sous lui, sur ce qui est dessous"
-  decorateShadowOf: w in: anArea [
-    | b c |
-    (screen isDecorating and: [mode == #floating and: [zoomed not and: [fullWindow isNil]]]) ifFalse: [^self].
-    b := w bounds.
-    c := Canvas basicNew setScreen: screen x: 0 y: 0 clip: anArea.
-    b height > 1 ifTrue: [c decorate: #shadow rect: (Rect x: b right y: b y + 1 width: 1 height: b height - 1) data: #(#right)].
-    c decorate: #shadow rect: (Rect x: b x y: b bottom width: b width + 1 height: 1) data: #(#bottom)
-  ]
   "dessine et envoie au terminal"
   refresh [
     self drawDamaged.
@@ -1438,19 +1456,81 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   ]
   "redessine tout, ou seulement la fenêtre active si elle seule a pu changer"
   drawDamaged [
-    | w |
+    | w rendered |
     transcript size = seen ifFalse: [seen := transcript size. damage := #all].
     "survol sans changement, ou réveil sans rien de neuf : rien à redessiner"
     damage == #none ifTrue: [damage := nil. ^self].
     damage isNil ifTrue: [^self].
+    rendered := self takeRendered.
+    damage == #dropped ifTrue: [
+      w := self propertyAt: #dropped.
+      self propertyAt: #dropped put: nil.
+      damage := #all.
+      (rendered ~~ #all and: [(windows includes: w) and: [self canDrawRendered]]) ifTrue: [
+        self drawRendered: ((rendered ifNil: [IdentitySet new]) add: w; yourself).
+        damage := nil.
+        ^self]].
+    (damage == #composite and: [rendered notNil and: [rendered ~~ #all and: [self canDrawRendered]]]) ifTrue: [
+      self drawRendered: rendered.
+      damage := nil.
+      ^self].
     w := self active.
-    (damage == #active and: [w notNil and: [overlay isNil and: [w isAsync not]]])
+    (damage == #active and: [rendered isNil and: [w notNil and: [overlay isNil and: [w isAsync not]]]])
       ifTrue: [
         screen hideCursor.
         w renderDirty.
         (self isDetached: w) ifFalse: [w compositeOn: screen clip: self windowsArea]]
       ifFalse: [self draw. w isNil ifFalse: [w takeDirty]].
     damage := nil
+  ]
+
+  "seules des fenêtres d'applications ont changé, et rien n'est peint par-dessus les fenêtres (menu,
+   bulle, notification, objet glissé, plein écran, fenêtre agrandie) : recomposer ces fenêtres suffit"
+  canDrawRendered [
+    | ts |
+    (overlay isNil and: [fullWindow isNil and: [zoomed not and: [tipView isNil]]]) ifFalse: [^false].
+    (drag isNil or: [(drag at: 1) == #lift]) ifFalse: [^false].
+    self dragSession isNil ifFalse: [^false].
+    ts := self propertyAt: #toasts.
+    ^ts isNil or: [ts isEmpty]
+  ]
+  "les fenêtres ws redessinées par leurs applications recomposées seules, de l'arrière vers l'avant,
+   en entier, avec toutes les fenêtres posées sur l'une d'elles (bornes et ombre comprises), comme
+   le ferait le dessin complet : leurs ombres d'avant retirées, la découpe des décorations est la
+   même (une décoration coupée en morceaux n'est pas peinte comme entière : son fond est celui de sa
+   première cellule). Le dessin complet (draw) recompose toutes les fenêtres, le dock et la barre du
+   haut : à chaque touche tapée dans une application, son coût grandissait avec le nombre de
+   fenêtres ouvertes"
+  drawRendered: ws [
+    | a shown members ext shadows |
+    a := self area.
+    shown := windows reject: [:w | w isMinimized or: [w == self liftedWindow or: [self isDetached: w]]].
+    ext := [:w | Rect x: w bounds x y: w bounds y width: w bounds width + 1 height: w bounds height + 1].
+    members := OrderedCollection new.
+    shown do: [:w |
+      ((ws includes: w) or: [members anySatisfy: [:m | (ext value: m) intersects: (ext value: w)]])
+        ifTrue: [members add: w]].
+    members isEmpty ifTrue: [^self].
+    screen isDecorating ifTrue: [
+      shadows := OrderedCollection new.
+      members do: [:w | shadows addAll: (self shadowRectsOf: w)].
+      screen decorations: (screen decorations reject: [:d | d first == #shadow and: [shadows includes: (d at: 2)]])].
+    (members includes: self active) ifTrue: [screen hideCursor].
+    members do: [:w | self composite: w in: a]
+  ]
+  "rectangles des ombres de w (decorateShadowOf:in:)"
+  shadowRectsOf: w [
+    | b |
+    b := w bounds.
+    ^{Rect x: b right y: b y + 1 width: 1 height: b height - 1. Rect x: b x y: b bottom width: b width + 1 height: 1}
+  ]
+  decorateShadowOf: w in: anArea [
+    | c rs |
+    (screen isDecorating and: [mode == #floating and: [zoomed not and: [fullWindow isNil]]]) ifFalse: [^self].
+    c := Canvas basicNew setScreen: screen x: 0 y: 0 clip: anArea.
+    rs := self shadowRectsOf: w.
+    w bounds height > 1 ifTrue: [c decorate: #shadow rect: rs first data: #(#right)].
+    c decorate: #shadow rect: rs last data: #(#bottom)
   ]
 
   "--- événements"
@@ -1722,21 +1802,29 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   ]
   liftedWindow [ ^self propertyAt: #lifted ]
   lift: w [
-    drag := Array with: #lift with: w with: w floatBounds with: 0.
-    device lift: w bounds.
+    drag := Array with: #lift with: w with: w floatBounds with: w bounds.
+    device lift: w bounds on: screen.
     self propertyAt: #lifted put: w.
     damage := #all
   ]
   dropLifted [
-    | w r d |
-    w := self liftedWindow. r := drag at: 3.
+    | w r d before |
+    w := self liftedWindow. r := drag at: 3. before := drag at: 4.
     self propertyAt: #lifted put: nil. drag := nil.
     device drop.
     (windows includes: w) ifTrue: [
       d := device liftDelta.
       w floatBounds: (self clampFloat: (r moveToX: r x + d first y: r y + d last))].
     self relayout.
-    damage := #all
+    "ses pixels gardés à l'appui sont reposés à sa place (seul ce qui a changé est repeint)"
+    ((windows includes: w) and: [w bounds width = before width and: [w bounds height = before height]])
+      ifTrue: [device placeLiftedBy: w bounds left - before left dy: w bounds top - before top on: screen]
+      ifFalse: [device placeLiftedBy: nil dy: nil on: screen].
+    "le bureau a été peint sans elle pendant le glissé : elle seule est recomposée à sa place, avec
+     son ombre (drawDamaged), au lieu de tout l'écran"
+    damage := ((windows includes: w) and: [self canDrawRendered])
+      ifTrue: [self propertyAt: #dropped put: w. #dropped]
+      ifFalse: [#all]
   ]
   dragMouse: m [
     | kind w r t |

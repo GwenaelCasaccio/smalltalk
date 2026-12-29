@@ -413,10 +413,12 @@ Object subclass: Application [
   ]
   "fenêtres redessinées dans leurs tampons, puis le bureau recompose"
   renderWindows [
-    windows do: [:w | w renderDirty].
+    | ws |
+    ws := windows copy.
+    ws do: [:w | w renderDirty].
     "libre avant de prévenir : le bureau, plus prioritaire, passe devant aussitôt"
     renderPending := false.
-    desktop noteRendered
+    desktop noteRendered: ws
   ]
 
   "--- instance"

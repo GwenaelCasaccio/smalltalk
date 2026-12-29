@@ -211,6 +211,16 @@ Object subclass: Screen [
       a := (src top + dy + i - 1) * width + src left + dx + 1.
       old primReplaceFrom: a to: a + src width - 1 with: row startingAt: 1]
   ]
+  "cellules du rendu précédent dans r (rangées), pour les reposer ailleurs (putRendered:of:at:)"
+  renderedRowsIn: r [
+    ^(0 to: r height - 1) collect: [:i | | a | a := (r top + i) * width + r left + 1. old copyFrom: a to: a + r width - 1]
+  ]
+  "les rangées rows (renderedRowsIn: k) de la partie src de k reposées en dest (même taille)"
+  putRendered: rows of: k from: src at: dest [
+    0 to: dest height - 1 do: [:i | | a |
+      a := (dest top + i) * width + dest left + 1.
+      old primReplaceFrom: a to: a + dest width - 1 with: (rows at: src top - k top + i + 1) startingAt: src left - k left + 1]
+  ]
   "la cellule x y sera émise au prochain rendu"
   invalidateX: x y: y [ (self inBoundsX: x y: y) ifTrue: [old at: y * width + x + 1 put: -1] ]
   invalidateRect: aRect [

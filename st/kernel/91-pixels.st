@@ -46,7 +46,9 @@ Object subclass: PixelCache [
     tables := d.
     ^value
   ]
-  copyOf: aDictionary [ | d | d := Dictionary new. aDictionary keysAndValuesDo: [:k :v | d at: k put: v]. ^d ]
+  "à sa taille dès le départ, avec la place des entrées récentes qui y seront versées : sans
+   agrandissements successifs pendant la copie"
+  copyOf: aDictionary [ | d | d := Dictionary new: aDictionary size + Recent + 8. aDictionary keysAndValuesDo: [:k :v | d at: k put: v]. ^d ]
   at: key in: kind ifAbsentPut: aBlock [ ^(self at: key in: kind) ifNil: [self at: key in: kind put: aBlock value] ]
   sizeOf: kind [ | t | t := tables at: kind ifAbsent: [^0]. ^(t at: 1) size + (t at: 2) size ]
   kinds [ ^tables keys asSortedCollection: [:a :b | a <= b] ]

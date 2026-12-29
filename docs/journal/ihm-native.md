@@ -1354,3 +1354,68 @@ Le protocole ne change pas : `size` portait déjà l'échelle.
   - fenêtre détachée à l'échelle de son moniteur, la principale inchangée.
 - `wasm/display-smoke.mjs` : `scale` (devicePixelRatio 1 → 2 → 1, même à taille égale).
 - `ffi/test.sh` : les fenêtres du système passent par la taille avec échelle.
+
+## Bureau natif plus fluide avec plusieurs fenêtres (2026-12-29)
+
+**Signalé** : sur master, en mode graphique natif, l'ouverture d'un Browser est lente, le glissé d'une fenêtre saccade, et tout ralentit quand plusieurs fenêtres sont ouvertes (Browser, inspecteur…).
+
+**Mesure.** Un script lance le bureau sur un écran simulé (`DisplaySession simulated`, 150 × 45 cellules). Il ouvre les applications, puis joue des événements par `echo:`. Chaque phase compte les instructions de la VM, sous le profileur. Trois causes ressortent.
+
+**1. Chaque image comparait toutes les décorations de l'écran.** Un mouvement du pointeur, un réveil ou un mouvement pendant un glissé faisaient comparer à `CellPainter>>paint:` la liste entière des décorations à celle de l'image précédente, même quand rien n'avait changé. Le coût grandissait avec le nombre de fenêtres. Le profil donnait 84 % du temps dans `paint:`, dont `SequenceableCollection>>=` et `Rect>>=`.
+
+Correctif : `paint:` sort tout de suite quand rien n'a changé, c'est-à-dire :
+- aucune cellule ;
+- aucun calque déplacé ;
+- les mêmes décorations, soit la même collection de l'écran et de la même taille (`sameDecorationsAs:`) — `Screen>>decorate:…` ajoute, un effacement en fait une nouvelle ;
+- le curseur au même endroit.
+
+**2. Toute fenêtre d'application redessinée recomposait tout l'écran.** Chaque bloc posté à une application (touche, clic) redessine ses fenêtres, puis appelle `Desktop>>noteRendered` : `damage := #composite`. Le compositeur faisait alors `draw`, c'est-à-dire :
+- toutes les fenêtres recopiées depuis leurs tampons ;
+- le dock et la barre du haut ;
+- les fenêtres sans processus redessinées en entier.
+
+Le chemin `#active` ne recomposait que la fenêtre active, mais il excluait les fenêtres asynchrones, donc toutes les applications.
+
+Correctif :
+- `Application>>renderWindows` passe ses fenêtres à `noteRendered:` (gardées sous `withoutInterrupts`, prises par `takeRendered`).
+- `Desktop>>drawRendered:` recompose en entier, de l'arrière vers l'avant, ces fenêtres et toutes celles posées sur l'une d'elles, bornes et ombre comprises (`shadowRectsOf:`). Les ombres d'avant de ces fenêtres sont d'abord retirées.
+- Ce chemin n'est pris que si rien n'est peint par-dessus les fenêtres (`canDrawRendered`) : menu, bulle, notification, objet glissé, plein écran ou fenêtre agrandie.
+
+Ne recomposer que les rectangles touchés donnait les mêmes cellules, mais pas les mêmes pixels. Les décorations des fenêtres du dessus étaient coupées en morceaux, et un morceau prend le fond de sa première cellule (`CellPainter>>paperOf:on:`), pas celui de la décoration entière. Recomposer les fenêtres en entier redonne la découpe du dessin complet.
+
+**3. Le lâcher d'une fenêtre soulevée repeignait tout.**
+- **Avant** : `dropLifted` posait `damage := #all`, puis le peintre repeignait la fenêtre à sa nouvelle place (175 M instructions).
+- **Maintenant** :
+  - le bureau, déjà peint sans elle pendant le glissé, ne recompose qu'elle (`#dropped`, puis `drawRendered:`) ;
+  - le peintre repose les pixels gardés à l'appui (`NativeCellDevice>>lift:on:`, `CellPainter>>keepLifted:on:` et `placeLiftedBy:dy:on:`), avec le rendu des cellules (`Screen>>renderedRowsIn:` et `putRendered:of:from:at:`) et les décorations entières dans la fenêtre.
+
+  La comparaison suivante repeint ce qui diffère :
+  - les cellules changées pendant le glissé ;
+  - les décorations à cheval, gardées entières dans la liste du peintre pour que leurs morceaux soient repeints ;
+  - le curseur ;
+  - les bords d'un texte proportionnel voisin.
+
+  Le rectangle reposé est envoyé à l'assistant avec les dommages de l'image suivante.
+
+**Autre** : `PixelCache>>copyOf:` crée la copie à sa taille, au lieu de l'agrandir pendant la copie.
+
+**Mesures** (instructions de la VM, écran simulé de 150 × 45 cellules, applications dans leur processus) :
+
+| Cas | master | maintenant |
+|---|---|---|
+| 100 mouvements du pointeur, 5 fenêtres | 314 M | 80 M |
+| une frappe dans le Workspace, 3 fenêtres | 23,6 M | 15,4 M |
+| lâcher d'une fenêtre de 84 × 26 | 175 M | 80 à 134 M |
+
+Un mouvement pendant un glissé coûte environ 1,3 M (l'assistant déplace les pixels). L'appui (`lift:`) repeint encore tout l'écran sans la fenêtre (60 M).
+
+**Restes** :
+- L'ouverture d'un Browser coûte environ 900 M instructions sur une VM qui vient de démarrer. Les deux tiers sont la première peinture, avec des glyphes encore rastérisés. Le reste est le Browser : `SystemDictionary>>allClasses` trié deux fois, la hiérarchie.
+- Une frappe repeint encore toute la fenêtre de l'application (`renderWindows` redessine chaque fenêtre en entier quand aucune vue n'est marquée).
+
+**Tests** : `GlitchTest>>testPartialCompositionEqualsFullDraw:` (`tests/sunit/glitches.st`, 4 graines de 40 pas). Les opérations sont tirées au hasard :
+- fenêtres ouvertes, fermées, activées, déplacées ;
+- une fenêtre changée puis recomposée seule (`renderOne`, par `noteRendered:`) ;
+- une fenêtre soulevée puis lâchée plus loin (`liftDrop`).
+
+Après chaque pas, l'image peinte pas à pas doit être celle d'un peintre neuf, et l'écran celui d'un dessin complet du bureau. Un échec nomme les cellules, les décorations ou l'englobant des pixels qui diffèrent.
