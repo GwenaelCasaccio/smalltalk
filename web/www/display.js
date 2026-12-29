@@ -260,7 +260,16 @@ export class CanvasDisplay {
       if (restore) this.bgrx.set(L.under.subarray(off, off + n), img);
       else {
         L.under.set(this.bgrx.subarray(img, img + n), off);
-        this.bgrx.set(L.px.subarray(off, off + n), img);
+        const H = L.hole;
+        if (H && r >= H.y && r < H.y + H.h) {
+          // la rangée en deux morceaux autour de la zone transparente (colonnes relatives au soulevé)
+          const a = x0 - L.x, e = x1 - L.x;
+          if (a < H.x) this.bgrx.set(L.px.subarray(off, off + (Math.min(H.x, e) - a) * 4), img);
+          if (e > H.x + H.w) {
+            const b = Math.max(H.x + H.w, a);
+            this.bgrx.set(L.px.subarray(off + (b - a) * 4, off + (e - a) * 4), img + (b - a) * 4);
+          }
+        } else this.bgrx.set(L.px.subarray(off, off + n), img);
       }
     }
     this.touch(L.x, L.y, L.w, L.h);
@@ -281,6 +290,17 @@ export class CanvasDisplay {
     const g = Number.isInteger(gx) && Number.isInteger(gy) ? [gx, gy] : this.pressAt;
     this.lifted = { x, y, x0: x, y0: y, w, h, gx: g[0], gy: g[1], px, under: new Uint8Array(w * h * 4), drawn: false };
     this.liftDraw();
+  }
+  // zone transparente du soulevé (version 10), en pixels de l'image à la place du lift : on y voit
+  // l'image dessous, à la position courante ; bornée au soulevé
+  liftHole(x, y, w, h) {
+    const L = this.lifted;
+    if (!L || ![x, y, w, h].every(Number.isInteger) || !(w > 0 && h > 0 && w <= 16384 && h <= 16384)) return;
+    const x0 = Math.max(0, x - L.x0), y0 = Math.max(0, y - L.y0), x1 = Math.min(L.w, x - L.x0 + w), y1 = Math.min(L.h, y - L.y0 + h);
+    this.liftUndraw();
+    L.hole = x0 < x1 && y0 < y1 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+    this.liftDraw();
+    this.present();
   }
   drop() { this.liftUndraw(); this.lifted = null; }
   pointer(x, y) {
@@ -347,7 +367,7 @@ export class CanvasDisplay {
     const k = m[0].name;
     if (k === "hello") {
       if (Number.isInteger(m[1])) this.vmVersion = m[1];
-      this.reply([sym("hello"), 9, "st-display (page)", [sym("oneWindow")]]);
+      this.reply([sym("hello"), 10, "st-display (page)", [sym("oneWindow")]]);
       return this.watchMotion();
     }
     if (k === "a11y") return this.accessibility(m[1], m[2], m[3]);
@@ -372,6 +392,7 @@ export class CanvasDisplay {
     if (k === "nudge") return this.nudge(m[1], m[2], m[3], m[4], m[5]);
     if (k === "shown") return this.reply([sym("shown"), this.checksum()]);
     if (k === "lift") return this.lift(m[1], m[2], m[3], m[4], m[5], m[6]);
+    if (k === "liftHole") return this.liftHole(m[1], m[2], m[3], m[4]);
     if (k === "drop") return this.drop();
     if (k === "pointer") return this.pointer(m[1], m[2]);
     if (k === "present") return this.present();

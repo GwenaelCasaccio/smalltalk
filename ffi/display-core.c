@@ -24,6 +24,8 @@ static uint8_t frame[WIRE_FRAME_LIMIT];
 static uint8_t *lift_px, *lift_under;
 static int lift_on, lift_drawn;
 static int64_t lift_w, lift_h, lift_x0, lift_y0, lift_x, lift_y, grab_x, grab_y;
+/* zone transparente de la fenêtre soulevée (version 10), relative à elle : on y voit l'image dessous */
+static int64_t hole_x, hole_y, hole_w, hole_h;
 static int64_t press_x, press_y;
 
 static void present(void);
@@ -54,6 +56,16 @@ static void lift_rows(int save, int restore) {
       continue;
     }
     if (save) memcpy(lift_under + off, img, n);
+    if (hole_w > 0 && r >= hole_y && r < hole_y + hole_h) {
+      /* la rangée en deux morceaux autour de la zone transparente (colonnes relatives au soulevé) */
+      int64_t a = l - lift_x, e = rr - lift_x, h0 = hole_x, h1 = hole_x + hole_w;
+      if (a < h0) memcpy(img, lift_px + off, (size_t)((h0 < e ? h0 : e) - a) * 4);
+      if (e > h1) {
+        int64_t b = h1 > a ? h1 : a;
+        memcpy(img + (size_t)(b - a) * 4, lift_px + off + (size_t)(b - a) * 4, (size_t)(e - b) * 4);
+      }
+      continue;
+    }
     memcpy(img, lift_px + off, n);
   }
 }
@@ -148,6 +160,7 @@ static void lift_begin(int64_t x, int64_t y, int64_t w, int64_t h, int has_grab,
     return;
   }
   lift_w = w, lift_h = h, lift_x0 = lift_x = x, lift_y0 = lift_y = y;
+  hole_x = hole_y = hole_w = hole_h = 0;
   grab_x = has_grab ? gx : press_x, grab_y = has_grab ? gy : press_y;
   for (int64_t r = 0; r < h; r++) {
     int64_t yy = y + r;
@@ -536,8 +549,9 @@ static void serve(const wval *m) {
     int vm = 1;
     int64_t v = int_arg(m, 1, &vm);
     if (vm) display_vm_version = (int)v;
-    wire_int(&b, 9); /* 2 : lift, drop, pointer ; 3 : nudge, shown, molette fine ; 4 : cursor ; 5 : saisie composée ; 6 : fichiers
-                        déposés ; 7 : fenêtres du système ; 8 : arbre d'accessibilité ; 9 : réduire les animations */
+    wire_int(&b, 10); /* 2 : lift, drop, pointer ; 3 : nudge, shown, molette fine ; 4 : cursor ; 5 : saisie composée ; 6 : fichiers
+                         déposés ; 7 : fenêtres du système ; 8 : arbre d'accessibilité ; 9 : réduire les animations ; 10 :
+                         liftHole */
     wire_str(&b, "st-display");
     send_buf(&b);
     wbuf_free(&b);
@@ -663,6 +677,22 @@ static void serve(const wval *m) {
     int g = 1;
     int64_t gx = int_arg(m, 5, &g), gy = int_arg(m, 6, &g);
     if (ok) lift_begin(x, y, w, h, g && m->n == 7, gx, gy);
+  } else if (strcmp(s, "liftHole") == 0) {
+    /* {#liftHole. x. y. l. h} (version 10) : en pixels de l'image, à la place du lift ; bornée au soulevé */
+    int64_t x = int_arg(m, 1, &ok), y = int_arg(m, 2, &ok), w = int_arg(m, 3, &ok), h = int_arg(m, 4, &ok);
+    if (ok && lift_on && w > 0 && h > 0 && w <= DISPLAY_MAX_SIDE && h <= DISPLAY_MAX_SIDE && x > -(1LL << 40) && x < (1LL << 40) &&
+        y > -(1LL << 40) && y < (1LL << 40)) {
+      int64_t x0 = x - lift_x0, y0 = y - lift_y0, x1 = x0 + w, y1 = y0 + h;
+      if (x0 < 0) x0 = 0;
+      if (y0 < 0) y0 = 0;
+      if (x1 > lift_w) x1 = lift_w;
+      if (y1 > lift_h) y1 = lift_h;
+      lift_undraw();
+      if (x0 < x1 && y0 < y1) hole_x = x0, hole_y = y0, hole_w = x1 - x0, hole_h = y1 - y0;
+      else hole_w = hole_h = 0;
+      lift_draw();
+      present();
+    }
   } else if (strcmp(s, "drop") == 0) {
     lift_end();
   } else if (strcmp(s, "pointer") == 0) {

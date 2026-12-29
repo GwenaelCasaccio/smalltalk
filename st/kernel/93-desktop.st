@@ -244,8 +244,16 @@ View subclass: Window [
   ]
   "recopie le tampon sur l'écran, dans clip ; curseur de la fenêtre active"
   compositeOn: aScreen clip: aRect [
-    "tampon pas encore à la taille de la fenêtre (application occupée) : le reste en blanc"
-    self hasBufferOfSize ifFalse: [aScreen fill: (bounds intersect: aRect) code: 32 attr: 0].
+    "tampon pas encore à la taille de la fenêtre (application occupée) : le reste en blanc ; à l'écran
+     natif, sauf la rangée du titre hors de l'onglet, qui montre ce qui est dessous (remplie, elle
+     restait blanche : la recomposition de la seule fenêtre, quand son tampon arrive, ne la recopie
+     pas)"
+    self hasBufferOfSize ifFalse: [
+      (aScreen isDecorating and: [bounds height > 1])
+        ifTrue: [
+          aScreen fill: (aRect intersect: (Rect x: bounds x y: bounds y width: self tabColumns height: 1)) code: 32 attr: 0.
+          aScreen fill: (aRect intersect: (Rect x: bounds x y: bounds y + 1 width: bounds width height: bounds height - 1)) code: 32 attr: 0]
+        ifFalse: [aScreen fill: (bounds intersect: aRect) code: 32 attr: 0]].
     buffer isNil ifTrue: [^self].
     "à l'écran natif, la rangée du titre n'est que l'onglet : le reste montre ce qui est dessous"
     (buffer isDecorating and: [bounds height > 1])
@@ -1333,6 +1341,12 @@ View subclass: Desktop [
     damage := #all.
     overlay := aPromptBox
   ]
+  "titre d'un menu surgissant de NeXT : l'application active, sinon le bureau"
+  popupMenuTitle [
+    | app |
+    app := self activeApplication.
+    ^app isNil ifTrue: [I18n ui: 'Bureau'] ifFalse: [app appName]
+  ]
   openMenu: entries atX: x y: y [
     | app m |
     app := Application current.
@@ -1340,6 +1354,9 @@ View subclass: Desktop [
     "menu complet avant d'être montré : une touche traitée entre-temps (autre processus) le trouve prêt"
     m := PopupMenu entries: entries.
     screen isDecorating ifTrue: [m compact: true].
+    "menus de NeXT (réglage des menus #vertical, thème nuit) : un menu surgissant en a l'allure
+     (titre noir, rangées en relief, sous-menus en cascade), comme le menu ≡"
+    self menuStyle == #vertical ifTrue: [m style: #vertical title: self popupMenuTitle].
     "écran natif : les menus de NeXT ont des rangées de 20 px (maquettes), hors de la grille"
     (device notNil and: [device isNative and: [device painter notNil]]) ifTrue: [ | d |
       d := device.
@@ -1801,9 +1818,17 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     ^mode == #floating and: [zoomed not and: [device notNil and: [device isNative and: [device canLift]]]]
   ]
   liftedWindow [ ^self propertyAt: #lifted ]
+  "cellules de w où l'on voit ce qui est dessous (écran natif : la rangée du titre hors de l'onglet,
+   que compositeOn:clip: ne recopie pas), ou nil"
+  seeThroughOf: w [
+    | b t |
+    b := w bounds. t := w tabColumns.
+    (b height > 1 and: [t < b width]) ifFalse: [^nil].
+    ^Rect x: b x + t y: b y width: b width - t height: 1
+  ]
   lift: w [
     drag := Array with: #lift with: w with: w floatBounds with: w bounds.
-    device lift: w bounds on: screen.
+    device lift: w bounds on: screen hole: (self seeThroughOf: w).
     self propertyAt: #lifted put: w.
     damage := #all
   ]

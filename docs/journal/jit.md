@@ -2974,3 +2974,31 @@ La CI de la PR a signalé trois bancs en régression : `composite` +11 %, `gcpau
 Ce test (#440) dépassait son délai, ou était ignoré faute de version, au seuil 1 de l'optimiseur et sous GC vérifié, après `testEntryGuardFailureUnlinksAndFinishesInTheOriginal`. Il passait seul.
 - **Cause** : au seuil 1, la file du runtime garde les traductions chaudes des tests précédents. L'optimiseur les abaisse par l'IR une à une, de 1,6 à 6 s virtuelles chacune pour cette méthode, avant d'arriver à la méthode du test. Selon le rythme, la bissection donnait ok ou échec à des commits voisins : #475 échouait et #476, qui le suit, passait ; master passait.
 - **Correction** : le test vide la file (`dropOptimizerQueue`) avant d'attendre sa méthode.
+
+## Piège d'une garde : récursion sans fin dans la désoptimisation (2026-12-29)
+
+**Signalé** : au bureau natif, avec deux ou trois Navigateurs ouverts et une navigation de classe en classe, le bureau ne reprend plus la main.
+
+**Cause.** Le blocage est reproduit sur un écran simulé : bureau en marche, trois Navigateurs, clics et flèches. La VM reste à 100 % sans que plus aucun processus ne tourne, pas même un `Delay` de priorité 9. `perf` (`PERF_BUILDID_DIR`, `ST_FUNCTIONS`) place la boucle dans `ctx-escape-chain!`. Avec `--heap-max` réduit, la boucle finit en tas plein, avec une pile de trois appels qui se répètent :
+- `Context>>deoptimizeUncommon` ;
+- `Deoptimizer class>>mapOf:` ;
+- une version optimisée de `SequenceableCollection>>do:` (receveur `Array`).
+
+Les méthodes sont nommées en lisant leurs champs en mémoire (`SysCompiler evaluate: '^Memory at: …'`).
+
+Le piège d'une garde cherche la carte de désoptimisation (`mapOf:`, qui parcourait les littéraux par `do:`) et le point (`pointAt:`, `at:ifAbsent:` d'un `Dictionary`) **avant** de délier la version. Quand la version qui tombe dans son piège est celle de `do:`, `mapOf:` la reprend : le bloc de `mapOf:` n'est pas celui du profil, la garde échoue de nouveau, et ainsi de suite, sans fin. Tout reste dans du code traduit par le JIT, sans point où une interruption est livrée.
+
+Le bug date d'avant #539 et #540 (même blocage aux deux révisions). Le bureau plus fluide permet seulement de naviguer assez vite pour le rencontrer.
+
+**Correctif** (`st/kernel/85-optimizer.st`) : jusqu'à la déliaison (une primitive), le piège n'envoie rien qu'une version optimisée puisse prendre.
+- `Deoptimizer class>>mapOf:` parcourt les littéraux par une boucle en ligne (`to:by:do:`, `at:`, `class`, `==`).
+- `DeoptMap` garde ses points dans un Array, dans l'ordre de `pcs` ; `pointAt:` et `at:put:` passent par `indexOfPc:`, une boucle en ligne. La forme de la classe ne change pas : `pcs` reste le champ 1 que lit le runtime (`opt-map-has?`), et les liens optimisés ne sont pas gardés dans les images.
+- `deoptimizeUncommon` prend le cadre d'origine par `at: 1` au lieu de `first`.
+
+**Tests** :
+- `DeoptimizationTest>>testUncommonTrapPathPassesNoBlock` : aucune méthode du chemin du piège ne passe de bloc.
+- `testDeoptMapPointsByPc` : la carte rend ses points par pc.
+- Le scénario des trois Navigateurs passe 3 fois sur 3 ; avant, il bloquait à chaque fois.
+- Suites de l'optimiseur et de la désoptimisation, point fixe de l'objet du noyau.
+
+Correctif suivant (2026-12-29) : `mapOf:` parcourait d'abord les littéraux depuis la fin. Une méthode peut porter plus d'une carte : il prenait alors une autre carte que celle d'avant, et un conteneur du groupe de fils tombait sur « Index value 79 out of range » (trap 9 de `99-vmworld-nested.st` sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, 3 lancements sur 14). Il les parcourt maintenant dans l'ordre (16 lancements sur 16 passent).

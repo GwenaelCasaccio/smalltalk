@@ -34,7 +34,18 @@ Checkbox extend [ label [ ^I18n ui: (label ifNil: ['']) ] ]
 
 PopupMenu extend [
   "Une lettre ASCII unique par entrée anglaise ; affichée pour les collisions (Close/Commands…)."
+  "gardées pour les entrées du niveau montré (même tableau) : labelOf: les demande pour chaque
+   entrée dessinée, les recalculer à chaque fois rendait le dessin d'un menu quadratique (plus de
+   deux milliards d'instructions pour ouvrir celui du Navigateur)"
   mnemonics [
+    | kept |
+    kept := self propertyAt: #mnemonics.
+    (kept notNil and: [kept first == entries]) ifTrue: [^kept last].
+    kept := {entries. self computeMnemonics}.
+    self propertyAt: #mnemonics put: kept.
+    ^kept last
+  ]
+  computeMnemonics [
     | used |
     used := Set new.
     ^entries collect: [:e | | ch |
@@ -182,4 +193,4 @@ Eval [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Button Checkbox Desktop I18n LauncherApp PopupMenu Set String Window"
+"requires: Application Array Button Checkbox Desktop I18n LauncherApp PopupMenu Set String Window"

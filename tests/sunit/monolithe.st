@@ -499,7 +499,6 @@ TestCase subclass: NativeDesktopTest [
     (self expect: d liftedWindow) to beNil
   ]
   mouse: action x: x y: y [ desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: action x: x y: y mods: 0)) ]
-  "image complète repeinte (toutes les cellules, puis les décorations dessus) : son empreinte"
   fullRepaintChecksum [
     desktop screen invalidate. desktop invalidate. desktop refresh.
     ^DisplaySimulator checksumOf: device painter form

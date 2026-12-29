@@ -180,6 +180,27 @@ TestCase subclass: DeoptimizationTest [
   ]
   refused: aBlock [ ^[DeoptSample new refuse: aBlock. false] on: StructureError do: [:e | true] ]
   frameFor: c pc: pc stack: stk [ ^{c method. pc. c receiver. Array new: c method numArgs + c method numTemps. stk} ]
+  "le piège d'une garde (Context>>deoptimizeUncommon) cherche la carte et le point avant de délier la
+   version : ce chemin ne passe aucun bloc à une méthode générique, qu'une version optimisée prendrait
+   (do: des littéraux, at:ifAbsent: d'un Dictionary). Sinon, une version de do: dont la garde échoue
+   pour ce bloc retombait dans le piège sans fin : récursion dans le code traduit, sans point
+   d'interruption (plusieurs Navigateurs au bureau natif, plus de reprise de la main)"
+  testUncommonTrapPathPassesNoBlock [
+    {Deoptimizer class >> #mapOf:. DeoptMap >> #pointAt:. DeoptMap >> #indexOfPc:. Context >> #deoptimizeUncommon} do: [:m |
+      (self expect: (m literals anySatisfy: [:l | l isKindOf: CompiledMethod])) to beFalse]
+  ]
+  testDeoptMapPointsByPc [
+    | map m |
+    map := DeoptMap new.
+    (self expect: (map pointAt: 4)) to beNil.
+    map at: 4 put: #a; at: 9 put: #b; at: 4 put: #c.
+    (self expect: (map pointAt: 4)) to equal: #c.
+    (self expect: (map pointAt: 9)) to equal: #b.
+    (self expect: (map pointAt: 5)) to beNil.
+    (self expect: map points size) to equal: 2.
+    m := DeoptSample >> #helper:.
+    (self expect: (Deoptimizer mapOf: m)) to beNil
+  ]
   testInvalidFramesAreRefused [
     | ops m dead |
     m := DeoptSample >> #refuse:.
