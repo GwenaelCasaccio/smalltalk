@@ -147,7 +147,7 @@ Object subclass: NativeCellDevice [
     session nudge: (painter pixelsOf: rect) dy: dy.
     stamp := nudgeStamp.
     [(Delay forMilliseconds: self class nudgeDelayMs) wait.
-     stamp = nudgeStamp ifTrue: [self endNudge]] forkAt: Processor activePriority
+     stamp = nudgeStamp ifTrue: [self endNudge]] forkAt: Desktop compositorPriority + 1
   ]
   "la vue revient à la grille : fin du décalage, parts de cran oubliées"
   endNudge [
@@ -206,4 +206,4 @@ Tabs extend [ cursorWhenEnabled [ ^#hand ] ]
 Collapsible extend [ cursorWhenEnabled [ ^#hand ] ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array CellPainter Color Desktop DisplaySession Key MonolitheTheme MouseEvent Object Screen SharedQueue UiSettings"
+"requires: Array Button CellPainter Checkbox Collapsible Color Delay Desktop DisplaySession Key MonolitheTheme MouseEvent Object RadioSet Screen Select SharedQueue Tabs TextView UiSettings View Widget"
