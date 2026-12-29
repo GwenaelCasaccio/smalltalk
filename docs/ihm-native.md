@@ -113,6 +113,18 @@ côte dans `target/ihm-ref/`) : un outil de travail, jamais un test.
   empreinte restent celles de la VM. Sans molette pendant 150 ms (`NativeCellDevice class>>nudgeDelayMs`),
   la vue revient à la grille (`endNudge`). `{#shown}` rend l'empreinte de ce qui est montré, calques
   compris (tests).
+- **Le pointeur prend la forme de ce qu'il survole** (protocole version 4 : `{#cursor. nom}`, avec les
+  noms `#arrow #text #hand #resize #resizeH #resizeV #move #wait #forbidden`). `Desktop>>cursorAtX:y:`
+  la choisit à chaque événement de souris de l'écran natif. Pendant un glissé, c'est `#move`
+  (`#resize` pour un coin). Le titre d'une fenêtre flottante donne `#move`, son coin `#resize`, ses
+  cases `#hand`, une application qui ne répond pas `#wait`. Ailleurs, la vue sous le pointeur répond
+  à `cursorAtX:y:` en coordonnées locales : `View` donne la flèche, `TextView` et ses sous-classes le
+  texte, `Button`, `Checkbox`, `RadioSet`, `Select`, `Tabs` et `Collapsible` la main, et un `Widget`
+  désactivé `#forbidden`. Une vue nouvelle n'a qu'à redéfinir `cursorAtX:y:`.
+  `DisplaySession>>cursor:` n'envoie que les changements. GTK passe par
+  `gtk_widget_set_cursor_from_name` (noms CSS), Cocoa par `NSCursor` (rectangle de curseur sur toute
+  la vue ; AppKit n'a ni flèche oblique ni sablier publics : croix et flèche à la place), la page par
+  `canvas.style.cursor`. Au terminal, rien n'est calculé.
 - **Avec un assistant de version 1, déplacer une fenêtre ne la repeint pas** : `Desktop>>moved:from:` décale l'image déjà peinte
   (`CellPainter>>scroll:dx:dy:on:` : `Form>>scroll:dx:dy:` sur l'englobant des deux positions, le
   même `#scroll` dans l'image de l'écran, sans renvoyer de pixels) et le rendu précédent des cellules

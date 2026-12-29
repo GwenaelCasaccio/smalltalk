@@ -33,6 +33,7 @@ static NSWindow *window;
 static StView *view;
 static StDelegate *delegate;
 static double wheel_x, wheel_y;
+static NSCursor *cursor;
 
 static int mods_of(NSEventModifierFlags f) {
   int m = 0;
@@ -134,6 +135,11 @@ static void update_size(void) {
 
 - (BOOL)isOpaque {
   return YES;
+}
+
+/* forme du pointeur demandée par la VM (backend_cursor), sur toute la vue */
+- (void)resetCursorRects {
+  [self addCursorRect:self.bounds cursor:(cursor ?: [NSCursor arrowCursor])];
 }
 
 - (void)setFrameSize:(NSSize)size {
@@ -298,6 +304,22 @@ void backend_open(const char *title, int w, int h) {
 void backend_title(const char *title) { window.title = [NSString stringWithUTF8String:title] ?: @""; }
 
 void backend_present(void) { view.needsDisplay = YES; }
+
+/* NSCursor d'après le nom (ordre de display_cursor_names) ; ni oblique ni attente publics dans AppKit :
+ * croix et flèche */
+void backend_cursor(const char *name) {
+  NSCursor *c = [NSCursor arrowCursor];
+  if (strcmp(name, "text") == 0) c = [NSCursor IBeamCursor];
+  else if (strcmp(name, "hand") == 0) c = [NSCursor pointingHandCursor];
+  else if (strcmp(name, "resize") == 0) c = [NSCursor crosshairCursor];
+  else if (strcmp(name, "resizeH") == 0) c = [NSCursor resizeLeftRightCursor];
+  else if (strcmp(name, "resizeV") == 0) c = [NSCursor resizeUpDownCursor];
+  else if (strcmp(name, "move") == 0) c = [NSCursor openHandCursor];
+  else if (strcmp(name, "forbidden") == 0) c = [NSCursor operationNotAllowedCursor];
+  cursor = c;
+  [window invalidateCursorRectsForView:view];
+  [c set];
+}
 
 void backend_clipboard_set(const char *text) {
   NSString *s = [NSString stringWithUTF8String:text];

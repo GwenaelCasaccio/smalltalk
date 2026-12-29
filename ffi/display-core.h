@@ -37,6 +37,10 @@ void backend_open(const char *title, int w, int h);
 void backend_title(const char *title);
 void backend_present(void);
 void backend_clipboard_set(const char *text);
+/* forme du pointeur : l'un de display_cursor_names (arrow text hand resize resizeH resizeV move wait
+ * forbidden), déjà vérifié */
+void backend_cursor(const char *name);
+extern const char *const display_cursor_names[9];
 /* répond plus tard par display_send_clipboard */
 void backend_clipboard_get(void);
 

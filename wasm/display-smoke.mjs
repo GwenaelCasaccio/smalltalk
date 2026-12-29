@@ -39,7 +39,7 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
 {
   const S = (n) => new Sym(n);
   const replies = [];
-  const d = new CanvasDisplay({ ...canvas, addEventListener: () => {} }, () => {}, () => {}, () => {});
+  const d = new CanvasDisplay({ ...canvas, style: {}, addEventListener: () => {} }, () => {}, () => {}, () => {});
   d.reply = (v) => replies.push(v);
   d.open = true;
   d.w = 0; d.h = 0;
@@ -58,8 +58,8 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
     return h;
   };
   const check = (what) => { if (sum() !== expected()) quit(1, `lift : empreinte fausse après ${what}`); };
-  d.serve([S("hello"), 3]);
-  if (replies.pop()[1] !== 3) quit(1, "lift : l'écran de la page n'annonce pas la version 3");
+  d.serve([S("hello"), 4]);
+  if (replies.pop()[1] !== 4) quit(1, "lift : l'écran de la page n'annonce pas la version 4");
   fill(0, 0, W, H, 40); fill(10, 10, 60, 40, 200);
   d.serve([S("lift"), 10, 10, 60, 40, 15, 12]);
   check("lift");
@@ -104,6 +104,14 @@ const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrl
   d.serve([S("nudge"), 20, 20, 50, 40, 999]);
   if (d.nudged) quit(1, "nudge : un décalage démesuré est accepté");
   console.log("nudge : ok");
+  // forme du pointeur (cursor, version 4) : nom connu -> style.cursor, inconnu ou mal formé ignoré
+  d.serve([S("cursor"), S("text")]);
+  if (d.canvas.style.cursor !== "text") quit(1, "cursor : le pointeur texte n'est pas posé");
+  d.serve([S("cursor"), S("zorglub")]); d.serve([S("cursor"), "hand"]); d.serve([S("cursor")]);
+  if (d.canvas.style.cursor !== "text") quit(1, "cursor : un nom inconnu change le pointeur");
+  d.serve([S("cursor"), S("resizeH")]);
+  if (d.canvas.style.cursor !== "ew-resize") quit(1, "cursor : resizeH");
+  console.log("cursor : ok");
 }
 
 let vm = null, screenId = null, woken = false, opened = 0, closed = 0;

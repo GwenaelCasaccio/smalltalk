@@ -130,6 +130,11 @@ const KEY_NAMES = {
   Home: "Home", End: "End", PageUp: "Page_Up", PageDown: "Page_Down", Insert: "Insert", Delete: "Delete",
   Shift: "Shift_L", Control: "Control_L", Alt: "Alt_L", Meta: "Meta_L", AltGraph: "ISO_Level3_Shift", CapsLock: "Caps_Lock",
 };
+// formes du pointeur (message cursor, version 4) -> style.cursor
+const CURSORS = {
+  arrow: "default", text: "text", hand: "pointer", resize: "nwse-resize", resizeH: "ew-resize", resizeV: "ns-resize",
+  move: "move", wait: "wait", forbidden: "not-allowed",
+};
 const mods = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
 
 // L'écran : un <canvas> (pixels de l'écran : taille CSS × devicePixelRatio arrondi), l'image en
@@ -329,7 +334,8 @@ export class CanvasDisplay {
   }
   serve(m) {
     const k = m[0].name;
-    if (k === "hello") { if (Number.isInteger(m[1])) this.vmVersion = m[1]; return this.reply([sym("hello"), 3, "st-display (page)"]); }
+    if (k === "hello") { if (Number.isInteger(m[1])) this.vmVersion = m[1]; return this.reply([sym("hello"), 4, "st-display (page)"]); }
+    if (k === "cursor") { const c = m[1] instanceof Sym ? CURSORS[m[1].name] : undefined; if (c) this.canvas.style.cursor = c; return; }
     if (k === "open") {
       this.open = true;
       this.onOpen(String(m[1] ?? ""));

@@ -1098,3 +1098,19 @@ Une touche ne repeint qu'une rangée, du caractère tapé à la fin de la ligne 
 3. Quand une fenêtre glisse par bitblt, la suite d'une fenêtre voisine change de bornes au bord de la partie déplacée, sans qu'aucune cellule ne diffère. Correction : `invalidateEdgesOf:on:` fait rendre les colonnes contre les bords gauche et droit de la partie déplacée, seulement là où la cellule est déjà d'un texte proportionnel. Une invalidation sans ce filtre coûtait 22 % au banc `windowmove`.
 
 **Mesures** : `windowmove` 39,6 millions d'instructions par pas (référence 44,3), `cells` 22,6 (27,1). La suite prend ≈ 90 s dans le harnais : 320 repeints complets.
+
+### Forme du pointeur (#527, étape 4 de l'épique #522, 2026-12-29)
+
+**Ce qui est fait** (version 4 du protocole) :
+- `{#cursor. nom}` avec les noms `#arrow #text #hand #resize #resizeH #resizeV #move #wait #forbidden`. Un autre nom ou un message mal formé est ignoré.
+- Le cœur C vérifie le nom (`display_cursor_names`) puis appelle le dorsal (`backend_cursor`). GTK utilise `gtk_widget_set_cursor_from_name` avec les noms CSS (`default`, `text`, `pointer`, `nwse-resize`, `ew-resize`, `ns-resize`, `move`, `wait`, `not-allowed`). Cocoa passe par `NSCursor`, avec un rectangle de curseur sur toute la vue (`resetCursorRects`, `invalidateCursorRectsForView:`). La page règle `canvas.style.cursor`, et le simulateur ignore le message.
+- `DisplaySession>>cursor:` n'envoie qu'un changement (`lastCursor`), et rien à un assistant de version 3 ou moins.
+- `Desktop>>updateCursorFor:` est appelé en tête de `handleMouse:`, seulement si le périphérique est natif : au terminal, rien ne coûte.
+- `Desktop>>cursorAtX:y:` décide de la forme. Pendant un glissé, c'est `#move`, ou `#resize` (coin) ou `#resizeH` (bord des tuiles). Sur un menu ouvert, la barre ou le Dock, c'est la flèche. Une application qui ne répond pas donne `#wait`, les cases du cadre `#hand`, le titre `#move` en mode flottant et le coin `#resize`. Sinon, c'est `cursorAtX:y:` de la vue sous le pointeur.
+- Ces méthodes sont dans `93-desktopnative.st`, par `extend`, car `92-widgets.st` n'est pas touché : `View` (flèche), `TextView` (texte), `Widget` (`#forbidden` s'il est désactivé, sinon `cursorWhenEnabled`), et la main pour `Button`, `Checkbox`, `RadioSet`, `Select`, `Tabs` et `Collapsible`.
+
+**Tests** :
+- `tests/sunit/display.st` : `testCursorIsSentWhenItChanges`.
+- `tests/sunit/monolithe.st` : `testPointerShapeFollowsTheViewUnderIt` (texte, bouton, bouton désactivé, titre, coin, fond, barre).
+- `ffi/tests/display.st` : `testCursorMessagesAreAccepted` (le vrai assistant, noms connus, inconnus et mal formés).
+- `wasm/display-smoke.mjs` : `style.cursor` posé, nom inconnu sans effet.

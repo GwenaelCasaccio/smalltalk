@@ -36,6 +36,7 @@ static uint8_t *nudge_under;
 static int nudge_on, nudge_drawn;
 static int64_t nudge_x, nudge_y, nudge_w, nudge_h, nudge_dy;
 int display_vm_version = 1;
+const char *const display_cursor_names[9] = {"arrow", "text", "hand", "resize", "resizeH", "resizeV", "move", "wait", "forbidden"};
 
 /* rangées [r0, r1) du rectangle soulevé à sa place courante, coupées à l'image ; save : garde
  * d'abord ce qu'elles recouvrent ; restore : remet ce qui était dessous */
@@ -343,7 +344,7 @@ static void serve(const wval *m) {
     int vm = 1;
     int64_t v = int_arg(m, 1, &vm);
     if (vm) display_vm_version = (int)v;
-    wire_int(&b, 3); /* 2 : lift, drop, pointer ; 3 : nudge, shown, molette fine */
+    wire_int(&b, 4); /* 2 : lift, drop, pointer ; 3 : nudge, shown, molette fine ; 4 : cursor */
     wire_str(&b, "st-display");
     send_buf(&b);
     wbuf_free(&b);
@@ -411,6 +412,12 @@ static void serve(const wval *m) {
   } else if (strcmp(s, "pointer") == 0) {
     int64_t x = int_arg(m, 1, &ok), y = int_arg(m, 2, &ok);
     if (ok) lift_pointer(x, y);
+  } else if (strcmp(s, "cursor") == 0) {
+    const wval *n = arg(m, 1, WV_SYM);
+    int known = 0;
+    for (size_t i = 0; n && i < sizeof display_cursor_names / sizeof display_cursor_names[0]; i++)
+      if (strcmp(n->s, display_cursor_names[i]) == 0) known = 1;
+    if (known && !display_headless && opened) backend_cursor(n->s);
   } else if (strcmp(s, "clipboardSet") == 0) {
     const wval *t = arg(m, 1, WV_STR);
     if (t && !display_headless && opened) backend_clipboard_set(t->s);

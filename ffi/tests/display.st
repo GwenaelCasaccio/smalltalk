@@ -102,6 +102,14 @@ TestCase subclass: DisplayHelperTest [
     session send: #(#nudge 0 0 10 10 999); send: #(#nudge 0 0 -3 10 2); send: #(#nudge 1 2).
     (self expect: session shownChecksum) to equal: sum
   ]
+  "forme du pointeur (version 4) : sans fenêtre, l'assistant l'accepte et continue, même mal formée"
+  testCursorMessagesAreAccepted [
+    session sync.
+    (self expect: session canCursor) to beTrue.
+    DisplaySession cursorNames do: [:n | session send: {#cursor. n}].
+    session send: #(#cursor #zorglub); send: #(#cursor 'text'); send: #(#cursor).
+    (self expect: session sync) to beAtLeast: 0
+  ]
   "un message inconnu ou mal formé est ignoré, l'assistant continue"
   testBadMessagesAreIgnored [
     session send: #(#zorglub 1 2); send: #(#damage 0 0 10 10 'pas des pixels'); send: #(#damage 0 0 -1 99999999 #[1 2 3]); send: #(#scroll 1 2).

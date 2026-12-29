@@ -34,6 +34,8 @@
  *                                          rangée du bord) ; dy = 0 : fin ; l'image et son empreinte
  *                                          restent celles de la VM
  *   {#shown}                               (version 3) → {#shown. empreinte de ce qui est montré, calques compris}
+ *   {#cursor. nom}                         (version 4) forme du pointeur : #arrow #text #hand #resize
+ *                                          #resizeH #resizeV #move #wait #forbidden (un autre nom est ignoré)
  *   {#close}                               ferme la fenêtre et finit
  * Événements vers la VM (coordonnées en pixels de l'image, échelle de l'écran comprise) :
  *   {#size. largeur. hauteur. échelle}     au départ et à chaque redimensionnement
@@ -69,6 +71,7 @@ static struct {
   gp (*gtk_drawing_area_new)(void);
   void (*gtk_drawing_area_set_draw_func)(gp, void (*)(gp, gp, int, int, gp), gp, gp);
   void (*gtk_widget_queue_draw)(gp);
+  void (*gtk_widget_set_cursor_from_name)(gp, const char *);
   void (*gtk_widget_set_focusable)(gp, gboolean);
   gboolean (*gtk_widget_grab_focus)(gp);
   void (*gtk_widget_add_controller)(gp, gp);
@@ -253,6 +256,13 @@ void backend_title(const char *title) { G.gtk_window_set_title(window, title); }
 
 void backend_present(void) { G.gtk_widget_queue_draw(area); }
 
+/* noms CSS des curseurs (gdk_cursor_new_from_name), dans l'ordre de display_cursor_names */
+void backend_cursor(const char *name) {
+  static const char *css[9] = {"default", "text", "pointer", "nwse-resize", "ew-resize", "ns-resize", "move", "wait", "not-allowed"};
+  for (int i = 0; i < 9; i++)
+    if (strcmp(name, display_cursor_names[i]) == 0) G.gtk_widget_set_cursor_from_name(area, css[i]);
+}
+
 void backend_clipboard_set(const char *text) { G.gdk_clipboard_set_text(G.gtk_widget_get_clipboard(area), text); }
 
 void backend_clipboard_get(void) { G.gdk_clipboard_read_text_async(G.gtk_widget_get_clipboard(area), NULL, on_clipboard_text, NULL); }
@@ -295,6 +305,7 @@ static void load(void) {
   SYM(gtk_drawing_area_new);
   SYM(gtk_drawing_area_set_draw_func);
   SYM(gtk_widget_queue_draw);
+  SYM(gtk_widget_set_cursor_from_name);
   SYM(gtk_widget_set_focusable);
   SYM(gtk_widget_grab_focus);
   SYM(gtk_widget_add_controller);

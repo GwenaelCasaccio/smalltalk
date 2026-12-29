@@ -233,6 +233,29 @@ TestCase subclass: NativeDesktopTest [
     device handle: {#wheelRest. 0. 40. 1. 1}.
     (self expect: device session lastNudge) to beNil
   ]
+  "forme du pointeur : la vue sous le pointeur la donne (texte, bouton, bouton désactivé), le cadre
+   de la fenêtre aussi (titre, coin, cases) ; envoyée à l'assistant seulement quand elle change"
+  testPointerShapeFollowsTheViewUnderIt [
+    | tv w bw b move at |
+    desktop mode: #floating.
+    tv := TextView new text: 'bonjour'; yourself.
+    w := desktop open: tv title: 'Texte'.
+    w floatBounds: (Rect x: 2 y: 2 width: 30 height: 10).
+    b := Button label: 'Valider'.
+    bw := desktop open: b title: 'Bouton'.
+    bw floatBounds: (Rect x: 36 y: 2 width: 20 height: 6).
+    desktop relayout. desktop refresh.
+    move := [:x :y | desktop handleMouse: (MouseEvent from: (MouseEvent encode: 3 action: 2 x: x y: y mods: 0)). device session lastCursor].
+    at := [:v | {v absoluteX + 1. v absoluteY}].
+    (self expect: (move value: (at value: tv) first value: (at value: tv) last)) to equal: #text.
+    (self expect: (move value: (at value: b) first value: (at value: b) last)) to equal: #hand.
+    b disabled: true.
+    (self expect: (move value: (at value: b) first value: (at value: b) last)) to equal: #forbidden.
+    (self expect: (move value: w bounds x + 8 value: w bounds y)) to equal: #move.
+    (self expect: (move value: w bounds right - 1 value: w bounds bottom - 1)) to equal: #resize.
+    (self expect: (move value: 60 value: 18)) to equal: #arrow.
+    (self expect: (move value: 5 value: 0)) to equal: #arrow
+  ]
   "un déplacement de moins d'une demi-cellule ne bouge pas la fenêtre ; au terminal, rien n'est soulevé"
   testWindowLiftRoundsToTheNearestCell [
     | w d |

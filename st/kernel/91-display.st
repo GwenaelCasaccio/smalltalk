@@ -16,7 +16,7 @@
 Error subclass: DisplayError [ ]
 
 Object subclass: DisplaySession [
-  | transport events reader syncs syncCount sizeInfo clipboard checksums buttons version wheelRest lastNudge |
+  | transport events reader syncs syncCount sizeInfo clipboard checksums buttons version wheelRest lastNudge lastCursor |
   "octets de pixels par message de dommages (sous la limite d'une trame)"
   ChunkBytes := 196608.
   DisplaySession class >> on: aTransport [ ^self basicNew setTransport: aTransport ]
@@ -24,8 +24,8 @@ Object subclass: DisplaySession [
   DisplaySession class >> open [ ^self open: #() ]
   DisplaySession class >> open: options [ ^self on: (Platform current displayTransport: options) ]
   "un assistant simulé en mémoire"
-  DisplaySession class >> simulated [ ^self simulated: 3 ]
-  "un assistant simulé qui se dit de cette version (1 : sans lift ni drop ; 2 : sans nudge)"
+  DisplaySession class >> simulated [ ^self simulated: 4 ]
+  "un assistant simulé qui se dit de cette version (1 : sans lift ni drop ; 2 : sans nudge ; 3 : sans cursor)"
   DisplaySession class >> simulated: version [
     | pair |
     pair := RpcMemoryTransport pair.
@@ -74,6 +74,17 @@ Object subclass: DisplaySession [
   ]
   "dernier décalage envoyé {rectangle. dy}, nil sans décalage"
   lastNudge [ ^lastNudge ]
+  "forme du pointeur (version 4) : #arrow #text #hand #resize #resizeH #resizeV #move #wait #forbidden,
+   envoyée seulement quand elle change"
+  canCursor [ ^self version >= 4 ]
+  cursor: aSymbol [
+    (self canCursor and: [aSymbol ~~ lastCursor]) ifFalse: [^self].
+    (self class cursorNames includes: aSymbol) ifFalse: [^self].
+    lastCursor := aSymbol.
+    self send: {#cursor. aSymbol}
+  ]
+  lastCursor [ ^lastCursor ]
+  DisplaySession class >> cursorNames [ ^#(#arrow #text #hand #resize #resizeH #resizeV #move #wait #forbidden) ]
   "parts de cran de la molette pas encore rendues en crans {dx. dy} (crans × 100)"
   wheelRest [ ^wheelRest ]
   resetWheelRest [ wheelRest := #(0 0) ]
@@ -194,7 +205,7 @@ Object subclass: DisplaySession [
  gardée, empreinte FNV-1a, écho), sans fenêtre. Les événements se jouent par echo:."
 Object subclass: DisplaySimulator [
   | transport image version |
-  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 3 ]
+  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 4 ]
   DisplaySimulator class >> serve: aTransport version: v [ | s | s := self basicNew setTransport: aTransport version: v. [s loop] fork. ^s ]
   setTransport: t version: v [ transport := t. version := v ]
   image [ ^image ]
@@ -221,7 +232,7 @@ Object subclass: DisplaySimulator [
     k == #checksum ifTrue: [^self reply: {#checksum. DisplaySimulator checksumOf: image}].
     k == #clipboardGet ifTrue: [^self reply: #(#clipboard nil)].
     k == #echo ifTrue: [^self reply: (msg at: 2)]
-    "lift, drop, pointer, nudge : la fenêtre soulevée et la bande décalée ne sont pas dans l'image (ni
+    "lift, drop, pointer, nudge, cursor : la fenêtre soulevée et la bande décalée ne sont pas dans l'image (ni
      dans l'empreinte ; le simulateur ne les montre pas)"
   ]
   "FNV-1a 32 bits des octets B G R de chaque pixel (comme l'assistant)"

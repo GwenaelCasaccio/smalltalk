@@ -93,6 +93,21 @@ TestCase subclass: DisplayTest [
      (self expect: evs asArray) to equal: #('mouse-wheeldown@40,50').
      (self expect: old canNudge) to beFalse] ensure: [old close]
   ]
+  "forme du pointeur (version 4) : envoyée quand elle change, un nom inconnu n'est pas envoyé ; un
+   assistant plus ancien n'en reçoit pas"
+  testCursorIsSentWhenItChanges [
+    | old |
+    session sync.
+    (self expect: session canCursor) to beTrue.
+    session cursor: #text.
+    (self expect: session lastCursor) to equal: #text.
+    session cursor: #zorglub.
+    (self expect: session lastCursor) to equal: #text.
+    session cursor: #hand.
+    (self expect: session lastCursor) to equal: #hand.
+    old := DisplaySession simulated: 3.
+    [old sync. old cursor: #text. (self expect: old lastCursor) to beNil] ensure: [old close]
+  ]
   testOtherEventsPassThrough [
     session echo: #(#focus true); echo: #(#close).
     session sync.

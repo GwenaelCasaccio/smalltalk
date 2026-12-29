@@ -796,6 +796,27 @@ View subclass: Desktop [
       screen collectDecorations. Theme current scrollSide: aDevice settings scrollSide.
       (aDevice respondsTo: #nudgeTarget:) ifTrue: [aDevice nudgeTarget: [:cx :cy | self wheelViewRectAtX: cx y: cy]]]
   ]
+  "forme du pointeur de l'écran natif sous l'événement m (le périphérique ne l'envoie que si elle change)"
+  updateCursorFor: m [ device cursor: (self cursorAtX: m x y: m y) ]
+  cursorAtX: cx y: cy [
+    | w lx ly r |
+    drag notNil ifTrue: [
+      (drag at: 1) == #resize ifTrue: [^#resize].
+      (drag at: 1) == #tile ifTrue: [^#resizeH].
+      ^#move].
+    overlay notNil ifTrue: [^#arrow].
+    (cy = 0 or: [screen isDecorating and: [cx >= (screen width - self dockColumns)]]) ifTrue: [^#arrow].
+    w := self windowAtX: cx y: cy.
+    w isNil ifTrue: [^#arrow].
+    (w application notNil and: [w application isUnresponsive]) ifTrue: [^#wait].
+    lx := cx - w bounds x. ly := cy - w bounds y.
+    ((w isCloseX: lx y: ly) or: [(w isZoomX: lx y: ly) or: [w isMiniX: lx y: ly]]) ifTrue: [^#hand].
+    (w isTitleX: lx y: ly) ifTrue: [^mode == #floating ifTrue: [#move] ifFalse: [#arrow]].
+    (mode == #floating and: [zoomed not and: [w isCornerX: lx y: ly]]) ifTrue: [^#resize].
+    r := w viewAtWindowX: lx y: ly.
+    r isNil ifTrue: [^#arrow].
+    ^(r at: 1) cursorAtX: (r at: 2) y: (r at: 3)
+  ]
   "rectangle (cellules de l'écran) de la vue qui défile sous la cellule (cx, cy), ou nil : celle que la
    molette ferait défiler (défilement au pixel près de l'écran natif)"
   wheelViewRectAtX: cx y: cy [
@@ -1508,6 +1529,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   ]
   handleMouse: m [
     | w lx ly b |
+    (device notNil and: [device isNative]) ifTrue: [self updateCursorFor: m].
     (m isMove and: [drag isNil]) ifTrue: [^self hoverMouse: m].
     self hideHoverTip.
     "une fenêtre soulevée suit le pointeur dans l'assistant : rien à redessiner avant le lâcher"

@@ -128,6 +128,8 @@ Object subclass: NativeCellDevice [
     (pressAt isNil or: [releaseAt isNil]) ifTrue: [^#(0 0)].
     ^{((releaseAt first - pressAt first) / painter cellWidth) rounded. ((releaseAt last - pressAt last) / painter cellHeight) rounded}
   ]
+  "forme du pointeur (assistant de version 4 ; sinon rien)"
+  cursor: aSymbol [ session cursor: aSymbol ]
   "défilement au pixel près (assistant de version 3) : les parts de cran de la molette décalent dans
    l'assistant la vue qui défile sous le pointeur (trois rangées par cran, comme les vues) ; un cran
    entier fait défiler la vue d'autant, et le reste repart de là. Sans molette pendant NudgeDelay ms,
@@ -182,6 +184,26 @@ Object subclass: NativeCellDevice [
     session close
   ]
 ]
+
+"Forme du pointeur sur l'écran natif (Desktop>>updateCursorFor:) : la vue sous le pointeur la donne,
+ en coordonnées locales ; une flèche par défaut"
+View extend [
+  cursorAtX: x y: y [ ^#arrow ]
+]
+TextView extend [
+  cursorAtX: x y: y [ ^#text ]
+]
+Widget extend [
+  "un composant désactivé refuse le clic"
+  cursorAtX: x y: y [ ^self disabled ifTrue: [#forbidden] ifFalse: [self cursorWhenEnabled] ]
+  cursorWhenEnabled [ ^#arrow ]
+]
+Button extend [ cursorWhenEnabled [ ^#hand ] ]
+Checkbox extend [ cursorWhenEnabled [ ^#hand ] ]
+RadioSet extend [ cursorWhenEnabled [ ^#hand ] ]
+Select extend [ cursorWhenEnabled [ ^#hand ] ]
+Tabs extend [ cursorWhenEnabled [ ^#hand ] ]
+Collapsible extend [ cursorWhenEnabled [ ^#hand ] ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array CellPainter Color Desktop DisplaySession Key MonolitheTheme MouseEvent Object Screen SharedQueue UiSettings"
