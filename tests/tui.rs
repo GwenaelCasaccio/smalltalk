@@ -1638,7 +1638,7 @@ fn the_tests_application_runs_tests_in_the_background() {
 }
 
 /// Vue lente (≈ 100 ms de calcul par touche et par dessin, en temps virtuel : plusieurs touches par
-/// lot de 500 ms, avec de la marge) : ouverte par l'outil « Zlente ».
+/// lot de 500 ms, avec de la marge) : ouverte par l'outil « 8lente ».
 fn slow_view_setup() -> Step {
     Step::Load(
         "View subclass: SlowView [
@@ -1648,7 +1648,7 @@ fn slow_view_setup() -> Step {
            handleKey: ev [ self work. n := self n + 1. ^true ]
            drawOn: c [ self work. c text: 'touches : ' , self n printString x: 0 y: 0 ]
          ]
-         Eval [ Desktop registerTool: 'Zlente' action: [:d | d open: SlowView new title: 'Lente'] ]"
+         Eval [ Desktop registerTool: '8lente' action: [:d | d open: SlowView new title: 'Lente'] ]"
             .into(),
     )
 }
@@ -1659,7 +1659,7 @@ fn a_burst_of_keys_on_a_slow_view_is_measured() {
     // regroupement s'arrête après maxBatchMicros de traitement (500 ms) : sans JIT des méthodes
     // (ST_JIT_THRESHOLD=0), une touche de la vue lente en coûte ≈ 300 ; limite levée ici pour mesurer
     // le regroupement lui-même, pas la vitesse de l'interpréteur
-    let mut now = tool('Z');
+    let mut now = tool('8');
     now.extend(std::iter::repeat_n(vm::term::KEY_DOWN, 20));
     let mut vm = make_vm(
         &[

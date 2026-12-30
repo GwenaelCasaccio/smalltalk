@@ -2,7 +2,8 @@
 //! full), read-only places, volumes (`EXDEV`), huge virtual files whose bytes are computed from
 //! their offset (`memfs-pattern`) and sinks that keep only the size and a running digest of what is
 //! written under them (`memfs-sink`). Everything is driven by simulated programs run through `EXEC`
-//! (`memfs-quota`, `memfs-fault`, `memfs-readonly`, `memfs-volume`, `memfs-pattern`, `memfs-sink`,
+//! (`memfs-quota`, `memfs-fault`, `memfs-readonly`, `memfs-volume`, `memfs-pattern`, `memfs-populate`,
+//! `memfs-unpopulate`, `memfs-sink`,
 //! `memfs-digest`), like `memfs-crash`; there is no new `Sys` op and nothing changes for `RealFs`.
 //! Faults trigger on counts (calls, bytes), never on time, so runs stay deterministic.
 
@@ -347,6 +348,8 @@ impl MemFs {
                 }
             }
             "memfs-pattern" => self.add_pattern(args),
+            "memfs-populate" => self.populate(args),
+            "memfs-unpopulate" => self.unpopulate(args),
             "memfs-digest" => {
                 // exit status 0 and the digest as output (like any simulated program)
                 return Some(match args {
@@ -380,6 +383,54 @@ impl MemFs {
             return r.0;
         }
         self.bed.patterns.insert(p, (size, seed));
+        0
+    }
+
+    /// `memfs-populate DIR COUNT`: COUNT empty files `DIR/f0000001`… in an existing directory (huge
+    /// folders without one `Sys` call per file); at most 1 000 000, none of them may exist.
+    fn populate(&mut self, args: &[&str]) -> i64 {
+        let [d, n] = args else { return -EINVAL };
+        let Some(n) = parse_u64(Some(n)) else { return -EINVAL };
+        if n > 1_000_000 || !d.starts_with('/') {
+            return -EINVAL;
+        }
+        let d = self.resolve(d);
+        if !self.dirs.contains(&d) {
+            return -ENOENT;
+        }
+        let sep = if d.ends_with('/') { "" } else { "/" };
+        let names: Vec<String> = (1..=n).map(|i| format!("{d}{sep}f{i:07}")).collect();
+        if names.iter().any(|p| self.exists(p)) {
+            return -EEXIST;
+        }
+        for p in &names {
+            let r = self.write(p, b"", false);
+            if r.0 < 0 {
+                return r.0;
+            }
+        }
+        0
+    }
+
+    /// `memfs-unpopulate DIR COUNT`: removes the files `memfs-populate DIR COUNT` made (those that are
+    /// still there), so a test leaves no huge folder behind without one `Sys` call per file.
+    fn unpopulate(&mut self, args: &[&str]) -> i64 {
+        let [d, n] = args else { return -EINVAL };
+        let Some(n) = parse_u64(Some(n)) else { return -EINVAL };
+        if n > 1_000_000 || !d.starts_with('/') {
+            return -EINVAL;
+        }
+        let d = self.resolve(d);
+        if !self.dirs.contains(&d) {
+            return -ENOENT;
+        }
+        let sep = if d.ends_with('/') { "" } else { "/" };
+        for i in 1..=n {
+            let p = format!("{d}{sep}f{i:07}");
+            if self.files.contains_key(&p) {
+                self.call(UNLINK, p.as_bytes(), b"");
+            }
+        }
         0
     }
 
@@ -789,6 +840,26 @@ mod tests {
     }
 
     #[test]
+    fn populate_makes_a_huge_folder() {
+        let mut m = bed();
+        assert_eq!(run(&mut m, "memfs-populate /b 1500").0, 0);
+        let (r, names) = m.call(READDIR, b"/b", b"");
+        assert!(r >= 0);
+        let names: Vec<&[u8]> = names.split(|&c| c == 0).filter(|n| !n.is_empty()).collect();
+        assert_eq!(names.len(), 1500);
+        assert_eq!(m.call(STAT_SIZE, b"/b/f0001500", b"").0, 0);
+        // nothing is made when one name is taken, nor in a missing directory
+        assert_eq!(run(&mut m, "memfs-populate /b 2").0, -EEXIST);
+        assert_eq!(run(&mut m, "memfs-populate /nodir 2").0, -ENOENT);
+        assert_eq!(run(&mut m, "memfs-populate /a 0").0, 0);
+        // and removed again (twice: what is gone is skipped)
+        assert_eq!(run(&mut m, "memfs-unpopulate /b 1500").0, 0);
+        assert_eq!(run(&mut m, "memfs-unpopulate /b 1500").0, 0);
+        assert_eq!(m.call(STAT_SIZE, b"/b/f0000001", b"").0, -ENOENT);
+        assert_eq!(m.call(RMDIR, b"/b", b"").0, 0);
+    }
+
+    #[test]
     fn malformed_arguments_are_einval() {
         let mut m = bed();
         for a in [
@@ -817,6 +888,12 @@ mod tests {
             "memfs-pattern a/p 10 1",
             "memfs-digest",
             "memfs-testbed nope",
+            "memfs-populate /a",
+            "memfs-populate /a -1",
+            "memfs-populate /a 1000001",
+            "memfs-populate a 3",
+            "memfs-unpopulate /a",
+            "memfs-unpopulate a 3",
         ] {
             assert_eq!(run(&mut m, a).0, -EINVAL, "{a}");
         }

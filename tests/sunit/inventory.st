@@ -131,9 +131,12 @@ TestCase subclass: InventoryTest [
    886 -> 887 (2026-12-31): VmChannel class >> atomically:, the table of child-VM channels read and
    written without preemption (flaky 99-vmworld-nested, journal conteneurs.md);
    #serviceMethods 887 -> 889: (files epic #573, step 5, the rest) IoPromptAnswerer, the terminal
-   prompt of a job's questions (the conflict's names, the shell's reader and Transcript)"
+   prompt of a job's questions (the conflict's names, the shell's reader and Transcript);
+   #serviceMethods 889 -> 911: the file manager of 94-filemanager.st (listings, places, location
+   completion, settings and status line name Fs, Platform, Processor; step 6) and NativePlatform >>
+   volumes"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 889) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 911) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 23) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

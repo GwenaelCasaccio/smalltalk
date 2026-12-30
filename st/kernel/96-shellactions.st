@@ -110,7 +110,7 @@ FileEntry extend [
   "copie dont le chemin est absolu (calculé dans le processus du shell, avec son répertoire) : les
    actions restent justes après un cd, et depuis un autre shell"
   withAbsolutePath [ ^self copy setAbsolutePath ]
-  setAbsolutePath [ path := Fs absolute: path ]
+  setAbsolutePath [ path := Fs absolute: self path ]
   "stat : la première ligne (le chemin) est liée"
   shellLines [
     | ls |
@@ -123,12 +123,12 @@ FileEntry extend [
     isDir ifTrue: [^(Attr fg: 12) + Attr bold].
     ^nil
   ]
-  quotedPath [ ^path quotedLiteral ]
+  quotedPath [ ^self path quotedLiteral ]
   "chemin vers lequel pointe un lien symbolique (absolu)"
   linkTarget [
     link isNil ifTrue: [^nil].
     (link notEmpty and: [(link at: 1) = $/]) ifTrue: [^link].
-    ^(Fs join: (Fs dirname: path) with: link) primNormalizePath
+    ^(Fs join: (Fs dirname: self path) with: link) primNormalizePath
   ]
   "fichier texte ? (extension connue, vide, ou pas d'octet nul dans le premier Ko)"
   looksLikeText [
@@ -138,7 +138,7 @@ FileEntry extend [
     (#('st' 'txt' 'md' 'lisp' 'rs' 'c' 'h' 'py' 'js' 'json' 'toml' 'yaml' 'yml' 'sh' 'log' 'csv' 'html' 'css' 'xml' 'org' 'out' 'err' 'ini' 'cfg' 'conf') includes: ext) ifTrue: [^true].
     size = 0 ifTrue: [^true].
     size > 1048576 ifTrue: [^false].
-    t := [Fs read: path] on: Error do: [:e | nil].
+    t := [Fs read: self path] on: Error do: [:e | nil].
     t isNil ifTrue: [^false].
     ^((t copyFrom: 1 to: (t size min: 1024)) anySatisfy: [:c | c value = 0]) not
   ]
@@ -153,7 +153,7 @@ FileEntry extend [
   isOutlineFile [
     | t |
     (isDir or: [self extension ~= 'st']) ifTrue: [^false].
-    t := [Fs read: path] on: Error do: [:e | nil].
+    t := [Fs read: self path] on: Error do: [:e | nil].
     t isNil ifTrue: [^false].
     ^t trimSeparators startsWith: 'Outline title:'
   ]
@@ -162,7 +162,7 @@ FileEntry extend [
   openCommand [
     | q how |
     q := self quotedPath.
-    (link notNil and: [Fs isDirectory: path]) ifTrue: [^'cd to: ' , self linkTarget quotedLiteral].
+    (link notNil and: [Fs isDirectory: self path]) ifTrue: [^'cd to: ' , self linkTarget quotedLiteral].
     isDir ifTrue: [^'cd to: ' , q].
     how := FileEntry openers at: self extension ifAbsent: [nil].
     how isNil ifFalse: [^FileEntry command: how for: q].
@@ -174,12 +174,12 @@ FileEntry extend [
     | q r dir |
     q := self quotedPath.
     r := OrderedCollection new.
-    dir := isDir or: [link notNil and: [Fs isDirectory: path]].
+    dir := isDir or: [link notNil and: [Fs isDirectory: self path]].
     dir
       ifTrue: [
         r add: 'Ouvrir (cd)' -> [tool runCommand: self openCommand];
           add: 'Lister' -> [tool runCommand: 'ls of: ' , q];
-          add: 'Ouvrir un shell ici' -> [tool openShellAt: path];
+          add: 'Ouvrir un shell ici' -> [tool openShellAt: self path];
           add: 'Ouvrir dans le gestionnaire de fichiers' -> [tool runCommand: 'open dir: ' , q];
           add: 'Rechercher dedans…' -> [tool prompt: 'Motif (regex) :' initial: '' then: [:p |
             p isEmpty ifFalse: [tool runCommand: 'grep grep: ' , p quotedLiteral , ' inAll: ' , q]]];
@@ -191,21 +191,21 @@ FileEntry extend [
           add: 'Afficher' -> [tool runCommand: 'cat file: ' , q]].
     link notNil ifTrue: [r add: 'Aller à la cible' -> [tool runCommand: 'stat file: ' , self linkTarget quotedLiteral]].
     r add: 'Insérer le chemin' -> [tool insertText: q];
-      add: 'Copier le chemin' -> [tool copyText: path];
+      add: 'Copier le chemin' -> [tool copyText: self path];
       add: 'Renommer…' -> [tool prompt: 'Nouveau nom :' initial: self name then: [:n |
         (n isEmpty or: [n = self name]) ifFalse: [
-          tool runCommand: 'mv from: ' , q , ' to: ' , (Fs join: (Fs dirname: path) with: n) quotedLiteral]]];
-      add: 'Copier vers…' -> [tool prompt: 'Copier vers :' initial: path then: [:d |
-        (d isEmpty or: [d = path]) ifFalse: [tool runCommand: 'cp from: ' , q , ' to: ' , d quotedLiteral]]];
+          tool runCommand: 'mv from: ' , q , ' to: ' , (Fs join: (Fs dirname: self path) with: n) quotedLiteral]]];
+      add: 'Copier vers…' -> [tool prompt: 'Copier vers :' initial: self path then: [:d |
+        (d isEmpty or: [d = self path]) ifFalse: [tool runCommand: 'cp from: ' , q , ' to: ' , d quotedLiteral]]];
       add: 'Propriétés' -> [tool runCommand: 'stat file: ' , q];
       add: 'Inspecter' -> [tool inspect: self];
       add: 'Mettre à la corbeille' -> [tool runCommand: 'rm path: ' , q];
-      add: 'Supprimer définitivement…' -> [tool confirm: 'Supprimer définitivement ' , path , (isDir ifTrue: [' et son contenu ?'] ifFalse: [' ?']) then: [:ok |
+      add: 'Supprimer définitivement…' -> [tool confirm: 'Supprimer définitivement ' , self path , (isDir ifTrue: [' et son contenu ?'] ifFalse: [' ?']) then: [:ok |
         ok ifTrue: [tool runCommand: 'rm forever: ' , q]]].
     ^r asArray
   ]
   "OSC 8 : le nom devient un lien file:// cliquable dans le terminal (REPL)"
-  hyperlinked: aString [ ^FileEntry hyperlink: path text: aString ]
+  hyperlinked: aString [ ^FileEntry hyperlink: self path text: aString ]
 ]
 
 FileEntry class extend [

@@ -23,6 +23,8 @@ Object subclass: Platform [
   reflectorAddress [ ^'localhost:7400' ]
   "moyen du presse-papiers du système (voir SystemClipboard)"
   clipboardBackend [ ^self subclassResponsibility ]
+  "mounted volumes shown as places by the file manager (paths of folders): none by default"
+  volumes [ ^#() ]
   "répertoire des préférences de l'interface (~/.st), nil sans HOME"
   preferencesDirectory [
     | home |
@@ -103,6 +105,17 @@ Platform subclass: NativePlatform [
     (Job open: {'kill'. '-KILL'. pid printString}) wait.
     ^true
   ]
+  "the folders under /media/USER and /run/media/USER (Linux) and /Volumes (macOS)"
+  volumes [
+    | user r |
+    user := Fs getenv: 'USER'.
+    r := OrderedCollection new.
+    ((user isNil ifTrue: [#()] ifFalse: [{'/media/' , user. '/run/media/' , user}]) , #('/Volumes')) do: [:d |
+      ([(Fs isDirectory: d) ifTrue: [Fs names: d] ifFalse: [#()]] on: FileError do: [:e | e return: #()]) do: [:n |
+        | p | p := Fs join: d with: n.
+        ([Fs isDirectory: p] on: FileError do: [:e | e return: false]) ifTrue: [r add: p]]].
+    ^r asArray
+  ]
 ]
 
 "page web : la copie part par OSC 52 vers le terminal de la page, qui la range dans le
@@ -133,5 +146,5 @@ Platform subclass: WebPlatform [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array DisplayError Fs Job JobByteStream NativeCellDevice Object Optimizer OrderedCollection
+"requires: Array DisplayError FileError Fs Job JobByteStream NativeCellDevice Object Optimizer OrderedCollection
   RpcStreamTransport Smalltalk Socket SystemClipboard"

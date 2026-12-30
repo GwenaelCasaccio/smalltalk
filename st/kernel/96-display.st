@@ -85,7 +85,7 @@ FileEntry extend [
   shellString [
     | nl |
     nl := String new: 1 withAll: (Character value: 10).
-    ^path , nl ,
+    ^self path , nl ,
       '  Type:     ' , (link notNil ifTrue: ['symlink -> ' , link] ifFalse: [isDir ifTrue: ['directory'] ifFalse: ['file']]) , nl ,
       '  Size:     ' , size printString , ' (' , size humanSize , ')' , nl ,
       '  Mode:     ' , self modeString , ' (' , (mode printString: 8) , ')' , nl ,
