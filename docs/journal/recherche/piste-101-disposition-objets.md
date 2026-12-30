@@ -72,3 +72,57 @@ Statut : **[notice]** titre, auteurs, lieu et lien vus dans un résultat de rech
 - Makor, Kloibhofer, Leopoldseder, Bonetta, Stadler, Mössenböck, *Automatically Transforming Arrays to Columnar Storage at Run Time*, MPLR 2022, doi:10.1145/3546918.3560805 [notice]
 - Makor et al., *Control Flow Duplication for Columnar Arrays in a Dynamic Compiler*, *Programming* 7(3), 2023. https://arxiv.org/abs/2302.10098 [notice]
 - Springer, Masuhara, travaux sur Ikra (ARRAY 2016) ; Springer, Sun, Masuhara, *Inner Array Inlining* (ARRAY 2018) [non vérifiés : titres exacts et DOI]
+
+## Measurement 1: are there homogeneous collections whose elements do not escape? (2026-12-30)
+
+The criterion written in step 0 says to abandon "if the elements escape in most real uses of the
+kernel (measured first)". This measurement comes before any prototype. Makor et al. were not read in
+full (the step-0 prerequisite): the measurement does not depend on them.
+
+### Protocol
+
+`bench/realtime/soacensus.st` walks the whole heap (`HeapWalker`) after two full collections:
+- a **candidate** is an Array (hash tables' arrays included, holes allowed) or the items of an
+  OrderedCollection, with at least 8 elements, all instances of one class with named fields only (not
+  numbers, characters, strings, classes);
+- an element **escapes** when another object of the heap (any field, another collection, a context)
+  refers to it, or it sits in two candidates: a column layout would have to materialize it.
+
+Static escape only: an element handed to a block by `do:` is not counted, so this is a lower bound of
+escape. Two heaps: the system after start-up, and the same with application data kept alive
+(`bench/realtime/soaworkload.st`: a spreadsheet of 2 000 cells with 1 000 formulas, a calendar of 300
+events and the 1 817 occurrences of a year).
+
+### Measurements
+
+| heap | objects | candidates | elements | escaped |
+|---|---|---|---|---|
+| after start-up | 315 427 | 19 | 1 812 (0.6 % of objects) | 1 333 (74 %) |
+| with application data | 339 275 | 25 | 7 419 (2.2 %) | 3 133 (42 %) |
+
+By class, with application data: `SheetCell` 2 000 (1 000 escape: the formula cells, referenced by
+their dependents), `CalendarOccurrence` 1 817 (none: a query result held only by its list),
+`Association` 1 416 (1 227: globals and class variables), `IdentitySet` 1 000 (none: one dependency
+set per cell), `SheetCellEdit` 500 (all: undo history shared), `CalendarEvent` 300 (all: occurrences
+refer to them), `Glyph` 237 (none), then small ones (class categories, application descriptors, forms,
+icons). Each census takes 11–18 s of interpreted Smalltalk.
+
+### Result
+
+- The window the track needs is narrow. In the system's own heap, collections of same-class objects
+  are 0.6 % of the objects and three quarters of their elements are referenced from elsewhere. With
+  application data, eligible elements are 2 % of the objects and 42 % escape, before counting the
+  elements `do:` hands out. The model objects of the applications (cells, events, edits) escape by
+  design: they are linked to each other.
+- The non-escaping cases are query results (occurrences), per-object sets and font glyph tables:
+  short-lived or not traversed field by field in a hot loop, so H3's gain (cache density on field
+  traversals) has no target in the kernel as it is.
+- H1, H2, H3: not tested (no prototype).
+
+### Decision: abandon
+
+The criterion is met for the kernel and the applications measured: the eligible collections are rare
+and most of their elements escape. The reversible column layout would only pay for programs built
+around large arrays of plain records (simulations, particles), which the system does not have; a
+program that does could revive the track with its own census. Caveats: synthetic workloads, no census
+of a running desktop session, static escape only.
