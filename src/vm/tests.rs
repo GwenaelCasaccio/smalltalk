@@ -1850,6 +1850,14 @@ fn images_keep_appended_and_patched_code() {
     );
     assert_eq!(w.code(), &saved_code[..]);
     assert_eq!(w.code()[30], Push(2));
+    // loading counts each instruction once (the Sys op's six, the jump, Halt), run whole or in
+    // slices: the instructions done before the load were counted twice (research track #97)
+    assert_eq!(w.instructions(), 8);
+    let mut s = big(code.clone());
+    s.set_image(cfg(true));
+    prepare(&mut s);
+    while s.run_slice(2).unwrap() != Status::Halted {}
+    assert_eq!(s.instructions(), 8);
     // une image dont le code ne convient pas (autre longueur d'origine) est ignorée
     let mut other = code.clone();
     other.push(Nop);
@@ -2284,4 +2292,85 @@ fn the_input_journal_tells_two_sys_results_apart() {
     assert_eq!(lines.len(), 3);
     let digest = |l: &str| l.split(' ').nth(3).unwrap().to_string();
     assert_ne!(digest(lines[0]), digest(lines[2]));
+}
+
+/// Runs `code` with an input journal, on the real clock unless `replay` is given (then fed back).
+fn journaled(code: Vec<Instr>, files: &[&str], replay: Option<&str>) -> (Vm, String) {
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut v = vm(code);
+    let mut mfs = fs::MemFs::new();
+    for f in files {
+        mfs.call(fs::WRITE_FILE, f.as_bytes(), b"x");
+    }
+    v.set_fs(Box::new(mfs));
+    v.mem.write_bytes(400, b"/f").unwrap();
+    let sink = std::sync::Arc::clone(&log);
+    v.trace_inputs(Box::new(move |line: &str| sink.lock().unwrap().extend_from_slice(line.as_bytes())));
+    if let Some(j) = replay {
+        v.replay_inputs(j.lines().filter_map(InputEvent::parse).collect());
+    }
+    v.run().unwrap();
+    let j = String::from_utf8(log.lock().unwrap().clone()).unwrap();
+    (v, j)
+}
+
+#[test]
+fn a_replayed_journal_gives_back_the_host_answers_without_asking_the_host() {
+    let code = [
+        vec![Clock],
+        sys(fs::STAT_KIND, 400, 2, 0, 0),
+        sys(fs::READ_FILE, 400, 2, 0, 0),
+        vec![Clock, Halt],
+    ]
+    .concat();
+    let (rec, journal) = journaled(code.clone(), &["/f"], None);
+    // replayed where the file does not exist: the answers are the recorded ones
+    let (rep, again) = journaled(code.clone(), &[], Some(&journal));
+    assert_eq!(rep.stack(), rec.stack());
+    assert_eq!(again, journal);
+    assert_eq!(rep.state_digest(), rec.state_digest());
+    let r = rep.replay_report().unwrap();
+    assert_eq!((r.remaining, r.substituted, r.divergence), (0, 2, None));
+    // without replay, the host answers: the file is missing
+    let (live, _) = journaled(code, &[], None);
+    assert_ne!(live.stack()[1], rec.stack()[1]);
+}
+
+#[test]
+fn a_replay_that_reaches_another_input_point_stops_and_says_where() {
+    let code = [sys(fs::STAT_KIND, 400, 2, 0, 0), vec![Halt]].concat();
+    let (_, journal) = journaled(code, &["/f"], None);
+    // another op at the same point, then an input the journal does not have
+    let other = [sys(fs::CWD, 0, 0, 0, 0), vec![Clock, Halt]].concat();
+    let (rep, _) = journaled(other.clone(), &["/f"], Some(&journal));
+    let d = rep.replay_report().unwrap().divergence.unwrap();
+    assert!(d.contains(&format!("sys op {}", fs::CWD)), "{d}");
+    let (rep, _) = journaled([vec![Nop], other].concat(), &["/f"], Some(&journal));
+    let d = rep.replay_report().unwrap().divergence.unwrap();
+    assert!(d.contains("sys read at 7") && d.contains("journal has sys at 6"), "{d}");
+    // an input after the end of the journal
+    let more = [sys(fs::STAT_KIND, 400, 2, 0, 0), vec![Clock, Halt]].concat();
+    let (rep, _) = journaled(more, &["/f"], Some(&journal));
+    let d = rep.replay_report().unwrap().divergence.unwrap();
+    assert!(d.contains("clock read at 7, journal has the end of the journal"), "{d}");
+}
+
+#[test]
+fn journal_lines_parse_back_with_the_sys_result() {
+    let line = super::replay::sys_line(42, fs::READ_FILE, 3, b"a\x00\xff");
+    let e = InputEvent::parse(&line).unwrap();
+    assert_eq!(
+        (e.at, e.kind, e.a, e.status, e.data.as_slice()),
+        (42, InputKind::Sys, fs::READ_FILE, 3, &b"a\x00\xff"[..])
+    );
+    let empty = InputEvent::parse(&super::replay::sys_line(1, fs::CWD, -2, b"")).unwrap();
+    assert_eq!((empty.status, empty.data.len()), (-2, 0));
+    assert_eq!(
+        InputEvent::parse("5 clock 77 0").map(|e| (e.kind, e.a)),
+        Some((InputKind::Clock, 77))
+    );
+    // a delivery is a consequence, not an input; malformed lines are skipped
+    for bad in ["5 irq 30 0", "x clock 1 0", "5 sys 1 2 3 abc", "5 sys 1 2", ""] {
+        assert_eq!(InputEvent::parse(bad), None, "{bad}");
+    }
 }

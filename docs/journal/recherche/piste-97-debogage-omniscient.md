@@ -117,6 +117,103 @@ Next steps:
 2. Replay from a snapshot (#80): a journal position per snapshot, and H2 on a session of a few minutes.
 3. Then the queries (H3) and object naming (H4).
 
+## Step 2: replay, and replay from a snapshot (2026-12-30)
+
+Criterion written in step 1: the final state digest of a real-clock run equals that of its replay, for
+`hostinputs.st`, then for a scripted desktop session; then replay from a snapshot (H2).
+
+### What was built
+
+- `Vm::replay_inputs` (`src/vm/replay.rs`, opt-in): the VM reads its journal instead of the host.
+  - `Clock`, `Idle`/`IdleQuiet`, `ReadKey`, `InputReady`: the recorded value, without waiting.
+  - `Sys`, three groups. **Substituted** (recorded status and result given back, nothing done on the
+    host, the input bytes billed as live): every file-system op (files, environment, time, network,
+    programs, sockets), `NET_EVENTS`, `POOL_STATS`, `IMAGE_SAVE`, `VM_STATE` (a pooled child's state
+    follows the real pace), `INSTR_COUNT 3` (reads the clock); `JIT_HINT` compiles but answers as
+    recorded. **Re-executed and checked** (status and result digest): everything the VM does itself
+    (code, child VMs, boot items, `FETCH`, digests, `IMAGE_LOAD`). `VM_RECV` from a pooled child is
+    asked again (200 µs waits, 10 s at most) until it gives the recorded answer.
+  - External interrupts: the host's bits are dropped; the recorded merges are applied at their
+    instruction count, `arm` stopping the slow path exactly there.
+  - Every read checks kind, instruction count and op; the first mismatch is reported
+    (`replay_report`) and the VM goes on live.
+- Journal: `sys` lines carry the status and the result in hex (the step-1 field is kept); the `sys`
+  count is the one before the op (`IMAGE_LOAD` sets it); waits finished after a park, `InputReady` and
+  the interrupt key polled outside the merge are journaled too. `st` writes one line per `write` so a
+  killed session keeps its journal.
+- `st` knobs: `VM_REPLAY_INPUTS=FILE`; `VM_SNAPSHOT_AT=N VM_SNAPSHOT_FILE=F` (runs in slices up to
+  instruction N, writes `Vm::snapshot` and a `snapshot` line in the journal); `VM_RESUME_SNAPSHOT=F`
+  (starts from it and replays the events after that line); `VM_STATE_DIGEST=1` (digest of the memory
+  below `sp` and the registers, at the end); `VM_STATE_CHUNKS=F` (digest per MB, to find where two
+  states differ).
+- Tests (`src/vm/tests.rs`): `a_replayed_journal_gives_back_the_host_answers_without_asking_the_host`
+  (a file read recorded where the file exists, replayed where it does not),
+  `a_replay_that_reaches_another_input_point_stops_and_says_where`,
+  `journal_lines_parse_back_with_the_sys_result`.
+
+### A bug found: instructions counted twice after an image load
+
+The first replay parted at `IMAGE_LOAD`: the journal said 475 176 instructions for an op read at
+237 588. `image_load` added the current arming's instructions to `retired`, then `set_if` resynced them
+a second time. Every instruction since the last slow path before the load was counted twice, and how
+many depended on how the run was sliced: a run in slices of 100 000 (`run_slice`, as the snapshot loop
+does) and a whole run (`run`) delivered their first `TICK` at 1 221 400 and 1 221 725, and parted from
+there. The load now re-arms before resyncing; after the fix both runs agree up to the first clock read,
+like two whole runs. Regression: `images_keep_appended_and_patched_code` now checks the count (8, not
+14), whole and in slices of 2; it fails without the fix.
+
+### Measurements
+
+`bench/realtime/hostinputs.st` (900 M instructions, a forked process, Delays, a deterministic child and
+a pooled child), real clock, warm image:
+
+| run | result |
+|---|---|
+| record, then replay (JIT on) | replay journal byte for byte identical (1 407 lines); final state digest equal; 41 substituted ops, 339 checked, 110–309 `VM_RECV` waits for the pooled child |
+| record in slices with a snapshot at 600 M (69 MB), replay from the start in a whole run | digest equal |
+| same, replay from the snapshot | digest equal; 3 substituted, 7 checked |
+| record with JIT, replay with `--no-jit` | journal identical, every count equal; digest of the memory below `sp` equal. The memory **above** `sp` differs (only the last MB, where the stack is): native code leaves other dead cells there. No load or store reaches above `sp`, so the digest now stops at `sp`. |
+| two different real-clock recordings | different digests (the digest tells runs apart) |
+
+Time (wall clock, shared machine, three interleaved runs, noisy): plain 1.8–5.4 s, recording 1.8–2.2 s,
+replay 1.8–3.3 s; in the quietest round 1.77 / 1.76 / 1.78 s. Recording overhead is below the noise; by
+construction one test per input point plus one `write` per event. Reaching the end: 1.27–1.29 s from
+the start (900 M instructions), 0.31–0.37 s from the snapshot at 600 M (restore included; `st` start-up
+alone 0.18 s). The state digest itself reads the whole memory (2.7 s with an 8 GB reservation): it is a
+check, not part of a replay.
+
+Desktop session (terminal desktop `st --gui --no-kitty` in a pty, 25 s; the launcher opened, a
+Workspace launched, `3 + 4` typed): 1.95 G instructions, 57 674 events (18 926 clock reads, 18 461
+`InputReady`, 1 522 `Sys`, 12 keys, the rest deliveries), 1.6 MB of journal (64 KB/s; 136 KB of `Sys`
+results in it). Replayed in the same pty without keys: the replay's journal is identical over its 57 674
+lines, and the screen bytes of the recording are a prefix of those of the replay (the replay goes on
+live after the journal's end). No final digest here: the session was killed, not ended.
+
+### Results
+
+- **H1** extended: a terminal desktop session needs nothing more than CLI runs plus `InputReady`.
+  Still not covered: the native display helper (its messages go through `Sys` and `pending`, so they
+  should be covered, not tried), `TermSize` (constant in the pty), the network (substituted like files,
+  not tried), and the inputs of child VMs themselves (a child replays only through what the root
+  receives; pooled children are re-run, not replayed).
+- **H2** supported on these runs: a replay gives the same state digest at the same instruction count,
+  from the start or from a snapshot, JIT on or off, and the time to reach a point follows the distance
+  from the last snapshot (0.3 s for 300 M instructions against 1.3 s for 900 M).
+- The criterion "exact replay of a real desktop session" holds for the journal and the screen, not yet
+  for a final digest of a desktop session (needs a session that ends, or a digest at a given count).
+- **Limits** of this prototype: the pooled child is re-executed and waited for (`VM_RECV`), so a
+  replay needs it to be deterministic itself; snapshots exclude child VMs (taken here after the
+  children are gone); the image the run loads is re-read from disk and only its status checked (a
+  changed cached image would show up later as a divergence, not at the load).
+- **H3, H4** not started.
+
+### Decision: continue
+
+The abandonment criterion (non-determinism that does not come down to inputs) is not met: the only
+mismatch found was a bug, now fixed. Next: a query by instrumented replay (H3), first at the address
+level with a stop at a given instruction count (`run_slice` reaches it exactly), then object naming
+across the GC (H4).
+
 ## Briques du projet
 
 - VM déterministe : instructions comptées, horloge virtuelle (1 µs pour 100 instructions), interruptions livrées au début d'une instruction (`AGENTS.md`, [vm](../vm.md)).

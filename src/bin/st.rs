@@ -866,8 +866,8 @@ fn run() -> Result<ExitCode, String> {
     if let Some(path) = std::env::var_os("VM_TRACE_INPUTS") {
         match fs::File::create(&path) {
             Ok(f) => {
-                // (the writer is flushed when the VM drops the closure)
-                let mut w = std::io::BufWriter::new(f);
+                // one write per line: a killed session (desktop) keeps its journal
+                let mut w = f;
                 vm.trace_inputs(Box::new(move |line: &str| {
                     let _ = std::io::Write::write_all(&mut w, line.as_bytes());
                 }))
@@ -878,6 +878,36 @@ fn run() -> Result<ExitCode, String> {
     if std::env::var("VM_VIRTUAL_CLOCK").is_ok_and(|v| v == "1") {
         vm.set_virtual_clock();
     }
+    // VM_REPLAY_INPUTS=FILE feeds such a journal back in place of the host (`Vm::replay_inputs`)
+    // VM_RESUME_SNAPSHOT=FILE (with it) starts from a snapshot written by VM_SNAPSHOT_AT=N
+    // VM_SNAPSHOT_FILE=FILE, and replays the journal's events after its `snapshot` line
+    let replay = std::env::var_os("VM_REPLAY_INPUTS");
+    let resume = std::env::var_os("VM_RESUME_SNAPSHOT");
+    if let Some(path) = &resume {
+        let restored = fs::read(path)
+            .map_err(|e| e.to_string())
+            .and_then(|data| vm.restore_snapshot(&data));
+        if let Err(e) = restored {
+            return Err(format!("{}: {e}", path.to_string_lossy()));
+        }
+    }
+    if let Some(path) = &replay {
+        match fs::read_to_string(path) {
+            Ok(text) => {
+                let mut lines: Vec<&str> = text.lines().collect();
+                if resume.is_some() {
+                    let from = lines
+                        .iter()
+                        .position(|l| l.split(' ').nth(1) == Some("snapshot"))
+                        .map_or(0, |i| i + 1);
+                    lines.drain(..from);
+                }
+                vm.replay_inputs(lines.into_iter().filter_map(vm::vm::InputEvent::parse).collect())
+            }
+            Err(e) => eprintln!("st: {}: {e}", path.to_string_lossy()),
+        }
+    }
+    let snapshot_at: Option<u64> = std::env::var("VM_SNAPSHOT_AT").ok().and_then(|v| v.parse().ok());
     if interactive {
         let io = StdIo::new(kitty);
         if !io.is_tty() {
@@ -922,8 +952,38 @@ fn run() -> Result<ExitCode, String> {
         eprint!("{p}");
         r
     } else {
+        // research track #97: run in slices up to the snapshot point, write it, then go on
+        let mut early = None;
+        if let (Some(n), Some(path)) = (snapshot_at, std::env::var_os("VM_SNAPSHOT_FILE")) {
+            while vm.instructions() < n {
+                match vm.run_slice(vm::executor::DEFAULT_SLICE) {
+                    Ok(vm::vm::Status::Parked) => vm.wait_parked(vm.park_timeout()),
+                    Ok(vm::vm::Status::Halted) => {
+                        early = Some(Ok(()));
+                        break;
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        early = Some(Err(e));
+                        break;
+                    }
+                }
+            }
+            if early.is_none() {
+                match vm.snapshot() {
+                    Ok(data) => {
+                        vm.mark_inputs("snapshot");
+                        eprintln!("st: snapshot at {} instructions ({} bytes)", vm.instructions(), data.len());
+                        if let Err(e) = fs::write(&path, data) {
+                            eprintln!("st: {}: {e}", path.to_string_lossy());
+                        }
+                    }
+                    Err(e) => eprintln!("st: snapshot: {e}"),
+                }
+            }
+        }
         // exécuteur green du fil principal (une seule VM pour l'instant : comme `run`)
-        vm::executor::run_green(&mut [&mut vm], vm::executor::DEFAULT_SLICE).remove(0)
+        early.unwrap_or_else(|| vm::executor::run_green(&mut [&mut vm], vm::executor::DEFAULT_SLICE).remove(0))
     };
     // code machine des régions compilées pendant ce lancement : gardé pour les suivants
     if let Some(note) = vm::vm::jit::native_cache_save() {
@@ -943,6 +1003,27 @@ fn run() -> Result<ExitCode, String> {
     } else {
         Vec::new()
     };
+    // VM_STATE_DIGEST=1: digest of the whole memory and registers at the end (it reads all of it)
+    if std::env::var("VM_STATE_DIGEST").is_ok_and(|v| v == "1") {
+        let t = std::time::Instant::now();
+        let d = vm.state_digest();
+        eprintln!(
+            "st: state digest {d:016x} after {} instructions ({:?})",
+            vm.instructions(),
+            t.elapsed()
+        );
+    }
+    // VM_STATE_CHUNKS=FILE: digest of each MB of memory, one per line, then sp (to find where two
+    // final states differ)
+    if let Some(path) = std::env::var_os("VM_STATE_CHUNKS") {
+        let text: String = vm.memory_chunk_digests(1 << 20).iter().map(|d| format!("{d:016x}\n")).collect();
+        if let Err(e) = fs::write(&path, text) {
+            eprintln!("st: {}: {e}", path.to_string_lossy());
+        }
+    }
+    if let Some(r) = vm.replay_report() {
+        eprintln!("st: replay {r:?}");
+    }
     let status = vm.exit_status();
     drop(vm);
     match result {

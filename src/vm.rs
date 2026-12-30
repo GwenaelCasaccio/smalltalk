@@ -26,6 +26,8 @@ pub mod jit;
 #[path = "vm/nojit.rs"]
 pub mod jit;
 pub mod pool;
+mod replay;
+pub use replay::{InputEvent, InputKind, ReplayReport};
 #[cfg(test)]
 mod tests;
 
@@ -159,6 +161,8 @@ pub struct Vm {
     /// Journal of the values that enter the VM from outside (`trace_inputs`; research track #97):
     /// one line per event, never copied to child VMs.
     input_trace: Option<InputSink>,
+    /// Journal fed back in place of the host (`replay_inputs`; research track #97).
+    replay: Option<Box<replay::Replay>>,
     poll_count: u32,
     /// Drapeau IF : les interruptions ne sont livrées que s'il est vrai.
     if_flag: bool,
@@ -382,6 +386,7 @@ impl Vm {
             exit_status: None,
             coverage: None,
             input_trace: None,
+            replay: None,
             poll_count: 0,
             if_flag: false,
             watch: false,
@@ -844,6 +849,10 @@ impl Vm {
         };
         match r {
             Some(v) => {
+                if self.input_trace.is_some() {
+                    let kind = if matches!(p, Park::Idle { .. }) { "idle" } else { "key" };
+                    self.note_input(kind, v, 0);
+                }
                 self.park = None;
                 self.park_since = None;
                 self.park_until = None;
@@ -1043,7 +1052,10 @@ impl Vm {
                 self.arm();
             }
             Instr::Clock => {
-                let t = self.clock_us();
+                let t = match self.replay_take(InputKind::Clock) {
+                    Some(e) => e.a,
+                    None => self.clock_us(),
+                };
                 if self.input_trace.is_some() {
                     self.note_input("clock", t, 0);
                 }
@@ -1057,7 +1069,8 @@ impl Vm {
                 let us = self.pop()?;
                 let watch_input = instr == Instr::Idle;
                 let deadline = (us != u64::MAX).then(|| self.clock_us().saturating_add(us));
-                match self.idle_at(deadline, watch_input, !self.nonblocking) {
+                let replayed = self.replay_take(InputKind::Idle).map(|e| e.a);
+                match replayed.or_else(|| self.idle_at(deadline, watch_input, !self.nonblocking)) {
                     Some(r) => {
                         if self.input_trace.is_some() {
                             self.note_input("idle", r, 0);
@@ -1071,7 +1084,13 @@ impl Vm {
                 }
             }
             Instr::InputReady => {
-                let r = self.input_ready();
+                let r = match self.replay_take(InputKind::Ready) {
+                    Some(e) => e.a != 0,
+                    None => self.input_ready(),
+                };
+                if self.input_trace.is_some() {
+                    self.note_input("ready", u64::from(r), 0);
+                }
                 self.push(u64::from(r))?;
             }
             Instr::Cli => self.set_if(false),
@@ -1109,18 +1128,25 @@ impl Vm {
                 let p2 = self.pop()?;
                 let l1 = self.pop()?;
                 let p1 = self.pop()?;
-                let status = self.sys(op, p1, l1, p2, l2)?;
+                // the count before the op: loading an image (`IMAGE_LOAD`) sets it
+                let at = self.instructions();
+                let status = match self.replay_sys(op, p1, l1, p2, l2) {
+                    Some(r) => r?,
+                    None => self.sys(op, p1, l1, p2, l2)?,
+                };
                 if self.input_trace.is_some() {
-                    // FNV-1a of the result left for FETCH
-                    let d = self
-                        .sys_result
-                        .iter()
-                        .fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
-                    self.note_input("sys", op, status as u64 ^ d.rotate_left(17));
+                    let line = replay::sys_line(at, op, status, &self.sys_result);
+                    if let Some(sink) = self.input_trace.as_mut() {
+                        sink(&line);
+                    }
                 }
                 self.push(status as u64)?;
             }
-            Instr::ReadKey => match self.read_key_at(!self.nonblocking) {
+            Instr::ReadKey => match self
+                .replay_take(InputKind::Key)
+                .map(|e| Some(e.a))
+                .or_else(|| self.read_key_at(!self.nonblocking))
+            {
                 Some(k) => {
                     if self.input_trace.is_some() {
                         self.note_input("key", k.unwrap_or(u64::MAX), 0);
@@ -1481,7 +1507,15 @@ impl Vm {
         if self.coverage.is_some() {
             n = 1;
         }
-        if self.watch {
+        if self.watch && self.replaying() {
+            // replay: the slow path stops at the next recorded merge, never on the host's bits
+            n = if self.pending & self.handled != 0 { 1 } else { n.min(SIGNAL_POLL) };
+            if let Some(at) = self.replay_next_pending()
+                && at > self.retired
+            {
+                n = n.min(at - self.retired);
+            }
+        } else if self.watch {
             n = if self.pending & self.handled != 0 || (self.signals && signal::any()) || self.notifier.any() {
                 1
             } else {
@@ -1537,7 +1571,7 @@ impl Vm {
         let watch_irq = !watch_input && self.irq_key != 0;
         loop {
             if watch_irq && self.take_key(self.irq_key) {
-                self.pending |= 1 << signal::SIGINT;
+                self.raise_external(1 << signal::SIGINT);
             }
             if self.deliverable() {
                 return Some(2);
@@ -1678,6 +1712,15 @@ impl Vm {
 
     /// Interruptions venues de l'extérieur : signaux POSIX (VM attachée) et événements des jobs.
     fn merge_external(&mut self) {
+        if self.replaying() {
+            // the recorded merges, at their instruction count; the host's bits are dropped
+            if self.signals {
+                let _ = signal::take();
+            }
+            let _ = self.notifier.take();
+            self.replay_pending();
+            return;
+        }
         let before = self.pending;
         if self.signals {
             self.pending |= signal::take();
@@ -1690,6 +1733,15 @@ impl Vm {
         } else {
             bits
         };
+        if self.input_trace.is_some() && self.pending != before {
+            self.note_input("pending", self.pending & !before, 0);
+        }
+    }
+
+    /// The interrupt key seen outside `merge_external` (journaled as a merge).
+    fn raise_external(&mut self, bits: u64) {
+        let before = self.pending;
+        self.pending |= bits;
         if self.input_trace.is_some() && self.pending != before {
             self.note_input("pending", self.pending & !before, 0);
         }
@@ -1827,8 +1879,8 @@ impl Vm {
     /// Sondage espacé de la touche d'interruption (à chaque `Sti`).
     fn poll_irq_key(&mut self) {
         self.poll_count = self.poll_count.wrapping_add(1);
-        if self.poll_count.is_multiple_of(512) && self.take_key(self.irq_key) {
-            self.pending |= 1 << signal::SIGINT;
+        if self.poll_count.is_multiple_of(512) && !self.replaying() && self.take_key(self.irq_key) {
+            self.raise_external(1 << signal::SIGINT);
         }
     }
 
@@ -2254,6 +2306,8 @@ impl Vm {
         self.retired += self.armed - self.countdown;
         self.quantum = state.quantum;
         self.quantum_left = if self.quantum == 0 { u64::MAX } else { self.quantum };
+        // re-armed before `set_if` resyncs: the instructions of the current arming were just counted
+        self.arm();
         if self.virtual_clock {
             self.vclock = state.clock_us;
             self.vbase = self.timed();
