@@ -40,7 +40,9 @@ fn main() -> ExitCode {
     };
     // the platform of the machine (`BareMetalPlatform`): its warm-up goes into the image
     vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("ST_PLATFORM", recipe::PLATFORM)));
+    let mut done = false;
     loop {
+        // also after the last slice: the image may be saved just before the VM halts
         if let Some(img) = vm.take_saved_image() {
             if let Err(e) = std::fs::write(&out, &img) {
                 eprintln!("st-os-mkimage: {out}: {e}");
@@ -61,10 +63,10 @@ fn main() -> ExitCode {
             }
             return ExitCode::SUCCESS;
         }
-        match vm.run_slice(10_000_000) {
-            Ok(vm::Status::Halted) | Err(_) => break,
-            Ok(_) => {}
+        if done {
+            break;
         }
+        done = matches!(vm.run_slice(10_000_000), Ok(vm::Status::Halted) | Err(_));
         if t0.elapsed().as_secs() > 600 {
             break;
         }

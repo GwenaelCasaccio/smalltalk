@@ -40,6 +40,7 @@ mod disk;
 mod e1000;
 mod fb;
 mod heap;
+mod hw;
 mod multiboot;
 mod net;
 mod pci;
@@ -257,4 +258,11 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
     cpu::cli();
     println!("\nst-os: kernel panic: {info}");
     power::shutdown(4)
+}
+
+/// Work left for outside the interrupt handlers, after each wait of the processor: the network
+/// stack and the interrupt lines of Smalltalk drivers. True if an event reached the VM.
+pub fn idle() -> bool {
+    let net = net::idle();
+    hw::poll() || net
 }

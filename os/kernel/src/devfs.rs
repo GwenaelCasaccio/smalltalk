@@ -9,7 +9,8 @@
 //! - `/dev/checksum`: the same checksum of other pixels (a `Form`'s bits): written, then read
 //!   (tests: the screen against the image the desktop painted);
 //! - `/dev/kbd`, `/dev/mouse`: reading drains the bytes received from the PS/2 keyboard (scan
-//!   codes, set 1) and mouse (3-byte packets) since the last read.
+//!   codes, set 1) and mouse (3-byte packets) since the last read;
+//! - `/dev/port`, `/dev/irqN`: I/O ports and interrupt lines for drivers in Smalltalk (`hw.rs`).
 
 use alloc::vec::Vec;
 
@@ -40,6 +41,7 @@ impl DevFs {
         if ps2::present() {
             v.extend(["kbd", "mouse"]);
         }
+        v.extend(crate::hw::names());
         v
     }
 
@@ -59,6 +61,9 @@ impl DevFs {
                 }
                 _ => err(fs::EPERM),
             };
+        }
+        if let Some(r) = crate::hw::call(op, name, b) {
+            return r;
         }
         if !Self::names().contains(&name) {
             return err(fs::ENOENT);
@@ -131,14 +136,16 @@ fn checksum(f: fb::Fb) -> u32 {
 impl Fs for DevFs {
     fn set_notifier(&mut self, n: fs::Notifier) {
         crate::net::set_notifier(n.clone());
+        crate::hw::set_notifier(n.clone());
         self.files.set_notifier(n);
     }
 
     fn busy(&self) -> bool {
-        self.files.busy() || crate::net::busy()
+        self.files.busy() || crate::net::busy() || crate::hw::busy()
     }
 
     fn call(&mut self, op: u64, a: &[u8], b: &[u8]) -> (i64, Vec<u8>) {
+        crate::hw::poll();
         if let Some(r) = crate::net::call(op, a, b) {
             return r;
         }

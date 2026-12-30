@@ -1,0 +1,8 @@
+present: true
+divisor latch off, 8N1: true
+wire: to the wire
+interrupts raised: 13
+received: from the wire
+loopback: loop, wire still: to the wire
+port 8 outside the range 0-7
+after close: interrupts off true, line released true

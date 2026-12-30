@@ -11,6 +11,9 @@
 # - network (tests/os/net/, an e1000 card): client.st connects to a server of the host through
 #   QEMU's user network, server.st is reached from the host by port forwarding, wire-a.st and
 #   wire-b.st are two machines on one wire (QEMU socket network, static addresses);
+# - drivers written in Smalltalk (tests/os/drivers/, os/st/hardware.st): against a simulated 16550,
+#   then the PCI walk and the 16550 driver on COM2 (a pipe: the host sends a line, reads the
+#   answer), and what a driver without the capability cannot touch;
 # - each SUnit suite named in tests/os/suites.txt runs and must pass (with a network card: local
 #   sockets stay in the machine, listeners also listen on the card);
 # - the REPL answers a line typed on the serial port.
@@ -155,6 +158,32 @@ PY
     wait $qemu
     check "net/$pair-a" "tests/os/net/$pair-a" $?
   done
+  ;;
+esac
+
+case drivers/ in "$only"*)
+  run_script tests/os/drivers/1-simulated.st -- -serial null
+  check drivers/1-simulated tests/os/drivers/1-simulated $?
+  # COM2 on a pipe: what the machine sends goes to $tmp/com2, a line goes in once it is ready
+  rm -f "$tmp/out" "$tmp/com2" "$tmp/c2.in" "$tmp/c2.out"
+  mkfifo "$tmp/c2.in" "$tmp/c2.out"
+  cat "$tmp/c2.out" >"$tmp/com2" &
+  reader=$!
+  OS_TIMEOUT=120 run_script tests/os/drivers/2-pci-uart.st -- -serial "pipe:$tmp/c2" &
+  qemu=$!
+  if waitline "$tmp/out" '^ready'; then
+    printf 'from the host\n' >"$tmp/c2.in"
+  fi
+  wait $qemu
+  status=$?
+  kill $reader 2>/dev/null
+  if [ "$(cat "$tmp/com2")" != "TO THE HOST" ]; then
+    echo "COM2 received: $(cat "$tmp/com2")" >>"$tmp/out"
+    status=1
+  fi
+  check drivers/2-pci-uart tests/os/drivers/2-pci-uart $status
+  run_script tests/os/drivers/3-refused.st -- -serial null
+  check drivers/3-refused tests/os/drivers/3-refused $?
   ;;
 esac
 

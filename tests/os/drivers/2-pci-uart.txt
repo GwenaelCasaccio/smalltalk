@@ -1,0 +1,12 @@
+00:00.0 8086:1237 class 0600
+00:01.0 8086:7000 class 0601
+00:01.1 8086:7010 class 0101
+00:01.3 8086:7113 class 0680
+00:02.0 1234:1111 class 0300
+COM2 present: true
+loopback: hello from a Smalltalk driver
+after the change: CHANGED WHILE RUNNING
+ready
+from the host: from the host
+woken by interrupts: true
+sent: 62

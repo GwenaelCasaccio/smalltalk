@@ -2,7 +2,7 @@
 
 The Smalltalk system can boot without an operating system underneath: a small Rust kernel (`os/kernel`) starts the machine and runs the same VM as the host version (`vm` crate, compiled without `std`). This is epic #81; the work log is [`journal/os-x86.md`](journal/os-x86.md).
 
-What works today (step 5 of the epic): the REPL on the serial console, Smalltalk scripts run headless (the tests), the image resumed at boot, the Monolithe desktop full screen on the frame buffer with a PS/2 keyboard and mouse, files kept on a SATA disk (AHCI) and the system booting from an image on that disk, TCP/IP on an e1000 network card (DHCP, DNS, distributed nodes between machines). Not yet: TLS, drivers in Smalltalk (step 6), JIT (step 7), several processors (step 8).
+What works today (step 6 of the epic): the REPL on the serial console, Smalltalk scripts run headless (the tests), the image resumed at boot, the Monolithe desktop full screen on the frame buffer with a PS/2 keyboard and mouse, files kept on a SATA disk (AHCI) and the system booting from an image on that disk, TCP/IP on an e1000 network card (DHCP, DNS, distributed nodes between machines), drivers written in Smalltalk with hardware capabilities (I/O ports, interrupt lines, the PCI bus; a 16550 serial driver). Not yet: TLS, memory-mapped registers and DMA buffers for Smalltalk drivers, JIT (step 7), several processors (step 8).
 
 ## Build
 
@@ -66,6 +66,31 @@ With an Intel PRO/1000 card (`8086:100e`: QEMU's `e1000`, VirtualBox's "Intel PR
 - **No TLS yet**: `tls` in the options of a connection or a listener is refused (`NetError`). `rustls` without `std` needs a time source and a crypto provider without `std` (`ring` compiles C and assembly): to do.
 - Two machines on one wire: `os/qemu.sh --net socket,listen=127.0.0.1:P --mac 52:54:00:00:00:01 --append ip=10.0.0.1/24` and `--net socket,connect=127.0.0.1:P --mac 52:54:00:00:00:02 --append ip=10.0.0.2/24`.
 
+## Drivers in Smalltalk
+
+The kernel keeps the devices it needs to boot and to run the VM (console, timer, keyboard and mouse, disk, network card, screen). Other devices can be driven from Smalltalk, changed while the system runs (`compile:`), and tested against devices simulated in Smalltalk (`os/st/hardware.st`):
+
+```smalltalk
+hw := Hardware system.                       "the root: needs a capability allowing system calls"
+hw pci functions.                            "the PCI bus walked from Smalltalk (bridges followed)"
+com2 := hw ports: 16r2F8 size: 8.            "an IoPorts: at:, at:put:, wordAt:, longAt:put:, from:size:"
+uart := Uart16550 ports: com2 irq: (hw irq: 3).
+uart open: 115200.
+uart send: 'hello'.
+uart receive: 5 timeoutMs: 1000.             "woken by interrupt line 3"
+uart close.
+"the same driver against a simulated 16550"
+dev := SimulatedUart new.
+(Uart16550 ports: dev irq: dev line) open: 9600; send: 'x'.
+dev output.
+```
+
+- **Capabilities in the object sense.** `Hardware` is the only holder of a `Capability` that allows system calls; it hands out narrow objects: `IoPorts` (a range of ports; offsets outside it raise `HardwareError`), `InterruptLine` (one line), `PciBus` (the two configuration ports). These make their system calls under the held capability, whatever the capability of the process using them. A driver given only them, running under an attenuated capability (`Fs useCapability: (Capability system attenuateTo: #(#output)) during: […]`) or in a light vat (`Capability system` is nil there), cannot reach any other port: its own calls on `/dev/port` are refused.
+- **Device files** (`os/kernel/src/hw.rs`): `/dev/port` (`READ_AT 'port width'`, `WRITE_AT 'port bytes'`, one access of 1, 2 or 4 bytes) and `/dev/irqN` (a read claims the line and answers the interrupts since the last read; `release` gives it back). The kernel's own ports (interrupt controllers, timer, PS/2, COM1, CMOS clock, QEMU's exit port) and lines (0, 1, 2, 4, 12 and those of its disk and network card) are refused to everyone.
+- **Interrupts as VM events.** The kernel's handler only counts; outside the handler (each wait of the processor, each device call) the count becomes an event of the job vector tagged `iN`, which wakes the processes waiting for that line (`Job addWaiter:key:`, like a socket). Nothing runs during a primitive. Edge-triggered lines (ISA) only: a level-triggered PCI line left asserted would interrupt again at once.
+- **Cost** (QEMU with KVM, interpreter only, no JIT yet on bare metal): a raw call on `/dev/port` about 0.1 ms, a port access through `IoPorts` about 1 ms, so a 16550 at 115 200 baud (87 µs per byte) cannot be kept up with in bursts longer than its 16-byte FIFO. The kernel's drivers stay in Rust until the JIT runs on bare metal (step 7); Smalltalk drivers suit slow or rare devices, and prototypes.
+- Not yet: memory-mapped registers (BARs) and DMA buffers as capabilities, level-triggered and shared lines.
+
 ## ISO, VirtualBox and real machines
 
 ```sh
@@ -106,6 +131,7 @@ OS_BLESS=1 tests/os/run.sh NAME      # write the expected output of tests/os/NAM
 - `tests/os/input/NAME.st` likewise, once it prints `ready` the lines of `NAME.monitor` go to the QEMU monitor (`sendkey`, `mouse_move`, `mouse_button`): the decoded keys and mouse events are part of its output.
 - `tests/os/disk/N-*.st` run in order on one blank disk, each boot finding what the previous ones left; a first line `"os: ARGS"` gives more `os/qemu.sh` arguments (`2-change-cut.st`: `--append disk-cut=1`, a power cut in the middle of a commit, after which `3-after-cut.st` finds the state before it). `disk/boot.st` boots from a disk written by `os/mkimage --disk`, without an image module.
 - `tests/os/net/`: `client.st` connects to a server of the host (started by `run.sh`) over QEMU's user network, `server.st` is reached from the host by port forwarding, `wire-*` and `node-*` are pairs of machines on one wire (A prints `ready`, then B starts): plain TCP, then distributed nodes (handshake with a shared secret, remote sends with a block). Ports 47311-47313 of the host's loopback.
+- `tests/os/drivers/`: the 16550 driver against `SimulatedUart`; the PCI walk and the driver on COM2 (QEMU's second serial port on a pipe: loopback, a change of the driver's code while it runs, a line from the host received by interrupts, the answer read by the host); what a driver without the capability cannot do (attenuated capability, light vat, ports and lines of the kernel).
 - `tests/os/suites.txt` lists SUnit suites of `tests/sunit/` that must pass on bare metal.
 - The REPL test types `(3 + 4) * 6` on the serial port and waits for `=> 42`.
 
@@ -114,7 +140,7 @@ The CI job `os` checks that the VM core compiles without `std` (`cargo check --l
 ## How it fits together
 
 - **Core without `std`.** The `vm` crate is `no_std` when the target has no operating system (`target_os = "none"`); what it needed from `std` goes through `src/sys.rs` (locks, clocks, hash maps, environment, threads, logging), which only re-exports `std` on every hosted target. A host without an OS installs its clocks, sleep and log with `vm::sys::set_host_hooks`.
-- **Kernel** (`os/kernel/src`): `boot.rs` (Multiboot entry, long mode), `cpu.rs` (interrupts, PIC, PIT, time-stamp counter), `serial.rs` (16550), `ps2.rs` (keyboard and mouse bytes), `pci.rs` (bus 0, every function), `fb.rs` (frame buffer), `ahci.rs` (SATA disk), `disk.rs` (the disk's file system), `e1000.rs` (network card), `net.rs` (TCP/IP), `devfs.rs` (`/dev` files over the files), `heap.rs` (allocator), `rtc.rs` (wall clock), `console.rs` (the VM's terminal on the serial port), `power.rs` (power off, reboot), `main.rs`.
-- **Smalltalk of the bare machine** (`os/st/*.st`): embedded after the Smalltalk kernel and compiled into the image by `os/mkimage`; not part of the host system.
+- **Kernel** (`os/kernel/src`): `boot.rs` (Multiboot entry, long mode), `cpu.rs` (interrupts, PIC, PIT, time-stamp counter), `serial.rs` (16550), `ps2.rs` (keyboard and mouse bytes), `pci.rs` (bus 0, every function), `fb.rs` (frame buffer), `ahci.rs` (SATA disk), `disk.rs` (the disk's file system), `e1000.rs` (network card), `net.rs` (TCP/IP), `hw.rs` (ports and interrupt lines for Smalltalk drivers), `devfs.rs` (`/dev` files over the files), `heap.rs` (allocator), `rtc.rs` (wall clock), `console.rs` (the VM's terminal on the serial port), `power.rs` (power off, reboot), `main.rs`.
+- **Smalltalk of the bare machine** (`os/st/*.st`: `baremetal.st` platform, screen, input; `hardware.st` drivers): embedded after the Smalltalk kernel and compiled into the image by `os/mkimage`; not part of the host system.
 - **Same program as the image.** `os/recipe.rs` is shared by the kernel and `os/mkimage`: heap sizes, boot items and the image fingerprint must match exactly, or the kernel ignores the image (`st-os: image ignored (...)` on the console) and boots from the sources.
 - A CPU exception prints the registers on the console and powers off (status 3); a kernel panic prints its message (status 4); a VM error (trap) gives status 2.

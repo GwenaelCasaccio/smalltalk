@@ -61,7 +61,7 @@ impl SerialIo {
                 return Wake::Timeout;
             }
             cpu::wait_interrupt();
-            if crate::net::idle() && net {
+            if crate::idle() && net {
                 return Wake::Signal;
             }
         }

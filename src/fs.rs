@@ -585,6 +585,12 @@ pub fn sock_tag(id: u64) -> u64 {
     (id << 2) | 1
 }
 
+/// Tag of an interrupt line given to a driver in Smalltalk (bare-metal system): `i<line>` in the
+/// ready list.
+pub fn irq_tag(line: u64) -> u64 {
+    (line << 2) | 2
+}
+
 #[derive(Default)]
 struct Waker {
     woken: Mutex<bool>,
@@ -636,7 +642,7 @@ impl Notifier {
         crate::signal::wake();
     }
     /// Ce qui est prêt depuis le dernier appel, en texte : `s<n>` par socket ou serveur (numéro de
-    /// `NET_*`), `*` si n'importe quoi a pu arriver (tout réveiller).
+    /// `NET_*`), `i<n>` per interrupt line (`irq_tag`), `*` si n'importe quoi a pu arriver (tout réveiller).
     pub(crate) fn take_ready(&self) -> Vec<u8> {
         let mut r = self.ready.lock().unwrap_or_else(|e| e.into_inner());
         let mut out = String::new();
@@ -647,8 +653,10 @@ impl Notifier {
             if !out.is_empty() {
                 out.push(' ');
             }
-            if t & 3 == 1 {
-                out.push('s');
+            match t & 3 {
+                1 => out.push('s'),
+                2 => out.push('i'),
+                _ => {}
             }
             out.push_str(&(t >> 2).to_string());
         }
@@ -2759,6 +2767,16 @@ impl Fs for MemFs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ready_list_names_sockets_and_interrupt_lines() {
+        let n = Notifier::default();
+        n.notify_tags(&[sock_tag(12), irq_tag(3), irq_tag(15)]);
+        assert_eq!(n.take_ready(), b"s12 i3 i15");
+        assert_eq!(n.take_ready(), b"");
+        n.tagged(irq_tag(3)).notify(JOBS_VECTOR);
+        assert_eq!(n.take_ready(), b"i3");
+    }
 
     #[test]
     fn path_parent_without_std_matches_path() {

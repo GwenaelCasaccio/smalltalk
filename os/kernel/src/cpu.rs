@@ -270,6 +270,7 @@ extern "C" fn isr_dispatch(f: &mut Frame) {
         }
         1 | 12 => crate::ps2::interrupt(),
         4 => serial::interrupt(),
+        n if crate::hw::claimed(n) => crate::hw::interrupt(n),
         n if Some(n) == crate::ahci::irq() || Some(n) == crate::e1000::irq() => {
             // a shared line: both handlers only acknowledge their own device
             if Some(n) == crate::ahci::irq() {
@@ -366,6 +367,15 @@ pub fn unmask_irq(irq: u8) {
     }
 }
 
+/// Masks interrupt line `irq` again (0-15).
+pub fn mask_irq(irq: u8) {
+    if irq < 8 {
+        outb(0x21, inb(0x21) | (1 << irq));
+    } else if irq < 16 {
+        outb(0xA1, inb(0xA1) | (1 << (irq - 8)));
+    }
+}
+
 /// Monotonic nanoseconds since the calibration (time-stamp counter; the timer ticks before).
 pub fn monotonic_ns() -> u64 {
     let per_ms = TSC_PER_MS.load(Ordering::Relaxed);
@@ -382,7 +392,7 @@ pub fn sleep(d: core::time::Duration) {
     while monotonic_ns() < end {
         wait_interrupt();
         // the network moves while the VM waits (an event ends the wait early)
-        if crate::net::idle() {
+        if crate::idle() {
             return;
         }
     }
