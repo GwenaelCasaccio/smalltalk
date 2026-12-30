@@ -6,13 +6,14 @@
 //! The header uses the "a.out kludge" (flag 16): the loader takes the load addresses from the
 //! header instead of reading the ELF file, which lets QEMU load this 64-bit ELF file (it only
 //! loads 32-bit ELF files otherwise). `linker.ld` keeps the file layout equal to the memory
-//! layout.
+//! layout. It also asks for a linear frame buffer (flag 4), which GRUB sets up with VBE (BIOS)
+//! or GOP (UEFI) and describes in the Multiboot information (`fb.rs`).
 
 core::arch::global_asm!(
     r#"
     .set MB_MAGIC, 0x1BADB002
-    /* page-aligned modules, memory information, a.out kludge */
-    .set MB_FLAGS, 0x00010003
+    /* page-aligned modules, memory information, video mode, a.out kludge */
+    .set MB_FLAGS, 0x00010007
 
     .section .multiboot, "a"
     .balign 4
@@ -25,6 +26,12 @@ mb_header:
     .long __load_end
     .long __bss_end
     .long _start32
+    /* linear frame buffer, 1024 x 768 x 32 (a preference: GRUB picks the closest mode; QEMU
+       -kernel ignores it, the kernel then programs the Bochs adapter) */
+    .long 0
+    .long 1024
+    .long 768
+    .long 32
 
     .section .boot, "ax"
     .code32

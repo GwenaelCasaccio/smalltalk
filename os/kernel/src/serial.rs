@@ -1,30 +1,13 @@
 //! First serial port (16550 UART, COM1 at 0x3F8, IRQ 4): the console. Output by polling; input
 //! by interrupt into a ring buffer read by the terminal of the VM (`console.rs`).
 
-use core::cell::UnsafeCell;
-use core::sync::atomic::{AtomicUsize, Ordering};
-
 use crate::cpu::{inb, outb};
+use crate::ring::Ring;
 
 const COM1: u16 = 0x3F8;
-const RING: usize = 1 << 14;
 
-/// Bytes received, written by the interrupt handler only and read by the kernel only
-/// (single producer, single consumer).
-struct Ring {
-    buf: UnsafeCell<[u8; RING]>,
-    head: AtomicUsize,
-    tail: AtomicUsize,
-}
-
-// SAFETY: one writer (the interrupt) and one reader, synchronized by `head` and `tail`
-unsafe impl Sync for Ring {}
-
-static INPUT: Ring = Ring {
-    buf: UnsafeCell::new([0; RING]),
-    head: AtomicUsize::new(0),
-    tail: AtomicUsize::new(0),
-};
+/// Bytes received, written by the interrupt handler only and read by the kernel only.
+static INPUT: Ring<{ 1 << 14 }> = Ring::new();
 
 /// 115200 bits/s, 8N1, FIFO, received-data interrupt on.
 pub fn init() {
@@ -59,32 +42,18 @@ pub fn write_str(s: &str) {
 /// Received-data interrupt: every waiting byte into the ring (dropped when it is full).
 pub fn interrupt() {
     while inb(COM1 + 5) & 1 != 0 {
-        let b = inb(COM1);
-        let head = INPUT.head.load(Ordering::Relaxed);
-        let next = (head + 1) % RING;
-        if next != INPUT.tail.load(Ordering::Acquire) {
-            // SAFETY: only the interrupt writes, at `head`, which the reader does not read yet
-            unsafe { (*INPUT.buf.get())[head] = b };
-            INPUT.head.store(next, Ordering::Release);
-        }
+        INPUT.push(inb(COM1));
     }
 }
 
 /// Whether a received byte waits.
 pub fn has_byte() -> bool {
-    INPUT.tail.load(Ordering::Relaxed) != INPUT.head.load(Ordering::Acquire)
+    !INPUT.is_empty()
 }
 
 /// Next received byte, without waiting.
 pub fn read_byte() -> Option<u8> {
-    let tail = INPUT.tail.load(Ordering::Relaxed);
-    if tail == INPUT.head.load(Ordering::Acquire) {
-        return None;
-    }
-    // SAFETY: the byte at `tail` was published by the interrupt (`head` moved past it)
-    let b = unsafe { (*INPUT.buf.get())[tail] };
-    INPUT.tail.store((tail + 1) % RING, Ordering::Release);
-    Some(b)
+    INPUT.pop()
 }
 
 /// `core::fmt` writer on the console (`print!`).

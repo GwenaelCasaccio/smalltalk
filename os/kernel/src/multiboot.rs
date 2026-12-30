@@ -1,5 +1,5 @@
 //! The Multiboot (version 1) information given by the loader: memory map, command line,
-//! modules. All addresses are physical, below 4 GiB, identity-mapped by `boot.rs`.
+//! modules, frame buffer. All addresses are physical, below 4 GiB, identity-mapped by `boot.rs`.
 
 pub const MAGIC: u32 = 0x2BAD_B002;
 
@@ -15,6 +15,27 @@ struct Info {
     syms: [u32; 4],
     mmap_length: u32,
     mmap_addr: u32,
+    drives: [u32; 2],
+    config_table: u32,
+    boot_loader_name: u32,
+    apm_table: u32,
+    vbe: [u32; 4],
+    fb_addr: u64,
+    fb_pitch: u32,
+    fb_width: u32,
+    fb_height: u32,
+    fb_bpp: u8,
+    fb_type: u8,
+}
+
+/// The frame buffer set up by the loader (flag 12): `kind` 1 is direct RGB.
+pub struct Framebuffer {
+    pub addr: u64,
+    pub pitch: u32,
+    pub width: u32,
+    pub height: u32,
+    pub bpp: u8,
+    pub kind: u8,
 }
 
 #[repr(C)]
@@ -84,6 +105,18 @@ impl BootInfo {
             end = end.max(i.mmap_addr as usize + i.mmap_length as usize);
         }
         end
+    }
+
+    pub fn framebuffer(&self) -> Option<Framebuffer> {
+        let i = self.info;
+        (i.flags & (1 << 12) != 0).then_some(Framebuffer {
+            addr: i.fb_addr,
+            pitch: i.fb_pitch,
+            width: i.fb_width,
+            height: i.fb_height,
+            bpp: i.fb_bpp,
+            kind: i.fb_type,
+        })
     }
 
     pub fn cmdline(&self) -> &'static str {

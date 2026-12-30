@@ -351,6 +351,13 @@ pub const SHARED_BUFFER: u64 = 94;
 /// ready|parked|ended priority P instructions I slices X` (instructions en temps virtuel). Refusée
 /// à une réplique. Traitée par la VM.
 pub const POOL_STATS: u64 = 95;
+/// Random-access write: `p1` = path of an existing file, `p2` = the position (decimal), one space,
+/// then the bytes to write there (a gap past the end is filled with zeros); status = their number.
+/// The end is bounded by `WRITE_AT_LIMIT` (`-EFBIG`). Device files of the bare-metal kernel
+/// (`/dev/fb0`, epic #81) are written this way.
+pub const WRITE_AT: u64 = 96;
+/// Largest end position of a `WRITE_AT` (4 GiB).
+pub const WRITE_AT_LIMIT: u64 = 1 << 32;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();
@@ -760,13 +767,39 @@ fn job_state(running: bool, out: &StreamBuf, err: Option<&StreamBuf>) -> i64 {
     s
 }
 
+/// `position octets` (`WRITE_AT`): the position and the bytes after the first space.
+pub fn parse_write_at(b: &[u8]) -> Option<(u64, &[u8])> {
+    let sp = b.iter().position(|&c| c == b' ')?;
+    let pos: u64 = text(&b[..sp])?.parse().ok()?;
+    Some((pos, &b[sp + 1..]))
+}
+
 /// `position longueur` (READ_AT), longueur bornée à 16 Mo.
-fn parse_range(b: &[u8]) -> Option<(u64, u64)> {
+pub fn parse_range(b: &[u8]) -> Option<(u64, u64)> {
     let t = text(b)?;
     let mut it = t.split(' ');
     let pos = it.next()?.parse().ok()?;
     let len: u64 = it.next()?.parse().ok()?;
     Some((pos, len.min(16 << 20)))
+}
+
+#[cfg(not(target_os = "none"))]
+fn write_at(path: &str, b: &[u8]) -> (i64, Vec<u8>) {
+    use std::io::{Seek, SeekFrom, Write};
+    let Some((pos, bytes)) = parse_write_at(b) else {
+        return err(EINVAL);
+    };
+    if pos.saturating_add(bytes.len() as u64) > WRITE_AT_LIMIT {
+        return err(EFBIG);
+    }
+    let r = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .and_then(|mut f| f.seek(SeekFrom::Start(pos)).and_then(|_| f.write_all(bytes)));
+    match r {
+        Ok(()) => (bytes.len() as i64, Vec::new()),
+        Err(e) => io_err(&e),
+    }
 }
 
 #[cfg(not(target_os = "none"))]
@@ -1613,6 +1646,7 @@ impl Fs for RealFs {
                 None => err(EINVAL),
             },
             WRITE_FILE => unit(std::fs::write(pa, b)),
+            WRITE_AT => write_at(pa, b),
             APPEND_FILE => unit(
                 std::fs::OpenOptions::new()
                     .create(true)
@@ -2428,6 +2462,7 @@ impl Fs for MemFs {
                 | FLOCK
                 | TRUNCATE
                 | WRITE_FILE
+                | WRITE_AT
                 | APPEND_FILE
         ) {
             // écrire suit le lien, comme open(2) (et RealFs) : jamais un fichier à côté d'un lien
@@ -2597,6 +2632,23 @@ impl Fs for MemFs {
             },
             WRITE_FILE => self.write(&p, b, false),
             APPEND_FILE => self.write(&p, b, true),
+            WRITE_AT => match (parse_write_at(b), self.files.get_mut(&p)) {
+                (None, _) => err(EINVAL),
+                (Some((pos, bytes)), Some(f)) => {
+                    let end = pos.saturating_add(bytes.len() as u64);
+                    if end > WRITE_AT_LIMIT {
+                        return err(EFBIG);
+                    }
+                    let (pos, end) = (pos as usize, end as usize);
+                    if f.len() < end {
+                        f.resize(end, 0);
+                    }
+                    f[pos..end].copy_from_slice(bytes);
+                    self.touch(&p);
+                    (bytes.len() as i64, Vec::new())
+                }
+                (Some(_), None) => err(if self.dirs.contains(&p) { EISDIR } else { ENOENT }),
+            },
             FSYNC => self.fsync(&p),
             FLOCK => self.flock(&p, b),
             TRUNCATE => match (text(b).and_then(|t| t.trim().parse::<usize>().ok()), self.files.get_mut(&p)) {
@@ -2743,6 +2795,18 @@ mod tests {
         assert_eq!(s(f.call(READ_AT, b"/a/f", b"6 100")), (3, "you".into()));
         assert_eq!(s(f.call(READ_AT, b"/a/f", b"20 5")), (0, String::new()));
         assert_eq!(f.call(READ_AT, b"/a", b"0 1").0, -EISDIR);
+        // WRITE_AT: in place, past the end (zeros in the gap), bounds, errors
+        assert_eq!(f.call(WRITE_AT, b"a/f", b"0 J").0, 1);
+        assert_eq!(f.call(WRITE_AT, b"a/f", b"11 !").0, 1);
+        assert_eq!(s(f.call(READ_FILE, b"/a/f", b"")), (12, "Jello you\0\0!".into()));
+        assert_eq!(f.call(WRITE_AT, b"a/f", b"3 ").0, 0);
+        assert_eq!(f.call(WRITE_AT, b"a/f", b"4294967295 xy").0, -EFBIG);
+        assert_eq!(f.call(WRITE_AT, b"a/f", b"18446744073709551615 x").0, -EFBIG);
+        assert_eq!(f.call(WRITE_AT, b"a/f", b"x y").0, -EINVAL);
+        assert_eq!(f.call(WRITE_AT, b"a/f", b"12").0, -EINVAL);
+        assert_eq!(f.call(WRITE_AT, b"a", b"0 x").0, -EISDIR);
+        assert_eq!(f.call(WRITE_AT, b"a/absent", b"0 x").0, -ENOENT);
+        assert_eq!(f.call(WRITE_FILE, b"a/f", b"hello you").0, 0);
         assert_eq!(f.call(STAT_SIZE, b"a/f", b"").0, 9);
         assert_eq!(f.call(STAT_KIND, b"a", b"").0, 1);
         assert_eq!(f.call(STAT_KIND, b"a/f", b"").0, 0);
@@ -3592,6 +3656,13 @@ mod tests {
         assert_eq!(s(f.call(READ_AT, &p("a"), b"9 10")), (0, String::new()));
         assert_eq!(f.call(READ_AT, &p("a"), b"x").0, -EINVAL);
         assert_eq!(f.call(READ_AT, &p("absent"), b"0 1").0, -ENOENT);
+        assert_eq!(f.call(WRITE_AT, &p("a"), b"1 XY").0, 2);
+        assert_eq!(f.call(WRITE_AT, &p("a"), b"5 !").0, 1);
+        assert_eq!(s(f.call(READ_FILE, &p("a"), b"")), (6, "aXYd\0!".into()));
+        assert_eq!(f.call(WRITE_AT, &p("a"), b"4294967296 x").0, -EFBIG);
+        assert_eq!(f.call(WRITE_AT, &p("a"), b"x").0, -EINVAL);
+        assert_eq!(f.call(WRITE_AT, &p("absent"), b"0 x").0, -ENOENT);
+        assert_eq!(f.call(WRITE_FILE, &p("a"), b"abcd").0, 0);
         assert_eq!(f.call(STAT_SIZE, &p("a"), b"").0, 4);
         assert_eq!(f.call(STAT_KIND, d.as_bytes(), b"").0, 1);
         assert!(f.call(STAT_MTIME, &p("a"), b"").0 > 0);

@@ -26,7 +26,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    vm.set_fs(Box::new(vm::fs::MemFs::new()));
+    // the platform of the machine (`BareMetalPlatform`): its warm-up goes into the image
+    vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("ST_PLATFORM", recipe::PLATFORM)));
     loop {
         if let Some(img) = vm.take_saved_image() {
             if let Err(e) = std::fs::write(&out, &img) {

@@ -1,7 +1,10 @@
 #!/bin/sh
 # Headless tests of the bare-metal system (epic #81) in QEMU, serial console on stdio:
-# - each tests/os/NAME.st runs as a script (virtual clock); its output, without the kernel's own
-#   lines ("st-os: ..."), must equal tests/os/NAME.txt (OS_BLESS=1 writes it);
+# - each tests/os/NAME.st runs as a script (virtual clock, 640 x 480 frame buffer); its output,
+#   without the kernel's own lines ("st-os: ..."), must equal tests/os/NAME.txt (OS_BLESS=1
+#   writes it);
+# - each tests/os/input/NAME.st too, the lines of NAME.monitor sent to the QEMU monitor (keys,
+#   mouse) once the script prints "ready";
 # - each SUnit suite named in tests/os/suites.txt runs and must pass;
 # - the REPL answers a line typed on the serial port.
 # Build first with os/build.sh. Usage: tests/os/run.sh [NAME-PREFIX]
@@ -11,27 +14,71 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 only="$1"
 
+# runs the script $1 (more QEMU arguments after it); status: the system's (124: stopped after
+# OS_TIMEOUT seconds, 600 by default)
 run_script() {
+  script=$1
+  shift
   # stdin closed: QEMU reads its standard input as the serial port
-  os/qemu.sh --script "$1" --virtual-clock </dev/null 2>"$tmp/qemu.err" | tr -d '\r' >"$tmp/out"
+  {
+    timeout "${OS_TIMEOUT:-600}" os/qemu.sh --script "$script" --virtual-clock --append fb=640x480 "$@" </dev/null 2>"$tmp/qemu.err"
+    echo $? >"$tmp/status"
+  } | tr -d '\r' >"$tmp/out"
+  return "$(cat "$tmp/status")"
+}
+
+# compares $tmp/out (without the kernel's lines) with $2.txt; $1: the test's name, $3: QEMU's status
+check() {
+  grep -v '^st-os: ' "$tmp/out" >"$tmp/got"
+  if [ "${OS_BLESS:-0}" = 1 ]; then
+    cp "$tmp/got" "$2.txt"
+  fi
+  if [ "$3" -ne 0 ] || ! diff -u "$2.txt" "$tmp/got"; then
+    echo "FAIL $1 (status $3)"
+    cat "$tmp/out" "$tmp/qemu.err"
+    fail=1
+  else
+    echo "ok   $1"
+  fi
 }
 
 for st in tests/os/*.st; do
   name=$(basename "$st" .st)
   case "$name" in "$only"*) ;; *) continue ;; esac
   run_script "$st"
+  check "$name" "tests/os/$name" $?
+done
+
+# waits until $1 holds a line matching $2 (2 minutes at most)
+waitline() {
+  i=0
+  while ! sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$1" | tr -d '\r' | grep -q "$2"; do
+    i=$((i + 1))
+    [ $i -gt 1200 ] && return 1
+    sleep 0.1
+  done
+}
+
+for st in tests/os/input/*.st; do
+  name=input/$(basename "$st" .st)
+  case "$name" in "$only"*) ;; *) continue ;; esac
+  rm -f "$tmp/mon.in" "$tmp/mon.out"
+  mkfifo "$tmp/mon.in" "$tmp/mon.out"
+  # the monitor on two pipes, both kept open here (read and write: no wait for QEMU)
+  exec 4<>"$tmp/mon.in" 5<>"$tmp/mon.out"
+  OS_TIMEOUT=120 run_script "$st" -- -monitor "pipe:$tmp/mon" &
+  qemu=$!
+  if waitline "$tmp/out" '^ready'; then
+    while read -r line; do
+      printf '%s\n' "$line" >&4
+      sleep 0.2
+    done <"${st%.st}.monitor"
+  fi
+  # the script stops once it has seen every event
+  wait $qemu
   status=$?
-  grep -v '^st-os: ' "$tmp/out" >"$tmp/got"
-  if [ "${OS_BLESS:-0}" = 1 ]; then
-    cp "$tmp/got" "tests/os/$name.txt"
-  fi
-  if [ $status -ne 0 ] || ! diff -u "tests/os/$name.txt" "$tmp/got"; then
-    echo "FAIL $name (status $status)"
-    cat "$tmp/out" "$tmp/qemu.err"
-    fail=1
-  else
-    echo "ok   $name"
-  fi
+  exec 4>&- 5>&-
+  check "$name" "${st%.st}" $status
 done
 
 if [ -z "$only" ] || [ "$only" = suites ]; then
@@ -62,14 +109,7 @@ if [ -z "$only" ] || [ "$only" = repl ]; then
   os/qemu.sh <"$tmp/in" >"$tmp/repl" 2>"$tmp/qemu.err" &
   qemu=$!
   exec 3>"$tmp/in"
-  waitfor() {
-    i=0
-    while ! sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$tmp/repl" | tr -d '\r' | grep -q "$1"; do
-      i=$((i + 1))
-      [ $i -gt 1200 ] && return 1
-      sleep 0.1
-    done
-  }
+  waitfor() { waitline "$tmp/repl" "$1"; }
   if waitfor 'st:/> ' && printf '(3 + 4) * 6\r' >&3 && waitfor '=> 42'; then
     printf '\004' >&3
     exec 3>&-

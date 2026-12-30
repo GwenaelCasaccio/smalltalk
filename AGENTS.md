@@ -68,7 +68,8 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
 - Library without the `native` feature: `cargo check --target wasm32-unknown-unknown --no-default-features` (and clippy); this is CI job `wasm`. Also `cargo deny check`.
 - Library without `std` (bare metal, `target_os = "none"`): `cargo check --lib --target x86_64-unknown-none --no-default-features` (CI job `os`).
   - Code outside `native` uses `core`/`alloc` paths and `crate::sys` (locks, clocks, `HashMap`, environment, threads, `log`), never `std::`; each module starts with `use crate::sys::prelude::*;`.
-- Bare-metal system (`docs/os-x86.md`): `os/build.sh` (kernel and image in `os/out/`), `os/qemu.sh [--script F] [--virtual-clock]`, `os/mkiso.sh`; tests `tests/os/run.sh [NAME]` (`OS_BLESS=1`, `OS_TCG=1`).
+- Bare-metal system (`docs/os-x86.md`): `os/build.sh` (kernel and image in `os/out/`), `os/qemu.sh [--script F] [--virtual-clock] [--desktop]`, `os/mkiso.sh`; tests `tests/os/run.sh [NAME]` (`OS_BLESS=1`, `OS_TCG=1`).
+  - Devices reach Smalltalk as `/dev` files of the kernel's file system (`os/kernel/src/devfs.rs`), never as primitives; Smalltalk for the bare machine only goes in `os/st/` (compiled into its image, after `st/kernel`).
   - The kernel and `os/mkimage` share `os/recipe.rs`: change the boot items or heap sizes there only, or the kernel ignores the image.
 - Web page:
   - `./wasm/build-web.sh` (`VM_RELAY_URL=wss://…` for a relay on another domain) and `node wasm/relay.mjs` (`--allow-origin`, `--verbose`).

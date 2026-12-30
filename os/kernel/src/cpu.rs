@@ -25,6 +25,28 @@ pub fn outw(port: u16, v: u16) {
     unsafe { core::arch::asm!("out dx, ax", in("dx") port, in("ax") v, options(nomem, nostack, preserves_flags)) }
 }
 
+/// Reads a 16-bit word from an I/O port.
+pub fn inw(port: u16) -> u16 {
+    let v: u16;
+    // SAFETY: as `outb`
+    unsafe { core::arch::asm!("in ax, dx", out("ax") v, in("dx") port, options(nomem, nostack, preserves_flags)) }
+    v
+}
+
+/// Writes a 32-bit word to an I/O port.
+pub fn outl(port: u16, v: u32) {
+    // SAFETY: as `outb`
+    unsafe { core::arch::asm!("out dx, eax", in("dx") port, in("eax") v, options(nomem, nostack, preserves_flags)) }
+}
+
+/// Reads a 32-bit word from an I/O port.
+pub fn inl(port: u16) -> u32 {
+    let v: u32;
+    // SAFETY: as `outb`
+    unsafe { core::arch::asm!("in eax, dx", out("eax") v, in("dx") port, options(nomem, nostack, preserves_flags)) }
+    v
+}
+
 /// Enables interrupts.
 pub fn sti() {
     // SAFETY: the interrupt table is loaded before the first call (`init`)
@@ -246,6 +268,7 @@ extern "C" fn isr_dispatch(f: &mut Frame) {
         0 => {
             TICKS.fetch_add(1, Ordering::Relaxed);
         }
+        1 | 12 => crate::ps2::interrupt(),
         4 => serial::interrupt(),
         _ => {}
     }
@@ -296,9 +319,10 @@ pub fn init() {
     outb(0xA1, 2);
     outb(0x21, 1);
     outb(0xA1, 1);
-    // only the timer (IRQ 0), the cascade (2) and the first serial port (4)
-    outb(0x21, !0b0001_0101);
-    outb(0xA1, 0xFF);
+    // the timer (IRQ 0), the keyboard (1), the cascade (2), the first serial port (4), the mouse
+    // (12); the PS/2 controller is set up before (`ps2::init`)
+    outb(0x21, !0b0001_0111);
+    outb(0xA1, !0b0001_0000);
 
     // 8254 channel 0, mode 2 (rate generator), TIMER_HZ
     let divisor = (1_193_182 / TIMER_HZ) as u16;

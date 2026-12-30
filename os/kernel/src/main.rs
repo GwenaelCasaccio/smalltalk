@@ -7,7 +7,15 @@
 //!   tests); otherwise the REPL runs on the serial console;
 //! - `virtual-clock`: the VM's clock counts instructions (1 µs per 100), like the test harness:
 //!   test timeouts and outputs no longer depend on the machine's speed;
-//! - `reboot`: restart the machine when the VM stops, instead of powering off.
+//! - `reboot`: restart the machine when the VM stops, instead of powering off;
+//! - `desktop`: the Monolithe desktop full screen on the frame buffer (keyboard and mouse on
+//!   PS/2) instead of the REPL;
+//! - `fb=WIDTHxHEIGHT`: the screen size asked from the Bochs display adapter when the loader set
+//!   none up (default 1024x768);
+//! - `keymap=NAME`: the keyboard layout (`us` by default, `fr`), as `ST_KEYMAP`.
+//!
+//! Devices reach Smalltalk as files under `/dev` (`devfs.rs`); the environment variable
+//! `ST_PLATFORM` is `bare-metal` (`BareMetalPlatform`, `os/st/`).
 //!
 //! Modules: the image written by `os/mkimage` (resumed in well under a second; without it the
 //! system loads the Smalltalk kernel from its sources, which takes minutes without a JIT), then
@@ -26,9 +34,14 @@ use core::time::Duration;
 mod boot;
 mod console;
 mod cpu;
+mod devfs;
+mod fb;
 mod heap;
 mod multiboot;
+mod pci;
 mod power;
+mod ps2;
+mod ring;
 mod rtc;
 mod serial;
 
@@ -79,6 +92,7 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     });
     println!("st-os: {} MiB of memory", total >> 20);
 
+    let ps2 = ps2::init();
     cpu::init();
     // SAFETY: before the VM runs, one writer
     unsafe { WALL_BASE_NS = (rtc::unix_seconds().max(0) as u64) * 1_000_000_000 };
@@ -92,6 +106,20 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     let cmdline = mb.cmdline();
     let has_word = |w: &str| cmdline.split_whitespace().any(|x| x == w);
     println!("st-os: command line: {cmdline}");
+    let size = cmdline
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("fb="))
+        .and_then(|v| v.split_once('x'))
+        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        .filter(|&(w, h): &(u32, u32)| (320..=4096).contains(&w) && (200..=4096).contains(&h))
+        .unwrap_or((1024, 768));
+    match fb::init(&mb, size).then(fb::get).flatten() {
+        Some(f) => println!("st-os: frame buffer {}x{} at {:#x} ({})", f.width, f.height, f.addr, f.source),
+        None => println!("st-os: no frame buffer"),
+    }
+    if !ps2 {
+        println!("st-os: no PS/2 controller");
+    }
     let mods: Vec<multiboot::Mod> = mb.modules().collect();
     for m in &mods {
         println!("st-os: module {} ({} KiB)", m.name, (m.end - m.start) >> 10);
@@ -103,7 +131,9 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     };
     let image = module_bytes(0).filter(|b| !b.is_empty());
     let script_mode = has_word("script");
-    let mode = if script_mode {
+    let mode = if has_word("desktop") && !script_mode {
+        recipe::Mode::Script("Desktop openNative.\n".into())
+    } else if script_mode {
         let text = module_bytes(1)
             .map(|b| String::from_utf8_lossy(&b).into_owned())
             .unwrap_or_default();
@@ -113,7 +143,13 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     };
     println!(
         "st-os: {} ({})",
-        if script_mode { "script" } else { "REPL" },
+        if script_mode {
+            "script"
+        } else if has_word("desktop") {
+            "desktop"
+        } else {
+            "REPL"
+        },
         if image.is_some() {
             "image"
         } else {
@@ -129,9 +165,15 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
             power::shutdown(2);
         }
     };
-    let mut fs = vm::fs::MemFs::new();
-    fs.set_time(wall_ns() as i64 / 1_000_000_000, 0);
-    vm.set_fs(Box::new(fs));
+    let mut fs = vm::fs::MemFs::new().with_env("ST_PLATFORM", recipe::PLATFORM);
+    if let Some(k) = cmdline.split_whitespace().find_map(|w| w.strip_prefix("keymap=")) {
+        fs = fs.with_env("ST_KEYMAP", k);
+    }
+    if !has_word("virtual-clock") {
+        // with the virtual clock, the fixed time of the test harness (deterministic screens)
+        fs.set_time(wall_ns() as i64 / 1_000_000_000, 0);
+    }
+    vm.set_fs(Box::new(devfs::DevFs::new(fs)));
     vm.set_io(Box::new(console::SerialIo::default()));
     if has_word("virtual-clock") {
         vm.set_virtual_clock();

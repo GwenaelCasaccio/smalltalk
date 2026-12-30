@@ -18,6 +18,10 @@ pub const HEAP: u64 = 32 << 20;
 /// Largest size the old heap may grow to (bytes; reserved in the VM memory).
 pub const HEAP_MAX: u64 = 128 << 20;
 
+/// `ST_PLATFORM` of the machine (`BareMetalPlatform`, `os/st/baremetal.st`), in the kernel and
+/// when the image is written.
+pub const PLATFORM: &str = "bare-metal";
+
 /// What the system runs once started.
 pub enum Mode {
     /// The Smalltalk REPL on the console.
@@ -49,7 +53,7 @@ pub fn compile() -> Result<Compiled, String> {
 pub fn fingerprint(compiled: &Compiled) -> [u8; 32] {
     let code: Vec<u8> = compiled.code.iter().flat_map(|i| i.encode()).flat_map(u64::to_le_bytes).collect();
     let cfg = format!(
-        "os-x86 {} {} {HEAP} {HEAP_MAX} 0 0",
+        "os-x86 {} {} {HEAP} {HEAP_MAX} 1 0 {PLATFORM}",
         env!("CARGO_PKG_VERSION"),
         compiled.memory_cells
     );
@@ -80,10 +84,12 @@ pub fn boot_items(mode: &Mode) -> Vec<Vec<u8>> {
     };
     // heap, no container template, mode, kernel size, late sources, Smalltalk compiler after
     // boot, no bootstrap, method JIT off (no VM JIT here: its translation would not pay), maximum
-    // heap, no native-screen warm-up in the image, no opstats, whole kernel
+    // heap, the native screen's caches warmed up in the image (`Platform warmUpBinaryImage`:
+    // the first desktop frame at 640 x 480 drops from 9.9 s to 1.9 s of VM time, the image grows
+    // by 3 MB), no opstats, whole kernel
     let mut boot: Vec<Vec<u8>> = vec![
         format!(
-            "{HEAP} 0 {mode_number} {} {} 1 0 1 {HEAP_MAX} 0 0 0",
+            "{HEAP} 0 {mode_number} {} {} 1 0 1 {HEAP_MAX} 1 0 0",
             crate::KERNEL.len(),
             late.len()
         )

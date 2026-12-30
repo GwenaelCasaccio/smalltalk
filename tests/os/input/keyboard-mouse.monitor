@@ -1,0 +1,14 @@
+sendkey a
+sendkey shift-b
+sendkey 1
+sendkey ret
+sendkey up
+sendkey f2
+sendkey ctrl-x
+sendkey alt-m
+sendkey backspace
+mouse_move 40 -20
+mouse_button 1
+mouse_button 0
+mouse_button 2
+mouse_button 0
