@@ -133,3 +133,16 @@ None to the order. Decided here: no BIG-REQUESTS (bands), transcripts recorded o
 Tests: `tests/sunit/x11proto.st`, 19 tests against a capture server on a `MemNet` socket (bytes of every request kind, an oversized request, replies, errors and events in order, sequence wrap and slipped sync, XID exhaustion, refused and truncated setups, event decoding, an oversized reply, a server that closes, a reply that never comes, property bounds and decoders, `DISPLAY` forms, Xauthority files with cut entries, no `DISPLAY`, keyboard mapping). Fuzz target `x11` (`tests/fuzz.rs`, `docs/fuzz.md`): setup, Xauthority, transcripts, addresses, a stream of server messages through every event field and reply decoder (the reply decoders are class methods so that the fuzzer reaches them), properties and size constraints; only `X11Error` is allowed. A first campaign of 1294 inputs (600 s) found nothing; the smoke test runs 300.
 
 By hand: `X11Demo reportOn:` (setup, atoms, a property, the tree, a geometry, an atom name) against the session's Xwayland (read only) and the containerised Xvfb, with Xauthority.
+
+## Step 2 (#550): simulated X server and transcripts (2026-12-30)
+
+`st/kernel/88-x11server.st`: `X11ServerSimulator`, `X11TestClient`, `X11ReplayServer`, `X11Demo` (see the guide). The simulator is a real server on a socket, so the code under test is the same `X11Connection` as against Xorg. It answers the requests of step 0's table; anything else gets `BadRequest` and is logged.
+
+- **One request at a time** for the whole server (a mutual exclusion around each request and each synthetic input), like a real server: without it, the events a request causes could reach another client after that client's later replies, and sequence numbers went back (a test failed one run in three before this).
+- A client counts as connected until the server has cleaned up after it (save-set, its windows, grabs, selections), so a test that waits for a client to leave sees the cleanup.
+- The accept loop starts each client in a method of its own (`startClient:`): in a block of the loop, the temporaries are shared with the next turn, and two clients that connected close together were served by one process.
+- Synthetic input: `pointerX:y:`, `press:`/`release:` with modifiers, `key:mods:`, `mapKeycode:to:` (MappingNotify). Pixels: `PutImage` into each window's `Form`, the screen composed in stacking order, `checksum` as `DisplaySimulator checksumOf:`.
+
+Transcripts: `tests/x11/demo.xrec` (706 bytes) is `X11Demo` recorded on Xvfb (`tests/x11/record.st`); `X11ReplayServer` plays it to the same demo and compares each request with the recorded one. The harness copies `tests/x11/*.xrec` to `/x11/` of the `MemFs` of the `x11*` and `wm*` suites (`suite_fs` in `tests/smalltalk.rs`).
+
+Tests: `tests/sunit/x11server.st`, 12 tests (redirect ownership, map and configure redirection, property notifications, focus, a passive grab and its replay, an active grab and key events, a scene's checksum and `GetImage`, save-sets, a malformed client, the demo against the simulator, the transcript replayed, a replay refusing a different request).
