@@ -54,6 +54,8 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   --gui          bureau plein écran (fenêtres, souris) après le chargement des FILE
   --gui=native   le bureau dans une fenêtre native (IHM native : GTK 4 par l'assistant ffi/st-display, ou
                  ST_DISPLAY) après le chargement des FILE ; réglages dans ~/.st/ui-settings
+  --gui=x11      the desktop as an X client on $DISPLAY, without st-display: it covers the screen and its
+                 menu bar and Dock are the panel of the X session (docs/wm.md)
   --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)
   --warm         remplit d'avance le code machine des régions du JIT (<empreinte>.native, à côté des
                  images) : lance quelques programmes représentatifs (compilateur, grammaires,
@@ -454,6 +456,7 @@ fn run() -> Result<ExitCode, String> {
     // `st [FICHIERS] typecheck OPTIONS …` : arguments de la vérification des types (TypecheckCommand)
     let mut typecheck_command: Option<Vec<String>> = None;
     let mut native_gui = false;
+    let mut x11_gui = false;
     let mut test_filter: Option<String> = None;
     let mut junit: Option<String> = None;
     // programme du préremplissage (`--warm-program NOM`) : système de fichiers en mémoire
@@ -524,6 +527,7 @@ fn run() -> Result<ExitCode, String> {
             "--test" => test = true,
             "--chat-server" => chat_server = true,
             "--gui=native" => native_gui = true,
+            "--gui=x11" => x11_gui = true,
             "--test-filter" => test_filter = Some(args.next().ok_or("--test-filter expects a pattern")?),
             "--junit" => junit = Some(args.next().ok_or("--junit expects a file")?),
             "--profile" => profile = true,
@@ -631,7 +635,15 @@ fn run() -> Result<ExitCode, String> {
         // sans recette : l'image d'aujourd'hui, celle de la recette bureau (même empreinte)
         recipe_text = vm::resources::get("recipes/bureau.st").map(|t| String::from_utf8_lossy(t).into_owned());
     }
-    if files.is_empty() && !interactive && !test && !chat_server && !native_gui && image_command.is_none() && typecheck_command.is_none() {
+    if files.is_empty()
+        && !interactive
+        && !test
+        && !chat_server
+        && !native_gui
+        && !x11_gui
+        && image_command.is_none()
+        && typecheck_command.is_none()
+    {
         return Err(USAGE.to_string());
     }
     // noyau : --kernel DIR (fichiers), sinon embarqué ; KernelDirectory = son répertoire s'il en a un
@@ -753,6 +765,9 @@ fn run() -> Result<ExitCode, String> {
     }
     if native_gui {
         file_texts.push("Eval [ Desktop openNative ]\n".to_string());
+    }
+    if x11_gui {
+        file_texts.push("Eval [ Desktop openX11 ]\n".to_string());
     }
     // commande des images préservées : après les fichiers (`save` écrit le système qu'ils ont préparé)
     if let Some(a) = &image_command {

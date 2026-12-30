@@ -214,6 +214,9 @@ Desktop extend [
       (self isDetached: self active) ifTrue: [r add: (I18n ui: 'Garder dans le bureau') -> [self attach: self active]].
       r add: (I18n ui: 'Fermer la fenêtre (F4)') -> [self close: self active]].
     opened size > 1 ifTrue: [r add: (I18n ui: 'Fenêtre suivante (F8)') -> [self cycleWindows: 1]].
+    (self propertyAt: #panel) ifNotNil: [:p | | es |
+      es := p windowMenuEntries.
+      es isEmpty ifFalse: [r add: (I18n ui: 'Applications X11') -> es]].
     ^r asArray
   ]
   helpMenuEntries [
@@ -316,6 +319,8 @@ Desktop extend [
       state := apps isEmpty ifTrue: [#idle] ifFalse: [(apps includes: front) ifTrue: [#front] ifFalse: [#run]].
       badge := (apps anySatisfy: [:a | a isUnresponsive]) ifTrue: ['!'] ifFalse: [nil].
       add value: {self class iconForAppNamed: n. state. nil. badge. n}].
+    "the native windows of the X session, when the desktop is its panel (95-wmpanel.st)"
+    (self propertyAt: #panel) ifNotNil: [:p | p dockTiles do: [:t | add value: t]].
     "les fenêtres réduites : en bas de la colonne"
     y := bottom.
     bottom := screen height.
@@ -342,6 +347,7 @@ Desktop extend [
     damage := #all.
     obj := t at: 6.
     obj == #launcher ifTrue: [^self openLauncher].
+    (self propertyAt: #panel) ifNotNil: [:p | (p handles: obj) ifTrue: [^p tile: obj clicked: m on: self]].
     obj isString ifFalse: [
       m isRight ifTrue: [^self openMenu: {(I18n ui: 'Fermer') -> [self close: obj]} atX: screen width - self dockColumns - 12 y: m y].
       ^self activate: obj].

@@ -261,6 +261,15 @@ WindowManager extend [
     self clientListChanged
   ]
   docks [ ^docks ]
+  "a dock or desktop window changed its struts (a panel sized after it is mapped)"
+  dockPropertyChanged: a of: d [
+    | s sp |
+    (a = (self atom: '_NET_WM_STRUT') or: [a = (self atom: '_NET_WM_STRUT_PARTIAL')]) ifFalse: [^self].
+    s := conn getPropertyAsync: d window atom: (self atom: '_NET_WM_STRUT') type: 6 maxBytes: 16.
+    sp := conn getPropertyAsync: d window atom: (self atom: '_NET_WM_STRUT_PARTIAL') type: 6 maxBytes: 48.
+    self readStrut: s value partial: sp value of: d.
+    self updateWorkarea
+  ]
   "the lowest dock window: normal frames go under it (nil: none, or c goes above the docks)"
   lowestDockAbove: c [
     | d |

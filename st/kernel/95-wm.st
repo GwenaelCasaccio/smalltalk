@@ -530,7 +530,7 @@ Object subclass: WindowManager [
   propertyNotify: ev [
     | c a |
     c := clients at: ev window ifAbsent: [nil].
-    c isNil ifTrue: [^self].
+    c isNil ifTrue: [^(docks at: ev window ifAbsent: [nil]) ifNotNil: [:d | self dockPropertyChanged: ev atom of: d]].
     a := ev atom.
     (a = 39 or: [a = (self atom: '_NET_WM_NAME')]) ifTrue: [^self readTitle: c].
     a = 40 ifTrue: [^c sizeHints: (X11SizeHints fromProperty: (conn getProperty: c window atom: 40 type: 41 maxBytes: 128))].

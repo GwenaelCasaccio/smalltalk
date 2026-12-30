@@ -67,7 +67,7 @@
     #('88-x11' '88-x11server'))
   #('Window manager' 'window manager for native X applications'
     #('Bureau' 'Noyau' 'X11')
-    #('95-wm' '95-wmframe' '95-wmmove' '95-wmnet' '95-wmpopup'))
+    #('95-wm' '95-wmdisplay' '95-wmframe' '95-wmmove' '95-wmnet' '95-wmpanel' '95-wmpopup'))
   #('Base objet' 'base objet transactionnelle et serveur'
     #('Noyau' 'Réseau' 'Système')
     #('89-db' '89-dbbase' '89-dbcode' '89-dbconcur' '89-dbgc' '89-dbgem' '89-dbindex' '89-dblog' '89-dbquery'

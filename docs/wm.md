@@ -37,6 +37,17 @@ Moving and resizing: drag the title tab to move a window (it snaps to the screen
 | Alt-F10 | zoom |
 | Alt-Space | window menu of the focused window |
 
+## The desktop as an X client and panel
+
+`st --gui=x11` runs the Monolithe desktop directly on `$DISPLAY`, without `st-display`: `X11Display` (`st/kernel/95-wmdisplay.st`) plays the display helper's protocol over X (version 1: windows being dragged are drawn by the desktop itself; no system windows). The desktop window covers the screen as the session's desktop window (`_NET_WM_WINDOW_TYPE_DESKTOP`), under every frame; its menu bar and Dock are reserved by a strut, so maximized windows and the work area leave them free. The Dock also shows the native windows (`X11Panel`, `st/kernel/95-wmpanel.st`, an EWMH pager): a click brings one forward (and restores it when minimized), a right click offers Minimize and Close; a `!` badge marks a window that asks for attention; the Window menu has a submenu "X11 applications". It works with this manager or any EWMH one.
+
+```smalltalk
+Desktop openX11.                         "the desktop on $DISPLAY, as the panel"
+Desktop openX11: ':1' panel: false.      "in an ordinary window"
+```
+
+A session with both, for `~/.xinitrc` (step 9 adds `st wm`): start the manager, then `st --gui=x11`.
+
 ### EWMH (`st/kernel/95-wmnet.st`)
 
 | Supported | How |

@@ -769,10 +769,13 @@ View subclass: Desktop [
     dev := NativeCellDevice open.
     ^[self openOn: dev] ensure: [dev close]
   ]
-  Desktop class >> openOn: aDevice [
+  Desktop class >> openOn: aDevice [ ^self openOn: aDevice prepare: nil ]
+  "aBlock (or nil) gets the desktop before it runs"
+  Desktop class >> openOn: aDevice prepare: aBlock [
     | d h |
     d := self on: (Screen width: aDevice columns height: aDevice rows).
     d device: aDevice.
+    aBlock isNil ifFalse: [aBlock value: d].
     h := LowSpaceWatcher when: [:level :pct |
       d notify: (LowSpaceWatcher messageFor: pct level: level) severity: (level >= 2 ifTrue: [#error] ifFalse: [#warning]) ms: 10000].
     ^[d run] ensure: [LowSpaceWatcher remove: h]
