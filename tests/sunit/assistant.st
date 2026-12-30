@@ -15,6 +15,9 @@ TestCase subclass: AssistantTest [
       ensure: [assistant quit]
   ]
   testHistorySearchAndLanguagePreserveContent [
+    "(about 3.5 to 4.5 virtual seconds under ST_GC_STEP=200 ST_GC_YOUNG=65536: the default 5 s left it
+      at the edge)"
+    <timeout: 20000>
     | desktop assistant page text |
     desktop := Desktop on: (Screen width: 100 height: 28).
     assistant := TutorialAssistant launchIn: desktop.
