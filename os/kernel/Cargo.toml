@@ -18,6 +18,8 @@ bench = false
 [dependencies]
 # the VM core without std (target_os = "none": src/sys.rs)
 vm = { path = "../..", default-features = false }
+# TCP/IP over the e1000 network card (step 5): IPv4, TCP, DHCP, DNS; no std, no heap of its own
+smoltcp = { version = "0.14", default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "socket-tcp", "socket-dhcpv4", "socket-dns", "proto-dns"] }
 
 [profile.dev]
 panic = "abort"

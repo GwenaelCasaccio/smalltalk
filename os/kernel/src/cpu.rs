@@ -270,7 +270,15 @@ extern "C" fn isr_dispatch(f: &mut Frame) {
         }
         1 | 12 => crate::ps2::interrupt(),
         4 => serial::interrupt(),
-        n if Some(n) == crate::ahci::irq() => crate::ahci::interrupt(),
+        n if Some(n) == crate::ahci::irq() || Some(n) == crate::e1000::irq() => {
+            // a shared line: both handlers only acknowledge their own device
+            if Some(n) == crate::ahci::irq() {
+                crate::ahci::interrupt();
+            }
+            if Some(n) == crate::e1000::irq() {
+                crate::e1000::interrupt();
+            }
+        }
         _ => {}
     }
     // end of interrupt: the slave controller too for IRQ 8..15
@@ -373,5 +381,44 @@ pub fn sleep(d: core::time::Duration) {
     let end = monotonic_ns().saturating_add(d.as_nanos().min(u128::from(u64::MAX)) as u64);
     while monotonic_ns() < end {
         wait_interrupt();
+        // the network moves while the VM waits (an event ends the wait early)
+        if crate::net::idle() {
+            return;
+        }
+    }
+}
+
+/// 64 random bits from the processor (RDRAND), if it has the instruction and it answers.
+pub fn rdrand() -> Option<u64> {
+    // cpuid leaf 1 exists on every x86_64 processor
+    let ecx = core::arch::x86_64::__cpuid(1).ecx;
+    if ecx & (1 << 30) == 0 {
+        return None;
+    }
+    for _ in 0..10 {
+        let (v, ok): (u64, u8);
+        // SAFETY: the instruction exists (checked above)
+        unsafe { core::arch::asm!("rdrand {}", "setc {}", out(reg) v, out(reg_byte) ok, options(nomem, nostack)) };
+        if ok == 1 {
+            return Some(v);
+        }
+    }
+    None
+}
+
+/// Random bytes: RDRAND, else (old processors) the time-stamp counter mixed by SplitMix64,
+/// which is not unpredictable.
+pub fn random_fill(out: &mut [u8]) {
+    static STATE: AtomicU64 = AtomicU64::new(0);
+    for chunk in out.chunks_mut(8) {
+        let v = rdrand().unwrap_or_else(|| {
+            let mut z = STATE
+                .fetch_add(0x9E37_79B9_7F4A_7C15 ^ rdtsc(), Ordering::Relaxed)
+                .wrapping_add(rdtsc());
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        });
+        chunk.copy_from_slice(&v.to_le_bytes()[..chunk.len()]);
     }
 }

@@ -37,9 +37,11 @@ mod console;
 mod cpu;
 mod devfs;
 mod disk;
+mod e1000;
 mod fb;
 mod heap;
 mod multiboot;
+mod net;
 mod pci;
 mod power;
 mod ps2;
@@ -153,6 +155,21 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
         .find_map(|w| w.strip_prefix("disk-cut="))
         .and_then(|n| n.parse().ok());
     let files = disk::files(mem, has_word, cut);
+    let word = |k: &str| {
+        cmdline
+            .split_whitespace()
+            .find_map(|w| w.strip_prefix(k).and_then(|v| v.strip_prefix('=')))
+            .map(String::from)
+    };
+    let mut seed = [0u8; 8];
+    cpu::random_fill(&mut seed);
+    match net::init(has_word, word, u64::from_le_bytes(seed)) {
+        Some(card) => println!("st-os: network: e1000 {card}"),
+        None => println!("st-os: no network card"),
+    }
+    if cpu::rdrand().is_none() {
+        println!("st-os: no RDRAND: random bytes from the time-stamp counter (predictable)");
+    }
     let mut image = module_bytes(0).filter(|b| !b.is_empty());
     if image.is_none()
         && let Some(img) = disk::read(BOOT_IMAGE)
@@ -212,6 +229,9 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
         println!("st-os: {n}");
     }
     disk::sync();
+    if let Some(s) = net::stats() {
+        println!("st-os: network: {s}");
+    }
     let secs = Duration::from_nanos(cpu::monotonic_ns() - t0).as_secs_f64();
     let (used, managed) = heap::ALLOCATOR.stats();
     let status = match result {

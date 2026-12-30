@@ -8,7 +8,11 @@
 # - the scripts of tests/os/disk/N-*.st run in order on one blank disk (AHCI), so each boot finds
 #   what the previous ones left (a first line "os: ARGS" gives more os/qemu.sh arguments: a
 #   simulated power cut); then tests/os/disk/boot.st boots from a disk holding the image only;
-# - each SUnit suite named in tests/os/suites.txt runs and must pass;
+# - network (tests/os/net/, an e1000 card): client.st connects to a server of the host through
+#   QEMU's user network, server.st is reached from the host by port forwarding, wire-a.st and
+#   wire-b.st are two machines on one wire (QEMU socket network, static addresses);
+# - each SUnit suite named in tests/os/suites.txt runs and must pass (with a network card: local
+#   sockets stay in the machine, listeners also listen on the card);
 # - the REPL answers a line typed on the serial port.
 # Build first with os/build.sh. Usage: tests/os/run.sh [NAME-PREFIX]
 cd "$(dirname "$0")/../.."
@@ -55,7 +59,7 @@ done
 # waits until $1 holds a line matching $2 (2 minutes at most)
 waitline() {
   i=0
-  while ! sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$1" | tr -d '\r' | grep -q "$2"; do
+  while ! sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$1" 2>/dev/null | tr -d '\r' | grep -q "$2"; do
     i=$((i + 1))
     [ $i -gt 1200 ] && return 1
     sleep 0.1
@@ -103,6 +107,57 @@ case disk/ in "$only"*)
   ;;
 esac
 
+case net/ in "$only"*)
+  # a host server answering one line in capitals
+  python3 - 47311 <<'PY' &
+import socket, sys
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1])))
+s.listen(1)
+s.settimeout(120)
+c, _ = s.accept()
+f = c.makefile("rb")
+c.sendall(f.readline().upper())
+c.close()
+PY
+  server=$!
+  sleep 0.5
+  run_script tests/os/net/client.st --net user
+  check net/client tests/os/net/client $?
+  kill $server 2>/dev/null
+  # the machine serves; the host connects once it prints "ready"
+  rm -f "$tmp/out"
+  OS_TIMEOUT=120 run_script tests/os/net/server.st --net user,hostfwd=tcp:127.0.0.1:47312-:7 &
+  qemu=$!
+  if waitline "$tmp/out" '^ready'; then
+    python3 -c "import socket; s = socket.create_connection(('127.0.0.1', 47312), 10); s.sendall(b'abcdef\n'); s.makefile().readline()" ||
+      echo "host client failed"
+  fi
+  wait $qemu
+  check net/server tests/os/net/server $?
+  # two machines on one wire: A (NAME-a.st) listens and serves, B (NAME-b.st) connects once A
+  # prints "ready"
+  for pair in wire node; do
+    rm -f "$tmp/out"
+    ( OS_TIMEOUT=120 run_script "tests/os/net/$pair-a.st" --net socket,listen=127.0.0.1:47313 \
+        --mac 52:54:00:00:00:01 --append ip=10.0.0.1/24 ) &
+    qemu=$!
+    if waitline "$tmp/out" '^ready'; then
+      tmp_a=$tmp
+      tmp=$tmp/b
+      mkdir -p "$tmp"
+      OS_TIMEOUT=120 run_script "tests/os/net/$pair-b.st" --net socket,connect=127.0.0.1:47313 \
+        --mac 52:54:00:00:00:02 --append ip=10.0.0.2/24
+      check "net/$pair-b" "tests/os/net/$pair-b" $?
+      tmp=$tmp_a
+    fi
+    wait $qemu
+    check "net/$pair-a" "tests/os/net/$pair-a" $?
+  done
+  ;;
+esac
+
 if [ -z "$only" ] || [ "$only" = suites ]; then
   grep -v '^#' tests/os/suites.txt | while read -r suite; do
     [ -n "$suite" ] || continue
@@ -112,7 +167,7 @@ if [ -z "$only" ] || [ "$only" = suites ]; then
       echo
       echo 'Eval [ TestRunner cliRun: nil junit: nil features: {} ]'
     } >"$tmp/suite.st"
-    run_script "$tmp/suite.st"
+    run_script "$tmp/suite.st" --net user
     status=$?
     if [ $status -ne 0 ]; then
       echo "FAIL suite $suite (status $status)"

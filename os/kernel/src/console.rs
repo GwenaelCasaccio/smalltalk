@@ -36,12 +36,13 @@ impl SerialIo {
         self.keys.extend(out);
     }
 
-    /// Waits for input until `deadline` (monotonic ns; `None`: no limit); true if some came.
-    fn wait_input(&mut self, deadline: Option<u64>) -> bool {
+    /// Waits for input until `deadline` (monotonic ns; `None`: no limit), or a network event when
+    /// `net` (`Wake::Signal`: the VM has an event to see); the network is polled meanwhile.
+    fn wait_input(&mut self, deadline: Option<u64>, net: bool) -> Wake {
         loop {
             self.pump();
             if !self.keys.is_empty() || self.eof {
-                return true;
+                return Wake::Input;
             }
             if self.decoder.pending() {
                 // the end of an escape sequence, or a lone Escape
@@ -57,16 +58,19 @@ impl SerialIo {
                 continue;
             }
             if deadline.is_some_and(|d| cpu::monotonic_ns() >= d) {
-                return false;
+                return Wake::Timeout;
             }
             cpu::wait_interrupt();
+            if crate::net::idle() && net {
+                return Wake::Signal;
+            }
         }
     }
 }
 
 impl Io for SerialIo {
     fn read_key(&mut self) -> Option<u64> {
-        self.wait_input(None);
+        self.wait_input(None, false);
         self.keys.pop_front()
     }
 
@@ -98,6 +102,6 @@ impl Io for SerialIo {
 
     fn wait_event(&mut self, timeout: Option<Duration>) -> Wake {
         let deadline = timeout.map(|t| cpu::monotonic_ns().saturating_add(t.as_nanos().min(u128::from(u64::MAX)) as u64));
-        if self.wait_input(deadline) { Wake::Input } else { Wake::Timeout }
+        self.wait_input(deadline, true)
     }
 }

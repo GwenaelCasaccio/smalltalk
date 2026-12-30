@@ -692,8 +692,28 @@ impl Notifier {
     /// dernière attente) : vrai si réveillé.
     pub(crate) fn wait(&self, timeout: Option<Duration>) -> bool {
         let mut g = self.waker.woken.lock().unwrap_or_else(|e| e.into_inner());
+        // without an operating system (the bare-metal kernel, epic #81): the host's devices (the
+        // network) notify from its sleep hook, so the wait goes in short sleeps until woken
+        #[cfg(target_os = "none")]
+        if !*g {
+            drop(g);
+            let end = timeout.map(|t| crate::sys::Instant::now() + t);
+            loop {
+                if core::mem::take(&mut *self.waker.woken.lock().unwrap_or_else(|e| e.into_inner())) {
+                    return true;
+                }
+                let left = match end {
+                    Some(e) => match e.checked_duration_since(crate::sys::Instant::now()) {
+                        Some(l) if !l.is_zero() => l,
+                        _ => return false,
+                    },
+                    None => Duration::from_millis(1),
+                };
+                crate::sys::sleep(left.min(Duration::from_millis(1)));
+            }
+        }
         // sans fils (wasm32) personne d'autre ne peut réveiller : le délai s'écoule, ou rien
-        #[cfg(not(feature = "native"))]
+        #[cfg(all(not(feature = "native"), not(target_os = "none")))]
         if !*g {
             drop(g);
             if let Some(t) = timeout {

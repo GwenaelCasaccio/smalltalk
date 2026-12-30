@@ -72,6 +72,7 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
   - Devices reach Smalltalk as `/dev` files of the kernel's file system (`os/kernel/src/devfs.rs`), never as primitives; Smalltalk for the bare machine only goes in `os/st/` (compiled into its image, after `st/kernel`).
   - The kernel and `os/mkimage` share `os/recipe.rs`: change the boot items or heap sizes there only, or the kernel ignores the image.
   - Disk: `os/qemu.sh --disk F` (raw file; a blank one is formatted at the first commit). Its file system (`src/diskfs.rs`) commits at `FSYNC` and at power-off, atomically; a test that needs data on the disk syncs or stops the system, never kills QEMU.
+  - Network: `os/qemu.sh --net user|socket,…` (no card without it). Local addresses stay in the machine (`MemNet`); the stack (`os/kernel/src/net.rs`) is polled at each `NET_*` operation and while the processor waits: kernel code must never sleep while holding its lock.
 - Web page:
   - `./wasm/build-web.sh` (`VM_RELAY_URL=wss://…` for a relay on another domain) and `node wasm/relay.mjs` (`--allow-origin`, `--verbose`).
   - It builds `st-64.img` (the page, 64 MB heap that grows up to 8×, 512 MB max, `?heap=32`) and `st.img` (32 MB, Node tests).

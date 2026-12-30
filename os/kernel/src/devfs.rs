@@ -130,14 +130,23 @@ fn checksum(f: fb::Fb) -> u32 {
 
 impl Fs for DevFs {
     fn set_notifier(&mut self, n: fs::Notifier) {
+        crate::net::set_notifier(n.clone());
         self.files.set_notifier(n);
     }
 
     fn busy(&self) -> bool {
-        self.files.busy()
+        self.files.busy() || crate::net::busy()
     }
 
     fn call(&mut self, op: u64, a: &[u8], b: &[u8]) -> (i64, Vec<u8>) {
+        if let Some(r) = crate::net::call(op, a, b) {
+            return r;
+        }
+        if op == fs::CRYPTO {
+            // random bytes from the processor (`random N`), the rest computed by the core
+            let cmd = core::str::from_utf8(a).unwrap_or("");
+            return vm::net::crypto(cmd, b, &mut crate::cpu::random_fill);
+        }
         if let Ok(path) = core::str::from_utf8(a) {
             if path == DEV {
                 return self.device(op, "", b);
