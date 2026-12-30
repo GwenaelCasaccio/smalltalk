@@ -25,7 +25,7 @@
 #   --uefi           with --iso: UEFI firmware (OVMF, $OVMF_CODE or /usr/share/OVMF) instead of BIOS,
 #                    on the q35 machine
 #   --gdb            QEMU's gdb server on localhost:1234, the machine stopped before its first
-#                    instruction: gdb os/out/st-os -ex 'target remote :1234' (see docs/os-x86.md)
+#                    instruction: gdb os/out/st-os -ex 'target remote :1234' (see docs/os.md)
 # Ctrl-D at the REPL stops the system; Ctrl-A X leaves QEMU.
 # The exit status is the system's (0 = success), or 255 when QEMU stopped otherwise.
 cd "$(dirname "$0")"

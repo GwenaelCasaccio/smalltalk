@@ -12,17 +12,17 @@ use crate::term::{self, Io};
 
 mod children;
 mod codestats;
-#[cfg(feature = "native")]
+#[cfg(feature = "jit")]
 pub mod jit;
 pub mod nativefile;
 pub mod remote;
 mod shared;
 mod snapshot;
 // wasm32 sans native : JIT qui produit du WASM (plan WASM, étape 3)
-#[cfg(all(not(feature = "native"), target_family = "wasm"))]
+#[cfg(all(not(feature = "jit"), target_family = "wasm"))]
 #[path = "vm/wasmjit.rs"]
 pub mod jit;
-#[cfg(all(not(feature = "native"), not(target_family = "wasm")))]
+#[cfg(all(not(feature = "jit"), not(target_family = "wasm")))]
 #[path = "vm/nojit.rs"]
 pub mod jit;
 pub mod pool;

@@ -83,6 +83,12 @@ impl BootInfo {
         }
     }
 
+    /// Address of the loader's information structure (the strings and lists it points to are
+    /// above it: QEMU and GRUB place them so).
+    pub fn start(&self) -> usize {
+        self.info as *const Info as usize
+    }
+
     /// First byte above everything the loader wrote for the kernel: this structure, the command
     /// lines, the module list, the modules, the memory map. Free memory starts above it.
     pub fn end(&self) -> usize {

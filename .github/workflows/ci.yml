@@ -183,7 +183,7 @@ jobs:
   os:
     name: OS x86_64 on bare metal (QEMU)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
@@ -220,6 +220,14 @@ jobs:
         run: os/build.sh
       - name: tests in QEMU (serial console)
         run: tests/os/run.sh
+      # the VM's JIT on bare metal (step 7): its own module against the interpreter on the host, then
+      # the scripts and suites with every region compiled at its first entry
+      - name: JIT oracle (own module on the host, threshold 1 in QEMU)
+        run: |
+          VM_JIT_MODULE=own cargo test --release --test jit
+          OS_APPEND=jit-threshold=1 tests/os/run.sh 10-basics
+          OS_APPEND=jit-threshold=1 tests/os/run.sh 20-screen
+          OS_APPEND=jit-threshold=1 tests/os/run.sh suites
 
   # corpus d'images et typage dans un seul job (même compilation release de st, une seule attente
   # de machine)

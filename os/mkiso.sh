@@ -32,7 +32,7 @@ menuentry "Smalltalk (st-os)" {
   boot
 }
 menuentry "Smalltalk desktop (st-os)" {
-  multiboot /boot/st-os desktop $args
+  multiboot /boot/st-os desktop stop-on-error $args
   module /boot/st-os.img st-os.img
   boot
 }

@@ -24,16 +24,45 @@
 
 use super::Vm;
 use crate::instr::Instr;
+use crate::sys::prelude::*;
+use crate::sys::{HashMap, Mutex, OnceLock};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicU64, Ordering};
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, JumpTableData, MemFlags, Type, Value, types};
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+#[cfg(feature = "native")]
 use cranelift_jit::{JITBuilder, JITModule};
+#[cfg(feature = "native")]
 use cranelift_module::{Linkage, Module, default_libcall_names};
-use std::collections::{BTreeMap, BTreeSet};
-use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, mpsc};
+#[cfg(feature = "native")]
+use std::sync::mpsc;
+
+// the machine code kept on disk (`st`): files, so only with an operating system
+#[cfg(feature = "native")]
+#[path = "jitdisk.rs"]
+mod disk;
+#[cfg(feature = "native")]
+pub use disk::{cache_dir_prepare, cache_file_trusted, cache_file_write, native_cache_open, native_cache_save, native_shipped_open};
+#[cfg(feature = "native")]
+use disk::{disk_add, disk_lookup, disk_open};
+#[cfg(not(feature = "native"))]
+fn disk_open() -> bool {
+    false
+}
+#[cfg(not(feature = "native"))]
+fn disk_lookup(_key: (u64, u64), _sig: &[u64]) -> Option<(Vec<u8>, u64)> {
+    None
+}
+#[cfg(not(feature = "native"))]
+fn disk_add(_key: (u64, u64), _sig: &[u64], _code: Vec<u8>, _align: u64) {}
+
+/// Debugging line on standard error (the host's log without an operating system).
+macro_rules! jit_log {
+    ($($t:tt)*) => { crate::sys::log(&format!($($t)*)) };
+}
 
 /// Taille d'une région (instructions parcourues) : au-delà, les cibles non encore vues sont des
 /// sorties vers le trampoline (la suite sera compilée à part si elle devient chaude).
@@ -115,7 +144,7 @@ const OFF_BULK: i32 = 112;
 const OFF_IRQ_WANTED: i32 = 120;
 // disposition de `JitCtx` vue par le code produit
 const _: () = {
-    use std::mem::offset_of;
+    use core::mem::offset_of;
     assert!(offset_of!(JitCtx, mem) == OFF_MEM as usize);
     assert!(offset_of!(JitCtx, mem_len) == OFF_LEN as usize);
     assert!(offset_of!(JitCtx, sp) == OFF_SP as usize);
@@ -130,7 +159,7 @@ const _: () = {
     assert!(offset_of!(JitCtx, vm) == 80);
     assert!(offset_of!(JitCtx, step_fn) == OFF_STEP as usize);
     assert!(offset_of!(JitCtx, code_len) == OFF_CODE_LEN as usize);
-    assert!(std::mem::size_of::<NativeEntry>() == 24);
+    assert!(core::mem::size_of::<NativeEntry>() == 24);
 };
 
 /// Le code natif rend la main : l'interpréteur exécute l'instruction à `ip`.
@@ -260,7 +289,7 @@ pub struct JitStats {
     /// installer (µs, compris dans `compile_us`).
     pub disk: u64,
     pub disk_us: u64,
-    pub exits: std::collections::BTreeMap<String, u64>,
+    pub exits: BTreeMap<String, u64>,
 }
 
 /// Service de compilation du processus : quelques fils (`vm-jit-N`, au plus `MAX_WORKERS`) pour
@@ -278,7 +307,7 @@ struct Shared {
 }
 
 struct Compiled {
-    module: JITModule,
+    module: CodeModule,
     /// Signature de la région (`region_sig`) : vérifiée en entier quand la clé correspond.
     sig: Arc<Vec<u64>>,
     key: (u64, u64),
@@ -341,6 +370,7 @@ fn shared() -> &'static Mutex<Shared> {
     })
 }
 
+#[cfg(feature = "native")]
 fn service() -> Option<&'static Mutex<mpsc::Sender<Req>>> {
     static SVC: OnceLock<Option<Mutex<mpsc::Sender<Req>>>> = OnceLock::new();
     SVC.get_or_init(|| {
@@ -393,8 +423,84 @@ fn service() -> Option<&'static Mutex<mpsc::Sender<Req>>> {
     .as_ref()
 }
 
+#[cfg(feature = "native")]
 fn send(r: Req) -> bool {
     service().is_some_and(|m| m.lock().map(|tx| tx.send(r).is_ok()).unwrap_or(false))
+}
+
+/// Without an operating system there is no thread: a request is served at once in the VM's own
+/// thread, its result queued for the VM like a worker's (`Jit::poll`).
+#[cfg(not(feature = "native"))]
+fn service() -> Option<()> {
+    exec_memory().map(|_| ())
+}
+#[cfg(not(feature = "native"))]
+fn send(r: Req) -> bool {
+    match r {
+        Req::Compile {
+            gen_id,
+            code,
+            root,
+            unit,
+            limit,
+            probe,
+            reply,
+            ready,
+        } => {
+            let mut fctx = FunctionBuilderContext::new();
+            if reply
+                .send(compile_region(&mut fctx, gen_id, code, root, unit, limit, probe))
+                .is_ok()
+            {
+                ready.fetch_add(1, Ordering::Release);
+            }
+        }
+        Req::Release(ids) => release(&ids),
+    }
+    true
+}
+
+/// The channels of `std::sync::mpsc` that the JIT uses, for one thread.
+#[cfg(not(feature = "native"))]
+mod mpsc {
+    use super::*;
+    pub struct Sender<T>(Arc<Mutex<VecDeque<T>>>);
+    pub struct Receiver<T>(Arc<Mutex<VecDeque<T>>>);
+    impl<T> Clone for Sender<T> {
+        fn clone(&self) -> Self {
+            Sender(self.0.clone())
+        }
+    }
+    pub fn channel<T>() -> (Sender<T>, Receiver<T>) {
+        let q = Arc::new(Mutex::new(VecDeque::new()));
+        (Sender(q.clone()), Receiver(q))
+    }
+    impl<T> Sender<T> {
+        pub fn send(&self, v: T) -> Result<(), T> {
+            self.0.lock().unwrap_or_else(|e| e.into_inner()).push_back(v);
+            Ok(())
+        }
+    }
+    impl<T> Receiver<T> {
+        pub fn recv(&self) -> Result<T, ()> {
+            self.try_recv()
+        }
+        pub fn try_recv(&self) -> Result<T, ()> {
+            self.0.lock().unwrap_or_else(|e| e.into_inner()).pop_front().ok_or(())
+        }
+    }
+}
+
+/// Hasher of the process's caches, with fixed keys: `DefaultHasher::new` with an operating system,
+/// the SipHash of `core` (deprecated for its speed, which matters little here) without.
+#[cfg(feature = "native")]
+fn new_hasher() -> std::collections::hash_map::DefaultHasher {
+    std::collections::hash_map::DefaultHasher::new()
+}
+#[cfg(not(feature = "native"))]
+#[allow(deprecated)]
+fn new_hasher() -> core::hash::SipHasher {
+    core::hash::SipHasher::new()
 }
 
 /// Taille des morceaux de `CodeView`.
@@ -428,7 +534,7 @@ impl CodeView {
     }
 }
 
-impl std::ops::Index<usize> for CodeView {
+impl core::ops::Index<usize> for CodeView {
     type Output = Instr;
     #[inline]
     fn index(&self, i: usize) -> &Instr {
@@ -440,11 +546,11 @@ impl std::ops::Index<usize> for CodeView {
 /// leur code).
 fn intern_chunk(c: &[Instr]) -> Arc<[Instr]> {
     /// hachage d'un morceau → morceaux vivants de ce contenu
-    type Interned = Mutex<HashMap<u64, Vec<std::sync::Weak<[Instr]>>>>;
+    type Interned = Mutex<HashMap<u64, Vec<alloc::sync::Weak<[Instr]>>>>;
     static T: OnceLock<Interned> = OnceLock::new();
     let h = {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
+        use core::hash::{Hash, Hasher};
+        let mut h = new_hasher();
         for i in c {
             i.encode().hash(&mut h);
         }
@@ -506,8 +612,8 @@ fn region_sig(code: &CodeView, region: &Region, unit: (u64, u64)) -> Vec<u64> {
 }
 
 fn sig_hash(sig: &[u64]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
+    use core::hash::{Hash, Hasher};
+    let mut h = new_hasher();
     sig.hash(&mut h);
     h.finish()
 }
@@ -521,7 +627,7 @@ fn compile_region(
     limit: usize,
     probe: bool,
 ) -> Done {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::sys::Instant::now();
     let mut done = Done {
         gen_id,
         root,
@@ -544,7 +650,7 @@ fn compile_region(
     done.blocks = blocks;
     let sig = region_sig(&code, &region, unit);
     let key = (sig_hash(&sig), canon(unit, root));
-    let nocache = std::env::var_os("VM_JIT_NOCACHE").is_some();
+    let nocache = crate::sys::env_set("VM_JIT_NOCACHE");
     {
         let mut st = shared().lock().unwrap_or_else(|e| e.into_inner());
         let hit = st
@@ -585,9 +691,9 @@ fn compile_region(
         done.probe_miss = true;
         return done;
     }
-    if std::env::var_os("VM_JIT_SHOWREGION").is_some() {
+    if crate::sys::env_set("VM_JIT_SHOWREGION") {
         for b in &region.blocks {
-            eprintln!("bloc {} len {} suite {:?}", b.start, b.len, b.fallthrough);
+            jit_log!("bloc {} len {} suite {:?}", b.start, b.len, b.fallthrough);
         }
     }
     if let Some(mut module) = new_module() {
@@ -609,7 +715,7 @@ fn compile_region(
 
 /// Module d'une région (compilée ou reprise du disque) mis dans le cache du processus, une
 /// utilisation ; rend son numéro.
-fn install(module: JITModule, sig: Vec<u64>, key: (u64, u64), f: usize) -> u64 {
+fn install(module: CodeModule, sig: Vec<u64>, key: (u64, u64), f: usize) -> u64 {
     let mut st = shared().lock().unwrap_or_else(|e| e.into_inner());
     st.next_id += 1;
     let id = st.next_id;
@@ -637,7 +743,7 @@ fn release(ids: &[u64]) {
             }
         }
     }
-    let keep = std::env::var("VM_JIT_KEEP").ok().and_then(|v| v.parse().ok()).unwrap_or(KEEP_IDLE);
+    let keep = crate::sys::env_var("VM_JIT_KEEP").and_then(|v| v.parse().ok()).unwrap_or(KEEP_IDLE);
     while st.idle.len() > keep {
         let id = st.idle.pop_front().unwrap();
         if let Some(m) = st.modules.remove(&id) {
@@ -654,8 +760,8 @@ fn release(ids: &[u64]) {
 type Machine = Option<(Vec<u8>, u64)>;
 
 /// Signature d'une région : (contexte, numéro du bloc d'entrée, base) -> code de sortie.
-fn region_signature(module: &JITModule, sig: &mut cranelift_codegen::ir::Signature) {
-    let ptr = module.target_config().pointer_type();
+fn region_signature(module: &CodeModule, sig: &mut cranelift_codegen::ir::Signature) {
+    let ptr = module.pointer_type();
     sig.params.push(AbiParam::new(ptr));
     sig.params.push(AbiParam::new(types::I64));
     sig.params.push(AbiParam::new(types::I64));
@@ -666,39 +772,33 @@ fn region_signature(module: &JITModule, sig: &mut cranelift_codegen::ir::Signatu
 /// régions n'en a pas, il n'appelle les aides que par des adresses lues dans `JitCtx` et les autres
 /// régions que par la table des entrées) ; le module se charge de la mémoire exécutable et de la
 /// cohérence du cache d'instructions.
-fn emit_bytes(module: &mut JITModule, root: u64, bytes: &[u8], align: u64) -> Option<usize> {
-    let mut sig = module.make_signature();
-    region_signature(module, &mut sig);
-    let id = module.declare_function(&format!("r{root}"), Linkage::Local, &sig).ok()?;
-    module.define_function_bytes(id, align, bytes, &[]).ok()?;
-    module.finalize_definitions().ok()?;
-    Some(module.get_finalized_function(id) as usize)
+fn emit_bytes(module: &mut CodeModule, root: u64, bytes: &[u8], align: u64) -> Option<usize> {
+    module.define_bytes(root, bytes, align)
 }
 
 fn emit(
-    module: &mut JITModule,
+    module: &mut CodeModule,
     fctx: &mut FunctionBuilderContext,
     code: &CodeView,
     region: &Region,
     unit: (u64, u64),
 ) -> Option<(usize, Machine)> {
-    let ptr = module.target_config().pointer_type();
+    let ptr = module.pointer_type();
     let mut ctx = module.make_context();
     region_signature(module, &mut ctx.func.signature);
-    let id = module
-        .declare_function(&format!("r{}", region.root), Linkage::Local, &ctx.func.signature)
-        .ok()?;
     build_ir(&mut ctx.func, fctx, ptr, code, region, unit);
-    if std::env::var_os("VM_JIT_DUMP").is_some() {
-        eprintln!("{}", ctx.func.display());
+    if crate::sys::env_set("VM_JIT_DUMP") {
+        jit_log!("{}", ctx.func.display());
     }
-    if let Err(e) = module.define_function(id, &mut ctx) {
-        if std::env::var_os("VM_JIT_DUMP").is_some() {
-            eprintln!("jit: échec de compilation : {e:?}");
+    let f = match module.define(region.root, &mut ctx) {
+        Ok(f) => f,
+        Err(e) => {
+            if crate::sys::env_set("VM_JIT_DUMP") {
+                jit_log!("jit: échec de compilation : {e}");
+            }
+            return None;
         }
-        module.clear_context(&mut ctx);
-        return None;
-    }
+    };
     // gardé seulement sans relocation (toujours le cas : voir emit_bytes) et si le cache est ouvert
     let machine = if disk_open() {
         ctx.compiled_code()
@@ -707,474 +807,213 @@ fn emit(
     } else {
         None
     };
-    module.clear_context(&mut ctx);
-    module.finalize_definitions().ok()?;
-    Some((module.get_finalized_function(id) as usize, machine))
+    Some((f, machine))
 }
 
-use super::nativefile::{DISK_MAX_AGE, Out, Slot, disk_encode, disk_index, sig_bytes, sig_eq};
-
-// --- code machine des régions gardé sur disque d'un lancement à l'autre (CLI `st` : cache ouvert par
-// `native_cache_open`, écrit par `native_cache_save`). Une région déjà compilée par un lancement
-// précédent sert dès sa sonde (PROBE_AT entrées) sans compilation. Clé du fichier : ce que le
-// programme donne (le programme lui-même), l'ISA et ses options (dont les extensions du processeur
-// détectées : du code pour un autre processeur n'est jamais repris), les variables VM_JIT_* (certaines
-// changent le code produit sans changer la région). Entrée : clé de la région, ses instructions
-// (comparées en entier, comme le cache du processus), alignement et octets du code. Format
-// (`nativefile`) : en-tête vérifié à l'ouverture, données projetées en mémoire et vérifiées région par
-// région au moment de servir (ouvrir un gros fichier ne coûte que son index). Écrit sous un nom
-// temporaire puis renommé (jamais modifié en place : une projection garde l'ancien fichier). Sûreté
-// (#134) : le répertoire appartient à l'utilisateur et n'est ouvert qu'à lui (`cache_dir_prepare`), un
-// fichier n'est lu que s'il lui appartient et que personne d'autre ne peut l'écrire
-// (`cache_file_trusted`), il est écrit en 0600 (`cache_file_write`). Deux lancements qui écrivent
-// ensemble : chacun relit le fichier avant d'écrire et garde les régions de l'autre (fusion). Une
-// région qui n'a servi à aucun des `DISK_MAX_AGE` derniers lancements est retirée.
-
-/// Un fichier lu : ses octets projetés en mémoire et son index.
-struct Mapped {
-    map: memmap2::Mmap,
-    slots: Vec<Slot>,
+/// Where the code of a region goes: a `JITModule` of `cranelift-jit` (the default with an operating
+/// system), or [`OwnModule`] (always without one; `VM_JIT_MODULE=own` with one, to test it against
+/// the interpreter like the default).
+// the default module stays unboxed, as before; the enum lives in the process cache, one per region
+#[allow(clippy::large_enum_variant)]
+enum CodeModule {
+    #[cfg(feature = "native")]
+    Jit(JITModule),
+    Own(OwnModule),
 }
 
-enum Src {
-    /// compilée pendant ce lancement
-    Own { sig: Vec<u64>, code: Vec<u8> },
-    /// région `n` du fichier ouvert
-    File(usize),
-}
-
-struct DiskEntry {
-    key: (u64, u64),
-    align: u64,
-    age: u64,
-    /// reprise ou compilée pendant ce lancement (gardée en premier à l'écriture)
-    used: bool,
-    /// données qui ne correspondent pas à leur somme : jamais servie ni réécrite
-    bad: bool,
-    src: Src,
-}
-
-/// Fichier livré à côté du programme (#135), en lecture seule : jamais réécrit ; ses régions servent
-/// quand le cache de l'utilisateur ne les a pas.
-struct Shipped {
-    file: Mapped,
-    index: HashMap<(u64, u64), Vec<usize>>,
-    /// régions aux données abîmées
-    bad: std::collections::HashSet<usize>,
-}
-
-struct Disk {
-    path: std::path::PathBuf,
-    file: Option<Mapped>,
-    shipped: Option<Shipped>,
-    entries: Vec<DiskEntry>,
-    index: HashMap<(u64, u64), Vec<usize>>,
-}
-
-impl Disk {
-    /// L'entrée `i` a ces instructions.
-    fn same(&self, i: usize, sig: &[u64]) -> bool {
-        match &self.entries[i].src {
-            Src::Own { sig: s, .. } => s == sig,
-            Src::File(n) => self.file.as_ref().is_some_and(|f| sig_eq(f.slots[*n].sig(&f.map), sig)),
+impl CodeModule {
+    fn pointer_type(&self) -> Type {
+        match self {
+            #[cfg(feature = "native")]
+            CodeModule::Jit(m) => m.target_config().pointer_type(),
+            CodeModule::Own(m) => m.isa.pointer_type(),
         }
     }
-    /// L'entrée `i` a ces instructions (octets).
-    fn same_bytes(&self, i: usize, b: &[u8]) -> bool {
-        match &self.entries[i].src {
-            Src::Own { sig, .. } => sig_eq(b, sig),
-            Src::File(n) => self.file.as_ref().is_some_and(|f| f.slots[*n].sig(&f.map) == b),
-        }
-    }
-}
-
-/// Taille du fichier au plus (octets de code) : les régions de ce lancement d'abord, puis les plus
-/// récemment utilisées. Ouvrir le fichier ne coûte que son index (quelques dizaines de Ko).
-const DISK_MAX: usize = 64 << 20;
-fn disk() -> &'static Mutex<Option<Disk>> {
-    static D: OnceLock<Mutex<Option<Disk>>> = OnceLock::new();
-    D.get_or_init(|| Mutex::new(None))
-}
-
-fn disk_open() -> bool {
-    disk().lock().map(|d| d.is_some()).unwrap_or(false)
-}
-
-fn disk_lookup(key: (u64, u64), sig: &[u64]) -> Option<(Vec<u8>, u64)> {
-    let mut d = disk().lock().ok()?;
-    let d = d.as_mut()?;
-    let Some(found) = d
-        .index
-        .get(&key)
-        .and_then(|v| v.iter().copied().find(|&i| !d.entries[i].bad && d.same(i, sig)))
-    else {
-        return shipped_lookup(d.shipped.as_mut()?, key, sig);
-    };
-    let code = match &d.entries[found].src {
-        Src::Own { code, .. } => code.clone(),
-        Src::File(n) => {
-            let f = d.file.as_ref()?;
-            let slot = &f.slots[*n];
-            // données vérifiées au moment de servir : une région abîmée n'est jamais installée
-            if !slot.verify(&f.map) {
-                d.entries[found].bad = true;
-                return None;
+    fn make_context(&self) -> cranelift_codegen::Context {
+        match self {
+            #[cfg(feature = "native")]
+            CodeModule::Jit(m) => m.make_context(),
+            CodeModule::Own(m) => {
+                let mut ctx = cranelift_codegen::Context::new();
+                ctx.func.signature.call_conv = m.isa.default_call_conv();
+                ctx
             }
-            slot.code(&f.map).to_vec()
         }
-    };
-    let e = &mut d.entries[found];
-    e.used = true;
-    Some((code, e.align))
-}
-
-/// Une région du fichier livré (données vérifiées au moment de servir).
-fn shipped_lookup(s: &mut Shipped, key: (u64, u64), sig: &[u64]) -> Option<(Vec<u8>, u64)> {
-    let f = &s.file;
-    let n = *s
-        .index
-        .get(&key)?
-        .iter()
-        .find(|&&n| !s.bad.contains(&n) && sig_eq(f.slots[n].sig(&f.map), sig))?;
-    let slot = &f.slots[n];
-    if !slot.verify(&f.map) {
-        s.bad.insert(n);
-        return None;
     }
-    Some((slot.code(&f.map).to_vec(), slot.align))
-}
-
-fn disk_add(key: (u64, u64), sig: &[u64], code: Vec<u8>, align: u64) {
-    let Ok(mut d) = disk().lock() else { return };
-    let Some(d) = d.as_mut() else { return };
-    if d.index.get(&key).is_some_and(|v| v.iter().any(|&i| d.same(i, sig))) {
-        return;
-    }
-    d.index.entry(key).or_default().push(d.entries.len());
-    d.entries.push(DiskEntry {
-        key,
-        align,
-        age: 0,
-        used: true,
-        bad: false,
-        src: Src::Own { sig: sig.to_vec(), code },
-    });
-}
-
-/// Utilisateur effectif du processus.
-#[cfg(unix)]
-fn current_uid() -> u32 {
-    // SAFETY: geteuid n'a pas de précondition et ne peut pas échouer
-    unsafe { libc::geteuid() }
-}
-
-/// Prépare le répertoire des caches de code (runtime compilé, code machine) : le crée en 0700 s'il
-/// manque ; refuse un répertoire qui n'appartient pas à l'utilisateur ; ramène à 0700 un répertoire
-/// à lui ouvert au groupe ou aux autres (note). Ce qu'on y lit est exécuté.
-pub fn cache_dir_prepare(dir: &std::path::Path) -> Result<Option<String>, String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-        if !dir.exists() {
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(dir)
-                .map_err(|e| format!("{}: {e}", dir.display()))?;
-        }
-        let m = std::fs::metadata(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        if !m.is_dir() || m.uid() != current_uid() {
-            return Err(format!("{}: not a directory owned by the user", dir.display()));
-        }
-        if m.mode() & 0o077 != 0 {
-            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| format!("{}: {e}", dir.display()))?;
-            return Ok(Some(format!("cache directory made private (0700): {}", dir.display())));
-        }
-        Ok(None)
-    }
-    #[cfg(not(unix))]
-    {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        Ok(None)
-    }
-}
-
-/// Un fichier de cache n'est lu que s'il est un fichier ordinaire (pas un lien) de l'utilisateur
-/// que ni le groupe ni les autres ne peuvent écrire.
-pub fn cache_file_trusted(path: &std::path::Path) -> bool {
-    let Ok(m) = std::fs::symlink_metadata(path) else { return false };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        m.is_file() && m.uid() == current_uid() && m.mode() & 0o022 == 0
-    }
-    #[cfg(not(unix))]
-    {
-        m.is_file()
-    }
-}
-
-/// Écrit un fichier de cache : nom temporaire neuf (jamais un fichier ou un lien existant), mode
-/// 0600, puis renommé à sa place.
-pub fn cache_file_write(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    let r = o
-        .open(&tmp)
-        .and_then(|mut f| f.write_all(data))
-        .and_then(|_| std::fs::rename(&tmp, path));
-    if r.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    r
-}
-
-/// Un fichier du cache lisible et digne de confiance, projeté en mémoire et indexé (None sinon), et
-/// une note.
-fn disk_read(path: &std::path::Path) -> (Option<Mapped>, String) {
-    disk_read_with(path, cache_file_trusted)
-}
-
-/// `disk_read` avec ce test de confiance.
-fn disk_read_with(path: &std::path::Path, trusted: impl Fn(&std::path::Path) -> bool) -> (Option<Mapped>, String) {
-    let t0 = std::time::Instant::now();
-    if !path.exists() {
-        return (None, format!("native code absent: {}", path.display()));
-    }
-    if !trusted(path) {
-        return (None, format!("native code ignored ({}): not private to the user", path.display()));
-    }
-    let map = match std::fs::File::open(path) {
-        // SAFETY: le fichier n'est jamais modifié en place (écrit sous un autre nom puis renommé) ; il
-        // n'est lisible et modifiable que par l'utilisateur (cache_file_trusted). Les octets lus sont
-        // vérifiés : l'en-tête ici, chaque région avant de servir.
-        Ok(f) => unsafe { memmap2::Mmap::map(&f) },
-        Err(e) => return (None, format!("native code ignored ({}): {e}", path.display())),
-    };
-    match map {
-        Ok(map) => match disk_index(&map) {
-            Some(slots) => {
-                let note = format!(
-                    "native code loaded: {} ({} regions, {} bytes, {} µs)",
-                    path.display(),
-                    slots.len(),
-                    map.len(),
-                    t0.elapsed().as_micros()
-                );
-                (Some(Mapped { map, slots }), note)
+    /// Compiles the function of `ctx` and places it in executable memory: its address. The
+    /// compiled code stays in `ctx` (`compiled_code`).
+    fn define(&mut self, root: u64, ctx: &mut cranelift_codegen::Context) -> Result<usize, String> {
+        match self {
+            #[cfg(feature = "native")]
+            CodeModule::Jit(m) => {
+                let id = m
+                    .declare_function(&format!("r{root}"), Linkage::Local, &ctx.func.signature)
+                    .map_err(|e| format!("{e:?}"))?;
+                m.define_function(id, ctx).map_err(|e| format!("{e:?}"))?;
+                m.finalize_definitions().map_err(|e| format!("{e:?}"))?;
+                Ok(m.get_finalized_function(id) as usize)
             }
-            None => (None, format!("native code ignored ({}): invalid", path.display())),
-        },
-        Err(e) => (None, format!("native code ignored ({}): {e}", path.display())),
+            CodeModule::Own(m) => {
+                let _ = root;
+                m.define(ctx)
+            }
+        }
+    }
+    /// Machine code compiled earlier (no relocation), placed in executable memory.
+    fn define_bytes(&mut self, root: u64, bytes: &[u8], align: u64) -> Option<usize> {
+        match self {
+            #[cfg(feature = "native")]
+            CodeModule::Jit(m) => {
+                let mut sig = m.make_signature();
+                let ptr = m.target_config().pointer_type();
+                sig.params.push(AbiParam::new(ptr));
+                sig.params.push(AbiParam::new(types::I64));
+                sig.params.push(AbiParam::new(types::I64));
+                sig.returns.push(AbiParam::new(types::I64));
+                let id = m.declare_function(&format!("r{root}"), Linkage::Local, &sig).ok()?;
+                m.define_function_bytes(id, align, bytes, &[]).ok()?;
+                m.finalize_definitions().ok()?;
+                Some(m.get_finalized_function(id) as usize)
+            }
+            CodeModule::Own(m) => {
+                let _ = root;
+                m.place(bytes, align)
+            }
+        }
+    }
+    /// Gives the executable memory back.
+    ///
+    /// # Safety
+    /// No code of this module runs or is designated any more.
+    unsafe fn free_memory(self) {
+        match self {
+            #[cfg(feature = "native")]
+            // SAFETY: the caller's
+            CodeModule::Jit(m) => unsafe { m.free_memory() },
+            CodeModule::Own(m) => m.free(),
+        }
     }
 }
 
-/// Nom du fichier `.native` pour un programme d'empreinte `salt` : celui du code de ce processus
-/// (`level` absent : extensions détectées ou `VM_JIT_CPU`), ou d'un niveau nommé (fichier livré, #135).
-/// Clé : le programme, l'ISA et ses options, les variables `VM_JIT_*` qui changent le code.
-fn native_file_name(salt: &[u8], level: Option<&str>) -> Option<String> {
-    let mut flags = settings::builder();
-    flags.set("use_colocated_libcalls", "false").ok()?;
-    let builder = match level {
-        None => host_isa_builder().ok()?,
-        Some(l) => level_isa_builder(CPU_LEVELS.iter().find(|(n, _)| *n == l)?.1).ok()?,
-    };
-    let isa = builder.finish(settings::Flags::new(flags)).ok()?;
-    let cpu = level
-        .map(str::to_string)
-        .or_else(|| std::env::var("VM_JIT_CPU").ok())
-        .filter(|l| !l.is_empty() && l != "native");
-    let mut env: Vec<String> = std::env::vars()
-        // celles qui ne changent pas le code produit n'en sont pas (statistiques, affichages) ; le
-        // niveau est celui du fichier
-        .filter(|(k, _)| {
-            k.starts_with("VM_JIT") && !matches!(k.as_str(), "VM_JIT_STATS" | "VM_JIT_DUMP" | "VM_JIT_SHOWREGION" | "VM_JIT_CPU")
+/// Executable memory for [`OwnModule`]: `alloc(len)` gives `len` bytes (or more) that the caller
+/// may write, aligned on a page (4 KiB), or null; `seal(p, len)` makes them executable and no
+/// longer writable (W^X), false if it cannot; `free(p, len)` gives them back. Without an operating
+/// system the kernel gives them (`set_exec_memory`, os/kernel/src/exec.rs: pages it maps itself);
+/// with one, `mmap` and `mprotect`.
+#[derive(Clone, Copy)]
+pub struct ExecMemory {
+    pub alloc: fn(usize) -> *mut u8,
+    pub seal: fn(*mut u8, usize) -> bool,
+    pub free: fn(*mut u8, usize),
+}
+
+static EXEC_MEMORY: OnceLock<ExecMemory> = OnceLock::new();
+
+/// Installs the executable memory of a system without an operating system (once, before the first
+/// VM; without it the JIT stays off there).
+pub fn set_exec_memory(m: ExecMemory) {
+    let _ = EXEC_MEMORY.set(m);
+}
+
+fn exec_memory() -> Option<ExecMemory> {
+    #[cfg(feature = "native")]
+    return Some(EXEC_MEMORY.get().copied().unwrap_or(host_exec::MEMORY));
+    #[cfg(not(feature = "native"))]
+    EXEC_MEMORY.get().copied()
+}
+
+/// `mmap`/`mprotect` executable memory of a host, for [`OwnModule`] (`VM_JIT_MODULE=own`).
+#[cfg(feature = "native")]
+mod host_exec {
+    pub(super) const MEMORY: super::ExecMemory = super::ExecMemory { alloc, seal, free };
+    fn alloc(len: usize) -> *mut u8 {
+        // SAFETY: a new anonymous private mapping
+        let p = unsafe {
+            libc::mmap(
+                core::ptr::null_mut(),
+                len,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                -1,
+                0,
+            )
+        };
+        if p == libc::MAP_FAILED {
+            core::ptr::null_mut()
+        } else {
+            p as *mut u8
+        }
+    }
+    fn seal(p: *mut u8, len: usize) -> bool {
+        // SAFETY: a mapping of `alloc`
+        unsafe { libc::mprotect(p as *mut libc::c_void, len, libc::PROT_READ | libc::PROT_EXEC) == 0 }
+    }
+    fn free(p: *mut u8, len: usize) {
+        // SAFETY: a mapping of `alloc` that nothing designates any more
+        unsafe { libc::munmap(p as *mut libc::c_void, len) };
+    }
+}
+
+/// A module of its own over `cranelift-codegen` alone (no `cranelift-jit`, no `std`): the code of a
+/// region is compiled by `Context::compile`, refused if it has a relocation (it never has: the helpers
+/// are called through addresses read in `JitCtx`, other regions through the entry table, constants
+/// and jump tables are in the code, addressed relative to it), copied into pages of `ExecMemory`
+/// and sealed (written, then executable and no longer writable). On x86_64 nothing else is needed
+/// for the processor to run code it has just written (the jump to it serializes).
+struct OwnModule {
+    isa: cranelift_codegen::isa::OwnedTargetIsa,
+    mem: ExecMemory,
+    /// Pages of the module: (start, length).
+    pages: Vec<(*mut u8, usize)>,
+}
+
+// SAFETY: the pages are owned by the module (no aliasing), executable memory of the process.
+unsafe impl Send for OwnModule {}
+
+const PAGE: usize = 4096;
+
+impl OwnModule {
+    fn new(isa: cranelift_codegen::isa::OwnedTargetIsa) -> Option<OwnModule> {
+        Some(OwnModule {
+            isa,
+            mem: exec_memory()?,
+            pages: Vec::new(),
         })
-        .map(|(k, v)| format!("{k}={v}"))
-        .chain(cpu.map(|l| format!("VM_JIT_CPU={l}")))
-        .collect();
-    env.sort();
-    let isa_flags: Vec<String> = isa.isa_flags().iter().map(|f| f.to_string()).collect();
-    let desc = format!("{} | {} | {} | {}", isa.triple(), isa.flags(), isa_flags.join(" "), env.join(" "));
-    let fp = crate::image::fingerprint(&[b"vm-native 1", salt, desc.as_bytes()]);
-    Some(format!("{}.native", &crate::image::hex(&fp)[..24]))
-}
-
-/// Ouvre en plus, en lecture seule, le fichier livré dans `dir` (à côté du programme, #135) : celui du
-/// niveau de processeur le plus haut que la machine a (ou de `VM_JIT_CPU` s'il est posé). Ses régions
-/// servent quand le cache de l'utilisateur ne les a pas ; il n'est jamais réécrit (les régions
-/// compilées sur place vont dans le cache de l'utilisateur). Un fichier digne de confiance appartient
-/// à l'utilisateur ou à root, et personne d'autre ne peut l'écrire. Après `native_cache_open`.
-pub fn native_shipped_open(dir: &std::path::Path, salt: &[u8]) -> Option<String> {
-    let mut d = disk().lock().ok()?;
-    let d = d.as_mut()?;
-    let wanted: Vec<String> = match std::env::var("VM_JIT_CPU").ok().filter(|l| !l.is_empty() && l != "native") {
-        Some(l) => vec![l],
-        None => cpu_levels().into_iter().rev().map(str::to_string).collect(),
-    };
-    for level in wanted {
-        let path = dir.join(native_file_name(salt, Some(&level))?);
-        if !path.exists() {
-            continue;
+    }
+    fn define(&mut self, ctx: &mut cranelift_codegen::Context) -> Result<usize, String> {
+        let cc = ctx
+            .compile(&*self.isa, &mut Default::default())
+            .map_err(|e| format!("{:?}", e.inner))?;
+        if !cc.buffer.relocs().is_empty() {
+            return Err(format!("{} relocations", cc.buffer.relocs().len()));
         }
-        if !shipped_file_trusted(&path) {
-            return Some(format!("shipped native code ignored ({}): not trusted", path.display()));
+        let align = cc.buffer.alignment as u64;
+        let bytes = cc.code_buffer().to_vec();
+        self.place(&bytes, align).ok_or_else(|| "no executable memory".into())
+    }
+    fn place(&mut self, bytes: &[u8], align: u64) -> Option<usize> {
+        if bytes.is_empty() || align as usize > PAGE {
+            return None;
         }
-        let (file, note) = disk_read_with(&path, |_| true);
-        let file = file?;
-        let mut index: HashMap<(u64, u64), Vec<usize>> = HashMap::new();
-        for (n, s) in file.slots.iter().enumerate() {
-            index.entry(s.key).or_default().push(n);
+        let len = bytes.len().div_ceil(PAGE) * PAGE;
+        let p = (self.mem.alloc)(len);
+        if p.is_null() {
+            return None;
         }
-        d.shipped = Some(Shipped {
-            file,
-            index,
-            bad: Default::default(),
-        });
-        return Some(format!("shipped {note} [{level}]"));
-    }
-    None
-}
-
-/// Le fichier livré : ordinaire, à l'utilisateur ou à root, que personne d'autre ne peut écrire.
-fn shipped_file_trusted(path: &std::path::Path) -> bool {
-    let Ok(m) = std::fs::symlink_metadata(path) else { return false };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        m.is_file() && (m.uid() == current_uid() || m.uid() == 0) && m.mode() & 0o022 == 0
-    }
-    #[cfg(not(unix))]
-    {
-        m.is_file()
-    }
-}
-
-/// Ouvre le cache du code machine des régions dans `dir`, pour un programme d'empreinte `salt` ;
-/// rend une note (fichier lu, ignoré, absent). Sans effet si le JIT n'est pas disponible.
-pub fn native_cache_open(dir: &std::path::Path, salt: &[u8]) -> Option<String> {
-    let path = dir.join(native_file_name(salt, None)?);
-    let (file, note) = disk_read(&path);
-    let entries: Vec<DiskEntry> = file
-        .iter()
-        .flat_map(|f| f.slots.iter().enumerate())
-        .map(|(n, s)| DiskEntry {
-            key: s.key,
-            align: s.align,
-            age: s.age,
-            used: false,
-            bad: false,
-            src: Src::File(n),
-        })
-        .collect();
-    let mut index: HashMap<(u64, u64), Vec<usize>> = HashMap::new();
-    for (i, e) in entries.iter().enumerate() {
-        index.entry(e.key).or_default().push(i);
-    }
-    *disk().lock().ok()? = Some(Disk {
-        path,
-        file,
-        shipped: None,
-        entries,
-        index,
-    });
-    Some(note)
-}
-
-/// Écrit le cache ouvert par `native_cache_open` ; rend une note. Le fichier est d'abord relu : les
-/// régions qu'un autre lancement y a écrites depuis l'ouverture sont gardées (fusion). Ordre : les
-/// régions de ce lancement, puis les autres de la plus récemment utilisée à la plus ancienne, tant
-/// que le total reste sous `DISK_MAX` ; une région sans usage depuis `DISK_MAX_AGE` lancements est
-/// retirée. Les compilations encore en cours ne sont pas attendues.
-pub fn native_cache_save() -> Option<String> {
-    let d = disk().lock().ok()?;
-    let d = d.as_ref()?;
-    if !d.entries.iter().any(|e| e.used) {
-        return None;
-    }
-    let (other, _) = disk_read(&d.path);
-    // instructions des régions compilées ici, en octets (le format les garde ainsi)
-    let own: Vec<Vec<u8>> = d
-        .entries
-        .iter()
-        .map(|e| match &e.src {
-            Src::Own { sig, .. } => sig_bytes(sig),
-            Src::File(_) => Vec::new(),
-        })
-        .collect();
-    // une région reprise garde sa somme (vérifiée seulement quand elle sert) : rien d'abîmé n'est
-    // jamais « béni » par une réécriture
-    let out_of = |i: usize, age: u64| -> Out {
-        let e = &d.entries[i];
-        match &e.src {
-            Src::Own { code, .. } => Out {
-                key: e.key,
-                align: e.align,
-                age,
-                sig: &own[i],
-                code,
-                hash: None,
-            },
-            Src::File(n) => {
-                let f = d.file.as_ref().expect("région d'un fichier ouvert");
-                let s = &f.slots[*n];
-                Out {
-                    key: e.key,
-                    align: e.align,
-                    age,
-                    sig: s.sig(&f.map),
-                    code: s.code(&f.map),
-                    hash: Some(s.hash),
-                }
-            }
+        // SAFETY: `len >= bytes.len()` writable bytes of `alloc`
+        unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len()) };
+        if !(self.mem.seal)(p, len) {
+            (self.mem.free)(p, len);
+            return None;
         }
-    };
-    let mut order: Vec<Out> = (0..d.entries.len())
-        .filter(|&i| d.entries[i].used && !d.entries[i].bad)
-        .map(|i| out_of(i, 0))
-        .collect();
-    let mut rest: Vec<Out> = (0..d.entries.len())
-        .filter(|&i| !d.entries[i].used && !d.entries[i].bad && d.entries[i].age + 1 < DISK_MAX_AGE)
-        .map(|i| out_of(i, d.entries[i].age + 1))
-        .collect();
-    // régions écrites par un autre lancement depuis l'ouverture
-    let mut merged = 0;
-    if let Some(f) = &other {
-        for s in &f.slots {
-            let sig = s.sig(&f.map);
-            if s.age < DISK_MAX_AGE && !d.index.get(&s.key).is_some_and(|v| v.iter().any(|&i| d.same_bytes(i, sig))) {
-                merged += 1;
-                rest.push(Out {
-                    key: s.key,
-                    align: s.align,
-                    age: s.age,
-                    sig,
-                    code: s.code(&f.map),
-                    hash: Some(s.hash),
-                });
-            }
+        self.pages.push((p, len));
+        Some(p as usize)
+    }
+    fn free(self) {
+        for (p, len) in self.pages {
+            (self.mem.free)(p, len);
         }
     }
-    rest.sort_by_key(|o| o.age);
-    order.extend(rest);
-    let mut kept = Vec::new();
-    let mut size = 0;
-    for o in order {
-        if size + o.code.len() > DISK_MAX {
-            break;
-        }
-        size += o.code.len();
-        kept.push(o);
-    }
-    let data = disk_encode(&kept);
-    let n = kept.len();
-    cache_file_write(&d.path, &data)
-        .ok()
-        .map(|_| format!("native code saved: {} ({n} regions, {merged} merged)", d.path.display()))
 }
 
 /// IR Cranelift d'une région dans `func` (signature déjà posée) : indépendant du module et de l'ISA.
@@ -1295,7 +1134,7 @@ impl Jit {
             threshold,
             region_limit: max_region(),
             stats: JitStats::default(),
-            detailed: std::env::var_os("VM_JIT_STATS").is_some(),
+            detailed: crate::sys::env_set("VM_JIT_STATS"),
         })
     }
 
@@ -1320,7 +1159,7 @@ impl Jit {
         self.pending = 0;
         self.stats.flushes += 1;
         self.gen_id += 1;
-        let held = std::mem::take(&mut self.held);
+        let held = core::mem::take(&mut self.held);
         if !held.is_empty() {
             send(Req::Release(held));
         }
@@ -1353,7 +1192,7 @@ impl Jit {
     pub fn native(&self, f: u32) -> NativeFn {
         // SAFETY: adresse rendue par `get_finalized_function` d'une fonction de signature
         // `NativeFn` (pointeur, i64) -> i64, d'un module que cette VM garde (`held`).
-        unsafe { std::mem::transmute::<usize, NativeFn>(self.funcs[f as usize]) }
+        unsafe { core::mem::transmute::<usize, NativeFn>(self.funcs[f as usize]) }
     }
     pub fn table_base(&self, ip: u64) -> u64 {
         self.table.get(ip as usize).map_or(0, |e| e.base)
@@ -1395,7 +1234,7 @@ impl Jit {
             return;
         }
         // mise au point : seulement les racines de l'intervalle `VM_JIT_ROOTS=lo-hi`
-        if let Ok(r) = std::env::var("VM_JIT_ROOTS")
+        if let Some(r) = crate::sys::env_var("VM_JIT_ROOTS")
             && let Some((lo, hi)) = r.split_once('-')
             && let (Ok(lo), Ok(hi)) = (lo.parse::<u64>(), hi.parse::<u64>())
             && (root < lo || root >= hi)
@@ -1505,10 +1344,10 @@ impl Jit {
 impl Drop for Jit {
     fn drop(&mut self) {
         if self.detailed {
-            eprintln!("jit: {:?}", self.stats);
+            jit_log!("jit: {:?}", self.stats);
         }
         // modules rendus au service (la VM ne s'en sert plus)
-        let held = std::mem::take(&mut self.held);
+        let held = core::mem::take(&mut self.held);
         if !held.is_empty() {
             send(Req::Release(held));
         }
@@ -1576,8 +1415,8 @@ fn stack_needs(block: &[Instr]) -> (u64, u64, u64) {
 /// Mise au point : `VM_JIT_NOFUSE` coupe les accès fusionnés et les gardes d'adresses constantes
 /// par bloc (#427).
 fn no_fuse() -> bool {
-    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *OFF.get_or_init(|| std::env::var_os("VM_JIT_NOFUSE").is_some())
+    static OFF: OnceLock<bool> = OnceLock::new();
+    *OFF.get_or_init(|| crate::sys::env_set("VM_JIT_NOFUSE"))
 }
 
 /// Instruction qui peut écrire en mémoire, ou après laquelle le code natif peut avoir quitté le
@@ -1649,8 +1488,7 @@ fn local_offset(k: i64) -> i64 {
 }
 
 fn max_region() -> usize {
-    std::env::var("VM_JIT_REGION")
-        .ok()
+    crate::sys::env_var("VM_JIT_REGION")
         .and_then(|v| v.parse().ok())
         .unwrap_or(MAX_REGION)
 }
@@ -1686,6 +1524,7 @@ const CPU_LEVELS: &[(&str, &[&str])] = &[("aarch64", &[])];
 const CPU_LEVELS: &[(&str, &[&str])] = &[];
 
 /// Le processeur a cette extension (nom de `std::arch`).
+#[cfg(feature = "native")]
 fn cpu_has(feature: &str) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
@@ -1712,6 +1551,42 @@ fn cpu_has(feature: &str) -> bool {
     }
 }
 
+/// The processor has this extension (name of `std::arch`), without an operating system: read by
+/// `cpuid`. The extensions of the AVX registers (AVX, AVX2, FMA) are left out: they need the
+/// operating system to enable their state (`XSAVE`), which the kernel does not.
+#[cfg(all(not(feature = "native"), target_arch = "x86_64"))]
+fn cpu_has(feature: &str) -> bool {
+    use core::arch::x86_64::{__cpuid, __cpuid_count};
+    #[allow(unused_unsafe)]
+    // SAFETY: `cpuid` exists on every x86_64 processor
+    let (l1, l7, ext) = unsafe {
+        let max = __cpuid(0).eax;
+        let ext = if __cpuid(0x8000_0000).eax >= 0x8000_0001 {
+            __cpuid(0x8000_0001).ecx
+        } else {
+            0
+        };
+        (__cpuid(1).ecx, if max >= 7 { __cpuid_count(7, 0).ebx } else { 0 }, ext)
+    };
+    let bit = |r: u32, b: u32| r & (1 << b) != 0;
+    match feature {
+        "sse3" => bit(l1, 0),
+        "ssse3" => bit(l1, 9),
+        "cmpxchg16b" => bit(l1, 13),
+        "sse4.1" => bit(l1, 19),
+        "sse4.2" => bit(l1, 20),
+        "popcnt" => bit(l1, 23),
+        "bmi1" => bit(l7, 3),
+        "bmi2" => bit(l7, 8),
+        "lzcnt" => bit(ext, 5),
+        _ => false,
+    }
+}
+#[cfg(all(not(feature = "native"), not(target_arch = "x86_64")))]
+fn cpu_has(_feature: &str) -> bool {
+    false
+}
+
 /// Nom de l'extension pour Cranelift (`has_…`).
 fn cranelift_flag(feature: &str) -> String {
     format!("has_{}", feature.replace('.', ""))
@@ -1730,8 +1605,9 @@ pub fn cpu_levels() -> Vec<&'static str> {
 /// par `VM_JIT_CPU` (#133 : code portable ; dans la clé du fichier `.native` comme toute variable
 /// `VM_JIT_*` et par les options de l'ISA). Un niveau que la machine n'a pas, ou inconnu, est refusé
 /// (le JIT est alors coupé : jamais de code qui ne tournerait pas).
+#[cfg(feature = "native")]
 fn host_isa_builder() -> Result<cranelift_codegen::isa::Builder, String> {
-    let level = std::env::var("VM_JIT_CPU").unwrap_or_default();
+    let level = crate::sys::env_var("VM_JIT_CPU").unwrap_or_default();
     if level.is_empty() || level == "native" {
         return cranelift_native::builder().map_err(|e| e.to_string());
     }
@@ -1746,12 +1622,30 @@ fn host_isa_builder() -> Result<cranelift_codegen::isa::Builder, String> {
     // dit une fois par processus : le JIT est coupé
     static WARNED: std::sync::Once = std::sync::Once::new();
     if let Err(e) = &r {
-        WARNED.call_once(|| eprintln!("vm: {e}; JIT disabled"));
+        WARNED.call_once(|| jit_log!("vm: {e}; JIT disabled"));
     }
     r
 }
 
+/// Without an operating system: the ISA of the target with every extension of `CPU_LEVELS` that the
+/// processor has (`cpu_has`: no AVX), like `cranelift_native` with one.
+#[cfg(not(feature = "native"))]
+fn host_isa_builder() -> Result<cranelift_codegen::isa::Builder, String> {
+    let mut b = cranelift_codegen::isa::lookup_by_name(if cfg!(target_arch = "x86_64") { "x86_64" } else { "unknown" })
+        .map_err(|e| e.to_string())?;
+    let mut seen = BTreeSet::new();
+    for (_, need) in CPU_LEVELS {
+        for f in need.iter() {
+            if seen.insert(*f) && cpu_has(f) {
+                b.enable(&cranelift_flag(f)).map_err(|e| format!("{f}: {e}"))?;
+            }
+        }
+    }
+    Ok(b)
+}
+
 /// Constructeur de l'ISA de la machine pour ces extensions seulement.
+#[cfg(feature = "native")]
 fn level_isa_builder(need: &[&str]) -> Result<cranelift_codegen::isa::Builder, String> {
     let mut b = cranelift_native::builder_with_options(false)?;
     for f in need.iter() {
@@ -1760,27 +1654,34 @@ fn level_isa_builder(need: &[&str]) -> Result<cranelift_codegen::isa::Builder, S
     Ok(b)
 }
 
-fn new_module() -> Option<JITModule> {
+fn new_module() -> Option<CodeModule> {
     let mut flags = settings::builder();
     flags.set("use_colocated_libcalls", "false").ok()?;
     flags.set("is_pic", "false").ok()?;
     flags
-        .set("opt_level", std::env::var("VM_JIT_OPT").as_deref().unwrap_or("speed"))
+        .set("opt_level", crate::sys::env_var("VM_JIT_OPT").as_deref().unwrap_or("speed"))
         .ok()?;
     // le vérificateur de l'IR (actif par défaut) prend près d'un tiers du temps de compilation ;
     // VM_JIT_VERIFY=1 le remet (mise au point)
     flags
         .set(
             "enable_verifier",
-            if std::env::var_os("VM_JIT_VERIFY").is_some() {
-                "true"
-            } else {
-                "false"
-            },
+            if crate::sys::env_set("VM_JIT_VERIFY") { "true" } else { "false" },
         )
         .ok()?;
     let isa = host_isa_builder().ok()?.finish(settings::Flags::new(flags)).ok()?;
-    Some(JITModule::new(JITBuilder::with_isa(isa, default_libcall_names())))
+    #[cfg(feature = "native")]
+    if !own_module() {
+        return Some(CodeModule::Jit(JITModule::new(JITBuilder::with_isa(isa, default_libcall_names()))));
+    }
+    OwnModule::new(isa).map(CodeModule::Own)
+}
+
+/// `VM_JIT_MODULE=own`: the module of the system without an operating system, here too (tests).
+#[cfg(feature = "native")]
+fn own_module() -> bool {
+    static OWN: OnceLock<bool> = OnceLock::new();
+    *OWN.get_or_init(|| crate::sys::env_var("VM_JIT_MODULE").is_some_and(|v| v == "own"))
 }
 
 /// Instructions compilées (les autres rendent la main à l'interpréteur).
@@ -1871,7 +1772,7 @@ struct Region {
 /// atteinte, les mêmes blocs que dans tout autre ordre (#315).
 struct Work {
     root: u64,
-    heap: std::collections::BinaryHeap<std::cmp::Reverse<(bool, u64)>>,
+    heap: alloc::collections::BinaryHeap<core::cmp::Reverse<(bool, u64)>>,
 }
 
 impl Work {
@@ -1884,10 +1785,10 @@ impl Work {
         w
     }
     fn push(&mut self, s: u64) {
-        self.heap.push(std::cmp::Reverse((s < self.root, s)));
+        self.heap.push(core::cmp::Reverse((s < self.root, s)));
     }
     fn pop(&mut self) -> Option<u64> {
-        self.heap.pop().map(|std::cmp::Reverse((_, s))| s)
+        self.heap.pop().map(|core::cmp::Reverse((_, s))| s)
     }
 }
 
@@ -2127,7 +2028,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         for bl in &blocks {
             self.gen_block(bl);
         }
-        for (ip, block) in std::mem::take(&mut self.exit_blocks) {
+        for (ip, block) in core::mem::take(&mut self.exit_blocks) {
             self.b.switch_to_block(block);
             let cd = self.b.use_var(self.countdown);
             let ipv = self.ipv(ip);
@@ -2411,7 +2312,7 @@ impl<'a, 'b> Gen<'a, 'b> {
     /// l'exécution y est (pas de livraison d'interruption, pas de saut).
     fn gen_helper(&mut self, ip: u64) {
         let cd = self.b.use_var(self.countdown);
-        if (ip as usize) >= self.code.len() || !by_helper(&self.code[ip as usize]) || std::env::var_os("VM_JIT_NOHELPER").is_some() {
+        if (ip as usize) >= self.code.len() || !by_helper(&self.code[ip as usize]) || crate::sys::env_set("VM_JIT_NOHELPER") {
             self.leave(ip, cd, EXIT_INTERP);
             return;
         }
@@ -2421,7 +2322,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         if self.code[ip as usize] == Instr::Sti
             && (ip as usize + 1) < self.code.len()
             && self.code[ip as usize + 1] == Instr::Cli
-            && std::env::var_os("VM_JIT_NOSTICLI").is_none()
+            && !crate::sys::env_set("VM_JIT_NOSTICLI")
         {
             // fenêtre sans effet : deux instructions comptées, suite après `Cli`
             let fptr = self.b.ins().load(self.ptr, f, self.ctxp, OFF_STI_CLI);
@@ -2455,7 +2356,7 @@ impl<'a, 'b> Gen<'a, 'b> {
             _ => None,
         };
         if let Some(fill) = bulk
-            && std::env::var_os("VM_JIT_NOBULK").is_none()
+            && !crate::sys::env_set("VM_JIT_NOBULK")
         {
             // copie ou remplissage court : sans l'interpréteur (trois opérandes ôtés, une instruction)
             let fptr = self.b.ins().load(self.ptr, f, self.ctxp, OFF_BULK);
@@ -2651,6 +2552,32 @@ impl<'a, 'b> Gen<'a, 'b> {
                 self.push(r);
             }
             // flottants : bits IEEE dans les mots de la pile (bitcast, sans aller-retour mémoire)
+            // Without an operating system the interpreter computes floats in software (the kernel
+            // is built without SSE): a NaN it makes is 0x7ff8..., the processor's is 0xfff8...,
+            // and `x - NaN` flips the sign of the NaN in software. Native code computes, and a
+            // NaN result goes back to the interpreter before the instruction: same bits.
+            #[cfg(target_os = "none")]
+            FAdd | FSub | FMul | FDiv => {
+                self.need(2, ip);
+                let bv = self.peek(0);
+                let av = self.peek(1);
+                let fa = self.b.ins().bitcast(types::F64, MemFlags::new(), av);
+                let fb = self.b.ins().bitcast(types::F64, MemFlags::new(), bv);
+                let f = match i {
+                    FAdd => self.b.ins().fadd(fa, fb),
+                    FSub => self.b.ins().fsub(fa, fb),
+                    FMul => self.b.ins().fmul(fa, fb),
+                    _ => self.b.ins().fdiv(fa, fb),
+                };
+                let nan = self.b.ins().fcmp(FloatCC::Unordered, f, f);
+                self.guard_exit(nan, ip);
+                let r = self.b.ins().bitcast(types::I64, MemFlags::new(), f);
+                self.pop();
+                self.pop();
+                self.push(r);
+            }
+            // (the arithmetic of a system without an operating system is the arm above)
+            #[allow(unreachable_patterns)]
             FAdd | FSub | FMul | FDiv | FLt | FLte | FEq => {
                 self.need(2, ip);
                 let bv = self.pop();
@@ -2948,7 +2875,7 @@ impl<'a, 'b> Gen<'a, 'b> {
     /// la profondeur le permet, sinon par le trampoline. Au retour : si l'appelé est revenu juste
     /// après l'appel, on continue ici ; sinon sa sortie remonte telle quelle (état dans ctx).
     fn native_call(&mut self, target: Value, ip: u64) {
-        if std::env::var_os("VM_JIT_NOCALL").is_some() {
+        if crate::sys::env_set("VM_JIT_NOCALL") {
             let cd = self.b.use_var(self.countdown);
             self.leave_to(target, cd, EXIT_DISPATCH);
             return;
@@ -2966,7 +2893,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         self.leave_to(target, cdt, EXIT_DISPATCH);
         self.b.switch_to_block(lookup);
         let table = self.b.ins().load(self.ptr, f, self.ctxp, OFF_TABLE);
-        let off = self.b.ins().imul_imm(target, std::mem::size_of::<NativeEntry>() as i64);
+        let off = self.b.ins().imul_imm(target, core::mem::size_of::<NativeEntry>() as i64);
         let off = if self.ptr == types::I64 {
             off
         } else {
@@ -3224,13 +3151,12 @@ impl Vm {
     /// au seuil `DEFAULT_THRESHOLD` ; `VM_JIT=0` le coupe, `VM_JIT_THRESHOLD` = seuil,
     /// `VM_JIT_SYNC=1` = compilation dans le fil de la VM.
     pub fn apply_jit_env(&mut self) {
-        let v = std::env::var("VM_JIT").unwrap_or_else(|_| "1".into());
+        let v = crate::sys::env_var("VM_JIT").unwrap_or_else(|| "1".into());
         {
-            let t = std::env::var("VM_JIT_THRESHOLD")
-                .ok()
+            let t = crate::sys::env_var("VM_JIT_THRESHOLD")
                 .and_then(|t| t.parse().ok())
                 .unwrap_or(DEFAULT_THRESHOLD);
-            let background = std::env::var("VM_JIT_SYNC").is_err();
+            let background = !crate::sys::env_set("VM_JIT_SYNC");
             self.set_jit_options(v != "0", t, background);
         }
     }
@@ -3285,10 +3211,10 @@ impl Vm {
             ip: 0,
             countdown: 0,
             irq_fp: u64::MAX,
-            table: std::ptr::null(),
+            table: core::ptr::null(),
             table_len: 0,
             depth: 0,
-            vm: std::ptr::null_mut(),
+            vm: core::ptr::null_mut(),
             step_fn: jit_step as *const () as usize,
             sti_cli_fn: jit_sti_cli as *const () as usize,
             bulk_fn: jit_bulk as *const () as usize,
@@ -3383,116 +3309,6 @@ impl Vm {
 }
 
 use crate::error::VmError;
-
-#[cfg(test)]
-mod disk_tests {
-    use super::*;
-
-    fn keys(path: &std::path::Path) -> Vec<(u64, u64)> {
-        let data = std::fs::read(path).unwrap();
-        let mut k: Vec<(u64, u64)> = disk_index(&data).unwrap().into_iter().map(|e| (e.key.0, e.age)).collect();
-        k.sort();
-        k
-    }
-
-    /// Un seul test touche au cache du processus (état global) : fusion, âge, droits.
-    #[test]
-    fn the_file_is_merged_aged_and_private() {
-        let dir = std::env::temp_dir().join(format!("vm-native-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(cache_dir_prepare(&dir), Ok(None));
-        native_cache_open(&dir, b"test").unwrap();
-        let path = disk().lock().unwrap().as_ref().unwrap().path.clone();
-        disk_add((1, 1), &[1, 2], vec![1; 40], 16);
-        assert!(native_cache_save().unwrap().contains("0 merged"));
-        assert_eq!(keys(&path), vec![(1, 0)]);
-        // un autre lancement écrit entre-temps une région 2 : gardée par la fusion
-        let sig2 = sig_bytes(&[2, 3]);
-        std::fs::write(
-            &path,
-            disk_encode(&[Out {
-                key: (2, 2),
-                align: 16,
-                age: 3,
-                sig: &sig2,
-                code: &[2; 40],
-                hash: None,
-            }]),
-        )
-        .unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-        }
-        disk_add((5, 5), &[5, 6], vec![5; 40], 16);
-        assert!(native_cache_save().unwrap().contains("1 merged"));
-        assert_eq!(keys(&path), vec![(1, 0), (2, 3), (5, 0)]);
-        // une région aux données abîmées sous un en-tête valide : refusée au moment de servir
-        let (sig9, sig8) = (sig_bytes(&[9, 10]), sig_bytes(&[8]));
-        let mut bytes = disk_encode(&[
-            Out {
-                key: (8, 8),
-                align: 16,
-                age: 0,
-                sig: &sig8,
-                code: &[8; 40],
-                hash: None,
-            },
-            Out {
-                key: (9, 9),
-                align: 16,
-                age: 0,
-                sig: &sig9,
-                code: &[9; 40],
-                hash: None,
-            },
-        ]);
-        *bytes.last_mut().unwrap() ^= 1;
-        cache_file_write(&path, &bytes).unwrap();
-        native_cache_open(&dir, b"test").unwrap();
-        assert_eq!(disk_lookup((8, 8), &[8]).map(|c| c.0), Some(vec![8; 40]));
-        assert_eq!(disk_lookup((9, 9), &[9, 10]), None);
-        assert_eq!(disk_lookup((8, 8), &[7]), None);
-        native_cache_save().unwrap();
-        assert_eq!(keys(&path), vec![(8, 0)]);
-        // relu : les régions non servies vieillissent d'un lancement par écriture, puis sont retirées
-        for k in 0..DISK_MAX_AGE {
-            native_cache_open(&dir, b"test").unwrap();
-            disk_add((100 + k, 100 + k), &[k], vec![9; 8], 1);
-            native_cache_save().unwrap();
-        }
-        let left = keys(&path);
-        assert!(!left.iter().any(|&(k, _)| k == 1 || k == 2 || k == 5 || k == 8), "{left:?}");
-        assert!(left.iter().all(|&(_, age)| age < DISK_MAX_AGE), "{left:?}");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::{MetadataExt, PermissionsExt};
-            assert_eq!(std::fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
-            assert_eq!(std::fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
-            // fichier que d'autres peuvent écrire : jamais lu
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
-            assert!(!cache_file_trusted(&path));
-            assert!(disk_read(&path).1.contains("not private"), "{}", disk_read(&path).1);
-            // lien vers un fichier : jamais lu
-            let link = dir.join("lien.native");
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-            std::os::unix::fs::symlink(&path, &link).unwrap();
-            assert!(cache_file_trusted(&path) && !cache_file_trusted(&link));
-            // répertoire ouvert à d'autres : ramené à 0700
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
-            assert!(cache_dir_prepare(&dir).unwrap().unwrap().contains("0700"));
-            assert_eq!(std::fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
-            // un fichier temporaire déjà là (lien posé d'avance) : l'écriture échoue sans le suivre
-            let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-            std::os::unix::fs::symlink(dir.join("ailleurs"), &tmp).unwrap();
-            assert!(cache_file_write(&path, b"x").is_err());
-            assert!(!dir.join("ailleurs").exists());
-        }
-        *disk().lock().unwrap() = None;
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
 
 #[cfg(test)]
 mod region_tests {

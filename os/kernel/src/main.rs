@@ -38,7 +38,10 @@ mod cpu;
 mod devfs;
 mod disk;
 mod e1000;
+mod exec;
+mod fatal;
 mod fb;
+mod font;
 mod heap;
 mod hw;
 mod multiboot;
@@ -49,6 +52,7 @@ mod ps2;
 mod ring;
 mod rtc;
 mod serial;
+mod smp;
 
 include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
 
@@ -102,18 +106,38 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
 
     let ps2 = ps2::init();
     cpu::init();
+    // executable memory for the JIT (step 7), SSE for its code, data not executable
+    let nx = exec::init(core::ptr::addr_of!(__kernel_end) as usize);
+    vm::vm::jit::set_exec_memory(vm::vm::jit::ExecMemory {
+        alloc: exec::alloc,
+        seal: exec::seal,
+        free: exec::free,
+    });
+    if !nx {
+        println!("st-os: no NX bit: data pages stay executable");
+    }
     // SAFETY: before the VM runs, one writer
     unsafe { WALL_BASE_NS = (rtc::unix_seconds().max(0) as u64) * 1_000_000_000 };
     vm::sys::set_host_hooks(vm::sys::HostHooks {
         monotonic_ns: cpu::monotonic_ns,
         wall_ns,
-        sleep: cpu::sleep,
+        sleep,
         log: log_line,
     });
 
     let cmdline = mb.cmdline();
     let has_word = |w: &str| cmdline.split_whitespace().any(|x| x == w);
     println!("st-os: command line: {cmdline}");
+    fatal::STOP_ON_ERROR.store(has_word("stop-on-error"), core::sync::atomic::Ordering::Relaxed);
+    // the other processors (step 8): the VM's thread pool runs child VMs on them
+    // (the trampoline of the other processors goes to a page below the loader's information)
+    if !has_word("nosmp") && mb.start() >= smp::TRAMPOLINE + 0x1000 && smp::init(nx) {
+        vm::sys::set_thread_hooks(vm::sys::ThreadHooks {
+            spawn: smp::spawn,
+            current: smp::current_thread,
+            parallelism: smp::parallelism,
+        });
+    }
     let size = cmdline
         .split_whitespace()
         .find_map(|w| w.strip_prefix("fb="))
@@ -218,6 +242,14 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     if virtual_clock {
         vm.set_virtual_clock();
     }
+    // the VM's JIT (step 7): on by default; `nojit` turns it off, `jit-threshold=N` compiles a
+    // region after N entries (1: everything at once, the oracle tests)
+    if has_word("nojit") {
+        vm.set_jit(false);
+    } else if let Some(t) = word("jit-threshold").and_then(|v| v.parse::<u32>().ok()) {
+        vm.set_jit_threshold(true, t);
+    }
+    println!("st-os: JIT {}", if vm.jit_enabled() { "on" } else { "off" });
     let result = vm.run();
     let text = vm.text();
     for &b in &text {
@@ -234,6 +266,19 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
         println!("st-os: network: {s}");
     }
     let secs = Duration::from_nanos(cpu::monotonic_ns() - t0).as_secs_f64();
+    if let Some(j) = vm.jit_stats() {
+        println!(
+            "st-os: JIT: {} regions, {} instructions, {} failed, {:.1} s compiling, {} pages of code",
+            j.regions,
+            j.compiled_instructions,
+            j.failed,
+            j.compile_us as f64 / 1e6,
+            exec::mapped_pages()
+        );
+    }
+    if smp::online() > 1 {
+        println!("st-os: processors:{}", smp::stats());
+    }
     let (used, managed) = heap::ALLOCATOR.stats();
     let status = match result {
         Ok(()) => {
@@ -243,7 +288,9 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
         }
         Err(e) => {
             println!("st-os: VM error: {e}");
-            2
+            fatal::show(format_args!("st-os: VM error: {e}"));
+            println!("st-os: memory: {} of {} MiB in large blocks", used >> 20, managed >> 20);
+            fatal::stop(2)
         }
     };
     println!("st-os: memory: {} of {} MiB in large blocks", used >> 20, managed >> 20);
@@ -253,11 +300,18 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     power::shutdown(status)
 }
 
+/// The VM's sleep: the first processor waits for interrupts (and polls the devices), a thread
+/// on another one lets its other threads run.
+fn sleep(d: core::time::Duration) {
+    if smp::cpu_index() == 0 { cpu::sleep(d) } else { smp::sleep(d) }
+}
+
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
     cpu::cli();
     println!("\nst-os: kernel panic: {info}");
-    power::shutdown(4)
+    fatal::show(format_args!("st-os: kernel panic: {info}"));
+    fatal::stop(4)
 }
 
 /// Work left for outside the interrupt handlers, after each wait of the processor: the network

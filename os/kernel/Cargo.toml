@@ -8,6 +8,7 @@ description = "The Smalltalk system on bare x86_64 (epic #81): a minimal Rust ke
 
 # its own workspace: built for x86_64-unknown-none (.cargo/config.toml), apart from the host crates
 [workspace]
+exclude = ["vendor"]
 
 [[bin]]
 name = "st-os"
@@ -16,10 +17,15 @@ test = false
 bench = false
 
 [dependencies]
-# the VM core without std (target_os = "none": src/sys.rs)
-vm = { path = "../..", default-features = false }
+# the VM core without std (target_os = "none": src/sys.rs), with its Cranelift JIT (step 7)
+vm = { path = "../..", default-features = false, features = ["jit"] }
 # TCP/IP over the e1000 network card (step 5): IPv4, TCP, DHCP, DNS; no std, no heap of its own
 smoltcp = { version = "0.14", default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "socket-tcp", "socket-dhcpv4", "socket-dns", "proto-dns"] }
+
+# cranelift-frontend as published always asks cranelift-codegen for `std`: the same sources with a
+# manifest that does not (vendor/cranelift-frontend/Cargo.toml)
+[patch.crates-io]
+cranelift-frontend = { path = "vendor/cranelift-frontend" }
 
 [profile.dev]
 panic = "abort"
