@@ -312,6 +312,13 @@ TypeDeclarations subclass: KernelFactTypes [
     env class: 'Set' sigs: #(
       'dictionaryClass -> Dictionary class'
       'init -> self').
+    env class: 'SymbolTable' ivars: #(
+      'tally'
+      'SmallInteger'
+      'slots'
+      'Array').
+    "made by the runtime, never by a constructor"
+    (env ensureClass: 'SymbolTable') lateInits add: 'tally'; add: 'slots'.
     env class: 'SortedCollection' sigs: #(
       'appendUnsorted: any -> self'
       'indexForInserting: any -> Integer'

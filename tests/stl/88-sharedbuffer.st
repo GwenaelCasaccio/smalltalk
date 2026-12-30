@@ -7,7 +7,9 @@ Eval [
   Processor timeSlice: 0.
   err := [:blk | blk on: SharedBufferError do: [:e | e messageText]].
   b := SharedBuffer new: 64.
-  b printNl.
+  "the number comes from a counter of the whole process, which other tests running beside this one
+   also advance: compare the printed text with it rather than print it"
+  (b printString = ('SharedBuffer(', b id printString, ', 64 octets)')) printNl.
   b size printNl.
   b bytesAt: 3 put: 'hello'.
   ((b bytesAt: 1 size: 10) asArray collect: [:c | c value]) printNl.

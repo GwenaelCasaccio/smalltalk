@@ -387,3 +387,66 @@ Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VE
 - **Cause** : le nombre de tableaux gardés était calculé une fois, d'après les vivants mesurés avant de les allouer. Si cette base comptait des déchets que la collecte rend ensuite, il y avait moins de vivants que les 90 % voulus. Or chaque cycle rend les déchets accumulés depuis le précédent : avec la réserve de 2 Mo, la marge sous le seuil de 10 % rendus n'est que d'environ 2 Mo. Avec moins de vivants, chaque cycle rendait plus de 10 %, et rien n'était compté.
 - **Correction** : après la collecte, le test complète les tableaux gardés jusqu'à 90 % de vivants mesurés.
 - **Vérification** : sous `ST_GC_VERIFY=1` avec un eden de 32, 48, 64, 96 et 128 Ko, l'ancien test échoue pour les trois premiers et le nouveau passe partout. Il passe aussi en mode normal, avec `ST_GC_STEP=200` et avec `ST_JIT_THRESHOLD=1`.
+
+## The symbol table, an object of the old heap (2026-12-30)
+- **Finding**: the runtime kept the symbols in a malloc'd hash table, outside the heap and outside
+  the write barrier. Every minor collection mapped all its slots as roots (65,536 slots for 16,398
+  symbols: about 2.6 M instructions per minor), and the marking walked it in slices (`gc-sym-pos`).
+  With a 64 KB eden (`ST_GC_YOUNG=65536`), `optimizer testOptimizationCostRatchet` measured 16.55 M
+  against its 16 M limit.
+- **Change** (`99-xsystemzruntime.st`):
+  - the table is a heap object, `{dict. tally. slots}`, of class `SymbolTable` (a `Set`,
+    `40-collection.st`) once the kernel defines it (`sym-adopt!`). `slots` is an `Array` whose size
+    is a power of two, nil for an empty slot, probed linearly from `String>>hash`; it doubles past
+    three quarters (`sym-find`, `sym-insert!`, `sym-put!`, `sym-grow!`);
+  - symbols and the table are allocated in the old heap (`oop-alloc-old`): they live as long as the
+    system, a minor collection never visits them, and the global `sym-table` is an ordinary root
+    (`rootsMap:`, image root `sym-table`, transient: an import rebuilds it from the heap);
+  - `gcSymStep:`, `gcMapRootsButSymbols:` and `gc-sym-pos` are gone;
+  - `nil`, `true` and `false` are allocated in the old heap by `om-init!`. A young nil moves at each
+    minor collection, and the slots array, a big old object filled with nil, is scanned by its cards:
+    with a heap of 8 MB or less, the slots kept the old address of nil, looked full, and `sym-find`
+    probed forever (the outline sandbox, a 4 MB child, never answered: `date`, `54-outline-sandbox`);
+  - an object allocated old (`oop-alloc-old`) is remembered only when its class is young. Remembering
+    every new symbol (nil was old already) filled the remembered set: a kernel load made 33 minor
+    collections instead of 24, promoted 44 MB instead of 25.8 MB and ran 4 cycles instead of 1, and a
+    fixed 32 MB heap filled up while loading the kernel (recipe children: "cannot instantiate with
+    this size");
+  - the table starts at 256 slots (the runtime tests run in a 64 KB heap) and doubles as needed;
+  - contract 7 (root `sym-table`).
+- **Smalltalk side**: `SymbolTable current` (read only: `like:`, `includes:`, `do:`, `size`,
+  `capacity`); `add:` and `remove:` are refused.
+  Its two variables are declared late-initialized in `84-typeskernelfacts.st`: the runtime fills
+  them, no constructor does (otherwise the type checker reports `maybeNil` on every read). A
+  `classTypes` method with `<lateInit:>` pragmas did the same, but it took `kernelpackages` under
+  `ST_GC_STEP=200` to a full heap (the cause was not found; the facts file avoids it).
+- **`monolithe`**: the suite runs at the 64 MB maximum of the harness heap, on master as on this
+  branch; `testScaleChangeIsFollowedHot` held two screens at scale 2 at once and failed on a full
+  heap depending on where collections fell. The first screen goes back to scale 1 before the second
+  one is made.
+- **Memory**: the table is now in the heap (32,768 slots, 256 KB live). Two tests ran with less
+  margin than that and peaks were lowered:
+  - `ImageLayout>>buildTable` (`88-imagezsnapshot.st`) sizes its table for a load of at most three
+    quarters, not under a half: 4 MB instead of one 8 MB array for 300,000 objects
+    (`88-imagesnapshot` failed for want of a free 8.39 MB block in a 64 MB heap);
+  - `ImageSink` (`88-image.st`) in memory keeps its 1 MB blocks and joins them once in `close`: the
+    growing stream needed up to three times the image (recipe children of 32 MB);
+  - `15-gcfallback` keeps 48 arrays (about 38 MB) instead of 50 beside the kernel.
+- **Runtime memory quota**: symbols no longer take runtime memory, so the container tests that
+  exhausted the quota with `asSymbol` define globals instead (each name is copied in `glob-index`):
+  `99-world-limits`, `99-world-load` (3,000 globals: the quota is checked at the end of a request, and
+  100,000 globals filled the heap first), `99-vmworld-limits`, `99-worldtool-close`, `99-vmworld-boot`
+  (checked before sealing: a sealed container refuses globals).
+- **Runtime tests**: `52-gc-incremental testSymbolTableMarkedInSlices` checks that a symbol and the
+  table are old at once and that a symbol only the table holds survives a cycle in small steps;
+  `53-gc-limits` sets the remembered set's capacity after its two minor collections (before, the set
+  still held the old symbols whose class was young).
+- **Measures** (instructions per unit, against `bench/baseline.txt`): `gc` 1,621 (1,911), `gcpause`
+  4,286 (4,664), `stcompile` 4,771,273 (5,051,089), `compile` 4,698,188 (5,028,613). Under
+  `ST_GC_YOUNG=65536`, the loop of `date testRoundTrip` costs 0.1 M instructions of GC instead of
+  24 M, and the first outline load 0.7 M instead of 16 M.
+- **Tests**: `tests/sunit/symboltable.st` (the runtime and `SymbolTable>>like:` agree on every
+  symbol, growth, collections, read only); the optimizer ratchet passes again under
+  `ST_GC_YOUNG=65536`. `date testDueDatesInTheDsl` still exceeds its 5 s under
+  `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, as on master: the first outline load makes the sandbox template
+  (4.6 s virtual).

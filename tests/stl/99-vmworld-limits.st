@@ -46,7 +46,7 @@ Eval [
   (Smalltalk includesKey: #VmwPoint) printNl.
   "quota de mémoire Lisp : dépassé, l'enfant meurt"
   w lispQuota: 20000.
-  ([w evaluate: '1 to: 3000 do: [:i | (''vmwsym'' , i printString) asSymbol]. 1'] on: WorldError do: [:e | e messageText]) printNl.
+  ([w evaluate: '1 to: 3000 do: [:i | Smalltalk at: (''vmwsym'' , i printString) asSymbol put: i]. 1'] on: WorldError do: [:e | e messageText]) printNl.
   w deathReason printNl.
   "scellé : ni classes, ni méthodes, ni globales, ni chargement ; le calcul marche"
   w := VmWorld new.

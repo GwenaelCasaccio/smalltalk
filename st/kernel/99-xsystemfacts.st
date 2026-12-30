@@ -41,7 +41,7 @@ Object subclass: SysLispFacts [
       'lm-object-at' 'lm-query' 'lm-sb-string' 'lm-strs' 'lm-struct-info' 'lm-sys-env' 'lm-sys-error' 'lm-sys-install'
       'lm-word' 'lookup' 'make-class' 'make-prim-method' 'meth-code' 'meth-lit' 'meth-lits' 'meth-owner' 'meth-sel' 'mn-copy'
       'mn-fwd' 'model-class-item' 'model-error-array' 'new-context' 'new-instance' 'new-sized' 'normalize-path!' 'om-init!'
-      'oop-alloc' 'oop-at' 'oop-class' 'opt-entry-of' 'opt-home-method' 'opt-ivar-at' 'opt-redirect' 'opt-sample!'
+      'oop-alloc' 'oop-alloc-old' 'oop-at' 'oop-class' 'opt-entry-of' 'opt-home-method' 'opt-ivar-at' 'opt-redirect' 'opt-sample!'
       'opt-start!' 'opt-validity' 'outer-ctx' 'pcell-class' 'pcell-new' 'pop!' 'port-effective-cell' 'port-target'
       'prim-def!' 'prim-int' 'prim-stat-string' 'proc-allocated' 'proc-port-cell' 'proc-port-of' 'proc-vat-of-active'
       'process-class' 'prof-data-array' 'proxy-class' 'proxy-intercept-selector' 'quick-const-value' 'root-get' 'root-pop!'
@@ -49,7 +49,7 @@ Object subclass: SysLispFacts [
       'smirror-new' 'smirror-target' 'special-forward' 'st-assoc' 'st-bool' 'st-char' 'st-class-name' 'st-float'
       'st-kernel-loaded!' 'st-names-array' 'st-run-method' 'st-send' 'st-send0' 'st-send1' 'st-send2' 'st-string'
       'st-string-or-nil' 'st-symbol' 'st-symbol-n' 'st-sys-result' 'step-home-of' 'stepping?' 'stjit-profile-at'
-      'stjit-profile-of' 'top!' 'value-class' 'vat-class' 'vatsyms-class' 'vf-lit' 'vsym-import' 'vsym-intern' 'vsym-new'
+      'stjit-profile-of' 'sym-find' 'sym-grow!' 'sym-table-new' 'top!' 'value-class' 'vat-class' 'vatsyms-class' 'vf-lit' 'vsym-import' 'vsym-intern' 'vsym-new'
       'wd-build' 'wd-bytes-obj') ]
   "fonctions qui acceptent une valeur peut-être déplacée"
   SysLispFacts class >> staleOk [ ^#(
@@ -232,6 +232,7 @@ Object subclass: SysLispFacts [
      #('new-sized' 1)
      #('num-bits' 1)
      #('oop-alloc' 1)
+     #('oop-alloc-old' 1)
      #('oop-at' 1)
      #('oop-at-put!' 1 3)
      #('oop-byte-at' 1)
@@ -414,6 +415,8 @@ Object subclass: SysLispFacts [
      #('stjit-profile-of' 1)
      #('str-or-nil?' 1)
      #('strcmp' 2)
+     #('sym-insert!' 1)
+     #('sym-put!' 1 2)
      #('sys-len' 1)
      #('sys-ptr' 1)
      #('u8-ascii?' 1)
@@ -477,7 +480,7 @@ Object subclass: SysLispFacts [
       'opt-queue' 'opt-sem' 'prim-method' 'prof-objs' 'proxy-sels' 'st-capa' 'st-chartab' 'st-dirty' 'st-false' 'st-globals'
       'st-idle-proc' 'st-inject-method' 'st-input-sem' 'st-irq-method' 'st-irq-rcv' 'st-nil' 'st-procs' 'st-ready' 'st-result'
       'st-smirror' 'st-sys-early' 'st-true' 'step-block' 'step-ctx' 'step-home' 'step-last' 'step-proc' 'step-stop-ctx'
-      'step-target' 'stjit-profiles' 'weak-sem') ]
+      'step-target' 'stjit-profiles' 'sym-table' 'weak-sem') ]
   SysLispFacts class >> transients [ ^#(
       'bec-proc' 'bec-sem' 'db-val' 'rt-lref' 'run-result' 'stjit-lits') ]
 ]

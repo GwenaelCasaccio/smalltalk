@@ -13,11 +13,11 @@ true
 'pas de at:'
 (nil true )
 45000150000
+'conteneur mort : mémoire Lisp épuisée (quota)'
 'conteneur scellé : chargement refusé'
 'refusé'
 false
 'conteneur scellé : chargement refusé'
-'conteneur mort : mémoire Lisp épuisée (quota)'
 --- pool
 true
 7
@@ -33,10 +33,10 @@ true
 'pas de at:'
 (nil true )
 45000150000
+'conteneur mort : mémoire Lisp épuisée (quota)'
 'conteneur scellé : chargement refusé'
 'refusé'
 false
 'conteneur scellé : chargement refusé'
-'conteneur mort : mémoire Lisp épuisée (quota)'
 (true 42 )
 'absent'

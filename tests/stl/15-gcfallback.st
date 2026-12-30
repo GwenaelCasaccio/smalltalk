@@ -3,8 +3,8 @@
  (Smalltalk gc) puis refait l'essai ; ce qui ne tient toujours pas donne une erreur ordinaire, pas le
  tas plein fatal"
 Eval [ | keep a r |
-  "≈ 40 Mo vivants"
-  keep := (1 to: 50) collect: [:i | Array new: 100000].
+  "about 38 MB live, beside the kernel (with its symbol table, a heap object since contract 7)"
+  keep := (1 to: 48) collect: [:i | Array new: 100000].
   "80 Mo de morts : le tas atteint son maximum"
   1 to: 100 do: [:i | a := Array new: 100000].
   a size printNl.
