@@ -86,3 +86,84 @@ Statut : **[lu]** page ouverte ; **[notice]** titre, auteurs, lieu et lien vus d
 - Johnson et al., *Доверяй, но проверяй: SFI safety for native-compiled Wasm* (VeriWasm), NDSS 2021 [notice]
 - Hölzle, Chambers, Ungar, *Debugging Optimized Code with Dynamic Deoptimization*, PLDI 1992, doi:10.1145/143095.143114 [notice]
 - Non vérifié : le livre ACM *Formal Verification of Just-in-Time Compilation* (doi:10.1145/3705593), page refusée (403).
+
+## Experiment 1: what removing the checks of an indexed read would gain (2026-12-30)
+
+The question, hypotheses and criteria above were written in step 0. The abandonment criterion is
+H4: "gain measured on the benches; abandon if it stays under the benches' threshold (3 %)". It is the
+cheapest to test, and it decides whether a certificate is worth building, so it was measured first,
+with an upper bound: the checks removed without any certificate (unsafe, local experiment only,
+never committed).
+
+### Protocol
+
+- The native lowering of `IAT` (indexed read of an Array, op 46, `SysRtJit`, `99-xsystemzruntime.st`)
+  emits four exits before the load: receiver is a pointer, format is pointers, index ≥ 1, index ≤
+  size. Two runtime variants were built (`st/boot/regen.sh`, then reverted):
+  - **typeonly**: pointer and format exits removed (already implied by the dominating class guard the
+    judge checks: no certificate needed for these);
+  - **unchecked**: all four removed (what an interval certificate could add on top: the bounds).
+- Microbenchmark `bench/realtime/arraychecks.st`: `sum:` (`a do: [:x | s := s + x]`, kernel `do:`
+  inlined) and `sumIdx:` (`1 to: a size do:` with an inlined accessor), on a 1000-element Array,
+  optimized with `Optimizer optimize:` after warm-up. The linked version's IR has one `IAT` in the
+  loop. Measures: VM instructions of the timed part (deterministic), CPU instructions per iteration
+  (`perf stat`, difference of runs with 4 and 14 repetitions, so start-up and optimization cancel).
+- Benches: `--profile-evals` (what `bench/check.sh` counts) on 13 benches at default thresholds, and 8
+  of them in steady state (`--st-jit 1 --st-opt 1000`), with each variant's binary.
+
+### Measurements
+
+Microbenchmark (per loop iteration):
+
+| | VM instructions (`sumIdx:`) | CPU instructions `sumIdx:` | CPU instructions `sum:` |
+|---|---|---|---|
+| checked (today) | 82 | 319 | 526 |
+| typeonly | 74 (−10 %) | 288 (−10 %) | 493 (−6 %) |
+| unchecked | 66 (−20 %) | 249 (−22 %) | 449 (−15 %) |
+
+Each exit costs about 4 VM instructions, and about 18 CPU instructions, far more than its compare and
+branch: the method JIT emits VM instructions, which Cranelift then compiles. Wall time follows in
+direction but was too noisy to quote (load 8–10 on a shared machine).
+
+Benches, VM instructions counted by `bench/check.sh`, unchecked against checked (the bound for a
+certificate that would remove every check of every `IAT`):
+
+| bench | default thresholds | steady state |
+|---|---|---|
+| dictionary | −1.6 % | −1.3 % |
+| identity | −1.2 % | −1.4 % |
+| collection | −1.0 % | −1.3 % |
+| ocollection | −0.7 % | −0.5 % |
+| raster | −0.3 % | −0.4 % |
+| strings | −0.2 % | −0.7 % |
+| numbers | −0.4 % | −0.2 % |
+| cells | −0.1 % | — |
+| loop, pixels, sheet, accessors, blocks | 0.0 % (±0.03 %) | 0.0 % (loop) |
+
+`typeonly` changed none of the default-threshold benches by more than 0.2 %.
+
+### Results against the hypotheses
+
+- **H4 (gain measurable on the benches)**: false. Removing all four checks of every indexed read,
+  bounds included, gains at most 1.6 % of VM instructions on the benches (1.4 % in steady state), under
+  the 3 % threshold, and the bounds are only part of it. On a loop that does nothing but read an Array
+  the checks are 20 % of the instructions, but such loops are rare in the benches: most indexed reads
+  stay sends or primitives (Strings, ByteArrays and OrderedCollections are not `IAT`), or run outside
+  optimized versions.
+- **H1, H2, H3** (certificate size, one-pass check, judge size): not tested. A certificate checker
+  for the canonical loop shape (`1 to: a size`, induction variable ≥ 1 by facts on block parameters,
+  `ILE i size` dominating the read through the true edge) was designed but not built, since the
+  criterion that justifies it failed. The design is noted for a later use: facts on block parameters
+  checked at each incoming jump are inductive invariants, so one pass suffices if the producer gives
+  them; Array sizes are fixed except through `become:`, which a certificate would have to rule out.
+- Side finding: the pointer and format exits of `IAT` are redundant with the class guard the judge
+  already requires to dominate it. Dropping them needs no certificate, only the judge's existing
+  fact; on the microbenchmark it is worth 10 %, on the benches nothing measurable.
+
+### Decision: abandon (bounds-check removal by certificate)
+
+The criterion written before the experiment is met: the gain stays under the benches' threshold, even
+as an upper bound. What the step-0 review kept as the second novel point, **deoptimization states
+proven correct (not only well-formed)**, is independent of this measurement and not started; it would
+be a new track with its own criterion. Track #103 loses its dependency on the certificate: the code it
+would receive is IR, already judged by `SsaVerifier` for memory safety (fuzz targets `ir`, `irlink`).
