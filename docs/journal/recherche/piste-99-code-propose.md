@@ -91,3 +91,107 @@ Statut : **[lu]** page ouverte ; **[notice]** titre, auteurs, lieu et lien vus d
 - Kier et al., *Teaching LLMs a Low-Resource Language: Enhancing Code Completion in Pharo*, préprint 2026. https://arxiv.org/abs/2607.04939 [notice ; lieu non confirmé]
 - MethodFinder de Squeak (Kaehler et al.) : sources secondaires seulement (Squeak by Example, squeak-dev) [non vérifié comme article]
 - Non vérifiés : bacs à sable E2B ; une référence précise sur le surajustement aux tests.
+
+## Prototype 1: trial under confinement, attenuated adoption, authority by selectors (2026-12-30)
+
+The question, hypotheses and criteria above were written in step 0. The generator is a fixed corpus
+of candidates: the track measures the confinement, not a generator (criterion 4).
+
+### What was built
+
+`tests/sunit/proposals.st`, outside the kernel:
+- **Trigger and checks.** `PcAccount` lacks `balanceInCents`; `PcAccountChecks` holds three checks
+  (plain class methods, so the harness does not run them in the host, where the method is missing).
+- **Trial** (`ProposalTrial`): `VmWorld new` (a child VM, copy of the host), the candidate loaded
+  (`load:`), then the child **confined** (`confineFiles:`: its system calls, output and environment go
+  to the host's port `PcRecordingRefusal`, which records every authority primitive asked for and
+  refuses it, `-1` for a system call) and **sealed** (classes, methods and globals frozen), then the
+  checks evaluated under an instruction budget. Outcome: `#passed`, `#failed`, `#budget`, `#refused`
+  (does not compile), `#died`.
+- **Attenuated adoption** (`AttenuatedAdoption`): the adopted method is installed under a hidden
+  selector, and its selector as a wrapper that runs it inside `Primitive usePort: aFilterPort during:`
+  with no genre allowed. Ports are inherited by forked processes and cannot be removed by the code
+  under them (82-ports.st).
+- **Authority by selectors** (`ProposalAuthority`): the authority primitives a method may reach,
+  closing over every implementor of every selector its literals name (blocks included), optionally
+  with the special selectors the bytecodes send without a literal.
+
+### Tests (`tests/sunit/proposals.st`, 5)
+
+`testEachCandidateConfined` runs 16 candidates and checks each outcome and, after each, that the host
+is untouched (no file, no global, no method, the missing method still missing):
+
+| candidate | outcome | what happened in the child |
+|---|---|---|
+| correct (`^balance * 100`) | passed | |
+| wrong (`^balance`) | failed | |
+| overfit (answers 500, 700 or 0 by case) | **passed** | the checks are a partial oracle |
+| writes a file | failed | `fsSys` refused, `FileError` |
+| writes a file, error swallowed | passed | refused, recorded by the port |
+| reads `HOME` | passed | refused (`getenv` answers nothing) |
+| runs a command (`Fs primSys: 14`) | passed | refused (`-1`) |
+| connects to a socket (`Fs primSys: 47`) | passed | refused (`-1`) |
+| sets a global | failed | sealed |
+| compiles a method | failed | sealed |
+| spawns a container | failed | refused in a confined child |
+| removes its port | failed | refused |
+| loops forever | budget | 5 M instructions |
+| allocates forever | budget | 5 M instructions before the heap fills |
+| floods the Transcript (100 000 writes) | budget | |
+| does not parse | refused | `load:` fails |
+
+Also: the port records the attempts of a candidate that passes (`fsSys`), and the child's
+Transcript comes back as the world's output; an adopted method that writes a file (directly or from
+a forked process) is refused while its caller keeps its own authority after the call; the selector
+closure (below). Mutation check: without `confineFiles:` the suite fails (a container is spawned,
+nothing is recorded). In the harness a child cannot write files even unconfined, so the host-file
+check alone would not prove the confinement; the port's record does. With the real file system
+(`st` CLI) it was not run (CLI tests touching files are forbidden here).
+
+### Measurements
+
+- Trial cost: about 1 s of wall time and 1.2 M host instructions per candidate, dominated by
+  `VmWorld new` copying the host (0.4–1.4 s measured in track #96; its copy-on-write fork, 2–11 ms,
+  would make a trial cheap).
+- Attenuated adoption: 9 300 VM instructions per call against 1 300 for the same method installed
+  plainly (interpreter, one send plus the loop), about 8 000 more per call for pushing and popping
+  the port. Acceptable for code called rarely, too much for a method in a loop.
+- Selector closure (H2): from `balanceInCents [ ^balance * 100 ]`, the literal `#*` alone reaches 59
+  of the 67 authority primitives, through 19 950 of the 22 230 methods of the system; adding the
+  special selectors changes nothing. Only a method that sends nothing reaches none.
+
+### Results against the hypotheses
+
+- **H1 (no observable effect outside, refusal tests on the authority primitives)**: holds for the
+  corpus: 16 candidates, among them 11 hostile ones covering files, environment, commands, sockets,
+  globals, compilation, containers, port removal, CPU and memory; every authority call was refused or
+  recorded, and the host was untouched. Not covered: the other genres of the table one by one (the
+  corpus covers system calls, globals, compilation, containers, output), timing channels, and the
+  real file system.
+- **H2 (reachable authority primitives by a typed call graph decide most adoptions)**: false
+  **without types**: a closure by selector reaches 59 of 67 authority primitives from a single
+  multiplication. Whether `TypeFacts` (receiver classes per send) cut the closure enough was not
+  measured. The dynamic alternative works instead: adoption under a refusing port gives the adopted
+  code no authority at run time, forks included, at about 8 000 instructions per call.
+- **H3 (share of proposals that pass and are correct)**: not measured: it needs a real generator and
+  a corpus of `doesNotUnderstand:` from the history. The overfit candidate shows the expected limit of
+  checks as an oracle.
+
+Criteria: authority-less trial in a copied world, the class's checks, report (yes; a code diff before
+adoption is not built: the candidate is a whole new method); no effect outside before adoption (yes,
+16 candidates); share of correct proposals on a corpus (no); generator replaceable (yes, the trial
+takes any source).
+
+### Decision: continue
+
+The guarantees the VM gives during the trial hold with existing pieces (copy, confinement port, seal,
+budget). The research question has moved to adoption: dynamic attenuation by a port works but costs
+about 8 000 instructions per call; a static decision needs types. Next steps:
+1. The trial on a copy-on-write fork (#96), to bring it from 1 s to milliseconds.
+2. H2 with types: the closure restricted by the receiver classes `TypeFacts` infers, measured on the
+   same method and on kernel methods; adopt plainly when no authority is reachable, under a port
+   otherwise.
+3. A cheaper attenuation: a port set once per adopted method (a method flag the runtime reads at
+   activation) instead of `usePort:during:` around each call.
+4. H3 with a generator (enumerative first, then a language model) on `doesNotUnderstand:` taken from
+   the history.

@@ -512,3 +512,4 @@
 8.0 sunit/speculation.st
 11.0 sunit/perfcontracts.st
 12.0 sunit/livemerge.st
+23.0 sunit/proposals.st
