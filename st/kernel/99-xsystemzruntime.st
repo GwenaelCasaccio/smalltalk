@@ -15111,6 +15111,8 @@ Object subclass: SysRuntime [
 ]' ]
   "src/lang/stdlib.lisp : prélude du langage Lisp (vecteurs, tampons de chaînes, tables de hachage, allocation) ; étape 10e (#310)"
   SysRuntime class >> baseSource [ ^'SysModule subclass: SysRtBase [
+  "chunks given back by the regions (region-leave!), linked by their first word, for the next ones"
+  RegionPool := 0.
   SysRtBase class >> mfreeClass: n [
     <lisp: ''mfree-class''>
     | c s |
@@ -15178,9 +15180,29 @@ Object subclass: SysRuntime [
     | c next |
     c := Memory at: (Lisp at: ''cur-region'').
     next := 0.
-    [c ~= 0] whileTrue: [next := Memory at: c. self free: c. c := next].
+    "the chunks go to the pool of the regions, not back to malloc: malloc splits a large free block for
+     a smaller request and never joins blocks again, so the chunks of every JIT translation (a few KB to
+     a few MB) would cut its memory into pieces too small for the next large chunk"
+    [c ~= 0] whileTrue: [next := Memory at: c. Memory at: c put: RegionPool. RegionPool := c. c := next].
     self free: (Lisp at: ''cur-region'').
     Lisp at: ''cur-region'' put: old
+  ]
+  "a chunk of at least n bytes for a region: the smallest one of the pool that is large enough (zeroed,
+   like any malloc memory), or a new one"
+  SysRtBase class >> regionTake: n [
+    | c prev best bestPrev |
+    c := RegionPool.
+    prev := 0.
+    best := 0.
+    bestPrev := 0.
+    [c ~= 0] whileTrue: [
+      ((Memory at: c - 8) >= n and: [best = 0 or: [(Memory at: c - 8) < (Memory at: best - 8)]]) ifTrue: [best := c. bestPrev := prev].
+      prev := c.
+      c := Memory at: c].
+    best = 0 ifTrue: [^self xmalloc: n].
+    bestPrev = 0 ifTrue: [RegionPool := Memory at: best] ifFalse: [Memory at: bestPrev put: (Memory at: best)].
+    Memory fill: best words: (Memory at: best - 8) >> 3 with: 0.
+    ^best
   ]
   SysRtBase class >> ralloc: n [
     <lisp: ''ralloc''>
@@ -15191,7 +15213,8 @@ Object subclass: SysRuntime [
     p := 0.
     c := 0.
     size := 0.
-    ((Memory at: r + 8) + (n2 + 8)) > (Memory at: r + 16) ifTrue: [size := self max: self regionChunk b: n2 + 16. c := self xmalloc: size. Memory at: c put: (Memory at: r). Memory at: r put: c. Memory at: r + 8 put: c + 8. Memory at: r + 16 put: c + size].
+    "(a large chunk is a power of two, so that the pool has one that fits the next large request)"
+    ((Memory at: r + 8) + (n2 + 8)) > (Memory at: r + 16) ifTrue: [size := self regionChunk. [size < (n2 + 16)] whileTrue: [size := size * 2]. c := self regionTake: size. size := Memory at: c - 8. Memory at: c put: (Memory at: r). Memory at: r put: c. Memory at: r + 8 put: c + 8. Memory at: r + 16 put: c + size].
     p := Memory at: r + 8.
     Memory at: p put: (n2 bitOr: 1).
     Memory at: r + 8 put: p + (n2 + 8).
