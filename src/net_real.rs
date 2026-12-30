@@ -118,54 +118,16 @@ impl Sock {
     }
 }
 
-/// Vérification du certificat du serveur par épingle : la signature de la poignée de main est
-/// vérifiée (le serveur possède la clé), l'identité est l'empreinte SHA-256 du certificat.
-#[derive(Debug)]
-struct PinVerifier {
-    pin: Option<String>,
-    seen: Arc<Mutex<Option<String>>>,
-    provider: Arc<rustls::crypto::CryptoProvider>,
+/// Seed of a session's randomness, and the wall clock (seconds since 1970), for the TLS engine.
+fn tls_seed() -> [u8; 32] {
+    let mut seed = [0u8; 32];
+    system_random(&mut seed);
+    seed
 }
-
-impl rustls::client::danger::ServerCertVerifier for PinVerifier {
-    fn verify_server_cert(
-        &self,
-        end_entity: &rustls::pki_types::CertificateDer<'_>,
-        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
-        _server_name: &rustls::pki_types::ServerName<'_>,
-        _ocsp: &[u8],
-        _now: rustls::pki_types::UnixTime,
-    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-        let fp = sha256_hex(end_entity.as_ref());
-        *self.seen.lock().unwrap() = Some(fp.clone());
-        match &self.pin {
-            Some(p) if !p.eq_ignore_ascii_case(&fp) => Err(rustls::Error::General(format!("certificate fingerprint mismatch (got {fp})"))),
-            _ => Ok(rustls::client::danger::ServerCertVerified::assertion()),
-        }
-    }
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &rustls::pki_types::CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
-    }
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &rustls::pki_types::CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
-    }
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        self.provider.signature_verification_algorithms.supported_schemes()
-    }
-}
-
-fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// Boucle d'une connexion établie : envoie la file, lit dans `inbound`, gère TLS ; jusqu'à la
@@ -232,7 +194,7 @@ impl Accept for UnixListener {
     }
 }
 
-fn run<S: Conn>(sock: Arc<Sock>, mut tcp: S, mut tls: Option<rustls::Connection>, seen: Option<Arc<Mutex<Option<String>>>>, n: Notifier) {
+fn run<S: Conn>(sock: Arc<Sock>, mut tcp: S, mut tls: Option<crate::tls::TlsSession>, n: Notifier) {
     let fd = tcp.as_raw_fd();
     let _ = tcp.set_nonblocking(true);
     if tls.is_none() {
@@ -242,6 +204,7 @@ fn run<S: Conn>(sock: Arc<Sock>, mut tcp: S, mut tls: Option<rustls::Connection>
         drop(st);
         n.notify(JOBS_VECTOR);
     }
+    // ciphertext (TLS) or data (clear) to send
     let mut raw_out: Vec<u8> = Vec::new();
     let mut buf = vec![0u8; 16384];
     loop {
@@ -250,35 +213,31 @@ fn run<S: Conn>(sock: Arc<Sock>, mut tcp: S, mut tls: Option<rustls::Connection>
             if !st.outbound.is_empty() {
                 let out = std::mem::take(&mut st.outbound);
                 match &mut tls {
+                    // the engine takes what fits; the rest waits for the next turn
                     Some(c) => {
-                        let _ = c.writer().write_all(&out);
+                        let k = c.write(&out).unwrap_or(out.len());
+                        st.outbound = out[k..].to_vec();
                     }
                     None => raw_out.extend(out),
                 }
             }
             (st.closed, st.inbound.len() < READ_LIMIT && !st.peer_eof)
         };
+        if let Some(c) = &mut tls {
+            raw_out.extend(c.take_outgoing(usize::MAX));
+        }
         if closed {
-            match &mut tls {
-                Some(c) => {
-                    c.send_close_notify();
-                    let _ = tcp.set_nonblocking(false);
-                    let _ = tcp.set_write_timeout(Some(Duration::from_secs(2)));
-                    while c.wants_write() && c.write_tls(&mut tcp).is_ok() {}
-                }
-                None => {
-                    let _ = tcp.set_nonblocking(false);
-                    let _ = tcp.set_write_timeout(Some(Duration::from_secs(2)));
-                    let _ = tcp.write_all(&raw_out);
-                }
+            if let Some(c) = &mut tls {
+                c.close();
+                raw_out.extend(c.take_outgoing(usize::MAX));
             }
+            let _ = tcp.set_nonblocking(false);
+            let _ = tcp.set_write_timeout(Some(Duration::from_secs(2)));
+            let _ = tcp.write_all(&raw_out);
             let _ = tcp.shutdown(Shutdown::Both);
             break;
         }
-        let want_write = match &tls {
-            Some(c) => c.wants_write(),
-            None => !raw_out.is_empty(),
-        };
+        let want_write = !raw_out.is_empty();
         let events = (if want_read { libc::POLLIN } else { 0 }) | (if want_write { libc::POLLOUT } else { 0 });
         let (re, _) = wait(fd, events, &sock.wake);
         let mut changed = false;
@@ -286,39 +245,33 @@ fn run<S: Conn>(sock: Arc<Sock>, mut tcp: S, mut tls: Option<rustls::Connection>
         let mut eof = false;
         if want_read && re & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
             let mut got: Vec<u8> = Vec::new();
-            match &mut tls {
-                Some(c) => match c.read_tls(&mut tcp) {
-                    Ok(0) => eof = true,
-                    Ok(_) => match c.process_new_packets() {
-                        Ok(_) => loop {
-                            match c.reader().read(&mut buf) {
-                                Ok(0) => {
-                                    eof = true;
-                                    break;
-                                }
-                                Ok(k) => got.extend_from_slice(&buf[..k]),
-                                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
-                                Err(_) => {
-                                    eof = true;
-                                    break;
-                                }
+            match tcp.read(&mut buf) {
+                Ok(0) => eof = true,
+                Ok(k) => match &mut tls {
+                    Some(c) => {
+                        let mut off = 0;
+                        while off < k {
+                            let taken = c.feed(&buf[off..k]);
+                            got.extend(c.read(usize::MAX));
+                            if taken == 0 {
+                                break;
                             }
-                        },
-                        Err(e) => {
-                            // l'alerte (ex. épingle refusée) part vers le pair avant de fermer
-                            let _ = c.write_tls(&mut tcp);
-                            error = Some(e.to_string());
+                            off += taken;
                         }
-                    },
-                    Err(e) if e.kind() == ErrorKind::WouldBlock => {}
-                    Err(e) => error = Some(e.to_string()),
+                        got.extend(c.read(usize::MAX));
+                        if let Some(e) = c.error().map(str::to_string) {
+                            // the alert (e.g. a refused pin) goes to the peer before closing
+                            raw_out.extend(c.take_outgoing(usize::MAX));
+                            let _ = tcp.write(&raw_out);
+                            error = Some(e);
+                        } else if c.peer_closed() {
+                            eof = true;
+                        }
+                    }
+                    None => got.extend_from_slice(&buf[..k]),
                 },
-                None => match tcp.read(&mut buf) {
-                    Ok(0) => eof = true,
-                    Ok(k) => got.extend_from_slice(&buf[..k]),
-                    Err(e) if e.kind() == ErrorKind::WouldBlock => {}
-                    Err(e) => error = Some(e.to_string()),
-                },
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {}
+                Err(e) => error = Some(e.to_string()),
             }
             let mut st = sock.st.lock().unwrap();
             if !got.is_empty() {
@@ -331,43 +284,25 @@ fn run<S: Conn>(sock: Arc<Sock>, mut tcp: S, mut tls: Option<rustls::Connection>
             }
             if let Some(c) = &tls
                 && !st.connected
-                && !c.is_handshaking()
+                && c.is_ready()
             {
                 st.connecting = false;
                 st.connected = true;
-                st.fingerprint = seen.as_ref().and_then(|s| s.lock().unwrap().clone());
+                st.fingerprint = c.info("fingerprint");
                 changed = true;
             }
         }
-        if error.is_none() && re & libc::POLLOUT != 0 {
-            match &mut tls {
-                Some(c) => {
-                    while c.wants_write() {
-                        match c.write_tls(&mut tcp) {
-                            Ok(_) => {}
-                            Err(e) if e.kind() == ErrorKind::WouldBlock => break,
-                            Err(e) => {
-                                error = Some(e.to_string());
-                                break;
-                            }
-                        }
-                    }
-                    // la poignée de main peut finir sur un envoi
-                    let mut st = sock.st.lock().unwrap();
-                    if !st.connected && !c.is_handshaking() {
-                        st.connecting = false;
-                        st.connected = true;
-                        st.fingerprint = seen.as_ref().and_then(|s| s.lock().unwrap().clone());
-                        changed = true;
-                    }
+        if let Some(c) = &mut tls {
+            // the handshake can produce data to send after a read
+            raw_out.extend(c.take_outgoing(usize::MAX));
+        }
+        if error.is_none() && !raw_out.is_empty() && (re & libc::POLLOUT != 0 || !want_write) {
+            match tcp.write(&raw_out) {
+                Ok(k) => {
+                    raw_out.drain(..k);
                 }
-                None => match tcp.write(&raw_out) {
-                    Ok(k) => {
-                        raw_out.drain(..k);
-                    }
-                    Err(e) if e.kind() == ErrorKind::WouldBlock => {}
-                    Err(e) => error = Some(e.to_string()),
-                },
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {}
+                Err(e) => error = Some(e.to_string()),
             }
         }
         if let Some(e) = error {
@@ -409,23 +344,12 @@ pub struct Net {
     notifier: Notifier,
 }
 
-fn load_server_config(cert: &str, key: &str) -> Result<(Arc<rustls::ServerConfig>, String), String> {
-    use rustls::pki_types::pem::PemObject;
-    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_file_iter(cert)
-        .map_err(|e| format!("{cert}: {e}"))?
-        .collect::<Result<_, _>>()
-        .map_err(|e| format!("{cert}: {e}"))?;
-    let first = certs.first().ok_or_else(|| format!("{cert}: no certificate"))?;
-    let fp = sha256_hex(first.as_ref());
-    let key = PrivateKeyDer::from_pem_file(key).map_err(|e| format!("{key}: {e}"))?;
-    let config = rustls::ServerConfig::builder_with_provider(provider())
-        .with_safe_default_protocol_versions()
-        .map_err(|e| e.to_string())?
-        .with_no_client_auth()
-        .with_single_cert(certs, key)
-        .map_err(|e| e.to_string())?;
-    Ok((Arc::new(config), fp))
+fn load_server_config(cert: &str, key: &str) -> Result<crate::tls::ServerIdentity, String> {
+    let certs = std::fs::read(cert).map_err(|e| format!("{cert}: {e}"))?;
+    let keys = std::fs::read(key).map_err(|e| format!("{key}: {e}"))?;
+    let (certs, key_der) =
+        crate::tls::parse_pem(&certs, &keys).map_err(|e| format!("{}: {e}", if e.starts_with("key") { key } else { cert }))?;
+    crate::tls::server_identity(crate::tls::ProviderKind::default_for_host(), certs, key_der, now_secs())
 }
 
 impl Net {
@@ -477,7 +401,7 @@ impl Net {
 
     /// Fil d'un serveur : accepte les connexions, un fil chacune ; une socket Unix est retirée du
     /// système de fichiers à la fermeture du serveur.
-    fn serve<L: Accept>(&mut self, listener: L, tls: Option<(Arc<rustls::ServerConfig>, String)>, unix: Option<String>) -> R {
+    fn serve<L: Accept>(&mut self, listener: L, tls: Option<crate::tls::ServerIdentity>, unix: Option<String>) -> R {
         let Some(wake) = Wake::new() else { return err(5) };
         let l = Arc::new(Listener {
             st: Mutex::new(ListenState::default()),
@@ -486,7 +410,7 @@ impl Net {
         {
             let mut st = l.st.lock().unwrap();
             st.local = listener.local();
-            st.fingerprint = tls.as_ref().map(|(_, fp)| fp.clone());
+            st.fingerprint = tls.as_ref().map(|id| id.fingerprint.clone());
         }
         let id = self.next_id();
         self.listeners.insert(id, l.clone());
@@ -517,21 +441,21 @@ impl Net {
                                 st.peer = peer;
                                 st.local = listener.local();
                                 st.connecting = true;
-                                st.fingerprint = tls.as_ref().map(|(_, fp)| fp.clone());
+                                st.fingerprint = tls.as_ref().map(|id| id.fingerprint.clone());
                             }
                             socks.lock().unwrap().insert(sid, sock.clone());
                             let n2 = n.tagged(crate::fs::sock_tag(sid));
                             let conn = match &tls {
-                                Some((cfg, _)) => match rustls::ServerConnection::new(cfg.clone()) {
-                                    Ok(c) => Some(rustls::Connection::Server(c)),
+                                Some(id) => match crate::tls::TlsSession::server(id, tls_seed()) {
+                                    Ok(c) => Some(c),
                                     Err(e) => {
-                                        sock.set_error(e.to_string(), &n2);
+                                        sock.set_error(e, &n2);
                                         continue;
                                     }
                                 },
                                 None => None,
                             };
-                            std::thread::spawn(move || run(sock, tcp, conn, None, n2));
+                            std::thread::spawn(move || run(sock, tcp, conn, n2));
                             l.st.lock().unwrap().pending.push_back(sid);
                             n.notify(JOBS_VECTOR);
                         }
@@ -606,29 +530,12 @@ impl Net {
                 st.local = tcp.local_addr().map(|a| a.to_string()).unwrap_or_default();
             }
             if !tls {
-                return run(sock, tcp, None, None, n);
+                return run(sock, tcp, None, n);
             }
-            let seen = Arc::new(Mutex::new(None));
-            let p = provider();
-            let verifier = PinVerifier {
-                pin,
-                seen: seen.clone(),
-                provider: p.clone(),
-            };
-            let config = match rustls::ClientConfig::builder_with_provider(p).with_safe_default_protocol_versions() {
-                Ok(b) => b
-                    .dangerous()
-                    .with_custom_certificate_verifier(Arc::new(verifier))
-                    .with_no_client_auth(),
-                Err(e) => return sock.set_error(e.to_string(), &n),
-            };
-            let name = match rustls::pki_types::ServerName::try_from(host.clone()) {
-                Ok(n) => n,
-                Err(e) => return sock.set_error(e.to_string(), &n),
-            };
-            match rustls::ClientConnection::new(Arc::new(config), name) {
-                Ok(c) => run(sock, tcp, Some(rustls::Connection::Client(c)), Some(seen), n),
-                Err(e) => sock.set_error(e.to_string(), &n),
+            let opts = crate::tls::ClientOptions { server_name: host, pin };
+            match crate::tls::TlsSession::client(crate::tls::ProviderKind::default_for_host(), &opts, tls_seed(), now_secs()) {
+                Ok(c) => run(sock, tcp, Some(c), n),
+                Err(e) => sock.set_error(e, &n),
             }
         });
         (id as i64, Vec::new())
@@ -648,7 +555,7 @@ impl Net {
                     st.peer = format!("unix:{path}");
                     st.local = "unix".to_string();
                 }
-                run(sock, s, None, None, n)
+                run(sock, s, None, n)
             }
             Err(e) => {
                 sock.set_error(e.to_string(), &n);

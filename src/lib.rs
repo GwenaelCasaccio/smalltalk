@@ -28,6 +28,7 @@ pub mod sha256;
 pub mod signal;
 pub mod sys;
 pub mod term;
+pub mod tls;
 pub mod vm;
 
 pub use error::VmError;

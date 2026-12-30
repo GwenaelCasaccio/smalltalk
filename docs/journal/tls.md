@@ -84,3 +84,25 @@ Size of a `wasm32-wasip1` cdylib (LTO) that makes the whole engine reachable: `r
 
 Not measured: the bare-metal handshake under QEMU (the host software back ends stand in for it),
 Ed25519 handshakes.
+
+## Step 1 (#589): one sans-I/O engine in the VM core (2026-12-30)
+- `src/tls.rs`: `TlsSession` over rustls' unbuffered connections. The incoming buffer is always given
+  whole to `process_tls_records` (rustls keeps positions into it between calls), and drained of what
+  it discarded. Bounds: `feed` takes at most `INCOMING_LIMIT` (4 records) of pending ciphertext and
+  nothing while `READ_LIMIT` (1 MiB) of plaintext waits to be read; `write` holds at most
+  `OUTGOING_LIMIT` (1 MiB). Errors flush the alert, then every later call fails with the same
+  message. A transport end without `close_notify` is a truncation error.
+- `src/tls/rustcrypto.rs`: our provider (see step 0); X25519 rejects the all-zero shared secret, P-256
+  accepts only uncompressed points, Ed25519 verification is strict, RSA keys are bounded.
+- `src/tls/cert.rs`: DER writer for self-signed certificates (names as DNS or IP alternative names,
+  UTCTime before 2050 then GeneralizedTime).
+- `net_real.rs` drives a `TlsSession` in its socket threads (the `PinVerifier` moved to `tls.rs`).
+- Builds: host, `wasm32-unknown-unknown --no-default-features` (no `getrandom`, no `wasm-bindgen`),
+  `x86_64-unknown-none --no-default-features`.
+- Tests (`src/tls/tests.rs`, 15): every provider pair handshakes and exchanges data; every suite and
+  group of our provider against `ring`; determinism for a seed; one-byte feeds and multi-megabyte
+  transfers with back pressure; write before the handshake; clean close and truncation; wrong pin
+  (alert on both sides); corrupted, truncated and oversized records; bounded `feed`; bad keys and
+  certificates; certificate dates; RFC 7748 X25519 vectors; RFC 5869 HKDF and hash vectors; record
+  protection identical to `ring`'s for every suite; signatures verified across providers (and RFC
+  8032 Ed25519 test 1). A full RFC 8448 trace is not replayable: our provider has no RSA signing.

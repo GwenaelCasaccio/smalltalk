@@ -5,3 +5,11 @@ rustflags = ["-C", "link-arg=--export-table", "-C", "link-arg=--growable-table"]
 
 [target.wasm32-unknown-unknown]
 rustflags = ["-C", "link-arg=--export-table", "-C", "link-arg=--growable-table"]
+
+# Without an operating system (the bare-metal kernel of os/, epic #81): kernel code is soft-float
+# and interrupts do not save the SSE state, so the RustCrypto crates of the TLS engine (src/tls/,
+# epic #587) must use their portable back ends, never a SIMD path chosen at run time (LLVM also
+# crashes on their SIMD code for this target). os/kernel/.cargo/config.toml repeats them.
+[target.x86_64-unknown-none]
+rustflags = ["--cfg", 'aes_backend="soft"', "--cfg", 'polyval_backend="soft"', "--cfg", 'poly1305_backend="soft"',
+  "--cfg", 'chacha20_backend="soft"', "--cfg", 'sha2_backend="soft"', "--cfg", 'curve25519_dalek_backend="serial"']
