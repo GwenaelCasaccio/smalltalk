@@ -53,7 +53,7 @@ Each track's file holds its prototypes and measurements after its review.
 
 | Track | Status | Result in one line |
 |---|---|---|
-| [#96](piste-96-execution-speculative.md) | prototype 1, continue | Throwaway copy of the running host in copy-on-write with an in-place base refresh: 20–50 ms instead of 0.4–3 s, independent of the live heap; still proportional to the reserved range (`pagemap`); a full GC in the copy writes the whole live heap (H2 false). |
+| [#96](piste-96-execution-speculative.md) | prototype 1, continue | Throwaway copy of the running host in copy-on-write (in-place base refresh, written pages found by `PAGEMAP_SCAN`): 2–11 ms instead of 0.4–3 s, independent of the live heap and, within the noise, of the reservation (H1); a full GC in the copy writes the whole live heap (H2 false); H3, H4 and capabilities not started. |
 
 ## Liens
 

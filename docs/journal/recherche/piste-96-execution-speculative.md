@@ -146,8 +146,8 @@ Pages a copy writes (`VM_COW_DEBUG=1`, `COUNT_PAGES=1`; host with about 50 MB li
 
 ### Results against the hypotheses
 
-- **H1 (constant creation cost)**: false today, true with the prototype for the live heap but not for
-  the reservation. Today a copy of the host costs 0.4–3 s, following `--heap-max`. With `cow` + refresh
+- **H1 (constant creation cost)**: false today; with the prototype (before step 1b below), true for the
+  live heap but not for the reservation. Today a copy of the host costs 0.4–3 s, following `--heap-max`. With `cow` + refresh
   it no longer depends on the live heap (21–32 ms in steady state from +0 to +256 at 1 GB, within the 10 % criterion
   once the pages written since the last copy are set aside). It still grows with the reserved address
   range (4 ms at 128 MB, 26 ms at 1 GB, 50 ms at 2 GB) because of the `pagemap` scan.
@@ -159,13 +159,40 @@ Pages a copy writes (`VM_COW_DEBUG=1`, `COUNT_PAGES=1`; host with about 50 MB li
   fork time, so the pre-state of each written page is at hand.
 - **H4 and the capability criterion**: not started.
 
+### Step 1b: `PAGEMAP_SCAN` instead of reading `pagemap` whole
+
+The written pages are now found by the `PAGEMAP_SCAN` ioctl (Linux 6.7+, `cow::written`): it returns
+only the ranges of pages that are neither of the base file nor absent, so its cost follows the mapped
+pages, not the reserved address range. On an older kernel, `pagemap` is read whole as before. The base
+rebuild takes the same list (`keep` = pages written since the base, plus the data of the old base,
+which is what the per-page flags gave). Test: `pagemap_scan_finds_the_pages_pagemap_finds` (both
+ways agree on scattered writes over a 256 MB reservation; the ioctl path is taken on this kernel).
+
+Spawn time in steady state (`LIVE=64 REPEAT=12`, the last ten forks of each run, sorted, µs; two runs
+per setting):
+
+| `--heap-max` | run 1 | run 2 |
+|---|---|---|
+| 128 MB | 1795 2839 2841 2867 3030 4106 4432 4560 4853 5150 | 2081 2868 2886 3177 3812 4285 4821 4890 5608 5643 |
+| 1 GB | 2908 2978 2985 3219 3253 4090 4466 4544 4674 4685 | 5052 5209 5358 5572 6591 6903 9366 9566 9979 11422 |
+| 2 GB | 3888 3940 5874 6834 7130 7286 7349 7383 8515 9158 | 3106 3255 3367 3386 3510 5166 5527 5614 6913 8189 |
+
+- A fork of the running host now costs 2–11 ms, against 0.4–3 s for the zone copy: 100 to 500 times
+  less. The first fork after the host wrote a lot pays about 1 µs per page written since the last fork
+  (40–90 ms after allocating the 256 collections).
+- No trend with the reservation is left that stands out of the noise: the medians are 3.5–4 ms at
+  128 MB, 3.6–6.7 ms at 1 GB and 4.3–7.2 ms at 2 GB, and two runs of the same setting differ by up to
+  80 %. The machine is shared, so wall-clock time cannot decide the 10 % criterion; the minima (1.8,
+  2.9, 3.1 ms) may still hide a small term that grows with the mapped page tables.
+- H1 is therefore met for the live heap, and for the reservation within the precision of this machine.
+  A quiet machine (or `perf stat` cycles) is needed to state it within 10 %.
+
 ### Decision: continue
 
 The throwaway copy of the running host works (`SpeculativeWorld`, 5 tests), and the prototype makes
-its creation 15–50 times cheaper and independent of the live heap. Next steps, in order:
-1. Scan only what can have been written: the `PAGEMAP_SCAN` ioctl (Linux 6.7+) returns ranges of
-   written pages without one entry per page, or scan only the used parts of the reservation (heap up
-   to `sth-end`, the stack). Target: H1 within 10 % from 128 MB to 2 GB.
+its creation two to three orders of magnitude cheaper, independent of the live heap and, as far as
+can be measured here, of the reserved heap. Next steps, in order:
+1. Confirm H1 within 10 % on a quiet machine (`perf stat`), from 128 MB to 2 GB.
 2. H2: no full collection in a speculative copy (grow instead; the copy is short-lived), or mark bits
    outside the headers for a copy. Measure the pages a GC-heavy action writes.
 3. H3: object diff. Walk the objects that overlap the written pages (needs object starts per page,

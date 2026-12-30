@@ -451,6 +451,105 @@ pub(crate) mod cow {
         Some(buf.as_chunks::<8>().0.iter().map(|c| u64::from_le_bytes(*c)).collect())
     }
 
+    /// Ranks of the `n` pages from `addr` written since the base (`dirty`). The `PAGEMAP_SCAN`
+    /// ioctl (Linux 6.7) returns only the ranges of such pages, at a cost that follows the pages
+    /// mapped rather than the address range (research track #96: a copy of a VM whose memory is
+    /// reserved for a 1 GB heap read 2 million `pagemap` entries); otherwise `pagemap` is read whole.
+    pub(crate) fn written(addr: usize, page: usize, n: usize) -> Option<Vec<usize>> {
+        if let Some(v) = scan_written(addr, page, n) {
+            return Some(v);
+        }
+        let flags = pagemap(addr, page, n)?;
+        Some(flags.iter().enumerate().filter(|(_, f)| dirty(**f)).map(|(i, _)| i).collect())
+    }
+
+    /// `written` by `PAGEMAP_SCAN` and by `pagemap` (tests: both must agree).
+    #[cfg(test)]
+    pub(crate) fn written_both_ways(addr: usize, n: usize) -> (Option<Vec<usize>>, Option<Vec<usize>>) {
+        let page = page_size().unwrap();
+        let by_pagemap = pagemap(addr, page, n).map(|f| f.iter().enumerate().filter(|(_, f)| dirty(**f)).map(|(i, _)| i).collect());
+        (scan_written(addr, page, n), by_pagemap)
+    }
+
+    /// `struct pm_scan_arg` of `linux/fs.h`.
+    #[repr(C)]
+    struct PmScanArg {
+        size: u64,
+        flags: u64,
+        start: u64,
+        end: u64,
+        walk_end: u64,
+        vec: u64,
+        vec_len: u64,
+        max_pages: u64,
+        category_inverted: u64,
+        category_mask: u64,
+        category_anyof_mask: u64,
+        return_mask: u64,
+    }
+
+    /// `struct page_region` of `linux/fs.h`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct PageRegion {
+        start: u64,
+        end: u64,
+        categories: u64,
+    }
+
+    /// `_IOWR('f', 16, struct pm_scan_arg)`.
+    const PAGEMAP_SCAN: u64 = 0xC060_6610;
+    const PAGE_IS_FILE: u64 = 1 << 2;
+    const PAGE_IS_PRESENT: u64 = 1 << 3;
+    const PAGE_IS_SWAPPED: u64 = 1 << 4;
+
+    /// `written` by `PAGEMAP_SCAN`: pages neither of a file nor absent; None if the ioctl is not
+    /// there (older kernel) or fails.
+    fn scan_written(addr: usize, page: usize, n: usize) -> Option<Vec<usize>> {
+        use std::os::fd::AsRawFd;
+        let f = std::fs::File::open("/proc/self/pagemap").ok()?;
+        let end = (addr + n * page) as u64;
+        let mut regions = [PageRegion::default(); 256];
+        let mut out = Vec::new();
+        let mut start = addr as u64;
+        while start < end {
+            let mut arg = PmScanArg {
+                size: std::mem::size_of::<PmScanArg>() as u64,
+                flags: 0,
+                start,
+                end,
+                walk_end: 0,
+                vec: regions.as_mut_ptr() as u64,
+                vec_len: regions.len() as u64,
+                max_pages: 0,
+                // not of a file, and present or swapped
+                category_inverted: PAGE_IS_FILE,
+                category_mask: PAGE_IS_FILE,
+                category_anyof_mask: PAGE_IS_PRESENT | PAGE_IS_SWAPPED,
+                return_mask: PAGE_IS_PRESENT | PAGE_IS_SWAPPED,
+            };
+            // SAFETY: the kernel reads `arg` and writes at most `vec_len` regions into `regions`,
+            // both ours and alive during the call.
+            let r = unsafe { libc::ioctl(f.as_raw_fd(), PAGEMAP_SCAN as _, &mut arg as *mut PmScanArg) };
+            if r < 0 {
+                return None;
+            }
+            for g in &regions[..r as usize] {
+                let (a, b) = (g.start.max(addr as u64), g.end.min(end));
+                let mut p = a;
+                while p < b {
+                    out.push((p as usize - addr) / page);
+                    p += page as u64;
+                }
+            }
+            if arg.walk_end <= start {
+                return None;
+            }
+            start = arg.walk_end;
+        }
+        Some(out)
+    }
+
     /// Page écrite depuis la base (anonyme : présente hors du fichier, ou dans le swap).
     fn dirty(f: u64) -> bool {
         (f & PRESENT != 0 && f & FILE == 0) || f & SWAPPED != 0
@@ -500,7 +599,14 @@ pub(crate) mod cow {
     /// `words` : les octets sont des mots entiers (mémoire d'une VM) et une page nulle est sautée
     /// sans être écrite ; sinon (code : octets de remplissage des instructions) rien n'est lu en Rust,
     /// le noyau copie les pages.
-    fn rebuild(map: &mut MmapMut, cur: &mut Option<Arc<Base>>, len: usize, page: usize, flags: &[u64], words: bool) -> Option<Arc<Base>> {
+    fn rebuild(
+        map: &mut MmapMut,
+        cur: &mut Option<Arc<Base>>,
+        len: usize,
+        page: usize,
+        written: &[usize],
+        words: bool,
+    ) -> Option<Arc<Base>> {
         // SAFETY : nom constant terminé par 0.
         let raw = unsafe { libc::memfd_create(c"vm-cow".as_ptr(), libc::MFD_CLOEXEC) };
         if raw < 0 {
@@ -512,7 +618,12 @@ pub(crate) mod cow {
         if unsafe { libc::ftruncate(fd.as_raw_fd(), len as libc::off_t) } != 0 {
             return None;
         }
-        let mut keep: Vec<bool> = flags.iter().map(|f| f & (PRESENT | SWAPPED) != 0).collect();
+        // the pages written since the current base (all the pages present, when there is none),
+        // and the data of the current base
+        let mut keep = vec![false; len / page];
+        for &i in written {
+            keep[i] = true;
+        }
         if let Some(old) = cur.as_ref() {
             for (a, b) in data_ranges(&old.fd, old.len.min(len)) {
                 keep[a / page..b.div_ceil(page)].fill(true);
@@ -580,10 +691,9 @@ pub(crate) mod cow {
         let (base, dirty_pages): (Arc<Base>, Vec<usize>) = match reuse {
             Some(x) => x,
             None => {
-                let flags = pagemap(map.as_ptr() as usize, page, len / page)?;
+                let d = written(map.as_ptr() as usize, page, len / page)?;
                 match cur.as_ref() {
                     Some(b) if b.len >= len => {
-                        let d: Vec<usize> = flags.iter().enumerate().filter(|(_, f)| dirty(**f)).map(|(i, _)| i).collect();
                         // nothing else maps the base (its copies are gone): the pages written since
                         // are put into it in place, and mapped from it again (cost of the written
                         // pages, not of the whole memory as `rebuild`)
@@ -600,12 +710,12 @@ pub(crate) mod cow {
                         }
                         // trop d'écrit depuis : une base neuve (sinon chaque copie le recopie)
                         if d.len() * page > (b.len / 8).clamp(1 << 20, 4 << 20) {
-                            (rebuild(map, cur, len, page, &flags, words)?, Vec::new())
+                            (rebuild(map, cur, len, page, &d, words)?, Vec::new())
                         } else {
                             (b.clone(), d)
                         }
                     }
-                    _ => (rebuild(map, cur, len, page, &flags, words)?, Vec::new()),
+                    _ => (rebuild(map, cur, len, page, &d, words)?, Vec::new()),
                 }
             }
         };
@@ -726,6 +836,35 @@ mod tests {
         // la mémoire reste utilisable après
         m.write(300_000, 7).unwrap();
         assert_eq!(m.read(300_000).unwrap(), 7);
+    }
+
+    #[cfg(all(feature = "native", target_os = "linux"))]
+    #[test]
+    fn pagemap_scan_finds_the_pages_pagemap_finds() {
+        // a large reservation, a base, then scattered writes (single pages, a run, the last page)
+        let cells = (256 << 20) / 8;
+        let mut m = Memory::new(cells).unwrap();
+        m.fill_words(0, (2 << 20) / 8, 3).unwrap();
+        let c = m.cow_copy(64 << 20, [0; 3]).expect("memfd");
+        for a in [7u64, 70_000, 1_000_000, 2_000_000, 2_000_600, 4_000_000, (64 << 20) / 8 - 1] {
+            m.write(a, 9).unwrap();
+        }
+        let page = page_size_for_tests();
+        let n = (64 << 20) / page;
+        let (scan, by_pagemap) = cow::written_both_ways(m.map.as_ptr() as usize, n);
+        let by_pagemap = by_pagemap.expect("pagemap");
+        assert!(by_pagemap.len() >= 6);
+        // (None: kernel without PAGEMAP_SCAN, before 6.7)
+        if let Some(scan) = scan {
+            assert_eq!(scan, by_pagemap);
+        }
+        drop(c);
+    }
+
+    #[cfg(all(feature = "native", target_os = "linux"))]
+    fn page_size_for_tests() -> usize {
+        // SAFETY: sysconf has no side effect.
+        unsafe { libc::sysconf(libc::_SC_PAGESIZE) as usize }
     }
 
     #[cfg(all(feature = "native", target_os = "linux"))]
