@@ -9,6 +9,8 @@
 //! et la suite de sa longueur. La dernière séquence n'a que des littéraux : le flot finit quand la
 //! taille d'origine est atteinte. Une copie peut chevaucher ce qu'elle produit (répétition).
 
+use crate::sys::prelude::*;
+
 const MIN_MATCH: usize = 4;
 const HASH_BITS: u32 = 18;
 const WINDOW: usize = 1 << 22;
@@ -246,10 +248,10 @@ mod tests {
     fn measure() {
         let Ok(p) = std::env::var("SNAP") else { return };
         let b = std::fs::read(p).unwrap();
-        let t = std::time::Instant::now();
+        let t = crate::sys::Instant::now();
         let c = compress(&b);
         let tc = t.elapsed();
-        let t = std::time::Instant::now();
+        let t = crate::sys::Instant::now();
         let d = decompress(&c, b.len()).unwrap();
         println!(
             "{} → {} ({:.2}×) compression {:?} décompression {:?}",

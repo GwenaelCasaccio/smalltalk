@@ -3,7 +3,9 @@
 //! et existe (la CLI `st` appelle `profile-start!` après le chargement du noyau), sinon dès le
 //! début.
 
-use std::fmt;
+use crate::sys::prelude::*;
+
+use core::fmt;
 
 use crate::{Instr, Status, Vm, VmError};
 
@@ -141,15 +143,15 @@ pub fn run_profiled_window(
 /// coût cumulé ; un appel récursif n'ajoute son coût qu'à l'appel le plus externe). Exécution pas à
 /// pas comme `run_profiled`, comptage à partir du premier passage en `start` s'il est donné.
 pub fn run_callgrind(vm: &mut Vm, debug: &crate::lang::debug::DebugInfo, start: Option<u64>, cmd: &str) -> (Result<(), VmError>, String) {
-    run_callgrind_with(vm, debug, start, cmd, &std::collections::HashMap::new())
+    run_callgrind_with(vm, debug, start, cmd, &crate::sys::HashMap::new())
 }
 
 /// Noms Smalltalk des fonctions du runtime écrit en Smalltalk système (épique #299, étape 9) :
 /// pour chaque fichier `boot/Module` (module de l'objet de l'amorçage, dont le texte est le source du
 /// module), nom Lisp -> `Module>>sélecteur`, lus dans le source (`Module class >> sélecteur [` puis
 /// `<lisp: 'nom'>`).
-pub fn system_names(debug: &crate::lang::debug::DebugInfo) -> std::collections::HashMap<String, String> {
-    let mut names = std::collections::HashMap::new();
+pub fn system_names(debug: &crate::lang::debug::DebugInfo) -> crate::sys::HashMap<String, String> {
+    let mut names = crate::sys::HashMap::new();
     for f in debug.files.iter().filter(|f| f.name.starts_with("boot/")) {
         let module = &f.name[5..];
         let header = format!("{module} class >> ");
@@ -184,9 +186,9 @@ pub fn run_callgrind_with(
     debug: &crate::lang::debug::DebugInfo,
     start: Option<u64>,
     cmd: &str,
-    paths: &std::collections::HashMap<String, String>,
+    paths: &crate::sys::HashMap<String, String>,
 ) -> (Result<(), VmError>, String) {
-    use std::collections::HashMap;
+    use crate::sys::HashMap;
     let system = system_names(debug);
     let n = vm.code().len();
     let nf = debug.functions.len();

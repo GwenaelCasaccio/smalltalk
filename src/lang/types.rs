@@ -1,6 +1,8 @@
 //! Types partagés par le lieur, l'objet de l'amorçage et les métadonnées de débogage (repris de
 //! l'arbre du compilateur Lisp, retiré à l'étape 10i-3d de l'épique #299).
 
+use crate::sys::prelude::*;
+
 /// Type d'un accès mémoire. Les valeurs en registre restent des mots de 64 bits : `I*` étendent
 /// le signe au chargement, `U*` étendent par des zéros, `Word` ne convertit rien.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

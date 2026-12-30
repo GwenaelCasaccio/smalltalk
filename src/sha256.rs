@@ -208,7 +208,7 @@ pub fn pbkdf2(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
     #[cfg(feature = "native")]
     {
         let mut out = [0u8; 32];
-        let n = std::num::NonZeroU32::new(iterations.max(1)).unwrap();
+        let n = core::num::NonZeroU32::new(iterations.max(1)).unwrap();
         ring::pbkdf2::derive(ring::pbkdf2::PBKDF2_HMAC_SHA256, n, salt, password, &mut out);
         out
     }

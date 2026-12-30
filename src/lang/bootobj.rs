@@ -23,7 +23,9 @@
 //! end
 //! ```
 
-use std::sync::OnceLock;
+use crate::sys::prelude::*;
+
+use crate::sys::OnceLock;
 
 use super::types::HeapWord;
 use crate::instr::Instr;
@@ -57,17 +59,17 @@ impl BootObject {
 /// L'objet du noyau à donner à la VM (`Vm::set_kernel_object`). Depuis l'étape 10h-7, il n'y a plus
 /// d'étage 0 (runtime tout en Lisp, noyau compilé par le compilateur du runtime) : le système démarre
 /// toujours sur les objets en place.
-pub fn kernel_object() -> std::sync::Arc<[u8]> {
-    static OBJECT: OnceLock<std::sync::Arc<[u8]>> = OnceLock::new();
+pub fn kernel_object() -> alloc::sync::Arc<[u8]> {
+    static OBJECT: OnceLock<alloc::sync::Arc<[u8]>> = OnceLock::new();
     OBJECT
-        .get_or_init(|| boot_file("kernel.stobj").map_or_else(|| std::sync::Arc::from(KERNEL_OBJECT), std::sync::Arc::from))
+        .get_or_init(|| boot_file("kernel.stobj").map_or_else(|| alloc::sync::Arc::from(KERNEL_OBJECT), alloc::sync::Arc::from))
         .clone()
 }
 
 /// Répertoire des objets de l'amorçage lus sur disque à la place des objets embarqués
 /// (`ST_BOOT_DIR`, `kernel.stobj` et `runtime.sysobj`) : `st/boot/regen.sh` refait les deux objets
 /// sans reconstruire le programme entre ses étapes. `None` : les objets embarqués.
-pub fn boot_dir() -> Option<std::path::PathBuf> {
+pub fn boot_dir() -> Option<crate::sys::PathBuf> {
     #[cfg(feature = "native")]
     {
         std::env::var_os("ST_BOOT_DIR")
@@ -82,6 +84,14 @@ pub fn boot_dir() -> Option<std::path::PathBuf> {
 
 /// Un objet de `boot_dir()`, s'il est donné (absent ou illisible : arrêt, plutôt qu'un démarrage
 /// silencieux sur l'objet embarqué).
+#[cfg(target_os = "none")]
+fn boot_file(_name: &str) -> Option<Vec<u8>> {
+    None
+}
+
+/// Un objet de `boot_dir()`, s'il est donné (absent ou illisible : arrêt, plutôt qu'un démarrage
+/// silencieux sur l'objet embarqué).
+#[cfg(not(target_os = "none"))]
 fn boot_file(name: &str) -> Option<Vec<u8>> {
     let path = boot_dir()?.join(name);
     Some(std::fs::read(&path).unwrap_or_else(|e| panic!("ST_BOOT_DIR : {} : {e}", path.display())))
@@ -427,8 +437,8 @@ mod tests {
     #[test]
     fn runtime_object_defines_every_function_it_calls() {
         let obj = BootObject::parse(RUNTIME_OBJECT).unwrap();
-        let defined: std::collections::HashSet<&str> = obj.functions().map(|(_, f)| f.name.as_str()).collect();
-        let mut missing = std::collections::BTreeSet::new();
+        let defined: crate::sys::HashSet<&str> = obj.functions().map(|(_, f)| f.name.as_str()).collect();
+        let mut missing = alloc::collections::BTreeSet::new();
         for n in &obj.inits {
             if !defined.contains(n.as_str()) {
                 missing.insert(format!("{n} (initialisation)"));
@@ -454,13 +464,13 @@ mod tests {
     #[test]
     fn runtime_object_declares_every_global_it_uses() {
         let obj = BootObject::parse(RUNTIME_OBJECT).unwrap();
-        let mut declared = std::collections::HashSet::new();
+        let mut declared = crate::sys::HashSet::new();
         for (g, _) in &obj.runtime_globals {
             assert!(declared.insert(g.as_str()), "globale {g} déclarée deux fois");
         }
-        let module_globals: std::collections::HashSet<&str> =
+        let module_globals: crate::sys::HashSet<&str> =
             obj.modules.iter().flat_map(|m| m.globals.iter().map(|(g, _)| g.as_str())).collect();
-        let mut missing = std::collections::BTreeSet::new();
+        let mut missing = alloc::collections::BTreeSet::new();
         for (_, f) in obj.functions() {
             for i in &f.code {
                 if let SymInstr::PushGlobal(g) | SymInstr::PushCell(g) = i

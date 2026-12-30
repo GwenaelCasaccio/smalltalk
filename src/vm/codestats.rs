@@ -6,8 +6,10 @@
 //! du nombre de changements (à partir de 16 : sortie bornée même en boucle) et à la destruction de la
 //! VM. Chaque VM a un numéro (ordre de création dans le processus) et celui de son parent (0 : racine).
 
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::sys::prelude::*;
+
+use crate::sys::OnceLock;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 /// Changement du code noté.
 #[derive(Clone, Copy)]
@@ -36,7 +38,7 @@ pub(crate) struct CodeStats {
 
 fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("VM_CODE_STATS").is_ok_and(|v| v == "1"))
+    *ON.get_or_init(|| crate::sys::env_var("VM_CODE_STATS").is_some_and(|v| v == "1"))
 }
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);

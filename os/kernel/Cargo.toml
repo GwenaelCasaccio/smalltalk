@@ -1,0 +1,29 @@
+[package]
+name = "st-os"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "The Smalltalk system on bare x86_64 (epic #81): a minimal Rust kernel hosting the VM"
+
+# its own workspace: built for x86_64-unknown-none (.cargo/config.toml), apart from the host crates
+[workspace]
+
+[[bin]]
+name = "st-os"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+# the VM core without std (target_os = "none": src/sys.rs)
+vm = { path = "../..", default-features = false }
+
+[profile.dev]
+panic = "abort"
+opt-level = 1
+
+[profile.release]
+panic = "abort"
+opt-level = 3
+debug = 1

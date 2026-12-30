@@ -1,7 +1,9 @@
 //! Désassembleur : `Display` pour `Instr` et listing annoté (symboles, cibles de saut).
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::{self, Write};
+use crate::sys::prelude::*;
+
+use alloc::collections::{BTreeMap, BTreeSet};
+use core::fmt::{self, Write};
 
 use crate::instr::Instr;
 

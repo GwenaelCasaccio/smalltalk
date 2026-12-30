@@ -12,13 +12,17 @@
 //! Ni copie d'un tel enfant (`from=`), ni lien direct avec un frère (`VM_LINK` : `-EPERM`) : pas
 //! de mémoire commune.
 
+use crate::sys::prelude::*;
+#[cfg(target_os = "none")]
+use crate::thread_local;
+
 use super::Vm;
 use super::children::{ChildState, Link};
 use crate::fs;
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
+use crate::sys::HashMap;
+use alloc::sync::{Arc, Weak};
+use core::cell::RefCell;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 /// Messages du parent vers un Worker (`post`) : un message, un budget (texte : `N` ou `-`).
 pub const TO_CHILD_MESSAGE: i32 = 0;
@@ -281,7 +285,7 @@ pub fn child_run(vm: &mut Vm, budget: u64) -> i32 {
         return 4;
     }
     let parked = code == 1;
-    if CHILD.with(|c| std::mem::replace(&mut c.borrow_mut().1, parked)) != parked {
+    if CHILD.with(|c| core::mem::replace(&mut c.borrow_mut().1, parked)) != parked {
         finish(EV_PARKED, if parked { "1" } else { "0" });
     }
     code

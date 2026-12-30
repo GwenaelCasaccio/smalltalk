@@ -2,6 +2,8 @@
 //! `jit.rs`, le JIT est toujours coupé : `run` passe par l'interpréteur. Le JIT qui produit du
 //! WASM viendra à l'étape 3 du plan.
 
+use crate::sys::prelude::*;
+
 use super::Vm;
 use crate::error::VmError;
 use crate::instr::Instr;

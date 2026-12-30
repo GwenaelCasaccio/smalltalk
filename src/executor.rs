@@ -8,9 +8,11 @@
 //! instructions et ne changent rien à l'exécution de chaque VM (mêmes effets, même compte
 //! d'instructions qu'avec `Vm::run`).
 
+use crate::sys::prelude::*;
+
 use crate::error::VmError;
 use crate::vm::{Status, Vm};
-use std::time::Duration;
+use core::time::Duration;
 
 pub use crate::vm::DEFAULT_SLICE;
 

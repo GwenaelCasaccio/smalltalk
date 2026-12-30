@@ -4,6 +4,8 @@
 //! (entiers LEB128, chaînes préfixées par leur longueur) destiné à être relu par le programme
 //! lui-même (Lisp, puis Smalltalk par des miroirs).
 
+use crate::sys::prelude::*;
+
 use super::types::{FieldTy, Loc, StructDef, Ty};
 use crate::Vm;
 
@@ -79,7 +81,7 @@ impl DebugInfo {
     /// (table des lignes), triées, et si l'une de leurs instructions a été exécutée. Une entrée
     /// de la table couvre les adresses jusqu'à la suivante.
     pub fn line_coverage(&self, hits: &[bool]) -> Vec<Vec<(u32, bool)>> {
-        let mut files: Vec<std::collections::BTreeMap<u32, bool>> = vec![Default::default(); self.files.len()];
+        let mut files: Vec<alloc::collections::BTreeMap<u32, bool>> = vec![Default::default(); self.files.len()];
         for (k, (a, loc)) in self.lines.iter().enumerate() {
             let end = self.lines.get(k + 1).map_or(hits.len() as u64, |(b, _)| *b);
             let run = (*a..end).any(|ip| usize::try_from(ip).ok().and_then(|i| hits.get(i)).is_some_and(|h| *h));

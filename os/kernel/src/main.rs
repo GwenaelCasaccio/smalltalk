@@ -1,0 +1,217 @@
+//! The Smalltalk system on bare x86_64 (epic #81, step 2): a minimal kernel that boots from a
+//! Multiboot loader, sets up memory, interrupts, the timer and the serial console, and runs the
+//! VM (`vm` crate without `std`) on them.
+//!
+//! Kernel command line (QEMU `-append`, GRUB `multiboot ... ARGS`), words:
+//! - `script`: run the Smalltalk file given as the second module, then power off (the headless
+//!   tests); otherwise the REPL runs on the serial console;
+//! - `virtual-clock`: the VM's clock counts instructions (1 µs per 100), like the test harness:
+//!   test timeouts and outputs no longer depend on the machine's speed;
+//! - `reboot`: restart the machine when the VM stops, instead of powering off;
+//! - `desktop`: the Monolithe desktop full screen on the frame buffer (keyboard and mouse on
+//!   PS/2) instead of the REPL;
+//! - `fb=WIDTHxHEIGHT`: the screen size asked from the Bochs display adapter when the loader set
+//!   none up (default 1024x768);
+//! - `keymap=NAME`: the keyboard layout (`us` by default, `fr`), as `ST_KEYMAP`.
+//!
+//! Devices reach Smalltalk as files under `/dev` (`devfs.rs`); the environment variable
+//! `ST_PLATFORM` is `bare-metal` (`BareMetalPlatform`, `os/st/`).
+//!
+//! Modules: the image written by `os/mkimage` (resumed in well under a second; without it the
+//! system loads the Smalltalk kernel from its sources, which takes minutes without a JIT), then
+//! the script.
+
+#![no_std]
+#![no_main]
+
+extern crate alloc;
+
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::time::Duration;
+
+mod boot;
+mod console;
+mod cpu;
+mod devfs;
+mod fb;
+mod heap;
+mod multiboot;
+mod pci;
+mod power;
+mod ps2;
+mod ring;
+mod rtc;
+mod serial;
+
+include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
+
+#[path = "../../recipe.rs"]
+mod recipe;
+
+unsafe extern "C" {
+    static __kernel_end: u8;
+}
+
+/// Wall-clock nanoseconds at monotonic zero (read from the RTC at boot).
+static mut WALL_BASE_NS: u64 = 0;
+
+fn wall_ns() -> u64 {
+    // SAFETY: written once at boot, before the VM runs
+    unsafe { WALL_BASE_NS }.saturating_add(cpu::monotonic_ns())
+}
+
+fn log_line(s: &str) {
+    serial::write_str("st-os: ");
+    serial::write_str(s);
+    serial::write_str("\n");
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
+    serial::init();
+    println!("st-os: starting");
+    if magic != multiboot::MAGIC {
+        println!("st-os: not started by a Multiboot loader (magic {magic:#x})");
+        power::halt();
+    }
+    // SAFETY: the loader's information, checked by the magic number
+    let mb = unsafe { multiboot::BootInfo::new(info) };
+
+    // free memory: RAM above everything the loader placed (kernel, modules, information)
+    let low = (core::ptr::addr_of!(__kernel_end) as usize).max(mb.end());
+    let mut total = 0;
+    mb.ram(|start, end| {
+        let start = start.max(low);
+        if end > start {
+            // SAFETY: RAM of the memory map, above the kernel and the modules, identity-mapped
+            unsafe { heap::ALLOCATOR.add_region(start, end) };
+            total += end - start;
+        }
+    });
+    println!("st-os: {} MiB of memory", total >> 20);
+
+    let ps2 = ps2::init();
+    cpu::init();
+    // SAFETY: before the VM runs, one writer
+    unsafe { WALL_BASE_NS = (rtc::unix_seconds().max(0) as u64) * 1_000_000_000 };
+    vm::sys::set_host_hooks(vm::sys::HostHooks {
+        monotonic_ns: cpu::monotonic_ns,
+        wall_ns,
+        sleep: cpu::sleep,
+        log: log_line,
+    });
+
+    let cmdline = mb.cmdline();
+    let has_word = |w: &str| cmdline.split_whitespace().any(|x| x == w);
+    println!("st-os: command line: {cmdline}");
+    let size = cmdline
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("fb="))
+        .and_then(|v| v.split_once('x'))
+        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        .filter(|&(w, h): &(u32, u32)| (320..=4096).contains(&w) && (200..=4096).contains(&h))
+        .unwrap_or((1024, 768));
+    match fb::init(&mb, size).then(fb::get).flatten() {
+        Some(f) => println!("st-os: frame buffer {}x{} at {:#x} ({})", f.width, f.height, f.addr, f.source),
+        None => println!("st-os: no frame buffer"),
+    }
+    if !ps2 {
+        println!("st-os: no PS/2 controller");
+    }
+    let mods: Vec<multiboot::Mod> = mb.modules().collect();
+    for m in &mods {
+        println!("st-os: module {} ({} KiB)", m.name, (m.end - m.start) >> 10);
+    }
+    let module_bytes = |i: usize| -> Option<Vec<u8>> {
+        let m = mods.get(i)?;
+        // SAFETY: a module loaded by the loader, below the free memory
+        Some(unsafe { core::slice::from_raw_parts(m.start as *const u8, m.end - m.start) }.to_vec())
+    };
+    let image = module_bytes(0).filter(|b| !b.is_empty());
+    let script_mode = has_word("script");
+    let mode = if has_word("desktop") && !script_mode {
+        recipe::Mode::Script("Desktop openNative.\n".into())
+    } else if script_mode {
+        let text = module_bytes(1)
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default();
+        recipe::Mode::Script(text)
+    } else {
+        recipe::Mode::Repl
+    };
+    println!(
+        "st-os: {} ({})",
+        if script_mode {
+            "script"
+        } else if has_word("desktop") {
+            "desktop"
+        } else {
+            "REPL"
+        },
+        if image.is_some() {
+            "image"
+        } else {
+            "no image: loading the kernel from its sources"
+        }
+    );
+
+    let t0 = cpu::monotonic_ns();
+    let mut vm = match recipe::make_vm(image, &mode) {
+        Ok(vm) => vm,
+        Err(e) => {
+            println!("st-os: cannot build the VM: {e}");
+            power::shutdown(2);
+        }
+    };
+    let mut fs = vm::fs::MemFs::new().with_env("ST_PLATFORM", recipe::PLATFORM);
+    if let Some(k) = cmdline.split_whitespace().find_map(|w| w.strip_prefix("keymap=")) {
+        fs = fs.with_env("ST_KEYMAP", k);
+    }
+    if !has_word("virtual-clock") {
+        // with the virtual clock, the fixed time of the test harness (deterministic screens)
+        fs.set_time(wall_ns() as i64 / 1_000_000_000, 0);
+    }
+    vm.set_fs(Box::new(devfs::DevFs::new(fs)));
+    vm.set_io(Box::new(console::SerialIo::default()));
+    if has_word("virtual-clock") {
+        vm.set_virtual_clock();
+    }
+    let result = vm.run();
+    let text = vm.text();
+    for &b in &text {
+        if b == b'\n' {
+            serial::write_byte(b'\r');
+        }
+        serial::write_byte(b);
+    }
+    for n in vm.image_notes() {
+        println!("st-os: {n}");
+    }
+    let secs = Duration::from_nanos(cpu::monotonic_ns() - t0).as_secs_f64();
+    let (used, managed) = heap::ALLOCATOR.stats();
+    let status = match result {
+        Ok(()) => {
+            let status = vm.exit_status().unwrap_or(0);
+            println!("st-os: halted after {secs:.1} s, status {status}");
+            status
+        }
+        Err(e) => {
+            println!("st-os: VM error: {e}");
+            2
+        }
+    };
+    println!("st-os: memory: {} of {} MiB in large blocks", used >> 20, managed >> 20);
+    if has_word("reboot") {
+        power::reboot()
+    }
+    power::shutdown(status)
+}
+
+#[panic_handler]
+fn panic(info: &core::panic::PanicInfo) -> ! {
+    cpu::cli();
+    println!("\nst-os: kernel panic: {info}");
+    power::shutdown(4)
+}

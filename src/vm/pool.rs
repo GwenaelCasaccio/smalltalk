@@ -28,15 +28,21 @@
 //! cours, en cours et réveillée (elle repart au lieu de se garer), morte. Invariant : garée ou en
 //! file ⇒ la VM est dans `Task::vm`.
 
+use crate::sys::prelude::*;
+#[cfg(target_os = "none")]
+use crate::thread_local;
+
 use super::children::{ChildState, Link, consume, set_state};
 use super::{DEFAULT_SLICE, Status, Vm};
 use crate::fs;
-use std::cell::RefCell;
-use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
-use std::time::{Duration, Instant};
+use crate::sys::Instant;
+use crate::sys::{Condvar, Mutex, MutexGuard, OnceLock};
+use alloc::collections::{BTreeMap, BinaryHeap};
+use alloc::sync::{Arc, Weak};
+use core::cell::RefCell;
+use core::cmp::Reverse;
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use core::time::Duration;
 
 const PARKED: u8 = 0;
 const QUEUED: u8 = 1;
@@ -55,7 +61,7 @@ const IDLE_CHECK: Duration = Duration::from_secs(1);
 
 /// Une VM du groupe.
 pub(crate) struct Task {
-    state: std::sync::atomic::AtomicU8,
+    state: core::sync::atomic::AtomicU8,
     vm: Mutex<Option<Box<Vm>>>,
     link: Arc<Link>,
     limit: Option<u64>,
@@ -190,12 +196,12 @@ impl PartialEq for Timer {
 }
 impl Eq for Timer {}
 impl PartialOrd for Timer {
-    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+    fn partial_cmp(&self, o: &Self) -> Option<core::cmp::Ordering> {
         Some(self.cmp(o))
     }
 }
 impl Ord for Timer {
-    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+    fn cmp(&self, o: &Self) -> core::cmp::Ordering {
         (self.at, self.seq).cmp(&(o.at, o.seq))
     }
 }
@@ -277,11 +283,10 @@ thread_local! {
 static POOL: OnceLock<Pool> = OnceLock::new();
 
 fn default_target() -> usize {
-    std::env::var("VM_POOL_THREADS")
-        .ok()
+    crate::sys::env_var("VM_POOL_THREADS")
         .and_then(|v| v.trim().parse::<usize>().ok())
         .filter(|&n| n > 0)
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()))
+        .unwrap_or_else(crate::sys::available_parallelism)
 }
 
 fn pool() -> &'static Pool {
@@ -310,7 +315,7 @@ fn pool() -> &'static Pool {
             mon: Condvar::new(),
             t0: Instant::now(),
         };
-        let _ = std::thread::Builder::new().name("vm-pool-mon".into()).spawn(monitor);
+        let _ = crate::sys::spawn_thread("vm-pool-mon".into(), monitor);
         p
     })
 }
@@ -426,11 +431,7 @@ fn grow(_p: &Pool, g: &mut Inner) {
         });
         let s = slot.clone();
         let n = g.spawned;
-        if std::thread::Builder::new()
-            .name(format!("vm-pool-{n}"))
-            .spawn(move || worker(p, s))
-            .is_err()
-        {
+        if !crate::sys::spawn_thread(format!("vm-pool-{n}"), move || worker(p, s)) {
             return;
         }
         if g.workers >= g.target {
@@ -664,7 +665,7 @@ pub(crate) fn submit(
             }
         }));
         Task {
-            state: std::sync::atomic::AtomicU8::new(PARKED),
+            state: core::sync::atomic::AtomicU8::new(PARKED),
             vm: Mutex::new(Some(vm)),
             link,
             limit,
@@ -727,21 +728,14 @@ pub(crate) fn kill(t: &Arc<Task>) {
 fn slice(t: &Task, vm: &mut Vm, budget: u64) -> Result<Result<(Status, u64), crate::error::VmError>, String> {
     #[cfg(not(test))]
     let _ = t;
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    crate::sys::catch_panic(|| {
         #[cfg(test)]
         if t.panic_next.swap(false, Ordering::SeqCst) {
             panic!("panique de test");
         }
         vm.run_slice_counted(budget)
-    }))
-    .map_err(|e| {
-        let m = e
-            .downcast_ref::<&str>()
-            .map(|m| m.to_string())
-            .or_else(|| e.downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "?".into());
-        format!("{PANIC_MESSAGE} : {m}")
     })
+    .map_err(|m| format!("{PANIC_MESSAGE} : {m}"))
 }
 
 /// Raison de la mort d'une VM dont la tranche a paniqué.
@@ -750,7 +744,7 @@ pub(crate) const PANIC_MESSAGE: &str = "panique de la VM";
 /// VM jetée hors de tout verrou ; une panique en la détruisant (après une panique de sa tranche)
 /// ne perd pas le fil non plus.
 fn drop_vm(vm: Box<Vm>) {
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(vm)));
+    let _ = crate::sys::catch_panic(move || drop(vm));
 }
 
 /// Fil du groupe : prend une VM, lui fait faire une tranche, recommence ; s'en va s'il est en trop.
@@ -1210,7 +1204,7 @@ mod tests {
             if s != ChildState::Alive || Instant::now() > until {
                 return s;
             }
-            std::thread::sleep(Duration::from_millis(1));
+            crate::sys::sleep(Duration::from_millis(1));
         }
     }
 
@@ -1231,7 +1225,7 @@ mod tests {
         let until = Instant::now() + Duration::from_secs(20);
         while task.state.load(Ordering::SeqCst) != DEAD {
             assert!(Instant::now() < until, "tâche jamais morte");
-            std::thread::sleep(Duration::from_millis(1));
+            crate::sys::sleep(Duration::from_millis(1));
         }
         // un autre enfant tourne et s'arrête normalement
         let mut halts = Vm::with_memory(vec![Instr::Halt], 64).unwrap();

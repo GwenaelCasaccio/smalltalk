@@ -1,0 +1,16 @@
+[package]
+name = "st-os-mkimage"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Writes the image the bare-metal system (os/kernel) resumes: the same program, run on the host with the JIT"
+
+# its own workspace: built for the host, apart from the kernel (x86_64-unknown-none)
+[workspace]
+
+[dependencies]
+vm = { path = "../.." }
+
+[profile.release]
+opt-level = 3

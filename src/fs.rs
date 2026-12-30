@@ -5,11 +5,15 @@
 //! Les résultats de longueur variable sont gardés par la VM : `LEN` donne leur taille et `FETCH`
 //! (`p1` = tampon, `l1` = capacité) les copie en mémoire.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, mpsc};
-use std::time::Duration;
+use crate::sys::prelude::*;
+
+use crate::sys::{Condvar, Mutex};
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicU64, Ordering};
+use core::time::Duration;
+#[cfg(not(target_os = "none"))]
+use std::sync::mpsc;
 
 pub const CWD: u64 = 1;
 pub const CHDIR: u64 = 2;
@@ -347,6 +351,13 @@ pub const SHARED_BUFFER: u64 = 94;
 /// ready|parked|ended priority P instructions I slices X` (instructions en temps virtuel). Refusée
 /// à une réplique. Traitée par la VM.
 pub const POOL_STATS: u64 = 95;
+/// Random-access write: `p1` = path of an existing file, `p2` = the position (decimal), one space,
+/// then the bytes to write there (a gap past the end is filled with zeros); status = their number.
+/// The end is bounded by `WRITE_AT_LIMIT` (`-EFBIG`). Device files of the bare-metal kernel
+/// (`/dev/fb0`, epic #81) are written this way.
+pub const WRITE_AT: u64 = 96;
+/// Largest end position of a `WRITE_AT` (4 GiB).
+pub const WRITE_AT_LIMIT: u64 = 1 << 32;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();
@@ -388,6 +399,7 @@ fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64
 
 /// Champs de `STAT_ALL` pour `RealFs` : un `lstat` (et un `stat` pour un lien) au lieu d'un appel
 /// par attribut.
+#[cfg(not(target_os = "none"))]
 fn real_stat_fields(path: &str, out: &mut Vec<u8>) -> i64 {
     let lm = match std::fs::symlink_metadata(path) {
         Ok(m) => m,
@@ -410,7 +422,7 @@ fn real_stat_fields(path: &str, out: &mut Vec<u8>) -> i64 {
             let mtime = m
                 .modified()
                 .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .and_then(|t| t.duration_since(crate::sys::UNIX_EPOCH).ok())
                 .map_or(0, |d| d.as_secs());
             field(b"1");
             field(if m.is_dir() { b"1" } else { b"0" });
@@ -431,12 +443,14 @@ fn real_stat_fields(path: &str, out: &mut Vec<u8>) -> i64 {
     0
 }
 
+#[cfg(not(target_os = "none"))]
 fn real_stat_all(path: &str) -> (i64, Vec<u8>) {
     let mut out = Vec::new();
     let r = real_stat_fields(path, &mut out);
     if r < 0 { (r, Vec::new()) } else { (out.len() as i64, out) }
 }
 
+#[cfg(not(target_os = "none"))]
 fn real_readdir_stat(dir: &str) -> (i64, Vec<u8>) {
     let rd = match std::fs::read_dir(dir) {
         Ok(rd) => rd,
@@ -479,7 +493,7 @@ fn readdir_stat<F: Fs + ?Sized>(fs: &mut F, dir: &str) -> (i64, Vec<u8>) {
     }
     let mut out = Vec::new();
     for name in names.split(|&c| c == 0).filter(|n| !n.is_empty()) {
-        let Ok(name) = std::str::from_utf8(name) else { continue };
+        let Ok(name) = core::str::from_utf8(name) else { continue };
         let path = if dir.ends_with('/') {
             format!("{dir}{name}")
         } else {
@@ -558,7 +572,7 @@ pub struct Notifier {
 #[derive(Default)]
 struct Ready {
     ids: Vec<u64>,
-    seen: std::collections::HashSet<u64>,
+    seen: crate::sys::HashSet<u64>,
     any: bool,
 }
 
@@ -576,7 +590,7 @@ struct Waker {
     cv: Condvar,
     /// VM du groupe de fils (`vm::pool`) : le réveil la remet dans la file au lieu de réveiller
     /// un fil qui l'attendrait.
-    hook: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
+    hook: crate::sys::OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl Notifier {
@@ -682,9 +696,9 @@ impl Notifier {
         if !*g {
             drop(g);
             if let Some(t) = timeout {
-                std::thread::sleep(t);
+                crate::sys::sleep(t);
             }
-            return std::mem::take(&mut *self.waker.woken.lock().unwrap_or_else(|e| e.into_inner()));
+            return core::mem::take(&mut *self.waker.woken.lock().unwrap_or_else(|e| e.into_inner()));
         }
         #[cfg(feature = "native")]
         if !*g {
@@ -693,7 +707,7 @@ impl Notifier {
                 None => self.waker.cv.wait(g).unwrap_or_else(|e| e.into_inner()),
             };
         }
-        std::mem::take(&mut *g)
+        core::mem::take(&mut *g)
     }
 }
 
@@ -723,7 +737,7 @@ impl Stream {
         let mut b = self.buf.lock().unwrap();
         let n = b.data.len().min(max);
         let rest = b.data.split_off(n);
-        let taken = std::mem::replace(&mut b.data, rest);
+        let taken = core::mem::replace(&mut b.data, rest);
         self.room.notify_all();
         taken
     }
@@ -753,8 +767,15 @@ fn job_state(running: bool, out: &StreamBuf, err: Option<&StreamBuf>) -> i64 {
     s
 }
 
+/// `position octets` (`WRITE_AT`): the position and the bytes after the first space.
+pub fn parse_write_at(b: &[u8]) -> Option<(u64, &[u8])> {
+    let sp = b.iter().position(|&c| c == b' ')?;
+    let pos: u64 = text(&b[..sp])?.parse().ok()?;
+    Some((pos, &b[sp + 1..]))
+}
+
 /// `position longueur` (READ_AT), longueur bornée à 16 Mo.
-fn parse_range(b: &[u8]) -> Option<(u64, u64)> {
+pub fn parse_range(b: &[u8]) -> Option<(u64, u64)> {
     let t = text(b)?;
     let mut it = t.split(' ');
     let pos = it.next()?.parse().ok()?;
@@ -762,6 +783,26 @@ fn parse_range(b: &[u8]) -> Option<(u64, u64)> {
     Some((pos, len.min(16 << 20)))
 }
 
+#[cfg(not(target_os = "none"))]
+fn write_at(path: &str, b: &[u8]) -> (i64, Vec<u8>) {
+    use std::io::{Seek, SeekFrom, Write};
+    let Some((pos, bytes)) = parse_write_at(b) else {
+        return err(EINVAL);
+    };
+    if pos.saturating_add(bytes.len() as u64) > WRITE_AT_LIMIT {
+        return err(EFBIG);
+    }
+    let r = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .and_then(|mut f| f.seek(SeekFrom::Start(pos)).and_then(|_| f.write_all(bytes)));
+    match r {
+        Ok(()) => (bytes.len() as i64, Vec::new()),
+        Err(e) => io_err(&e),
+    }
+}
+
+#[cfg(not(target_os = "none"))]
 fn read_at(path: &str, pos: u64, len: u64) -> (i64, Vec<u8>) {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = match std::fs::File::open(path) {
@@ -779,7 +820,48 @@ fn read_at(path: &str, pos: u64, len: u64) -> (i64, Vec<u8>) {
 }
 
 fn parent_of(p: &str) -> String {
-    Path::new(p).parent().map_or("/".to_string(), |d| d.to_string_lossy().into_owned())
+    path_parent(p).map_or("/".to_string(), str::to_string)
+}
+
+/// Parent of a Unix path, like `std::path::Path::parent` (which needs `std`): `None` for `/`
+/// and the empty path, `""` for a relative name without a directory.
+pub fn path_parent(p: &str) -> Option<&str> {
+    #[cfg(not(target_os = "none"))]
+    return std::path::Path::new(p).parent().map(|d| d.to_str().unwrap_or(""));
+    #[cfg(target_os = "none")]
+    return path_parent_str(p);
+}
+
+/// `path_parent` on strings only (the version without `std`; checked against `Path` in tests).
+#[cfg(any(test, target_os = "none"))]
+fn path_parent_str(p: &str) -> Option<&str> {
+    // components as Path sees them: empty ones and `.` (except a leading one) are skipped
+    let abs = p.starts_with('/');
+    let comps: Vec<&str> = p
+        .split('/')
+        .enumerate()
+        .filter(|&(i, c)| !c.is_empty() && (c != "." || i == 0))
+        .map(|(_, c)| c)
+        .collect();
+    let last = comps.last()?;
+    // the parent ends where the last component starts (its last occurrence), without the
+    // separators and `.` components before it
+    let end = p.rfind(last).unwrap_or(0);
+    let mut head = &p[..end];
+    loop {
+        let t = head.trim_end_matches('/');
+        match t.strip_suffix("/.") {
+            Some(r) if !r.is_empty() || abs => head = r,
+            _ => {
+                head = t;
+                break;
+            }
+        }
+    }
+    if head.is_empty() && abs {
+        return Some("/");
+    }
+    Some(head)
 }
 
 fn data(bytes: Vec<u8>) -> (i64, Vec<u8>) {
@@ -823,6 +905,7 @@ fn parse_flock(b: &[u8]) -> Option<Result<bool, u64>> {
     }
 }
 
+#[cfg(not(target_os = "none"))]
 fn real_fsync(p: &str) -> (i64, Vec<u8>) {
     unit(std::fs::File::open(p).and_then(|f| f.sync_all()))
 }
@@ -860,7 +943,7 @@ impl RealFs {
 /// Opérations réseau (`NET_*`) : `None` si `op` n'en est pas une.
 pub fn net_call(net: &mut dyn crate::net::NetOps, op: u64, pa: &str, b: &[u8]) -> Option<(i64, Vec<u8>)> {
     let id = pa.trim().parse::<u64>().ok();
-    let pb = std::str::from_utf8(b).unwrap_or("");
+    let pb = core::str::from_utf8(b).unwrap_or("");
     let with = |f: &mut dyn FnMut(u64) -> (i64, Vec<u8>)| id.map_or_else(|| err(EINVAL), f);
     Some(match op {
         NET_LISTEN => net.listen(pa, pb),
@@ -909,7 +992,7 @@ fn parse_exec_env(a: &[u8]) -> Vec<(String, Option<String>)> {
     a.split(|&c| c == 0)
         .filter(|e| !e.is_empty())
         .filter_map(|e| {
-            let e = std::str::from_utf8(e).ok()?;
+            let e = core::str::from_utf8(e).ok()?;
             Some(match e.split_once('=') {
                 Some((k, v)) => (k.to_string(), Some(v.to_string())),
                 None => (e.to_string(), None),
@@ -920,6 +1003,7 @@ fn parse_exec_env(a: &[u8]) -> Vec<(String, Option<String>)> {
 
 /// Job à entrées-sorties pilotées (`JOB_START`) : des threads écrivent l'entrée, lisent les sorties
 /// et attendent la fin du programme ; chaque événement passe par le `Notifier`.
+#[cfg(not(target_os = "none"))]
 struct IoJob {
     pid: u32,
     /// `None` : entrée fermée (le thread écrivain ferme le tube après la file).
@@ -930,6 +1014,7 @@ struct IoJob {
     status: Arc<Mutex<Option<i64>>>,
 }
 
+#[cfg(not(target_os = "none"))]
 impl IoJob {
     fn state(&self) -> i64 {
         let running = self.status.lock().unwrap().is_none();
@@ -942,6 +1027,7 @@ impl IoJob {
 /// Lit `r` jusqu'à la fin dans `buf`, en signalant chaque morceau.
 /// Lit `r` jusqu'à la fin dans `s`, en signalant chaque morceau ; attend que la VM lise quand plus
 /// de `STREAM_LIMIT` octets sont en attente (le programme est alors bloqué sur son tube plein).
+#[cfg(not(target_os = "none"))]
 fn pump_reader(mut r: impl std::io::Read + Send + 'static, s: Arc<Stream>, n: Notifier) {
     std::thread::spawn(move || {
         let mut chunk = [0u8; 4096];
@@ -966,9 +1052,10 @@ fn pump_reader(mut r: impl std::io::Read + Send + 'static, s: Arc<Stream>, n: No
     });
 }
 
+#[cfg(not(target_os = "none"))]
 struct RealJob {
     child: std::process::Child,
-    out: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    out: alloc::sync::Arc<crate::sys::Mutex<Vec<u8>>>,
     reader: Option<std::thread::JoinHandle<()>>,
     status: Option<i64>,
 }
@@ -1011,12 +1098,14 @@ fn env_list(vars: &BTreeMap<String, String>) -> Vec<u8> {
 }
 
 #[cfg(unix)]
+#[cfg(not(target_os = "none"))]
 fn real_mode(m: &std::fs::Metadata) -> i64 {
     use std::os::unix::fs::PermissionsExt;
     i64::from(m.permissions().mode() & 0o7777)
 }
 
 #[cfg(not(unix))]
+#[cfg(not(target_os = "none"))]
 fn real_mode(_: &std::fs::Metadata) -> i64 {
     0o644
 }
@@ -1026,10 +1115,10 @@ fn real_owner(m: &std::fs::Metadata) -> String {
     use std::os::unix::fs::MetadataExt;
     // noms retenus : getpwuid_r / getgrgid_r relisent /etc/passwd et /etc/group (ou interrogent un
     // annuaire) à chaque appel, et find / ls en font un par entrée
-    type Names = std::sync::Mutex<std::collections::HashMap<(u32, u32), String>>;
-    static NAMES: std::sync::OnceLock<Names> = std::sync::OnceLock::new();
+    type Names = crate::sys::Mutex<crate::sys::HashMap<(u32, u32), String>>;
+    static NAMES: crate::sys::OnceLock<Names> = crate::sys::OnceLock::new();
     let key = (m.uid(), m.gid());
-    let names = NAMES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let names = NAMES.get_or_init(|| crate::sys::Mutex::new(crate::sys::HashMap::new()));
     if let Some(n) = names.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return n.clone();
     }
@@ -1044,8 +1133,8 @@ fn real_owner_lookup(m: &std::fs::Metadata) -> String {
     use std::os::unix::fs::MetadataExt;
     let mut buf = vec![0 as libc::c_char; 4096];
     let user = unsafe {
-        let mut pw: libc::passwd = std::mem::zeroed();
-        let mut res: *mut libc::passwd = std::ptr::null_mut();
+        let mut pw: libc::passwd = core::mem::zeroed();
+        let mut res: *mut libc::passwd = core::ptr::null_mut();
         if libc::getpwuid_r(m.uid(), &mut pw, buf.as_mut_ptr(), buf.len(), &mut res) == 0 && !res.is_null() {
             CStr::from_ptr(pw.pw_name).to_string_lossy().into_owned()
         } else {
@@ -1053,8 +1142,8 @@ fn real_owner_lookup(m: &std::fs::Metadata) -> String {
         }
     };
     let group = unsafe {
-        let mut gr: libc::group = std::mem::zeroed();
-        let mut res: *mut libc::group = std::ptr::null_mut();
+        let mut gr: libc::group = core::mem::zeroed();
+        let mut res: *mut libc::group = core::ptr::null_mut();
         if libc::getgrgid_r(m.gid(), &mut gr, buf.as_mut_ptr(), buf.len(), &mut res) == 0 && !res.is_null() {
             CStr::from_ptr(gr.gr_name).to_string_lossy().into_owned()
         } else {
@@ -1065,14 +1154,15 @@ fn real_owner_lookup(m: &std::fs::Metadata) -> String {
 }
 
 #[cfg(not(all(unix, feature = "native")))]
+#[cfg(not(target_os = "none"))]
 fn real_owner(_: &std::fs::Metadata) -> String {
     "user group".into()
 }
 
 #[cfg(unix)]
 fn real_time() -> (i64, Vec<u8>) {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let now = crate::sys::SystemTime::now()
+        .duration_since(crate::sys::UNIX_EPOCH)
         .unwrap_or_default();
     let secs = now.as_secs() as i64;
     data(format!("{secs} {} {}", now.subsec_micros(), local_offset(secs)).into_bytes())
@@ -1082,7 +1172,7 @@ fn real_time() -> (i64, Vec<u8>) {
 #[cfg(all(unix, feature = "native"))]
 fn local_offset(secs: i64) -> i64 {
     let t = secs as libc::time_t;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let mut tm: libc::tm = unsafe { core::mem::zeroed() };
     if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
         return 0;
     }
@@ -1099,7 +1189,7 @@ fn local_offset(_: i64) -> i64 {
 #[cfg(all(unix, feature = "native"))]
 fn real_disk(path: &str) -> (i64, Vec<u8>) {
     let Ok(c) = std::ffi::CString::new(path) else { return err(EINVAL) };
-    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    let mut st: libc::statvfs = unsafe { core::mem::zeroed() };
     if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
         return io_err(&std::io::Error::last_os_error());
     }
@@ -1113,6 +1203,7 @@ fn real_disk(_: &str) -> (i64, Vec<u8>) {
     err(ENOSYS)
 }
 
+#[cfg(not(target_os = "none"))]
 fn real_chmod(path: &str, mode: u32) -> std::io::Result<()> {
     #[cfg(unix)]
     {
@@ -1126,6 +1217,7 @@ fn real_chmod(path: &str, mode: u32) -> std::io::Result<()> {
     }
 }
 
+#[cfg(not(target_os = "none"))]
 fn real_symlink(target: &str, link: &str) -> std::io::Result<()> {
     #[cfg(unix)]
     {
@@ -1195,8 +1287,8 @@ impl RealFs {
                 let _ = si.write_all(&input);
             }
         });
-        let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let sink = std::sync::Arc::clone(&out);
+        let out = alloc::sync::Arc::new(crate::sys::Mutex::new(Vec::new()));
+        let sink = alloc::sync::Arc::clone(&out);
         let handle = std::thread::spawn(move || {
             let mut buf = [0u8; 4096];
             while let Ok(n) = reader.read(&mut buf) {
@@ -1224,7 +1316,7 @@ impl RealFs {
         let Some(job) = id.and_then(|i| self.jobs.get_mut(&i)) else {
             return err(ENOENT);
         };
-        let deadline = std::time::Instant::now() + Duration::from_millis(wait_ms);
+        let deadline = crate::sys::Instant::now() + Duration::from_millis(wait_ms);
         while job.status.is_none() {
             match job.child.try_wait() {
                 Ok(Some(st)) => {
@@ -1233,8 +1325,8 @@ impl RealFs {
                     }
                     job.status = Some(exit_code(st));
                 }
-                Ok(None) if std::time::Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(5));
+                Ok(None) if crate::sys::Instant::now() < deadline => {
+                    crate::sys::sleep(Duration::from_millis(5));
                 }
                 Ok(None) => break,
                 Err(e) => return io_err(&e),
@@ -1426,16 +1518,18 @@ impl RealFs {
     }
 }
 
+#[cfg(not(target_os = "none"))]
 fn io_err(e: &std::io::Error) -> (i64, Vec<u8>) {
     (-i64::from(e.raw_os_error().unwrap_or(EIO as i32)), Vec::new())
 }
 
+#[cfg(not(target_os = "none"))]
 fn unit(r: std::io::Result<()>) -> (i64, Vec<u8>) {
     r.map_or_else(|e| io_err(&e), |()| ok())
 }
 
 fn text(b: &[u8]) -> Option<&str> {
-    std::str::from_utf8(b).ok()
+    core::str::from_utf8(b).ok()
 }
 
 #[cfg(feature = "native")]
@@ -1490,7 +1584,7 @@ impl Fs for RealFs {
                         _ => m
                             .modified()
                             .ok()
-                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .and_then(|t| t.duration_since(crate::sys::UNIX_EPOCH).ok())
                             .map_or(0, |d| d.as_secs() as i64),
                     },
                     Vec::new(),
@@ -1508,7 +1602,7 @@ impl Fs for RealFs {
                     .create(true)
                     .append(true)
                     .open(pa)
-                    .and_then(|f| f.set_modified(std::time::SystemTime::now())),
+                    .and_then(|f| f.set_modified(crate::sys::SystemTime::now())),
             ),
             SYMLINK => match text(b) {
                 Some(link) => unit(real_symlink(pa, link)),
@@ -1552,6 +1646,7 @@ impl Fs for RealFs {
                 None => err(EINVAL),
             },
             WRITE_FILE => unit(std::fs::write(pa, b)),
+            WRITE_AT => write_at(pa, b),
             APPEND_FILE => unit(
                 std::fs::OpenOptions::new()
                     .create(true)
@@ -1977,9 +2072,7 @@ impl MemFs {
         if target.starts_with('/') {
             self.resolve(target)
         } else {
-            let dir = Path::new(link)
-                .parent()
-                .map_or("/".to_string(), |d| d.to_string_lossy().into_owned());
+            let dir = path_parent(link).map_or("/".to_string(), str::to_string);
             self.resolve(&format!("{dir}/{target}"))
         }
     }
@@ -1989,7 +2082,7 @@ impl MemFs {
     }
 
     fn parent_is_dir(&self, p: &str) -> bool {
-        let parent = Path::new(p).parent().map_or("/".to_string(), |d| d.to_string_lossy().into_owned());
+        let parent = path_parent(p).map_or("/".to_string(), str::to_string);
         self.dirs.contains(&parent)
     }
 
@@ -2196,7 +2289,7 @@ impl MemFs {
                     || data(Vec::new()),
                     |s| {
                         let rest = s.data.split_off(s.data.len().min(max));
-                        data(std::mem::replace(&mut s.data, rest))
+                        data(core::mem::replace(&mut s.data, rest))
                     },
                 );
             }
@@ -2369,6 +2462,7 @@ impl Fs for MemFs {
                 | FLOCK
                 | TRUNCATE
                 | WRITE_FILE
+                | WRITE_AT
                 | APPEND_FILE
         ) {
             // écrire suit le lien, comme open(2) (et RealFs) : jamais un fichier à côté d'un lien
@@ -2538,6 +2632,23 @@ impl Fs for MemFs {
             },
             WRITE_FILE => self.write(&p, b, false),
             APPEND_FILE => self.write(&p, b, true),
+            WRITE_AT => match (parse_write_at(b), self.files.get_mut(&p)) {
+                (None, _) => err(EINVAL),
+                (Some((pos, bytes)), Some(f)) => {
+                    let end = pos.saturating_add(bytes.len() as u64);
+                    if end > WRITE_AT_LIMIT {
+                        return err(EFBIG);
+                    }
+                    let (pos, end) = (pos as usize, end as usize);
+                    if f.len() < end {
+                        f.resize(end, 0);
+                    }
+                    f[pos..end].copy_from_slice(bytes);
+                    self.touch(&p);
+                    (bytes.len() as i64, Vec::new())
+                }
+                (Some(_), None) => err(if self.dirs.contains(&p) { EISDIR } else { ENOENT }),
+            },
             FSYNC => self.fsync(&p),
             FLOCK => self.flock(&p, b),
             TRUNCATE => match (text(b).and_then(|t| t.trim().parse::<usize>().ok()), self.files.get_mut(&p)) {
@@ -2557,6 +2668,40 @@ impl Fs for MemFs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn path_parent_without_std_matches_path() {
+        for p in [
+            "",
+            "/",
+            "//",
+            "/a",
+            "//a",
+            "/a/",
+            "/a/b",
+            "/a/b/",
+            "/a//b",
+            "a",
+            "a/",
+            "a/b",
+            "./a",
+            "/a/./b",
+            "/a/b/.",
+            "a/.",
+            "/home/u/notes.txt",
+            ".",
+            "..",
+            "/..",
+            "/a/..",
+            "a/b/c/d",
+        ] {
+            assert_eq!(
+                path_parent_str(p),
+                std::path::Path::new(p).parent().and_then(|d| d.to_str()),
+                "{p:?}"
+            );
+        }
+    }
 
     #[test]
     fn memfs_files_are_saved_and_loaded() {
@@ -2588,7 +2733,7 @@ mod tests {
     #[cfg(feature = "native")]
     #[test]
     fn stat_all_and_readdir_stat_match_the_single_ops() {
-        let dir = std::env::temp_dir().join(format!("vm-statall-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vm-statall-{}", crate::sys::process_id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("f.txt"), b"abc").unwrap();
@@ -2650,6 +2795,18 @@ mod tests {
         assert_eq!(s(f.call(READ_AT, b"/a/f", b"6 100")), (3, "you".into()));
         assert_eq!(s(f.call(READ_AT, b"/a/f", b"20 5")), (0, String::new()));
         assert_eq!(f.call(READ_AT, b"/a", b"0 1").0, -EISDIR);
+        // WRITE_AT: in place, past the end (zeros in the gap), bounds, errors
+        assert_eq!(f.call(WRITE_AT, b"a/f", b"0 J").0, 1);
+        assert_eq!(f.call(WRITE_AT, b"a/f", b"11 !").0, 1);
+        assert_eq!(s(f.call(READ_FILE, b"/a/f", b"")), (12, "Jello you\0\0!".into()));
+        assert_eq!(f.call(WRITE_AT, b"a/f", b"3 ").0, 0);
+        assert_eq!(f.call(WRITE_AT, b"a/f", b"4294967295 xy").0, -EFBIG);
+        assert_eq!(f.call(WRITE_AT, b"a/f", b"18446744073709551615 x").0, -EFBIG);
+        assert_eq!(f.call(WRITE_AT, b"a/f", b"x y").0, -EINVAL);
+        assert_eq!(f.call(WRITE_AT, b"a/f", b"12").0, -EINVAL);
+        assert_eq!(f.call(WRITE_AT, b"a", b"0 x").0, -EISDIR);
+        assert_eq!(f.call(WRITE_AT, b"a/absent", b"0 x").0, -ENOENT);
+        assert_eq!(f.call(WRITE_FILE, b"a/f", b"hello you").0, 0);
         assert_eq!(f.call(STAT_SIZE, b"a/f", b"").0, 9);
         assert_eq!(f.call(STAT_KIND, b"a", b"").0, 1);
         assert_eq!(f.call(STAT_KIND, b"a/f", b"").0, 0);
@@ -2673,7 +2830,7 @@ mod tests {
             if cond(st) {
                 return st;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            crate::sys::sleep(Duration::from_millis(5));
         }
         panic!("état jamais atteint");
     }
@@ -2752,7 +2909,7 @@ mod tests {
         let (id, _) = r.call(JOB_START, b"yes\0", b"");
         let id = id.to_string().into_bytes();
         wait_state(&mut r, &id, |s| s & JOB_OUT_DATA != 0);
-        std::thread::sleep(Duration::from_millis(200));
+        crate::sys::sleep(Duration::from_millis(200));
         let pending = r.io_jobs.values().next().unwrap().out.buf.lock().unwrap().data.len();
         assert!(pending < STREAM_LIMIT + 8192, "{pending}");
         // lecture bornée
@@ -2922,7 +3079,7 @@ mod tests {
             if st >= 0 && st & bits == bits {
                 return st;
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            crate::sys::sleep(core::time::Duration::from_millis(10));
         }
         f.call(NET_STATE, idb.as_bytes(), b"").0
     }
@@ -2935,7 +3092,7 @@ mod tests {
             if got.len() >= n {
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            crate::sys::sleep(core::time::Duration::from_millis(10));
         }
         String::from_utf8_lossy(&got).into_owned()
     }
@@ -2974,7 +3131,7 @@ mod tests {
         let mut f = RealFs::default();
         echo_round_trip(&mut f, b"", b"");
         // TLS : certificat auto-signé, épingle juste puis fausse
-        let dir = std::env::temp_dir().join(format!("vmnet-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vmnet-{}", crate::sys::process_id()));
         let d = dir.to_string_lossy().into_owned();
         let (st, fp) = s(f.call(TLS_CERT, d.as_bytes(), b"localhost,127.0.0.1"));
         assert_eq!((st, fp.len()), (64, 64));
@@ -3013,7 +3170,7 @@ mod tests {
     fn realfs_unix_sockets() {
         use crate::net::*;
         let mut f = RealFs::default();
-        let dir = std::env::temp_dir().join(format!("vmunix-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vmunix-{}", crate::sys::process_id()));
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("s.sock");
         let addr = format!("unix:{}", path.display());
@@ -3023,7 +3180,7 @@ mod tests {
             if !path.exists() {
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            crate::sys::sleep(core::time::Duration::from_millis(10));
         }
         assert!(!path.exists());
         let srv = f.call(NET_LISTEN, addr.as_bytes(), b"").0;
@@ -3250,7 +3407,7 @@ mod tests {
     #[cfg(feature = "native")]
     #[test]
     fn truncate_cuts_or_extends() {
-        let dir = std::env::temp_dir().join(format!("vm-trunc-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vm-trunc-{}", crate::sys::process_id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir(&dir).unwrap();
         let real = dir.join("f").to_string_lossy().into_owned();
@@ -3278,7 +3435,7 @@ mod tests {
     #[cfg(feature = "native")]
     #[test]
     fn realfs_fsync_and_flock() {
-        let dir = std::env::temp_dir().join(format!("vm-flock-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vm-flock-{}", crate::sys::process_id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir(&dir).unwrap();
         let p = |n: &str| dir.join(n).to_string_lossy().into_owned().into_bytes();
@@ -3291,7 +3448,7 @@ mod tests {
                 if r != -EAGAIN {
                     return r;
                 }
-                std::thread::sleep(Duration::from_millis(5));
+                crate::sys::sleep(Duration::from_millis(5));
             }
             -EAGAIN
         };
@@ -3372,7 +3529,7 @@ mod tests {
     #[cfg(all(feature = "native", unix))]
     #[test]
     fn memfs_links_behave_like_the_real_system() {
-        let dir = std::env::temp_dir().join(format!("vm-memfs-links-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vm-memfs-links-{}", crate::sys::process_id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let d = dir.to_string_lossy().into_owned();
@@ -3425,7 +3582,7 @@ mod tests {
     #[cfg(feature = "native")]
     #[test]
     fn realfs_modes_links_touch_disk() {
-        let dir = std::env::temp_dir().join(format!("vmfs2-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vmfs2-{}", crate::sys::process_id()));
         let d = dir.to_string_lossy().into_owned();
         let mut f = RealFs::default();
         let p = |n: &str| format!("{d}/{n}").into_bytes();
@@ -3485,7 +3642,7 @@ mod tests {
     #[cfg(feature = "native")]
     #[test]
     fn realfs_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("vmfs-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vmfs-{}", crate::sys::process_id()));
         let d = dir.to_string_lossy().into_owned();
         let mut f = RealFs::default();
         let p = |n: &str| format!("{d}/{n}").into_bytes();
@@ -3499,6 +3656,13 @@ mod tests {
         assert_eq!(s(f.call(READ_AT, &p("a"), b"9 10")), (0, String::new()));
         assert_eq!(f.call(READ_AT, &p("a"), b"x").0, -EINVAL);
         assert_eq!(f.call(READ_AT, &p("absent"), b"0 1").0, -ENOENT);
+        assert_eq!(f.call(WRITE_AT, &p("a"), b"1 XY").0, 2);
+        assert_eq!(f.call(WRITE_AT, &p("a"), b"5 !").0, 1);
+        assert_eq!(s(f.call(READ_FILE, &p("a"), b"")), (6, "aXYd\0!".into()));
+        assert_eq!(f.call(WRITE_AT, &p("a"), b"4294967296 x").0, -EFBIG);
+        assert_eq!(f.call(WRITE_AT, &p("a"), b"x").0, -EINVAL);
+        assert_eq!(f.call(WRITE_AT, &p("absent"), b"0 x").0, -ENOENT);
+        assert_eq!(f.call(WRITE_FILE, &p("a"), b"abcd").0, 0);
         assert_eq!(f.call(STAT_SIZE, &p("a"), b"").0, 4);
         assert_eq!(f.call(STAT_KIND, d.as_bytes(), b"").0, 1);
         assert!(f.call(STAT_MTIME, &p("a"), b"").0 > 0);

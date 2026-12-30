@@ -1,7 +1,9 @@
 use crate::error::VmError;
 use crate::instr::Instr;
-use std::collections::{BTreeSet, VecDeque};
-use std::time::{Duration, Instant};
+use crate::sys::Instant;
+use crate::sys::prelude::*;
+use alloc::collections::{BTreeSet, VecDeque};
+use core::time::Duration;
 
 use crate::fs::{self, Fs};
 use crate::memory::{DEFAULT_CELLS, Memory};
@@ -150,7 +152,7 @@ pub struct Vm {
     exit_status: Option<u8>,
     /// Couverture (`enable_coverage`) : instructions exécutées, par `ip`, partagée avec les VM
     /// enfants (même code) ; notée par le chemin lent, armé à chaque instruction.
-    coverage: Option<std::sync::Arc<[std::sync::atomic::AtomicBool]>>,
+    coverage: Option<alloc::sync::Arc<[core::sync::atomic::AtomicBool]>>,
     poll_count: u32,
     /// Drapeau IF : les interruptions ne sont livrées que s'il est vrai.
     if_flag: bool,
@@ -200,25 +202,25 @@ pub struct Vm {
     boot: Vec<Vec<u8>>,
     /// Objet du noyau compilé (`st/boot/kernel.stobj`), élément de démarrage nommé `k` : partagé
     /// avec les VM enfants (épique #299, étape 7)
-    kernel_object: Option<std::sync::Arc<[u8]>>,
+    kernel_object: Option<alloc::sync::Arc<[u8]>>,
     /// Métadonnées de débogage encodées (`fs::DEBUG_INFO`, `Vm::set_debug_info`).
     /// partagées avec les VM copiées (remplacées d'un bloc, jamais modifiées sur place)
-    debug_info: std::sync::Arc<Vec<u8>>,
+    debug_info: alloc::sync::Arc<Vec<u8>>,
     /// Longueur du code d'origine et adresses du code d'origine remplacées (`fs::CODE_PATCH`) :
     /// avec les instructions ajoutées (`fs::CODE_APPEND`), ce qu'une image garde du code.
     code_base: u64,
     patched: BTreeSet<u64>,
     /// Instruction d'origine de chaque adresse remplacée du code de départ (`pristine_code` :
     /// reprise d'un instantané reçu d'ailleurs, `VM_SPAWN snap=K`).
-    originals: std::collections::BTreeMap<u64, Instr>,
+    originals: alloc::collections::BTreeMap<u64, Instr>,
     /// `VM_SNAPSHOT` : instantanés pris de nos enfants (par n° d'enfant), lus par morceaux ;
     /// instantanés reçus en cours d'écriture (par n° rendu par `new`).
-    pub(crate) snapshots_out: std::collections::BTreeMap<u64, Vec<u8>>,
-    pub(crate) snapshots_in: std::collections::BTreeMap<u64, Vec<u8>>,
+    pub(crate) snapshots_out: alloc::collections::BTreeMap<u64, Vec<u8>>,
+    pub(crate) snapshots_in: alloc::collections::BTreeMap<u64, Vec<u8>>,
     pub(crate) next_snapshot_in: u64,
     /// Empreintes d'enfants comme bases d'instantanés en delta (`VM_SNAPSHOT fp`) : par n°
     /// d'enfant, l'état où elle a été calculée (instructions, pile, instruction) et l'empreinte.
-    pub(crate) base_fps: std::collections::BTreeMap<u64, ([u64; 3], [u8; 32])>,
+    pub(crate) base_fps: alloc::collections::BTreeMap<u64, ([u64; 3], [u8; 32])>,
     image: Option<ImageConfig>,
     /// Image en mémoire (`set_image_memory` : la page web, sans fichiers) : octets à charger, puis
     /// ceux de l'image écrite (`take_saved_image`).
@@ -247,22 +249,22 @@ pub struct Vm {
     /// racine rend 3 (rien ne peut arriver).
     tree_stuck: bool,
     /// VM enfants (`fs::VM_SPAWN`, `children`), lien avec le parent (boîtes de messages, état).
-    children: std::collections::BTreeMap<u64, children::Child>,
+    children: alloc::collections::BTreeMap<u64, children::Child>,
     next_child: u64,
     /// Groupe d'ordonnancement de ses enfants du groupe de fils (`pool::Group`) : le sien (VM du
     /// groupe : posé par `pool::submit`), sinon créé au premier besoin au sommet.
-    pub(crate) pool_group: Option<std::sync::Arc<pool::Group>>,
+    pub(crate) pool_group: Option<alloc::sync::Arc<pool::Group>>,
     /// File déterministe de l'arbre (`pool::new_det`, placement `det`) : celle que sert cette VM
     /// (`det_root`) ou celle de son arbre ; groupe de ses enfants dans cette file ; instructions de
     /// l'arbre déjà reçues dans son horloge virtuelle (`pool::run_det`).
-    pub(crate) det_pool: Option<std::sync::Arc<pool::Pool>>,
-    pub(crate) det_group: Option<std::sync::Arc<pool::Group>>,
+    pub(crate) det_pool: Option<alloc::sync::Arc<pool::Pool>>,
+    pub(crate) det_group: Option<alloc::sync::Arc<pool::Group>>,
     pub(crate) det_root: bool,
     pub(crate) det_seen: u64,
     /// Quota de VM de son sous-arbre (`children::QuotaNode`) : créé au premier besoin pour une
     /// racine, posé par le parent pour un enfant ; sa destruction rend la place.
     pub(crate) quota: Option<children::QuotaGuard>,
-    link: Option<std::sync::Arc<children::Link>>,
+    link: Option<alloc::sync::Arc<children::Link>>,
     /// Capacités retirées par un parent (`nospawn`, `nonative`), héritées par les descendants.
     deny_spawn: bool,
     deny_native: bool,
@@ -285,7 +287,7 @@ pub struct Vm {
     /// VM enfant neuve (`VM_SPAWN fresh`, `fs::VM_FRESH`).
     fresh: bool,
     /// Liens directs vers des frères (`fs::VM_LINK`) : numéro du canal → lien et côté.
-    peers: std::collections::BTreeMap<u64, (std::sync::Arc<children::Peer>, usize)>,
+    peers: alloc::collections::BTreeMap<u64, (alloc::sync::Arc<children::Peer>, usize)>,
     /// `VM_CODE_STATS=1` : changements du code comptés (`codestats`, #393).
     pub(crate) code_stats: Option<Box<codestats::CodeStats>>,
 }
@@ -334,7 +336,7 @@ pub struct CodeChange {
 /// valide, `save` : l'écrire au point prévu par le programme.
 #[derive(Debug, Clone)]
 pub struct ImageConfig {
-    pub path: std::path::PathBuf,
+    pub path: crate::sys::PathBuf,
     pub fingerprint: [u8; 32],
     pub load: bool,
     pub save: bool,
@@ -350,11 +352,11 @@ impl Vm {
         Ok(Vm {
             code_base: code.len() as u64,
             patched: BTreeSet::new(),
-            originals: std::collections::BTreeMap::new(),
-            snapshots_out: std::collections::BTreeMap::new(),
-            snapshots_in: std::collections::BTreeMap::new(),
+            originals: alloc::collections::BTreeMap::new(),
+            snapshots_out: alloc::collections::BTreeMap::new(),
+            snapshots_in: alloc::collections::BTreeMap::new(),
             next_snapshot_in: 0,
-            base_fps: std::collections::BTreeMap::new(),
+            base_fps: alloc::collections::BTreeMap::new(),
             code,
             mem: Memory::new(cells)?,
             sp: 0,
@@ -413,7 +415,7 @@ impl Vm {
             park_virtual: false,
             park_vremaining: None,
             tree_stuck: false,
-            children: std::collections::BTreeMap::new(),
+            children: alloc::collections::BTreeMap::new(),
             next_child: 1,
             pool_group: None,
             det_pool: None,
@@ -431,7 +433,7 @@ impl Vm {
             watch_inbox: false,
             shared: shared::new_table(),
             fresh: false,
-            peers: std::collections::BTreeMap::new(),
+            peers: alloc::collections::BTreeMap::new(),
             code_stats: codestats::new(),
         })
     }
@@ -961,7 +963,7 @@ impl Vm {
                 if !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&f) {
                     return Err(VmError::Overflow);
                 }
-                self.push(f.trunc() as i64 as u64)?;
+                self.push(libm::trunc(f) as i64 as u64)?;
             }
             Instr::FMath => {
                 let x = f64::from_bits(self.pop()?);
@@ -987,7 +989,7 @@ impl Vm {
                 let n = self.pop()?;
                 let adr = self.pop()?;
                 self.check_below_sp(adr, n)?;
-                let r = std::str::from_utf8(self.mem.bytes(adr, n)?).ok().and_then(parse_float);
+                let r = core::str::from_utf8(self.mem.bytes(adr, n)?).ok().and_then(parse_float);
                 self.push(r.map_or(u64::MAX, f64::to_bits))?;
             }
             Instr::Dup => {
@@ -1419,7 +1421,7 @@ impl Vm {
         if let Some(c) = &self.coverage
             && let Some(b) = usize::try_from(self.ip).ok().and_then(|i| c.get(i))
         {
-            b.store(true, std::sync::atomic::Ordering::Relaxed);
+            b.store(true, core::sync::atomic::Ordering::Relaxed);
         }
         Ok(())
     }
@@ -1475,7 +1477,7 @@ impl Vm {
     /// 1 entrée, 2 interruption livrable, 3 rien ne peut arriver ; sans `block`, `None` au lieu
     /// d'attendre (VM garée : `park_until` = réveil prévu).
     fn idle_at(&mut self, deadline: Option<u64>, watch_input: bool, block: bool) -> Option<u64> {
-        if std::mem::take(&mut self.tree_stuck) {
+        if core::mem::take(&mut self.tree_stuck) {
             return Some(3);
         }
         // un message d'un parent ou d'un enfant peut arriver
@@ -1742,7 +1744,7 @@ impl Vm {
                             self.park_until = Some(Instant::now() + Duration::from_micros(wait));
                             return None;
                         } else {
-                            std::thread::sleep(Duration::from_micros(wait));
+                            crate::sys::sleep(Duration::from_micros(wait));
                         }
                         self.admit_keys();
                     }
@@ -1841,13 +1843,13 @@ impl Vm {
 
     /// Objet du noyau compilé, lu par le programme comme l'élément de démarrage `k` (`fs::BOOT_ITEM`) ;
     /// les VM enfants le reprennent.
-    pub fn set_kernel_object(&mut self, object: std::sync::Arc<[u8]>) {
+    pub fn set_kernel_object(&mut self, object: alloc::sync::Arc<[u8]>) {
         self.kernel_object = Some(object);
     }
 
     /// Métadonnées de débogage lues par le programme (`fs::DEBUG_INFO` ; `Compiled::vm` les pose).
     pub fn set_debug_info(&mut self, bytes: Vec<u8>) {
-        self.debug_info = std::sync::Arc::new(bytes);
+        self.debug_info = alloc::sync::Arc::new(bytes);
     }
 
     /// Service de compilation à l'exécution (`fs::LISP_COMPILE`).
@@ -1923,7 +1925,7 @@ impl Vm {
     /// cette VM et les VM enfants créées ensuite. Le code ajouté plus tard n'est pas suivi.
     pub fn enable_coverage(&mut self) {
         self.set_jit(false);
-        self.coverage = Some((0..self.code.len()).map(|_| std::sync::atomic::AtomicBool::new(false)).collect());
+        self.coverage = Some((0..self.code.len()).map(|_| core::sync::atomic::AtomicBool::new(false)).collect());
         self.resync();
     }
 
@@ -1931,7 +1933,7 @@ impl Vm {
     pub fn coverage(&self) -> Option<Vec<bool>> {
         self.coverage
             .as_ref()
-            .map(|c| c.iter().map(|b| b.load(std::sync::atomic::Ordering::Relaxed)).collect())
+            .map(|c| c.iter().map(|b| b.load(core::sync::atomic::Ordering::Relaxed)).collect())
     }
 
     /// Image sur disque utilisée par `fs::IMAGE_LOAD` / `fs::IMAGE_SAVE`.
@@ -1944,7 +1946,7 @@ impl Vm {
     /// qu'une image sur disque (empreinte, somme, code).
     pub fn set_image_memory(&mut self, fingerprint: [u8; 32], data: Option<Vec<u8>>) {
         self.image = Some(ImageConfig {
-            path: std::path::PathBuf::from("(mémoire)"),
+            path: crate::sys::PathBuf::from("(mémoire)"),
             fingerprint,
             load: data.is_some(),
             save: true,
@@ -2040,7 +2042,7 @@ impl Vm {
     fn code_report(&self, why: &str) {
         if let Some(s) = &self.code_stats {
             let jit = self.jit_stats().map(|j| (j.regions, j.compiled_instructions));
-            eprintln!("{}", s.line(why, self.instructions(), jit, self.replica.is_some()));
+            crate::sys::log(&s.line(why, self.instructions(), jit, self.replica.is_some()));
         }
     }
 
@@ -2065,10 +2067,10 @@ impl Vm {
     }
 
     /// Les instructions d'origine des adresses remplacées (copie d'une VM).
-    pub(crate) fn originals(&self) -> std::collections::BTreeMap<u64, Instr> {
+    pub(crate) fn originals(&self) -> alloc::collections::BTreeMap<u64, Instr> {
         self.originals.clone()
     }
-    pub(crate) fn set_originals(&mut self, o: std::collections::BTreeMap<u64, Instr>) {
+    pub(crate) fn set_originals(&mut self, o: alloc::collections::BTreeMap<u64, Instr>) {
         self.originals = o;
     }
 
@@ -2157,10 +2159,10 @@ impl Vm {
         }
         // en mémoire : les octets sont pris (une seule lecture) ; le mode reste (vecteur vide)
         let data = match self.image_mem.as_mut() {
-            Some(d) => std::mem::take(d),
-            None => match std::fs::read(&cfg.path) {
-                Ok(d) => d,
-                Err(_) => return 0,
+            Some(d) => core::mem::take(d),
+            None => match crate::image::read(&cfg.path) {
+                Some(d) => d,
+                None => return 0,
             },
         };
         let written: u64 = args.trim().parse().unwrap_or(0);
@@ -2549,8 +2551,8 @@ impl Drop for Vm {
         // (seulement pour une grosse VM : les petites des tests sont détruites par milliers)
         #[cfg(all(feature = "native", target_os = "linux", target_env = "gnu"))]
         if self.code.len() > 1 << 16 {
-            drop(std::mem::take(&mut self.code));
-            drop(std::mem::take(&mut self.debug_info));
+            drop(core::mem::take(&mut self.code));
+            drop(core::mem::take(&mut self.debug_info));
             drop(self.jit.take());
             drop(self.code_service.take());
             // SAFETY: malloc_trim n'a pas de précondition ; il ne fait que rendre des pages libres

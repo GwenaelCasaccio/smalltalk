@@ -1,0 +1,8 @@
+size (640 480 1 )
+image kept by the helper: true
+frame buffer: true
+after damage and scroll: true
+desktop cells 91 x 28
+desktop on the screen: true
+window on the screen: true
+after a full repaint: true

@@ -1,0 +1,15 @@
+ready
+key a
+key B
+key 1
+key enter
+key up
+key F2
+key ctrl+x
+key alt+m
+key backspace
+mouse mouse-none-drag@360,220
+mouse mouse-left-press@360,220
+mouse mouse-left-release@360,220
+mouse mouse-right-press@360,220
+mouse mouse-right-release@360,220

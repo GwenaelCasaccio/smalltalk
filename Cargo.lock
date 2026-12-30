@@ -593,6 +593,7 @@ dependencies = [
  "cranelift-jit",
  "cranelift-module",
  "cranelift-native",
+ "hashbrown 0.16.1",
  "libc",
  "libm",
  "memmap2",

@@ -1,0 +1,4 @@
+# SUnit suites of tests/sunit/ run in the bare-metal system (tests/os/run.sh), one per line:
+# they must pass there as on the host (virtual clock, files in memory).
+sorted
+substrings

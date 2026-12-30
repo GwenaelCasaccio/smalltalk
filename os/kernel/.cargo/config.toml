@@ -1,0 +1,7 @@
+# The kernel is built for the bare x86_64 target: a static executable linked at 1 MiB, loaded by a
+# Multiboot loader (QEMU -kernel, GRUB); see os/kernel/linker.ld and docs/os-x86.md.
+[build]
+target = "x86_64-unknown-none"
+
+[target.x86_64-unknown-none]
+rustflags = ["-C", "relocation-model=static", "-C", "code-model=small"]

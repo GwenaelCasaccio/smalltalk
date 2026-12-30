@@ -10,7 +10,9 @@
 //! (adresse, longueur, octets : les pages non nulles de `[0, end)` hors des zones sautées), et la
 //! somme SHA-256 de tout ce qui précède. Écrite dans un fichier temporaire puis renommée : jamais d'image à moitié écrite.
 
-use std::path::Path;
+use crate::sys::prelude::*;
+
+use crate::sys::Path;
 
 use crate::memory::Memory;
 
@@ -83,15 +85,16 @@ impl VmState {
 
 /// Identifiant du fichier temporaire d'une écriture : le processus (sans `native`, sous WASI, il
 /// n'y en a pas : l'heure).
+#[cfg(not(target_os = "none"))]
 fn unique_id() -> u128 {
     #[cfg(feature = "native")]
     {
-        u128::from(std::process::id())
+        u128::from(crate::sys::process_id())
     }
     #[cfg(not(feature = "native"))]
     {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        crate::sys::SystemTime::now()
+            .duration_since(crate::sys::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos())
     }
 }
@@ -184,7 +187,26 @@ pub(crate) fn encode_with(
     Ok(out)
 }
 
+/// Reads an image file (`None` when it cannot be read; always without an operating system).
+pub fn read(path: &Path) -> Option<Vec<u8>> {
+    #[cfg(not(target_os = "none"))]
+    return std::fs::read(path).ok();
+    #[cfg(target_os = "none")]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// Without an operating system there is no file to write: images stay in memory
+/// (`Vm::set_image_memory`).
+#[cfg(target_os = "none")]
+pub fn save(path: &Path, _data: &[u8]) -> Result<(), String> {
+    Err(format!("{}: no file system", path.display()))
+}
+
 /// Écrit l'image (fichier temporaire puis renommage).
+#[cfg(not(target_os = "none"))]
 pub fn save(path: &Path, data: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;

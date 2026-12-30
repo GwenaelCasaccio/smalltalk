@@ -1,4 +1,5 @@
-use std::fmt;
+use crate::sys::prelude::*;
+use core::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VmError {
@@ -46,4 +47,4 @@ impl fmt::Display for VmError {
     }
 }
 
-impl std::error::Error for VmError {}
+impl core::error::Error for VmError {}

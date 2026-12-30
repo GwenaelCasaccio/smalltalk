@@ -5,8 +5,10 @@
 //! profileur), les garde dans une image et les copie dans une VM enfant. Même état, et même format
 //! d'état dans les images (`LSVC1`), que le service du compilateur Lisp (`incremental::Service`).
 
-use std::collections::HashMap;
-use std::sync::Arc;
+use crate::sys::prelude::*;
+
+use crate::sys::HashMap;
+use alloc::sync::Arc;
 
 use super::Compiled;
 /// Nom de la fonction d'initialisation d'une unité dans ses symboles (code ajouté).

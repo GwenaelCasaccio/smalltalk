@@ -10,7 +10,9 @@
 //! l'ordre, son code tel quel. Métadonnées : sources (formes de l'en-tête, pilote, modules),
 //! fonctions, lignes, globales, structures (des mots).
 
-use std::collections::HashMap;
+use crate::sys::prelude::*;
+
+use crate::sys::HashMap;
 
 use super::bootobj::{self, BootObject, SymInstr};
 use super::debug::{DebugInfo, FunctionInfo, GlobalInfo, SourceFile};
@@ -207,7 +209,11 @@ pub fn link(obj: &BootObject, driver: &(&str, &str), opts: &CompileOptions) -> R
     }
     let mut symbols = vec![("main".to_string(), 0)];
     symbols.extend(funcs.iter().enumerate().map(|(i, (_, f))| (f.name.clone(), labels[&fn_label(i)])));
-    let ends: Vec<u64> = symbols[1..].iter().map(|s| s.1).chain(std::iter::once(code.len() as u64)).collect();
+    let ends: Vec<u64> = symbols[1..]
+        .iter()
+        .map(|s| s.1)
+        .chain(core::iter::once(code.len() as u64))
+        .collect();
     let mut functions = vec![FunctionInfo {
         name: "main".into(),
         entry: 0,

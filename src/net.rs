@@ -8,7 +8,9 @@
 //! `info … fingerprint` : à l'appelant de la retenir, comme SSH). `MemNet` : réseau simulé,
 //! déterministe, pour `MemFs`. Fonctions cryptographiques (`crypto`) : SHA-256, aléa, PBKDF2.
 
-use std::collections::{BTreeMap, VecDeque};
+use crate::sys::prelude::*;
+
+use alloc::collections::{BTreeMap, VecDeque};
 
 use crate::fs::{EAGAIN, EBADMSG, EINVAL, ENOENT, EPIPE, JOBS_VECTOR, Notifier};
 

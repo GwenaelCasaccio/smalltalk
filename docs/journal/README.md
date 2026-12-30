@@ -45,6 +45,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [bords.md](bords.md) | Bords et vues : un seul bord (membrane), vues déclarées par pragma, valeurs, mandataires compilés |
 | [tableur.md](tableur.md) | Tableur objet (épique #168) : formules en Smalltalk, recalcul incrémental, application console et native |
 | [presentation.md](presentation.md) | Présentation objet (épique #190) : diapositives d'objets vivants, DSL relu sans exécution, plein écran, diffusion répliquée, console et native |
+| [os-x86.md](os-x86.md) | Bare-metal x86_64 system (epic #81): core without `std`, minimal Rust kernel, QEMU and VirtualBox |
 | [agenda.md](agenda.md) | Agenda objet (épique #202) : calendriers en DSL, récurrences, vues, rappels, iCalendar, partage répliqué |
 
 Guides : [jit.md](../jit.md), [grammars.md](../grammars.md), [vats.md](../vats.md), [types.md](../types.md), [tests.md](../tests.md), [numbers.md](../numbers.md), [applications.md](../applications.md), [bureau.md](../bureau.md), [web.md](../web.md), [composites.md](../composites.md).
