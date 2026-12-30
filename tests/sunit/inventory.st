@@ -114,7 +114,7 @@ TestCase subclass: InventoryTest [
    fichiers du périphérique natif (fichiers déposés dans la page, écrits dans ~/Dépôts ; épique
    #522, étape 6)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 833) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 843) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

@@ -89,3 +89,33 @@ Smalltalk side: `MemFsControl` (`85-files.st`, class methods only), a test-only 
 **Ratchet.** `inventory`: `#serviceMethods` 831 → 833 (`MemFsControl absolute:` and `exec:` name `Fs`; the other methods go through them).
 
 **Tests.** Rust (`cargo test --release --lib fs::testbed`, 8 tests): quota then `ENOSPC` with the partial write, fault after bytes / skip / times / clear, read-only places and `STAT_MODE`, volumes, a pattern of `i64::MAX` bytes read at offset 0, `SIZE-1` and past the end, the same bytes in any cut, digests of sinks equal to stored bytes, digest independent of the cut, crash with patterns and sinks, 25 malformed argument lists. Smalltalk: `tests/sunit/memfsfaults.st` (11 tests): the same through `MemFsControl`, including a 300 000-byte pattern copied in chunks into a sink with an equal digest. `kernelunits`, `inventory`, `kernelpackages`, the programs `50-fs`, `53-files2`, `86-trash` pass; `./bench/types.sh`: 7 problems, 0 new.
+
+## Step 2 (#563): `IoJob`, progress and checkpoints; chunked copy of one file (2026-12-30)
+
+**What.** New kernel file `st/kernel/86-iojob.st` (package Système, category Système-Fichiers):
+
+- `IoCancelled` (an `Exception`, not an `Error`: a job's own `on: Error do:` does not stop a cancellation), `IoError` (errors of the manager itself).
+- `IoProgress`: bytes and items done and in total, current item, `percent`, and over a sliding window of 1 s of virtual time the `speed` (bytes per second) and `remainingMs`, both `nil` until 100 ms have been measured; samples are kept at most every 10 ms, so the window holds about 100 of them whatever the chunk rate. A test can give it a clock block.
+- `IoJob`: state (`#queued #running #paused #cancelling #cancelled #failed #done`), progress, result, errors, listeners (`when: [:event :job]`, an error in a listener never reaches the job), `pause`, `resume`, `cancel` from any process, `runHere`, and `checkpoint`, the only place where pause (wait on the job's own semaphore) and cancel (`IoCancelled`, unwinding through the job's `ensure:` blocks) take effect. A test hook (`checkpointHook: [:job :k]`) runs at the k-th checkpoint. `IoJob partFor:`/`isPartName:` name the hidden partial files `.NAME.iopart`.
+- `IoCopyFile from:to:`: a symbolic link is copied as a link (`EEXIST` if the target exists: conflicts are step 4), a directory is an error (`EISDIR`); a file is read in chunks (`READ_AT`) appended to the part, with a checkpoint before the first chunk and after each one, then chmod to the source's mode, `FSYNC`, `RENAME` over the target, `FSYNC` of the directory. A cancellation or an error removes the part; a source that shrinks under the copy is an `EIO` error. `Cp` is unchanged (switched to jobs in step 5).
+
+**Chunk size: 64 KiB, not 1 MiB.** Step 0 measured a few short loops after a collection; over a whole GiB the picture differs. Copying 256 MiB from a pattern into a sink with `IoCopyFile` (VM instructions per MiB, op 74, including billed work):
+
+| chunk | instructions / MiB | of which GC |
+|---|---|---|
+| 64 KiB | 652 140 – 728 599 | 15 500 |
+| 128 KiB | 4 962 917 | 4 590 688 |
+| 256 KiB | 3 649 218 | 3 441 202 |
+| 1 MiB | 4 105 388 | 4 012 806 |
+| 4 MiB | 4 649 418 | 4 585 641 |
+| 16 MiB | 13 288 638 | 13 231 972 |
+
+A chunk larger than the GC's young-object limit (`young-max`, an eighth of the eden: 128 KiB with the 16 MiB heap of the harnesses, at most 256 KiB) is allocated in the old space; the old-space cycles it triggers mark the whole live kernel each time, about 3.5 instructions per byte copied, far more than the copy. At 64 KiB the chunk string dies young. Reusing one buffer would avoid the allocation, but the only way to fill an existing string is `FETCH` into it, which is not a capability-free op for light vats; not done.
+
+**Per-call cost of `Fs sys:a:b:`.** Measured in steady state (2 000 calls): `Fs sys: 4` costs 30 000 VM instructions (the interpreter of the runtime counts), of which `Fs absolute:` 9 500, `Fs capability` 9 500 (a `Dictionary` lookup in the process environment, then `Capability system`), the primitive call itself 2 000. A job therefore reads its capability once when it starts and calls `Fs primSys:a:b:cap:` (or `Fs ambientSys:a:b:` in a light vat) on paths made absolute at creation (`IoJob>>sys:a:b:`, `call:a:b:`, `data:a:b:`): the copy went from about 1.4 to 0.7 million instructions per MiB. The same lookups cost every `Fs` call in the system; making `Fs capability` cheaper is a separate change.
+
+**Not 20 GB.** In the harness the copy runs at about 150 million VM instructions per second of real time, so 20 GB at 0.7 million instructions per MiB would take about 100 s of real time per run (and 140 s of virtual time). The suite copies **4 GiB + 1 byte** (past 2^32, the bound of `WRITE_AT`), which shows the same property: digest equal and heap growth bounded (at most 8 MiB measured with `Smalltalk memoryReport` after `gcAtOnce` before and after).
+
+**Tests.** `tests/sunit/iojob.st`, 41 tests: `IoProgress` speed and remaining time exact with a fake clock (parameterized: too short, steady, sliding window, stalled, done), percent; copies of 0, 1, 4096, 4097 and 12289 bytes with 4 KiB chunks (content, progress, checkpoint count), mode kept and target replaced, link copied as a link, directory refused, progress monotonic to the total, a failing listener; cancel at every checkpoint 1-5 with and without a previous target (source intact, previous target intact, no part left); pause at every checkpoint (no byte moves while paused while virtual time advances, then resume and equal content); cancel while paused; `EIO` on the 3rd read (job failed after 2 chunks, part removed), disk full mid-file (`ENOSPC`, part removed, quota intact), target directory read-only (`EACCES`); power cut at every checkpoint (`memfs-crash` then the job's process killed without unwinding): the previous synced target and the source survive, at most one part is left; 4 GiB + 1 into a sink.
+
+Also run: the suite under `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` (41/41, 20 s) and `ST_GC_STEP=200 ST_GC_YOUNG=65536` (41/41, 14 s); `kernelunits`, `inventory` (`#serviceMethods` 833 → 843: the job's methods that name `Fs`), `kernelpackages`; `./bench/types.sh`: 7 problems, 0 new. `ST_GC_VERIFY=1` was not run on this suite locally (its heap walks make the 4 GiB copy far too long).
