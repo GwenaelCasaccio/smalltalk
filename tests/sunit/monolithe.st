@@ -109,6 +109,9 @@ TestCase subclass: NativeDesktopTest [
     (self expect: device columns) to equal: 70.
     desktop refresh.
     hot := self pixelsOf: win on: device.
+    "back to scale 1 before the second desktop: two screens at scale 2 at once take the suite to the
+     maximum of the heap (64 MB)"
+    device handle: {#size. w. h. 1}.
     d := NativeCellDevice on: DisplaySession simulated settings: UiSettings new.
     [d openTitle: 'essai' columns: 70 rows: 24.
      d handle: {#size. w * 2. h * 2. 2}.

@@ -607,8 +607,6 @@ Collection subclass: Set [
  sym-put!) probes it the same way. Read only from Smalltalk: SymbolTable current."
 Set subclass: SymbolTable [
   | tally slots |
-  "made by the runtime, never by a constructor"
-  SymbolTable class >> classTypes [ <lateInit: #tally> <lateInit: #slots> ]
   SymbolTable class >> new [ ^self shouldNotImplement ]
   size [ ^tally ]
   capacity [ ^slots size ]

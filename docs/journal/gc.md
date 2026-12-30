@@ -416,8 +416,14 @@ Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VE
   - contract 7 (root `sym-table`).
 - **Smalltalk side**: `SymbolTable current` (read only: `like:`, `includes:`, `do:`, `size`,
   `capacity`); `add:` and `remove:` are refused.
-  Its two variables are `<lateInit:>`: the runtime fills them, no constructor does (otherwise the
-  type checker reports `maybeNil` on every read).
+  Its two variables are declared late-initialized in `84-typeskernelfacts.st`: the runtime fills
+  them, no constructor does (otherwise the type checker reports `maybeNil` on every read). A
+  `classTypes` method with `<lateInit:>` pragmas did the same, but it took `kernelpackages` under
+  `ST_GC_STEP=200` to a full heap (the cause was not found; the facts file avoids it).
+- **`monolithe`**: the suite runs at the 64 MB maximum of the harness heap, on master as on this
+  branch; `testScaleChangeIsFollowedHot` held two screens at scale 2 at once and failed on a full
+  heap depending on where collections fell. The first screen goes back to scale 1 before the second
+  one is made.
 - **Memory**: the table is now in the heap (32,768 slots, 256 KB live). Two tests ran with less
   margin than that and peaks were lowered:
   - `ImageLayout>>buildTable` (`88-imagezsnapshot.st`) sizes its table for a load of at most three

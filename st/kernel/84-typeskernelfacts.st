@@ -317,6 +317,8 @@ TypeDeclarations subclass: KernelFactTypes [
       'SmallInteger'
       'slots'
       'Array').
+    "made by the runtime, never by a constructor"
+    (env ensureClass: 'SymbolTable') lateInits add: 'tally'; add: 'slots'.
     env class: 'SortedCollection' sigs: #(
       'appendUnsorted: any -> self'
       'indexForInserting: any -> Integer'
