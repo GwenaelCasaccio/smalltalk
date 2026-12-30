@@ -112,14 +112,14 @@ TestCase subclass: InventoryTest [
    Desktop >> dropFiles:atX:y:, qui vérifie qu'un fichier déposé depuis le système existe et
    l'accorde à l'application qui le prend, et NativeCellDevice class >> fs, le seul nom des
    fichiers du périphérique natif (fichiers déposés dans la page, écrits dans ~/Dépôts ; épique
-   #522, étape 6) ; #serviceMethods 831 -> 843 (2026-12-30, window manager epic #560, steps 1-2): the
+   #522, étape 6) ; #serviceMethods 843 -> 855 (2026-12-30, window manager epic #560, steps 1-2): the
    X11 client reads DISPLAY, XAUTHORITY and the host name through Platform (NativePlatform: Fs getenv
    and the hostname file; X11Connection class >> open, openDisplay:timeoutMs:, X11Auth class >>
    forPlatform), opens its socket in one method (X11Connection class >> connect:timeoutMs:), forks its
    reader (handshake:timeoutMs:); the simulated X server, its test client and the transcript replayer
    fork their processes (Processor)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 843) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 855) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 23) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
