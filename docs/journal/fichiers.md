@@ -64,3 +64,28 @@ Throw-away harness programs (`MemFs`, virtual clock, booted kernel object), coun
 The cost is dominated by the fixed cost of a Sys call made from Smalltalk (tens of thousands of instructions: `Fs absolute:`, `Fs capability`, `Capability system`, the environment lookups); the billed bytes are 32 768 instructions per MiB (read + write at 64 bytes per instruction). 1 MiB keeps the fixed part small, keeps the cancellation latency under 2 ms of virtual time, and stays far below the 16 MiB bound of `READ_AT`. A first, unwarmed run gave several million instructions per MiB for the same loops (method JIT warm-up and an old-space collection after 64 MiB of large strings): the step 2 suite measures the heap over a 20 GB copy.
 
 Listing 10 000 entries: `READDIR_STAT` itself costs 62 000 instructions, `READDIR` (names only) 11.5 million, but **decoding** the `READDIR_STAT` result entry by entry (`Fs statFieldsIn:at:named:`, primitive 251) costs **295 million** (29 500 per entry). The primitive searches each field's terminator with `Memory in:count:find:count:` over the whole rest of the buffer, and the search instruction bills the whole range given, not the bytes scanned: decoding is quadratic in billed time. Step 6 (huge folders) must decode in bounded pieces or get the search billed by the bytes it scanned (a VM change, checked against the JIT oracle); noted here, not changed in step 0.
+
+## Step 1 (#562): `MemFs` test bed for long file operations (2026-12-30)
+
+**What.** `src/fs/testbed.rs`, a `TestBed` held by `MemFs` (empty by default: nothing changes for existing tests, and nothing for `RealFs`). It is driven by simulated programs run through `EXEC`/`JOB_START`, like `memfs-crash`, so there is **no new Sys op**:
+
+| Program | Effect |
+|---|---|
+| `memfs-testbed` / `memfs-testbed reset` | probe (prints `memfs`) / no quota, faults, read-only places, volumes nor sinks |
+| `memfs-quota BYTES` / `none` | stored files and sinks may hold BYTES; a write past it writes what fits, then fails with `ENOSPC`; `DISK` reports the quota and what is left |
+| `memfs-fault OP PREFIX ERRNO [after BYTES] [skip N] [times N]` / `clear` | `OP` (`read write mkdir unlink rmdir rename fsync chmod touch symlink readdir stat any`) on paths under `PREFIX` fails with `ERRNO`, after `skip` matching calls succeeded and once `after` bytes have been moved by matching calls, `times` times or forever |
+| `memfs-readonly PATH` | writes, creations, renames (either side), removals, chmod, touch, symlinks under it fail with `EACCES`; `STAT_MODE` shows no write bits |
+| `memfs-volume PATH` | a second volume: `RENAME` across volumes fails with `EXDEV` |
+| `memfs-pattern PATH SIZE SEED` | a virtual file of up to 2^63 - 1 bytes, computed from (offset, seed) by splitmix64 words, read through `READ_AT` without being stored (`READ_FILE` above 16 MiB: `EFBIG`; writes: `EACCES`) |
+| `memfs-sink PATH` | files written under it keep only their size and a running digest; `READ_*` gives `EINVAL` |
+| `memfs-digest PATH` | `size hex` of a stored file, a pattern or a sink file; the digest does not depend on how the bytes were cut into writes, so a sink's digest equals the digest of the same bytes stored |
+
+Patterns and sink files follow renames (also of their directory) and go with unlink; after `memfs-crash` only those whose file survived remain. Every argument is validated: missing, negative, non-decimal, overflowing values, unknown op names, relative paths, an errno outside 1-4095, `times 0`, more than 4096 entries: `EINVAL`, never a panic. Faults count calls and bytes, never time.
+
+Smalltalk side: `MemFsControl` (`85-files.st`, class methods only), a test-only facade: `quota:`, `noQuota`, `fault:under:errno:[after:skip:times:]`, `clearFaults`, `readOnly:`, `volume:`, `pattern:size:seed:`, `sink:`, `digestOf:`, `reset`, `isAvailable` (false outside `MemFs`: every other message then raises an error). `FileError describe:` gained `EIO` 5, `EFBIG` 27, `ENOSPC` 28 and `EROFS` 30; `src/fs.rs` gained the constants `EACCES`, `EXDEV`, `ENOSPC`, `EROFS`.
+
+**Pitfalls found.** A Sys status above `SmallInteger maxVal` (2^62 - 1) cannot reach Smalltalk: a pattern of 2^63 - 1 bytes is fine in Rust but `Fs size:` on it fails, so the Smalltalk test uses `SmallInteger maxVal`. In a test, `Rm new tree:` moves to the trash (`86-trash.st` redefines it): suites that clean up must remove with `Fs unlink:`/`rmdir:`, or the trash keeps sink files that count against the next quota.
+
+**Ratchet.** `inventory`: `#serviceMethods` 831 → 833 (`MemFsControl absolute:` and `exec:` name `Fs`; the other methods go through them).
+
+**Tests.** Rust (`cargo test --release --lib fs::testbed`, 8 tests): quota then `ENOSPC` with the partial write, fault after bytes / skip / times / clear, read-only places and `STAT_MODE`, volumes, a pattern of `i64::MAX` bytes read at offset 0, `SIZE-1` and past the end, the same bytes in any cut, digests of sinks equal to stored bytes, digest independent of the cut, crash with patterns and sinks, 25 malformed argument lists. Smalltalk: `tests/sunit/memfsfaults.st` (11 tests): the same through `MemFsControl`, including a 300 000-byte pattern copied in chunks into a sink with an equal digest. `kernelunits`, `inventory`, `kernelpackages`, the programs `50-fs`, `53-files2`, `86-trash` pass; `./bench/types.sh`: 7 problems, 0 new.
