@@ -52,6 +52,8 @@ static LOCK: AtomicBool = AtomicBool::new(false);
 
 /// The state, under the lock (never from an interrupt handler; set by `init` before any use).
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    // not preempted while it holds the lock (smp.rs)
+    crate::smp::hold(true);
     while LOCK
         .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
         .is_err()
@@ -61,6 +63,7 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
     // SAFETY: under the lock
     let r = f(unsafe { (*core::ptr::addr_of_mut!(STATE)).as_mut().expect("exec::init") });
     LOCK.store(false, Ordering::Release);
+    crate::smp::hold(false);
     r
 }
 

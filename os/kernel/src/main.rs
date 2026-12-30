@@ -44,6 +44,7 @@ mod fb;
 mod font;
 mod heap;
 mod hw;
+mod ioapic;
 mod multiboot;
 mod net;
 mod pci;
@@ -126,6 +127,7 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
         release: vmem::release,
         copy: vmem::copy,
         zero: vmem::zero,
+        enter: vmem::enter,
     });
     // SAFETY: before the VM runs, one writer
     unsafe { WALL_BASE_NS = (rtc::unix_seconds().max(0) as u64) * 1_000_000_000 };
@@ -142,11 +144,12 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     fatal::STOP_ON_ERROR.store(has_word("stop-on-error"), core::sync::atomic::Ordering::Relaxed);
     // the other processors (step 8): the VM's thread pool runs child VMs on them
     // (the trampoline of the other processors goes to a page below the loader's information)
-    if !has_word("nosmp") && mb.start() >= smp::TRAMPOLINE + 0x1000 && smp::init(nx) {
+    if !has_word("nosmp") && mb.start() >= smp::TRAMPOLINE + 0x1000 && smp::init(nx, !has_word("noioapic")) {
         vm::sys::set_thread_hooks(vm::sys::ThreadHooks {
             spawn: smp::spawn,
             current: smp::current_thread,
             parallelism: smp::parallelism,
+            hold: smp::hold,
         });
     }
     let size = cmdline
@@ -200,7 +203,13 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     let mut seed = [0u8; 8];
     cpu::random_fill(&mut seed);
     match net::init(has_word, word, u64::from_le_bytes(seed)) {
-        Some(card) => println!("st-os: network: e1000 {card}"),
+        Some(card) => {
+            println!("st-os: network: e1000 {card}");
+            // with the I/O APIC, the card's interrupts and the stack's polls on the device processor
+            if ioapic::active() && e1000::irq().is_some() {
+                net::serve(smp::device_cpu().0);
+            }
+        }
         None => println!("st-os: no network card"),
     }
     if cpu::rdrand().is_none() {
@@ -289,6 +298,9 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     }
     if smp::online() > 1 {
         println!("st-os: processors:{}", smp::stats());
+        println!("st-os: device interrupts:{}", cpu::irq_stats());
+        let (live, dropped) = vm::sys::thread_values();
+        println!("st-os: per-thread values: {live} kept, {dropped} dropped at their thread's end");
     }
     let (used, managed) = heap::ALLOCATOR.stats();
     let status = match result {

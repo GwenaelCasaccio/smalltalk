@@ -94,7 +94,13 @@ pub fn spawn_thread(name: String, f: impl FnOnce() + Send + 'static) -> bool {
     #[cfg(target_os = "none")]
     {
         let _ = name;
-        nostd::threads().is_some_and(|t| (t.spawn)(Box::new(f)))
+        // its per-thread values are dropped when it ends
+        nostd::threads().is_some_and(|t| {
+            (t.spawn)(Box::new(move || {
+                f();
+                nostd::thread_ended();
+            }))
+        })
     }
 }
 
@@ -110,12 +116,23 @@ pub fn threads_available() -> bool {
 /// Threads of a host without an operating system (the kernel's processors, epic #81 step 8):
 /// `spawn` runs a closure on a thread of its own (false if it cannot), `current` names the calling
 /// thread (0 for the first one, the VM's; a number is never reused), `parallelism` is the number of
-/// processors for the threads.
+/// processors for the threads, `hold(true)` and `hold(false)` frame each holding of a [`Mutex`]
+/// (the host preempts no thread that holds one: another thread of its processor would spin on it).
 #[derive(Clone, Copy)]
 pub struct ThreadHooks {
     pub spawn: fn(Box<dyn FnOnce() + Send>) -> bool,
     pub current: fn() -> u64,
     pub parallelism: fn() -> usize,
+    pub hold: fn(bool),
+}
+
+/// Values of `thread_local!` kept now for threads other than the first, and dropped so far
+/// because their thread ended (0 and 0 with an operating system, where `std` keeps them).
+pub fn thread_values() -> (usize, usize) {
+    #[cfg(target_os = "none")]
+    return nostd::thread_values();
+    #[cfg(not(target_os = "none"))]
+    (0, 0)
 }
 
 /// Installs the host's threads (without an operating system, before the first thread-local value
@@ -174,7 +191,9 @@ pub fn log(line: &str) {
 /// (demand paging), or null; `release` gives back what `reserve` or `copy` gave; `copy(p, n, len)`
 /// gives a copy of the `n` bytes at `p` (given by `reserve` or `copy`) whose bytes from `len` on
 /// are zero, in copy on write (both sides share the pages until one writes), or null; `zero(p, n)`
-/// sets `n` bytes of such memory to zero without taking the pages never written. The VM
+/// sets `n` bytes of such memory to zero without taking the pages never written; `enter()` is
+/// called before a VM's slice on a thread of the pool, where the VM may have run elsewhere just
+/// before (the host drops translations other processors changed meanwhile). The VM
 /// memories (hundreds of MiB reserved for the heap's maximum, mostly never touched) come from
 /// there, like `mmap` on a host and `memory.grow` on wasm32; without these hooks they are ordinary
 /// zeroed heap blocks, all taken.
@@ -184,6 +203,7 @@ pub struct MemoryHooks {
     pub release: fn(*mut u8, usize),
     pub copy: fn(*mut u8, usize, usize) -> *mut u8,
     pub zero: fn(*mut u8, usize),
+    pub enter: fn(),
 }
 
 /// Installs the host's large memory (without an operating system, before the first VM; a no-op
@@ -201,6 +221,14 @@ pub fn memory_hooks() -> Option<MemoryHooks> {
     return nostd::memory().copied();
     #[cfg(not(target_os = "none"))]
     None
+}
+
+/// A VM's slice starts on a thread of the pool (`MemoryHooks::enter`; nothing with an OS).
+pub fn memory_enter() {
+    #[cfg(target_os = "none")]
+    if let Some(m) = nostd::memory() {
+        (m.enter)()
+    }
 }
 
 /// Installs the host's hooks (without an operating system; a no-op elsewhere, where `std` gives
@@ -279,6 +307,42 @@ mod nostd {
         threads().map_or(0, |t| (t.current)())
     }
 
+    fn hold(on: bool) {
+        if let Some(t) = threads() {
+            (t.hold)(on)
+        }
+    }
+
+    /// A `thread_local!` that holds values of threads other than the first: dropped at their end.
+    trait PerThread: Sync {
+        fn forget(&self, id: u64) -> bool;
+    }
+
+    /// The keys that made a value for another thread (each once).
+    static KEYS: Mutex<alloc::vec::Vec<&'static dyn PerThread>> = Mutex::new(alloc::vec::Vec::new());
+    static LIVE: AtomicU64 = AtomicU64::new(0);
+    static DROPPED: AtomicU64 = AtomicU64::new(0);
+
+    /// The calling thread ends: its values are dropped (`spawn_thread` calls it after the thread's
+    /// closure, so nothing borrows them any more).
+    pub(super) fn thread_ended() {
+        let id = thread_id();
+        if id == 0 {
+            return;
+        }
+        let keys: alloc::vec::Vec<&'static dyn PerThread> = KEYS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        for k in keys {
+            if k.forget(id) {
+                LIVE.fetch_sub(1, Ordering::Relaxed);
+                DROPPED.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    pub(super) fn thread_values() -> (usize, usize) {
+        (LIVE.load(Ordering::Relaxed) as usize, DROPPED.load(Ordering::Relaxed) as usize)
+    }
+
     pub(super) fn sleep_for(d: Duration) {
         (clocks().sleep)(d)
     }
@@ -289,11 +353,28 @@ mod nostd {
 
     /// Per-thread value (`thread_local!` without `std`): the first thread's in the static itself,
     /// the others' (threads of the host's [`ThreadHooks`]) in a table by thread number, made at
-    /// their first use and never dropped (a thread's values outlive it: few threads, small values).
+    /// their first use and dropped when their thread ends (`thread_ended`).
     pub struct LocalKey<T: 'static> {
         value: UnsafeCell<Option<T>>,
         others: Mutex<alloc::collections::BTreeMap<u64, usize>>,
+        /// Registered in `KEYS`.
+        known: AtomicBool,
         init: fn() -> T,
+    }
+
+    impl<T: 'static> PerThread for LocalKey<T> {
+        fn forget(&self, id: u64) -> bool {
+            let p = self.others.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+            match p {
+                Some(p) => {
+                    // SAFETY: the ended thread's value, leaked from a Box by `with`; its thread no
+                    // longer runs, nothing else reaches it
+                    drop(unsafe { alloc::boxed::Box::from_raw(p as *mut T) });
+                    true
+                }
+                None => false,
+            }
+        }
     }
 
     // SAFETY: each thread reaches only its own value (the first thread's cell, or its entry of
@@ -305,6 +386,7 @@ mod nostd {
             LocalKey {
                 value: UnsafeCell::new(None),
                 others: Mutex::new(alloc::collections::BTreeMap::new()),
+                known: AtomicBool::new(false),
                 init,
             }
         }
@@ -320,10 +402,15 @@ mod nostd {
             }
             let p = {
                 let mut m = self.others.lock().unwrap_or_else(|e| e.into_inner());
-                *m.entry(id)
-                    .or_insert_with(|| alloc::boxed::Box::into_raw(alloc::boxed::Box::new((self.init)())) as usize)
+                *m.entry(id).or_insert_with(|| {
+                    LIVE.fetch_add(1, Ordering::Relaxed);
+                    alloc::boxed::Box::into_raw(alloc::boxed::Box::new((self.init)())) as usize
+                })
             };
-            // SAFETY: this thread's value, leaked from a Box, never freed or reached by another
+            if !self.known.swap(true, Ordering::AcqRel) {
+                KEYS.lock().unwrap_or_else(|e| e.into_inner()).push(self);
+            }
+            // SAFETY: this thread's value, leaked from a Box, freed only when this thread ends
             f(unsafe { &*(p as *const T) })
         }
     }
@@ -387,6 +474,8 @@ mod nostd {
 
     impl<T: ?Sized> Mutex<T> {
         pub fn lock(&self) -> LockResult<MutexGuard<'_, T>> {
+            // not preempted from here to the guard's drop (`ThreadHooks::hold`)
+            hold(true);
             while self
                 .locked
                 .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
@@ -426,6 +515,7 @@ mod nostd {
     impl<T: ?Sized> Drop for MutexGuard<'_, T> {
         fn drop(&mut self) {
             self.m.locked.store(false, Ordering::Release);
+            hold(false);
         }
     }
 

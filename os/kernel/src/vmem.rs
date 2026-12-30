@@ -87,6 +87,8 @@ static COPIED: AtomicUsize = AtomicUsize::new(0);
 static FAULTS: AtomicUsize = AtomicUsize::new(0);
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    // not preempted while it holds the lock (smp.rs)
+    crate::smp::hold(true);
     while LOCK
         .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
         .is_err()
@@ -96,6 +98,7 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
     // SAFETY: under the lock; set by `init` before any use
     let r = f(unsafe { (*core::ptr::addr_of_mut!(STATE)).as_mut().expect("vmem::init") });
     LOCK.store(false, Ordering::Release);
+    crate::smp::hold(false);
     r
 }
 
@@ -187,6 +190,26 @@ fn flushed_by_all(except: Option<usize>) -> u64 {
 
 /// Drops this processor's translations if rights were removed since its last flush. Cheap when
 /// nothing changed (one load): called at each timer tick and wake-up interrupt.
+/// Faults that moved a present page to another frame (the zero page or a shared one to a page
+/// of its own), and per processor the count it last flushed for (`enter`).
+static MOVED: AtomicU64 = AtomicU64::new(0);
+static MOVED_SEEN: [AtomicU64; smp::MAX_CPUS] = [const { AtomicU64::new(0) }; smp::MAX_CPUS];
+
+/// A VM's slice starts on this processor (`vm::sys::MemoryHooks::enter`). A fault moves a page
+/// to a new frame on the faulting processor only (`invlpg`); a processor where the VM ran before
+/// may still translate that page to the old frame (the zero page, or a frame the other side of a
+/// copy now writes in place). The VMs of the thread pool go from processor to processor between
+/// slices: each slice drops the old translations here if a page moved since this processor last
+/// did (one counter for all VMs: a flush of the whole TLB, rare once the VMs are warm).
+pub fn enter() {
+    let m = MOVED.load(Ordering::Acquire);
+    let me = smp::cpu_index();
+    if MOVED_SEEN[me].load(Ordering::Relaxed) != m {
+        reload_cr3();
+        MOVED_SEEN[me].store(m, Ordering::Relaxed);
+    }
+}
+
 pub fn flush_point() {
     let e = EPOCH.load(Ordering::Acquire);
     let me = smp::cpu_index();
@@ -497,6 +520,10 @@ pub fn fault(addr: u64, write: bool) -> bool {
             }
             f | P | W | s.nx
         };
+        if v & P != 0 && (v & ADDR) != (new & ADDR) {
+            // other processors may keep the old frame's translation (`enter`)
+            MOVED.fetch_add(1, Ordering::AcqRel);
+        }
         // SAFETY: as above
         unsafe { *e = new };
         invlpg(BASE + off);

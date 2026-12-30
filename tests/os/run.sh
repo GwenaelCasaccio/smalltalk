@@ -23,7 +23,9 @@
 # - several processors (tests/os/run.sh smp): tests/os/smp/NAME.st and the programs of tests/stl
 #   named below run on 4 processors and 3 GiB without the virtual clock (child VMs on the thread
 #   pool, run by the other processors), compared with their expected output; the kernel's report
-#   must show threads run on two other processors at least;
+#   must show threads run on two other processors at least, and for preempt.st per-thread values
+#   dropped when their threads ended; then the first disk script and the network client on 4
+#   processors, whose disk and card interrupts must have been taken by another processor;
 # - a fatal error drawn on the screen (stop-on-error, a QEMU screen dump through the monitor);
 # - the REPL answers a line typed on the serial port.
 # OS_APPEND="WORDS" gives every script more kernel words: "jit-threshold=1" (each region of VM code
@@ -121,8 +123,8 @@ case disk/ in "$only"*)
   ;;
 esac
 
-case net/ in "$only"*)
-  # a host server answering one line in capitals
+# a host server answering one line in capitals (port 47311), in the background
+host_server() {
   python3 - 47311 <<'PY' &
 import socket, sys
 s = socket.socket()
@@ -137,6 +139,10 @@ c.close()
 PY
   server=$!
   sleep 0.5
+}
+
+case net/ in "$only"*)
+  host_server
   run_script tests/os/net/client.st --net user
   check net/client tests/os/net/client $?
   kill $server 2>/dev/null
@@ -213,15 +219,47 @@ smp_run() {
     fail=1
   fi
   check "smp/$(basename "$2")" "$2" "$status"
+  cp "$tmp/out" "$tmp/$(basename "$2").out"
 }
 
 case smp/ in "$only"*)
   for st in tests/os/smp/*.st; do
     smp_run "$st" "${st%.st}"
   done
-  # programs of the host's harness whose output does not depend on where child VMs run
-  for p in 88-parallel 88-vat 99-world 99-vmworld-codesync 99-vmworld-quota 99-vmworld-shared; do
-    smp_run "tests/stl/$p.st" "tests/stl/$p"
+  # the threads of preempt.st ended with their VMs: their per-thread values were dropped
+  dropped=$(sed -n 's/^st-os: per-thread values: [0-9]* kept, \([0-9]*\) dropped.*/\1/p' "$tmp/preempt.out")
+  if [ "${dropped:-0}" -gt 0 ]; then
+    echo "ok   smp/preempt: $dropped per-thread values dropped"
+  else
+    echo "FAIL smp/preempt: no per-thread value dropped"
+    fail=1
+  fi
+  # the disk and the network card on 4 processors: their interrupts go to another processor
+  # through the I/O APIC (the kernel's report: "irqN cpuK: M" with K > 0)
+  devices_check() {
+    if grep -q '^st-os: device interrupts:.* cpu[1-9][0-9]*: [1-9]' "$tmp/out"; then
+      check "$1" "$2" "$3"
+    else
+      echo "FAIL $1: no device interrupt on another processor"
+      cat "$tmp/out"
+      fail=1
+    fi
+  }
+  truncate -s 32M "$tmp/smpdisk.raw"
+  run_script tests/os/disk/1-write.st --disk "$tmp/smpdisk.raw" -- -smp 4 -m 3G
+  devices_check smp/disk tests/os/disk/1-write $?
+  host_server
+  run_script tests/os/net/client.st --net user -- -smp 4 -m 3G
+  devices_check smp/network tests/os/net/client $?
+  kill $server 2>/dev/null
+  # programs of the host's harness whose output does not depend on where child VMs run (or, with
+  # tests/os/smp/NAME.txt, whose output on bare metal is that one: a container's placement)
+  for p in 88-parallel 88-vat 99-world 99-vmworld-codesync 99-vmworld-quota 99-vmworld-shared 99-vmworld-nested; do
+    if [ -e "tests/os/smp/$p.txt" ]; then
+      smp_run "tests/stl/$p.st" "tests/os/smp/$p"
+    else
+      smp_run "tests/stl/$p.st" "tests/stl/$p"
+    fi
   done
   ;;
 esac

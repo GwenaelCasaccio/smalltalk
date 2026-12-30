@@ -728,6 +728,8 @@ pub(crate) fn kill(t: &Arc<Task>) {
 fn slice(t: &Task, vm: &mut Vm, budget: u64) -> Result<Result<(Status, u64), crate::error::VmError>, String> {
     #[cfg(not(test))]
     let _ = t;
+    // the VM may have run on another processor just before (bare metal: its translations)
+    crate::sys::memory_enter();
     crate::sys::catch_panic(|| {
         #[cfg(test)]
         if t.panic_next.swap(false, Ordering::SeqCst) {
