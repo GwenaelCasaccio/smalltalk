@@ -38,7 +38,7 @@ Object subclass: IoQuestion [
  events are run later in the poster's process, never in the job's: the job never waits for them.
  Progress and item events are coalesced: at most one is waiting in the poster at a time (it reads
  the latest progress when it runs) and at most one is posted per 100 ms of virtual time; the other
- events (#started #paused #resumed #question #finished) are always delivered. Without a poster the
+ events (#started #paused #resumed #question #finished #ended) are always delivered. Without a poster the
  observer runs in the job's process. An observer's error never reaches the job."
 Object subclass: IoObserverLink [
   | observer poster pending lastPost |
@@ -68,6 +68,7 @@ Object subclass: IoObserverLink [
      anEvent == #started ifTrue: [^observer jobStarted: aJob].
      anEvent == #question ifTrue: [^observer jobQuestion: aJob].
      anEvent == #finished ifTrue: [^observer jobFinished: aJob].
+     anEvent == #ended ifTrue: [^observer jobEnded: aJob].
      observer jobState: aJob]
       on: Error do: [:e | e return: nil]
   ]
@@ -86,6 +87,9 @@ Object subclass: IoJobObserver [
   "aJob question is waiting for an answer"
   jobQuestion: aJob [ ]
   jobFinished: aJob [ ]
+  "(observers of the manager) aJob left the running jobs: it is in the history, and what it did in
+   the undo stack"
+  jobEnded: aJob [ ]
 ]
 
 "An observer made of a block [:event :job] (scripts, tests)"
@@ -101,6 +105,7 @@ IoJobObserver subclass: IoBlockObserver [
   jobState: aJob [ block value: aJob state value: aJob ]
   jobQuestion: aJob [ block value: #question value: aJob ]
   jobFinished: aJob [ block value: #finished value: aJob ]
+  jobEnded: aJob [ block value: #ended value: aJob ]
 ]
 
 "The I/O manager of a domain (IoManager default). submit: queues a job and returns it; at most
@@ -110,7 +115,7 @@ IoJobObserver subclass: IoBlockObserver [
  Queued jobs can be reordered (moveToFront:), paused (they wait in the queue), cancelled (they end
  at once). Finished jobs go to a bounded history, most recent first."
 Object subclass: IoManager [
-  | queue running concurrency mutex history historyLimit observers nextId undo |
+  | queue running concurrency mutex history historyLimit observers nextId undo inPlace |
   Default := DomainLocal new.
   IoManager class >> default [ ^Default ifAbsentPut: [self new] ]
   IoManager class >> new [ ^self basicNew initManager ]
@@ -119,7 +124,7 @@ Object subclass: IoManager [
   initManager [
     queue := OrderedCollection new. running := OrderedCollection new. concurrency := 2.
     mutex := Semaphore forMutualExclusion. history := OrderedCollection new. historyLimit := 50.
-    observers := OrderedCollection new. nextId := 0
+    observers := OrderedCollection new. nextId := 0. inPlace := OrderedCollection new
   ]
   concurrency [ ^concurrency ]
   concurrency: n [
@@ -129,11 +134,12 @@ Object subclass: IoManager [
   ]
   historyLimit: n [ historyLimit := n max: 0. mutex critical: [self trimHistory] ]
   "running jobs, then queued ones, in order"
-  jobs [ ^mutex critical: [(running , queue) asArray] ]
-  running [ ^mutex critical: [running asArray] ]
+  jobs [ ^mutex critical: [(running , inPlace , queue) asArray] ]
+  "running jobs, those run in place (shell) included"
+  running [ ^mutex critical: [(running , inPlace) asArray] ]
   queued [ ^mutex critical: [queue asArray] ]
   history [ ^mutex critical: [history asArray] ]
-  isIdle [ ^mutex critical: [running isEmpty and: [queue isEmpty]] ]
+  isIdle [ ^mutex critical: [running isEmpty and: [inPlace isEmpty and: [queue isEmpty]]] ]
 
   "--- observers of every job of this manager"
   observe: anObserver [ ^self observe: anObserver in: nil ]
@@ -161,6 +167,19 @@ Object subclass: IoManager [
     self schedule.
     ^aJob
   ]
+  "runs aJob in the calling process (shell commands): among the running jobs while it runs, outside
+   the concurrency bound, then in the history and the undo stack; an interrupt (Ctrl-C) that unwinds
+   it leaves it cancelled. Answers the job, finished."
+  runInPlace: aJob [
+    aJob state == #queued ifFalse: [^IoError new signal: 'this job was already submitted or run'].
+    aJob manager isNil ifFalse: [^IoError new signal: 'this job was already submitted'].
+    mutex critical: [
+      nextId := nextId + 1.
+      aJob id: nextId; manager: self; worker: Processor activeProcess.
+      inPlace addLast: aJob].
+    [[aJob runHere] ifCurtailed: [aJob isFinished ifFalse: [aJob markCancelled]]] ensure: [self ended: aJob].
+    ^aJob
+  ]
   runWorker: aJob [ [aJob runHere] ensure: [self ended: aJob] ]
   ended: aJob [
     "what a job did is recorded for undo, even when it was cancelled or failed half way"
@@ -168,9 +187,11 @@ Object subclass: IoManager [
       [aJob undoRecord ifNotNil: [:r | self undoManager record: r]] on: Error do: [:e | e return: nil]].
     mutex critical: [
       running remove: aJob ifAbsent: [nil].
+      inPlace remove: aJob ifAbsent: [nil].
       queue remove: aJob ifAbsent: [nil].
       (history includes: aJob) ifFalse: [history addFirst: aJob].
       self trimHistory].
+    self job: aJob event: #ended.
     self schedule
   ]
   trimHistory [ [history size > historyLimit] whileTrue: [history removeLast] ]
@@ -252,4 +273,5 @@ Object subclass: IoManager [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Delay DomainLocal Error FileError Fs IoError IoJob IoUndoManager Object OrderedCollection Semaphore"
+"requires: Delay DomainLocal Error FileError Fs IoError IoJob IoUndoManager Object OrderedCollection Processor
+  Semaphore"

@@ -57,7 +57,7 @@
       '93-remoteapp' '99-zzwarmup'))
   #('Outils' 'navigateur, workspace, inspecteur, débogueur, éditeur, profileur'
     #('Bureau' 'Noyau' 'Système')
-    #('87-profile' '89-evalhistory' '94-browser' '94-shelltool' '94-tools' '95-codenav' '95-evalhistorytool'
+    #('87-profile' '89-evalhistory' '94-browser' '94-iojobstool' '94-shelltool' '94-tools' '95-codenav' '95-evalhistorytool'
       '95-profiletool' '98-editor' '99-debugger'))
   #('Réseau' 'sockets et TLS'
     #('Noyau')

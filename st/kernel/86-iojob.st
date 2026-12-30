@@ -200,6 +200,17 @@ Object subclass: IoJob [
     question isNil ifFalse: [question withdraw].
     state == #paused ifTrue: [wakeup signal]
   ]
+  "runs the job in the calling process through the I/O manager of its domain (shell commands,
+   scripts): it shows with the other jobs, goes to the history and the undo stack; Ctrl-C cancels
+   it; a failure is raised again in the caller (a file error as the FileError it was)"
+  runInShell [
+    | e |
+    IoManager default runInPlace: self.
+    state == #failed ifFalse: [^self].
+    e := errors first.
+    (e respondsTo: #path) ifTrue: [^FileError code: e code path: e path].
+    ^e class new signal: e messageText
+  ]
   "state of a job that was cancelled before it started (IoManager)"
   markCancelled [ state := #cancelled. self notify: #finished ]
 
@@ -285,6 +296,29 @@ Object subclass: IoJob [
     ^(errors first respondsTo: #code) ifTrue: [errors first code] ifFalse: [nil]
   ]
   printOn: aStream [ aStream nextPutAll: 'an '; nextPutAll: self class name; nextPut: $(; nextPutAll: self title; space; print: state; nextPut: $) ]
+  "one line for the shell and the jobs panel: #3 Copy a  running  45 %  2/6 items  1.2 MB/s"
+  summary [
+    | w s |
+    w := WriteStream on: String new.
+    w nextPut: $#; print: (id ifNil: [0]); space; nextPutAll: self title; nextPutAll: '  '; nextPutAll: self stateLabel.
+    (state == #running or: [state == #paused]) ifTrue: [w nextPutAll: '  '; print: progress percent; nextPutAll: ' %'].
+    progress itemsTotal > 0 ifTrue: [w nextPutAll: '  '; print: progress itemsDone; nextPut: $/; print: progress itemsTotal; nextPutAll: ' items'].
+    (state == #running and: [(s := progress speed) notNil]) ifTrue: [w nextPutAll: '  '; nextPutAll: (IoJob sizeString: s); nextPutAll: '/s'].
+    state == #failed ifTrue: [w nextPutAll: '  '; nextPutAll: (errors first messageText ifNil: [errors first description])].
+    ^w contents
+  ]
+  shellString [ ^self summary ]
+  "#queued → queued, #cancelling → cancelling…"
+  stateLabel [ ^state asString ]
+  "1234567 → 1.2 MB (decimal units, as the file managers)"
+  IoJob class >> sizeString: n [
+    | units v i |
+    units := #('B' 'kB' 'MB' 'GB' 'TB' 'PB' 'EB').
+    n < 1000 ifTrue: [^n printString , ' B'].
+    v := n. i := 1.
+    [v >= 1000000 and: [i < (units size - 1)]] whileTrue: [v := v // 1000. i := i + 1].
+    ^(v // 1000) printString , '.' , (v \\ 1000 // 100) printString , ' ' , (units at: i + 1)
+  ]
 ]
 
 "Copy of one file (or symbolic link, copied as a link) of any size: chunks read with READ_AT are
@@ -335,4 +369,5 @@ IoJob subclass: IoCopyFile [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Delay Error Exception FileError Fs IoObserverLink Object OrderedCollection Semaphore"
+"requires: Array Delay Error Exception FileError Fs IoManager IoObserverLink Object OrderedCollection Semaphore String
+  WriteStream"

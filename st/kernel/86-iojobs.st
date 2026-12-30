@@ -653,5 +653,37 @@ IoJob class extend [
   ]
 ]
 
+"Shell command io: the jobs of the domain's I/O manager"
+Command subclass: IoCommand [
+  helpText [ ^'io                  running and queued file jobs (#id title state percent items speed)
+  io history          finished jobs, most recent first
+  io pause: id        pause a job at its next checkpoint (resume: id goes on)
+  io cancel: id       cancel a job (a queued one at once)
+  io pauseAll         pause every job (resumeAll, cancelAll likewise)
+  io undo             undo the last copy, move, rename, trash or new folder (refused if it changed since)
+  io undoable         what io undo would undo
+  io cleanup: dir     remove the partial files (.NAME.iopart) left in a tree by a power cut
+  io wait: id         wait for a job to finish; answers it
+  cp, mv, rm and trash run as jobs (Ctrl-C cancels them)' ]
+  manager [ ^IoManager default ]
+  value [ ^self manager jobs asOrderedCollection ]
+  history [ ^self manager history asOrderedCollection ]
+  job: anId [ ^(self manager jobs , self manager history) detect: [:j | j id = anId] ifNone: [IoError new signal: 'no job #' , anId printString] ]
+  pause: anId [ | j | j := self job: anId. self manager pause: j. ^j ]
+  resume: anId [ | j | j := self job: anId. self manager resume: j. ^j ]
+  cancel: anId [ | j | j := self job: anId. self manager cancel: j. ^j ]
+  pauseAll [ self manager pauseAll. ^self value ]
+  resumeAll [ self manager resumeAll. ^self value ]
+  cancelAll [ self manager cancelAll. ^self value ]
+  wait: anId [ ^self manager waitFor: (self job: anId) ]
+  undoable [ ^self manager undoManager last ifNil: ['nothing to undo'] ifNotNil: [:r | r label] ]
+  "the undo job, run here; its failure (changed since…) is raised"
+  undo [ ^self manager undoManager undoJob runInShell ]
+  cleanup: aDirectory [ ^(self manager cleanupPartialsIn: aDirectory) asOrderedCollection ]
+]
+
+Eval [ Smalltalk at: 'io' put: IoCommand new ]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Dictionary FileError Fs IoError IoJob IoQuestion Object OrderedCollection Set Trash"
+"requires: Array Command Dictionary FileError Fs IoError IoJob IoManager IoQuestion Object OrderedCollection Set Smalltalk
+  Trash"

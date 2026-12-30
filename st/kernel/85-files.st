@@ -707,34 +707,45 @@ Command subclass: Rm [
 
 Command subclass: Cp [
   helpText [ ^'cp from: a to: b     copy a file or directory (recursive); b may be a directory
-  cp matching: glob to: dir   copy the files matching a pattern into a directory' ]
+  cp from: a to: b onConflict: #skip   #replace (default: files replaced, directories merged),
+                      #skip or #rename (« name 2.ext ») when the target exists
+  cp matching: glob to: dir   copy the files matching a pattern into a directory
+  see also: io (jobs, undo)' ]
   value [ ^self helpText ]
-  from: source to: target [
-    | dest |
-    dest := (Fs isDirectory: target) ifTrue: [Fs join: target with: (Fs basename: source)] ifFalse: [target].
-    ((Fs expand: dest) startsWith: (Fs expand: source) , '/')
-      ifTrue: [^FileError code: 22 path: source].
-    self copy: source onto: dest.
-    ^FileEntry path: dest
+  "a copy job of the I/O manager run in this process (shown with the other jobs, interrupted by
+   Ctrl-C, undoable): files replaced, directories merged, the first error raised"
+  from: source to: target [ ^self from: source to: target onConflict: #replace ]
+  "onConflict: #replace (merge directories), #skip or #rename"
+  from: source to: target onConflict: aSymbol [
+    | job dest |
+    dest := self destinationOf: source in: target.
+    job := (IoCopyJob from: source to: target) onConflict: aSymbol; onError: #fail; yourself.
+    job runInShell.
+    ^self entryOf: job as: dest
   ]
-  copy: source onto: dest [
-    (Fs lkind: source) = 1
-      ifTrue: [
-        (Fs exists: dest) ifFalse: [Fs mkdir: dest].
-        (Fs names: source) do: [:n | self copy: (Fs join: source with: n) onto: (Fs join: dest with: n)]]
-      ifFalse: [Fs write: dest with: (Fs read: source)]
+  "where source goes, as the user wrote it (relative stays relative)"
+  destinationOf: source in: target [ ^(Fs isDirectory: target) ifTrue: [Fs join: target with: (Fs basename: source)] ifFalse: [target] ]
+  "the result: dest, unless the job chose another name"
+  entryOf: aJob as: dest [
+    (Fs basename: dest) = (Fs basename: aJob pairs first value) ifFalse: [^FileEntry path: aJob pairs first value].
+    ^FileEntry path: dest
   ]
 ]
 
 Command subclass: Mv [
-  helpText [ ^'mv from: a to: b     move or rename; b may be a directory
-  mv matching: glob to: dir   move the files matching a pattern into a directory' ]
+  helpText [ ^'mv from: a to: b     move or rename; b may be a directory (also to another file system)
+  mv from: a to: b onConflict: #skip   #replace (default), #skip or #rename
+  mv matching: glob to: dir   move the files matching a pattern into a directory
+  see also: io (jobs, undo)' ]
   value [ ^self helpText ]
-  from: source to: target [
-    | dest |
-    dest := (Fs isDirectory: target) ifTrue: [Fs join: target with: (Fs basename: source)] ifFalse: [target].
-    Fs rename: source to: dest.
-    ^FileEntry path: dest
+  "a move job (across file systems: copied then removed), run in this process"
+  from: source to: target [ ^self from: source to: target onConflict: #replace ]
+  from: source to: target onConflict: aSymbol [
+    | job dest |
+    dest := Cp new destinationOf: source in: target.
+    job := (IoMoveJob from: source to: target) onConflict: aSymbol; onError: #fail; yourself.
+    job runInShell.
+    ^Cp new entryOf: job as: dest
   ]
 ]
 
@@ -1163,5 +1174,5 @@ Object subclass: FileAccess [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Ansi Array Capability CapabilityError Character Delay Dictionary Error FileText Glob Integer Job
+"requires: Ansi Array Capability CapabilityError Character Delay Dictionary Error FileText Glob Integer IoCopyJob IoMoveJob Job
   Object OrderedCollection PipeStage Process Set Smalltalk String WriteStream"

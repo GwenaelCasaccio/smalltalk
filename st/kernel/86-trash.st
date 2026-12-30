@@ -239,13 +239,14 @@ Rm extend [
   rm forever: p       remove for good (a directory with its contents)
   rm foreverMatching: glob   remove for good the files matching a pattern
   see also: trash (contents, restore:, empty)' ]
-  path: p [ Trash put: p. ^p ]
-  tree: p [ Trash put: p. ^p ]
-  "supprime pour de bon (un répertoire avec son contenu ; les liens symboliques ne sont pas suivis)"
+  "a trash job of the I/O manager, run in this process (undoable by io undo)"
+  path: p [ (IoTrashJob sources: {p}) onError: #fail; runInShell. ^p ]
+  tree: p [ ^self path: p ]
+  "supprime pour de bon (un répertoire avec son contenu ; les liens symboliques ne sont pas suivis) :
+   une tâche de suppression, interrompue par Ctrl-C"
   forever: p [
-    (Fs lkind: p) = 1
-      ifTrue: [(Fs names: p) do: [:n | self forever: (Fs join: p with: n)]. Fs rmdir: p]
-      ifFalse: [Fs unlink: p].
+    Fs lkind: p.
+    (IoDeleteJob sources: {p}) onError: #fail; runInShell.
     ^p
   ]
   foreverMatching: glob [
@@ -272,5 +273,5 @@ Command subclass: TrashCommand [
 Eval [ Smalltalk at: 'trash' put: TrashCommand new ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Character Command Date Dictionary Error FileError Fs Glob Integer IoJob Mkdir Object OrderedCollection Rm
+"requires: Array Character Command Date Dictionary Error FileError Fs Glob Integer IoDeleteJob IoJob IoTrashJob Mkdir Object OrderedCollection Rm
   RunError Smalltalk String WriteStream"
