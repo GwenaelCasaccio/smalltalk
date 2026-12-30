@@ -1164,6 +1164,12 @@ Object subclass: X11Connection [
   ungrabButton: button modifiers: mods window: win [ ^self request: 29 data: button with: [:wr | wr u32: win; u16: mods; u16: 0] ]
   grabKey: keycode modifiers: mods window: win [ ^self request: 33 data: 1 with: [:wr | wr u32: win; u16: mods; u8: keycode; u8: 1; u8: 1; zeros: 3] ]
   ungrabKey: keycode modifiers: mods window: win [ ^self request: 34 data: keycode with: [:wr | wr u32: win; u16: mods; u16: 0] ]
+  "GrabKeyboard (asynchronous modes); answers an X11Pending of the status (0 success, 1 already grabbed)"
+  grabKeyboardAsync: win ownerEvents: aBool time: t [
+    ^self request: 31 data: (aBool ifTrue: [1] ifFalse: [0]) with: [:wr | wr u32: win; u32: t; u8: 1; u8: 1; u16: 0]
+      decoder: [:r | r data]
+  ]
+  ungrabKeyboard: t [ ^self request: 32 data: 0 with: [:wr | wr u32: t] ]
   "mode 0 AsyncPointer, 1 SyncPointer, 2 ReplayPointer, 3 AsyncKeyboard…"
   allowEvents: mode time: t [ ^self request: 35 data: mode with: [:wr | wr u32: t] ]
   "revert: 0 None, 1 PointerRoot, 2 Parent"

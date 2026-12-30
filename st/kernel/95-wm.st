@@ -19,9 +19,9 @@ X11Error subclass: WmError [ ]
 "One managed top-level window: the client window, its frame, geometry and ICCCM hints"
 Object subclass: WmClient [
   | window frame x y width height borderWidth title wmClass hints sizeHints transientFor protocols state ignoreUnmaps grabbed
-    decor restore pointerPart |
+    decor restore pointerPart layer |
   WmClient class >> window: w [ ^self basicNew setWindow: w ]
-  setWindow: w [ window := w. ignoreUnmaps := 0. state := 0. protocols := #(). title := ''. wmClass := #(). grabbed := false ]
+  setWindow: w [ window := w. ignoreUnmaps := 0. state := 0. protocols := #(). title := ''. wmClass := #(). grabbed := false. layer := #normal ]
   window [ ^window ]
   frame [ ^frame ]
   frame: f [ frame := f ]
@@ -66,6 +66,10 @@ Object subclass: WmClient [
   "the passive button grab that turns a click into focus"
   grabbed [ ^grabbed ]
   grabbed: aBool [ grabbed := aBool ]
+  "stacking layer: #below, #normal or #above (a frame never goes above one of a higher layer)"
+  layer [ ^layer ]
+  layer: aSymbol [ layer := aSymbol ]
+  layerRank [ layer == #below ifTrue: [^0]. layer == #above ifTrue: [^2]. ^1 ]
   "the input hint (ICCCM 4.1.7; absent: true)"
   acceptsInput [ ^hints isNil or: [hints input] ]
   printOn: aStream [ aStream nextPutAll: 'WmClient('; print: window; space; print: title; nextPut: $) ]
@@ -73,7 +77,8 @@ Object subclass: WmClient [
 
 Object subclass: WindowManager [
   | conn screen root clients frames focused process running atoms owner selection log cascade
-    lastTime style gc cursors confirmKill replaced deferred pressedBox drag keyBindings stacking |
+    lastTime style gc cursors confirmKill replaced deferred pressedBox drag keyBindings stacking
+    popup raiseOnClick lastClick focusOrder |
   WindowManager class >> on: aConnection [ ^self basicNew setConnection: aConnection ]
   "atoms the manager uses, interned at start in one pipelined round trip"
   WindowManager class >> atomNames [
@@ -86,7 +91,8 @@ Object subclass: WindowManager [
     clients := Dictionary new. frames := Dictionary new.
     running := false. log := OrderedCollection new. cascade := 0. lastTime := 0.
     style := WmFrameStyle default. cursors := Dictionary new. stacking := OrderedCollection new.
-    confirmKill := [:client | false]. replaced := false
+    confirmKill := [:client | false]. replaced := false.
+    raiseOnClick := true. focusOrder := OrderedCollection new
   ]
   connection [ ^conn ]
   root [ ^root ]
@@ -231,6 +237,7 @@ Object subclass: WindowManager [
       self note: (e class name , ': ' , (e messageText ifNil: ['']) , ' (' , anObject printString , ')').
       "a grab never outlives an error"
       self releaseDrag.
+      self closePopup.
       e return: nil]
   ]
   handle: ev [
@@ -244,11 +251,16 @@ Object subclass: WindowManager [
     t == #PropertyNotify ifTrue: [^self propertyNotify: ev].
     t == #ClientMessage ifTrue: [^self clientMessage: ev].
     t == #ButtonPress ifTrue: [^self buttonPress: ev].
-    t == #ButtonRelease ifTrue: [^drag notNil ifTrue: [self endDrag] ifFalse: [self buttonRelease: ev]].
-    t == #MotionNotify ifTrue: [^drag notNil ifTrue: [self dragMotion: ev] ifFalse: [self pointerMotion: ev]].
+    t == #ButtonRelease ifTrue: [
+      popup notNil ifTrue: [^self popupRelease: ev].
+      ^(drag notNil and: [drag isKeyboard not]) ifTrue: [self endDrag] ifFalse: [self buttonRelease: ev]].
+    t == #MotionNotify ifTrue: [
+      popup notNil ifTrue: [^self popupMotion: ev].
+      ^(drag notNil and: [drag isKeyboard not]) ifTrue: [self dragMotion: ev] ifFalse: [self pointerMotion: ev]].
     t == #KeyPress ifTrue: [^self keyPress: ev].
+    t == #KeyRelease ifTrue: [^self keyRelease: ev].
     t == #LeaveNotify ifTrue: [^self pointerLeft: ev].
-    t == #Expose ifTrue: [^self expose: ev].
+    t == #Expose ifTrue: [^(popup notNil and: [ev window = popup window]) ifTrue: [self showPopup: popup] ifFalse: [self expose: ev]].
     t == #SelectionClear ifTrue: [^(ev at: #selection) = selection ifTrue: [replaced := true. self stop]].
     t == #MappingNotify ifTrue: [^self mappingChanged].
     t == #Error ifTrue: [^self asyncError: (X11ProtocolError fromEvent: ev)].
@@ -321,7 +333,7 @@ Object subclass: WindowManager [
     c decor width: fw height: fh.
     clients at: w put: c.
     frames at: c frame put: c.
-    stacking add: c.
+    self raise: c.
     "its structure changes come through the frame (SubstructureNotify), once"
     conn changeWindow: w attributes: {#eventMask -> (X11Values eventMask: #(#propertyChange))}.
     conn changeSaveSet: w mode: 0.
@@ -413,8 +425,7 @@ Object subclass: WindowManager [
   ]
   "forget a client whose window is gone or withdrawn; reparent: put it back on the root"
   unmanage: c reparent: aBool [
-    (drag notNil and: [drag client == c]) ifTrue: [self releaseDrag].
-    stacking remove: c ifAbsent: [nil].
+    self forget: c.
     clients removeKey: c window ifAbsent: [nil].
     frames removeKey: c frame ifAbsent: [nil].
     focused == c ifTrue: [focused := nil].
@@ -424,6 +435,15 @@ Object subclass: WindowManager [
         self giveBack: c] about: c].
     conn destroyWindow: c frame.
     conn freeId: c frame
+  ]
+
+  "what refers to a client that goes: its drag, its popup, its places in the stacking and focus orders"
+  forget: c [
+    (drag notNil and: [drag client == c]) ifTrue: [self releaseDrag].
+    (popup notNil and: [popup client == c]) ifTrue: [self closePopup].
+    (popup notNil and: [popup refersTo: c]) ifTrue: [self closePopup].
+    stacking remove: c ifAbsent: [nil].
+    focusOrder remove: c ifAbsent: [nil]
   ]
 
   "--- requests and notifications"
@@ -446,7 +466,7 @@ Object subclass: WindowManager [
     self show: c rect: (c decor width: fw height: fh).
     (mask bitAnd: 64) ~= 0 ifTrue: [
       (ev at: #stackMode) = 0 ifTrue: [self raise: c].
-      (ev at: #stackMode) = 1 ifTrue: [conn lower: c frame. stacking remove: c ifAbsent: [nil]. stacking addFirst: c]].
+      (ev at: #stackMode) = 1 ifTrue: [self lower: c]].
     self sendConfigureNotify: c
   ]
   "frame and client windows at the client's geometry"
@@ -483,8 +503,7 @@ Object subclass: WindowManager [
     | c |
     c := clients at: w ifAbsent: [nil].
     c isNil ifTrue: [^self].
-    (drag notNil and: [drag client == c]) ifTrue: [self releaseDrag].
-    stacking remove: c ifAbsent: [nil].
+    self forget: c.
     clients removeKey: w.
     frames removeKey: c frame ifAbsent: [nil].
     focused == c ifTrue: [focused := nil. self focusNext].
@@ -518,15 +537,38 @@ Object subclass: WindowManager [
   "a click on a frame, or on a client through the passive grab: focus, raise, then the click goes on"
   buttonPress: ev [
     | c box |
+    popup notNil ifTrue: [^self popupPress: ev].
     c := self clientOf: ev event.
     c isNil ifTrue: [^self].
     c frame = ev event ifTrue: [
       box := c decor boxAtX: (ev at: #eventX) y: (ev at: #eventY).
       box notNil ifTrue: [pressedBox := {c. box}. ^self show: c rect: (c decor pressed: box)]].
     self focus: c.
-    self raise: c.
+    "a click in the client raises it only when raiseOnClick (the title always does)"
+    (raiseOnClick or: [c window ~= ev event and: [(c decor partAtX: (ev at: #eventX) y: (ev at: #eventY)) ~~ #client]])
+      ifTrue: [self raise: c].
     c window = ev event ifTrue: [^conn allowEvents: 2 time: (ev time)].
-    (ev at: #detail) = 1 ifTrue: [self startDragFor: c event: ev]
+    (ev at: #detail) = 3 ifTrue: [^((c decor partAtX: (ev at: #eventX) y: (ev at: #eventY)) == #title) ifTrue: [self openMenuFor: c event: ev]].
+    (ev at: #detail) = 1 ifTrue: [
+      (self isDoubleClick: ev on: c) ifTrue: [^self zoom: c].
+      self startDragFor: c event: ev]
+  ]
+  "a click in a client raises its frame (default) or only focuses it"
+  raiseOnClick [ ^raiseOnClick ]
+  raiseOnClick: aBool [ raiseOnClick := aBool ]
+  "the longest time between the two presses of a double click on a title, in milliseconds of the server"
+  doubleClickMs [ ^400 ]
+  "a second press of button 1 on the same title, soon and near the first: zoom"
+  isDoubleClick: ev on: c [
+    | last |
+    ((c decor partAtX: (ev at: #eventX) y: (ev at: #eventY)) == #title) ifFalse: [lastClick := nil. ^false].
+    last := lastClick.
+    lastClick := {c. ev time. ev at: #rootX. ev at: #rootY}.
+    last isNil ifTrue: [^false].
+    ((last first == c) and: [(ev time - (last at: 2)) between: 0 and: self doubleClickMs]) ifFalse: [^false].
+    (((ev at: #rootX) - (last at: 3)) abs <= 4 and: [((ev at: #rootY) - (last at: 4)) abs <= 4]) ifFalse: [^false].
+    lastClick := nil.
+    ^true
   ]
   "a box acts when the button comes up over the box it went down on"
   buttonRelease: ev [
@@ -548,7 +590,8 @@ Object subclass: WindowManager [
     c := frames at: ev event ifAbsent: [nil].
     c isNil ifTrue: [^self].
     self show: c rect: (c decor hover: (c decor boxAtX: (ev at: #eventX) y: (ev at: #eventY))).
-    part := (c decor partAtX: (ev at: #eventX) y: (ev at: #eventY)) == #resize ifTrue: [#resize] ifFalse: [#arrow].
+    part := c decor partAtX: (ev at: #eventX) y: (ev at: #eventY).
+    part := part == #resize ifTrue: [#resize] ifFalse: [part == #side ifTrue: [#resizeH] ifFalse: [#arrow]].
     part == c pointerPart ifFalse: [
       c pointerPart: part.
       conn changeWindow: c frame attributes: {#cursor -> (self cursor: part)}]
@@ -600,6 +643,8 @@ Object subclass: WindowManager [
     (c acceptsInput or: [takes]) ifFalse: [^self].
     (focused notNil and: [focused ~~ c]) ifTrue: [self unfocus: focused].
     focused := c.
+    focusOrder remove: c ifAbsent: [nil].
+    focusOrder addFirst: c.
     self ungrabClick: c.
     self show: c rect: (c decor active: true).
     c acceptsInput ifTrue: [conn setInputFocus: c window revertTo: 1 time: lastTime].
@@ -616,14 +661,46 @@ Object subclass: WindowManager [
     c isNil ifTrue: [^conn setInputFocus: 1 revertTo: 1 time: lastTime].
     self focus: c
   ]
-  "on top, with its transients above it"
+  "on top of its layer, with its transients above it"
   raise: c [
     | above |
-    conn raise: c frame.
-    stacking remove: c ifAbsent: [nil]. stacking addLast: c.
-    above := stacking select: [:k | k transientFor = c window].
-    above do: [:k | conn raise: k frame. stacking remove: k. stacking addLast: k]
+    stacking remove: c ifAbsent: [nil].
+    self insert: c at: (self topIndexOfLayer: c layerRank).
+    above := stacking select: [:k | k transientFor = c window and: [k ~~ c and: [k layerRank = c layerRank]]].
+    above do: [:k | stacking remove: k. self insert: k at: (self topIndexOfLayer: k layerRank)]
   ]
+  "at the bottom of its layer"
+  lower: c [
+    stacking remove: c ifAbsent: [nil].
+    self insert: c at: (self bottomIndexOfLayer: c layerRank)
+  ]
+  "where a frame of a layer goes on top of it, or at the bottom of it (1: the bottom of the stacking)"
+  topIndexOfLayer: rank [
+    | i |
+    i := 0.
+    stacking doWithIndex: [:k :n | k layerRank <= rank ifTrue: [i := n]].
+    ^i + 1
+  ]
+  bottomIndexOfLayer: rank [
+    stacking doWithIndex: [:k :n | k layerRank >= rank ifTrue: [^n]].
+    ^stacking size + 1
+  ]
+  "insert c at place i of the stacking and tell the server: just below the frame that ends above it,
+   or on top"
+  insert: c at: i [
+    stacking add: c beforeIndex: i.
+    i < stacking size
+      ifTrue: [conn configure: c frame values: {#sibling -> (stacking at: i + 1) frame. #stackMode -> 1}]
+      ifFalse: [conn raise: c frame]
+  ]
+  "a new layer for c (#above, #normal, #below): put back in the stacking order"
+  setLayer: aSymbol of: c [
+    c layer == aSymbol ifTrue: [^self].
+    c layer: aSymbol.
+    self raise: c
+  ]
+  "clients by most recent focus first"
+  focusOrder [ ^focusOrder ]
   "stacking order, the top last"
   stacking [ ^stacking ]
   iconify: c [

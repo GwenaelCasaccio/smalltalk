@@ -119,7 +119,7 @@ Object subclass: X11SimClient [
 Object subclass: X11ServerSimulator [
   | listener path clients windows root atoms atomNames selections focus focusRevert width height
     pointerX pointerY buttons grab implicitGrab passiveGrabs keyGrabs frozen keymap modmap time
-    pixmaps gcs fonts cursors log nextClient maxPropertyBytes lock |
+    pixmaps gcs fonts cursors log nextClient maxPropertyBytes lock keyboardGrab |
   "a simulated screen of w × h pixels on a Unix socket"
   X11ServerSimulator class >> listenOn: aPath width: w height: h [ ^self basicNew setPath: aPath width: w height: h ]
   X11ServerSimulator class >> rootId [ ^16r100 ]
@@ -176,6 +176,8 @@ Object subclass: X11ServerSimulator [
   log [ ^log ]
   "the active pointer grab {client. window. mask} or nil"
   grab [ ^grab ]
+  "the active keyboard grab {client. window} (nil: none)"
+  keyboardGrab [ ^keyboardGrab ]
   pointer [ ^{pointerX. pointerY} ]
   close [
     listener close.
@@ -303,6 +305,12 @@ Object subclass: X11ServerSimulator [
     op = 28 ifTrue: [^self grabButton: r client: c].
     op = 29 ifTrue: [ | w m | w := self windowFor: r u32. m := r u16.
       ^passiveGrabs := self prune: passiveGrabs where: [:g | g first == c and: [(g at: 2) == w and: [(d = 0 or: [(g at: 3) = d]) and: [m = 16r8000 or: [(g at: 4) = m]]]]]].
+    op = 31 ifTrue: [ | w | w := self windowFor: r u32.
+      (keyboardGrab notNil and: [keyboardGrab first ~~ c]) ifTrue: [^self reply: c data: 1 body: ''].
+      w isViewable ifFalse: [^self reply: c data: 3 body: ''].
+      keyboardGrab := {c. w}.
+      ^self reply: c data: 0 body: ''].
+    op = 32 ifTrue: [(keyboardGrab notNil and: [keyboardGrab first == c]) ifTrue: [keyboardGrab := nil]. ^self].
     op = 33 ifTrue: [^self grabKey: r keycode: nil client: c].
     op = 34 ifTrue: [ | w m | w := self windowFor: r u32. m := r u16.
       ^keyGrabs := self prune: keyGrabs where: [:g | g first == c and: [(g at: 2) == w and: [(d = 0 or: [(g at: 3) = d]) and: [m = 16r8000 or: [(g at: 4) = m]]]]]].
@@ -384,6 +392,7 @@ Object subclass: X11ServerSimulator [
     keyGrabs := self prune: keyGrabs where: [:g | (g at: 2) == w].
     (grab notNil and: [(grab at: 2) == w]) ifTrue: [grab := nil. frozen := nil].
     (implicitGrab notNil and: [(implicitGrab at: 2) == w]) ifTrue: [implicitGrab := nil].
+    (keyboardGrab notNil and: [(keyboardGrab at: 2) == w]) ifTrue: [keyboardGrab := nil].
     focus = w id ifTrue: [self revertFocusFrom: w]
   ]
   changeSaveSet: w mode: m client: c [
@@ -683,6 +692,7 @@ Object subclass: X11ServerSimulator [
     mine do: [:w | ((windows includesKey: w id) and: [w parent owner ~~ c]) ifTrue: [self destroy: w]].
     (grab notNil and: [grab first == c]) ifTrue: [grab := nil. frozen := nil].
     (implicitGrab notNil and: [implicitGrab first == c]) ifTrue: [implicitGrab := nil].
+    (keyboardGrab notNil and: [keyboardGrab first == c]) ifTrue: [keyboardGrab := nil].
     passiveGrabs := self prune: passiveGrabs where: [:g | g first == c].
     keyGrabs := self prune: keyGrabs where: [:g | g first == c].
     selections keys asArray do: [:k | ((selections at: k) at: 2) == c ifTrue: [selections removeKey: k]].
@@ -791,10 +801,16 @@ Object subclass: X11ServerSimulator [
       self keyEvent: #KeyPress keysym: keysym mods: mods.
       self keyEvent: #KeyRelease keysym: keysym mods: mods]
   ]
+  "a key held down, and let go (modifiers such as Alt held while other keys are pressed)"
+  keyDown: keysym mods: mods [ self critical: [self keyEvent: #KeyPress keysym: keysym mods: mods] ]
+  keyUp: keysym mods: mods [ self critical: [self keyEvent: #KeyRelease keysym: keysym mods: mods] ]
   keyEvent: type keysym: keysym mods: mods [
     | kc target bit |
     kc := self keycodeOf: keysym.
     kc = 0 ifTrue: [^self].
+    "an active keyboard grab takes every key event"
+    (keyboardGrab notNil and: [keyboardGrab first isAlive]) ifTrue: [
+      ^self sendKey: type code: kc mods: mods window: (keyboardGrab at: 2) client: keyboardGrab first].
     target := focus <= 1 ifTrue: [self windowAt: pointerX y: pointerY] ifFalse: [self window: focus].
     target isNil ifTrue: [^self].
     (self pathTo: target) do: [:w |

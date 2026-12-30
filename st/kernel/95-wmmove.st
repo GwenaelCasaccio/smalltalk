@@ -6,16 +6,20 @@
 
 "One drag in progress: what, from where, the starting geometry"
 Object subclass: WmDrag [
-  | client kind edge startX startY geometry title |
+  | client kind edge startX startY geometry title keyboard |
   WmDrag class >> client: c kind: k edge: e x: rx y: ry [ ^self basicNew setClient: c kind: k edge: e x: rx y: ry ]
   setClient: c kind: k edge: e x: rx y: ry [
     client := c. kind := k. edge := e. startX := rx. startY := ry.
-    geometry := {c x. c y. c width. c height}. title := c title
+    geometry := {c x. c y. c width. c height}. title := c title. keyboard := false
   ]
+  "a drag driven by the arrow keys (Alt-F7, Alt-F8, the window menu) instead of the pointer"
+  beKeyboard [ keyboard := true ]
+  isKeyboard [ ^keyboard ]
   client [ ^client ]
   "#move or #resize"
   kind [ ^kind ]
-  "for a resize: #left (bottom-left corner), #bottom (the bar), #right (bottom-right corner)"
+  "for a resize: #left (bottom-left corner), #bottom (the bar), #right (bottom-right corner), #leftSide
+   and #rightSide (the sides: the width only)"
   edge [ ^edge ]
   startX [ ^startX ]
   startY [ ^startY ]
@@ -29,7 +33,7 @@ WindowManager extend [
   "shortcuts, as the desktop declares them: {keys. action}"
   WindowManager class >> shortcuts [
     ^#(#('Alt-Tab' #cycleNext) #('Alt-Shift-Tab' #cyclePrevious) #('Alt-F4' #closeFocused) #('Alt-F9' #minimizeFocused)
-       #('Alt-F10' #zoomFocused))
+       #('Alt-F10' #zoomFocused) #('Alt-F7' #keyboardMoveFocused) #('Alt-F8' #keyboardResizeFocused) #('Alt-Space' #menuFocused))
   ]
   "{modifier mask. keysym} of 'Alt-Shift-Tab' (nil: a key the manager does not know)"
   WindowManager class >> chordOf: aString [
@@ -48,6 +52,7 @@ WindowManager extend [
     aName = 'Tab' ifTrue: [^16rFF09].
     aName = 'Escape' ifTrue: [^16rFF1B].
     aName = 'Return' ifTrue: [^16rFF0D].
+    aName = 'Space' ifTrue: [^32].
     (aName size between: 2 and: 3) & (aName first = $F) ifTrue: [ | n |
       n := [(aName copyFrom: 2 to: aName size) asInteger] on: Error do: [:e | e return: nil].
       (n notNil and: [n between: 1 and: 12]) ifTrue: [^16rFFBE + n - 1]].
@@ -76,6 +81,8 @@ WindowManager extend [
   keyPress: ev [
     | ks mods action |
     ks := conn keysymOf: (ev at: #detail).
+    popup notNil ifTrue: [^self popupKey: ks state: (ev at: #state)].
+    (drag notNil and: [drag isKeyboard]) ifTrue: [^self dragKey: ks state: (ev at: #state)].
     (drag notNil and: [ks = 16rFF1B]) ifTrue: [^self cancelDrag].
     mods := (ev at: #state) bitAnd: 1 + 4 + 8 + 64.
     "Shift-Tab may come as ISO_Left_Tab"
@@ -92,18 +99,58 @@ WindowManager extend [
   focusableClients [ ^self shownClients select: [:c | c acceptsInput or: [c protocols includes: (self atom: 'WM_TAKE_FOCUS')]] ]
   cycleNext [ self cycle: 1 ]
   cyclePrevious [ self cycle: -1 ]
-  "focus and raise the next window: from the top, down the stack (Alt-Tab), or the bottom one up"
-  cycle: step [
-    | list c |
-    list := self focusableClients.
-    list size < 2 ifTrue: [^self].
-    c := step > 0 ifTrue: [list at: list size - 1] ifFalse: [list first].
-    self raise: c.
-    self focus: c
-  ]
   closeFocused [ focused isNil ifFalse: [self close: focused] ]
   minimizeFocused [ focused isNil ifFalse: [self iconify: focused] ]
   zoomFocused [ focused isNil ifFalse: [self zoom: focused] ]
+  keyboardMoveFocused [ focused isNil ifFalse: [self keyboardMove: focused] ]
+  keyboardResizeFocused [ focused isNil ifFalse: [self keyboardResize: focused] ]
+
+  "--- moving and resizing from the keyboard: the arrows move (or resize, by the client's increments),
+   Ctrl for one pixel, Return keeps, Escape goes back; the keyboard is grabbed meanwhile"
+  keyboardMove: c [ self startKeyboardDrag: c kind: #move ]
+  keyboardResize: c [ self startKeyboardDrag: c kind: #resize ]
+  startKeyboardDrag: c kind: k [
+    (drag notNil or: [(clients includesKey: c window) not or: [c isIconic]]) ifTrue: [^false].
+    (conn grabKeyboardAsync: root ownerEvents: false time: 0) value = 0 ifFalse: [^false].
+    drag := (WmDrag client: c kind: k edge: #right x: 0 y: 0) beKeyboard; yourself.
+    k == #resize ifTrue: [self show: c rect: (c decor title: (self sizeLabelOf: c))].
+    ^true
+  ]
+  "the arrow keys: {dx. dy} (nil: another key)"
+  WindowManager class >> arrowOf: keysym [
+    keysym = 16rFF51 ifTrue: [^#(-1 0)].
+    keysym = 16rFF52 ifTrue: [^#(0 -1)].
+    keysym = 16rFF53 ifTrue: [^#(1 0)].
+    keysym = 16rFF54 ifTrue: [^#(0 1)].
+    ^nil
+  ]
+  "pixels per arrow press (Ctrl: one)"
+  keyStep [ ^10 ]
+  dragKey: ks state: mods [
+    | d c step g |
+    ks = 16rFF1B ifTrue: [^self cancelDrag].
+    (ks = 16rFF0D or: [ks = 16rFF8D]) ifTrue: [^self endDrag].
+    d := WindowManager arrowOf: ks.
+    d isNil ifTrue: [^self].
+    c := drag client.
+    step := (mods bitAnd: 4) ~= 0 ifTrue: [1] ifFalse: [self keyStep].
+    drag kind == #move ifTrue: [
+      c x: c x + (d first * step) y: c y + ((d at: 2) * step).
+      ^conn configure: c frame values: {#x -> (c x bitAnd: 16rFFFFFFFF). #y -> (c y bitAnd: 16rFFFFFFFF)}].
+    "resizing: by the client's increments when it has some"
+    g := c sizeHints increments.
+    self resize: c width: c width + (d first * ((g first > 1) ifTrue: [g first] ifFalse: [step]))
+      height: c height + ((d at: 2) * (((g at: 2) > 1) ifTrue: [g at: 2] ifFalse: [step]))
+  ]
+  "the client at a new size through its hints, the size shown in the title"
+  resize: c width: w height: h [
+    | size |
+    size := c sizeHints constrainWidth: (w max: 1) height: (h max: 1).
+    c width: size first height: (size at: 2).
+    self layout: c.
+    c decor title: (self sizeLabelOf: c).
+    self show: c rect: (c decor width: (style frameWidthFor: c width) height: (style frameHeightFor: c height))
+  ]
 
   "--- dragging"
   "a press on the title or the resize bar starts a drag"
@@ -111,6 +158,9 @@ WindowManager extend [
     | part x edge corner |
     part := c decor partAtX: (ev at: #eventX) y: (ev at: #eventY).
     part == #title ifTrue: [^self startDrag: (WmDrag client: c kind: #move edge: nil x: (ev at: #rootX) y: (ev at: #rootY))].
+    part == #side ifTrue: [
+      edge := (ev at: #eventX) < (c decor width // 2) ifTrue: [#leftSide] ifFalse: [#rightSide].
+      ^self startDrag: (WmDrag client: c kind: #resize edge: edge x: (ev at: #rootX) y: (ev at: #rootY))].
     part == #resize ifFalse: [^false].
     x := ev at: #eventX.
     corner := style theme px: 24.
@@ -167,14 +217,14 @@ WindowManager extend [
     ^best
   ]
   dragResizeTo: rx y: ry [
-    | c g dx dy w h size |
-    c := drag client. g := drag geometry.
+    | c g e dx dy w h size |
+    c := drag client. g := drag geometry. e := drag edge.
     dx := rx - drag startX. dy := ry - drag startY.
-    w := drag edge == #bottom ifTrue: [g at: 3] ifFalse: [drag edge == #left ifTrue: [(g at: 3) - dx] ifFalse: [(g at: 3) + dx]].
-    h := (g at: 4) + dy.
+    w := e == #bottom ifTrue: [g at: 3] ifFalse: [(e == #left or: [e == #leftSide]) ifTrue: [(g at: 3) - dx] ifFalse: [(g at: 3) + dx]].
+    h := (e == #leftSide or: [e == #rightSide]) ifTrue: [g at: 4] ifFalse: [(g at: 4) + dy].
     size := c sizeHints constrainWidth: (w max: 1) height: (h max: 1).
     c width: size first height: (size at: 2).
-    drag edge == #left ifTrue: [c x: (g at: 1) + (g at: 3) - c width y: c y].
+    (e == #left or: [e == #leftSide]) ifTrue: [c x: (g at: 1) + (g at: 3) - c width y: c y].
     self layout: c.
     c decor title: (self sizeLabelOf: c).
     self show: c rect: (c decor width: (style frameWidthFor: c width) height: (style frameHeightFor: c height))
@@ -214,8 +264,11 @@ WindowManager extend [
   ]
   "the grabs of a drag, always given back"
   releaseDrag [
+    | d |
     drag isNil ifTrue: [^self].
+    d := drag.
     drag := nil.
+    d isKeyboard ifTrue: [^[conn ungrabKeyboard: 0] on: X11Error do: [:e | e return: nil]].
     [conn ungrabPointer: 0.
      (conn keycodesOf: 16rFF1B) do: [:kc | conn ungrabKey: kc modifiers: 16r8000 window: root].
      keyBindings isNil ifFalse: [self regrabEscapeShortcuts]] on: X11Error do: [:e | e return: nil]

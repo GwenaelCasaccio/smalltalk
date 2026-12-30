@@ -26,7 +26,18 @@ Trying it without touching your session: start an Xvfb (`Xvfb :9 -screen 0 800x6
 wm := WindowManager on: (X11Connection openUnix: 'DIR/X9'). wm start.
 ```
 
-Moving and resizing: drag the title tab to move a window (it snaps to the screen edges and to the other windows), drag the resize bar to resize it (its corners resize the width too; the title shows the size while resizing, in characters for a terminal); Escape cancels. Shortcuts (`WindowManager class >> shortcuts`): Alt-Tab and Alt-Shift-Tab cycle the windows, Alt-F4 closes, Alt-F9 minimizes, Alt-F10 zooms; Caps Lock and Num Lock do not matter.
+Moving and resizing: drag the title tab to move a window (it snaps to the screen edges and to the other windows), drag the resize bar to resize it (its corners resize the width too; the title shows the size while resizing, in characters for a terminal), or a side to change the width only; Escape cancels. A double click on the title zooms and back. A right click on the title opens the window menu (Move, Resize, Hide, Zoom, Always on top, Below others, Close): an entry is chosen by its first letter, the arrows and Return, or the pointer.
+
+| Shortcut | Action |
+|---|---|
+| Alt-Tab, Alt-Shift-Tab | switcher: windows by most recent focus; Tab moves on, letting go of Alt switches, Escape cancels |
+| Alt-F4 | close |
+| Alt-F7, Alt-F8 | move, resize with the arrows (Ctrl: one pixel; a terminal by characters); Return keeps, Escape goes back |
+| Alt-F9 | minimize |
+| Alt-F10 | zoom |
+| Alt-Space | window menu of the focused window |
+
+Caps Lock and Num Lock do not matter. Settings: `wm raiseOnClick: false` (a click in a window focuses it without raising it; its title still raises), `wm setLayer: #above of: client` (`#above`, `#normal`, `#below`: a window never goes above one of a higher layer).
 
 ## The X11 protocol from Smalltalk
 
