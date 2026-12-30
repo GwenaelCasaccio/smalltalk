@@ -47,6 +47,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [presentation.md](presentation.md) | Présentation objet (épique #190) : diapositives d'objets vivants, DSL relu sans exécution, plein écran, diffusion répliquée, console et native |
 | [os-x86.md](os-x86.md) | Bare-metal x86_64 system (epic #81): core without `std`, minimal Rust kernel, QEMU and VirtualBox |
 | [agenda.md](agenda.md) | Agenda objet (épique #202) : calendriers en DSL, récurrences, vues, rappels, iCalendar, partage répliqué |
+| [fichiers.md](fichiers.md) | File manager and asynchronous I/O manager (epic #573): jobs, chunked copies, MemFs test bed, decisions and measurements |
 
 Guides : [jit.md](../jit.md), [grammars.md](../grammars.md), [vats.md](../vats.md), [types.md](../types.md), [tests.md](../tests.md), [numbers.md](../numbers.md), [applications.md](../applications.md), [bureau.md](../bureau.md), [web.md](../web.md), [composites.md](../composites.md).
 | [recherche/runtime-vivant/](recherche/runtime-vivant/README.md) | Recherche : le runtime vivant (épique #115) : état de l'art, verdicts et ordre des pistes |

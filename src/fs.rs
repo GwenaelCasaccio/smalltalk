@@ -15,6 +15,9 @@ use core::time::Duration;
 #[cfg(not(target_os = "none"))]
 use std::sync::mpsc;
 
+mod testbed;
+pub use testbed::{Digest, pattern_bytes};
+
 pub const CWD: u64 = 1;
 pub const CHDIR: u64 = 2;
 /// 0 = fichier, 1 = répertoire.
@@ -524,6 +527,10 @@ pub const EPERM: i64 = 1;
 pub const ENOENT: i64 = 2;
 pub const ESRCH: i64 = 3;
 pub const EIO: i64 = 5;
+pub const EACCES: i64 = 13;
+pub const EXDEV: i64 = 18;
+pub const ENOSPC: i64 = 28;
+pub const EROFS: i64 = 30;
 pub const EEXIST: i64 = 17;
 pub const ENOTDIR: i64 = 20;
 pub const EISDIR: i64 = 21;
@@ -533,7 +540,6 @@ pub const EPIPE: i64 = 32;
 pub const ENOSYS: i64 = 38;
 pub const ENOTEMPTY: i64 = 39;
 pub const EFBIG: i64 = 27;
-pub const ENOSPC: i64 = 28;
 /// message illisible (étiquette d'un chiffré qui ne correspond pas : `CRYPTO open`)
 pub const EBADMSG: i64 = 74;
 
@@ -1766,6 +1772,9 @@ pub struct MemFs {
     /// Verrous (`FLOCK`) : n° → (chemin, exclusif).
     locks: BTreeMap<u64, (String, bool)>,
     next_lock: u64,
+    /// Test bed for long file operations (`testbed.rs`): faults, quota, read-only places, volumes,
+    /// virtual patterns and sinks.
+    bed: testbed::TestBed,
 }
 
 /// Job simulé à entrées-sorties pilotées (`JOB_START`), déterministe (piloté par les événements, pas
@@ -1826,6 +1835,7 @@ impl Default for MemFs {
             dcontent: BTreeMap::new(),
             locks: BTreeMap::new(),
             next_lock: 0,
+            bed: testbed::TestBed::default(),
         }
     }
 }
@@ -1924,6 +1934,7 @@ impl MemFs {
         self.files = files;
         self.ino = self.dnames.clone();
         self.locks.clear();
+        self.testbed_after_crash();
     }
 
     fn flock(&mut self, p: &str, b: &[u8]) -> (i64, Vec<u8>) {
@@ -1955,7 +1966,7 @@ impl MemFs {
                 self.crash(keep);
                 Some((0, Vec::new()))
             }
-            _ => None,
+            _ => self.testbed_exec(argv),
         }
     }
 
@@ -2570,11 +2581,17 @@ impl Fs for MemFs {
             // de même chemin
             p = self.follow(p);
         }
+        if let Some(r) = self.testbed_call(op, &p, b) {
+            return r;
+        }
         match op {
             STAT_MODE => {
                 if self.dirs.contains(&p) || self.files.contains_key(&p) {
                     let default = if self.dirs.contains(&p) { 0o755 } else { 0o644 };
-                    (i64::from(self.modes.get(&p).copied().unwrap_or(default)), Vec::new())
+                    let mode = self.modes.get(&p).copied().unwrap_or(default);
+                    // a read-only place of the test bed shows no write permission
+                    let mode = if self.bed.is_readonly(&p) { mode & !0o222 } else { mode };
+                    (i64::from(mode), Vec::new())
                 } else {
                     err(ENOENT)
                 }
@@ -2630,10 +2647,13 @@ impl Fs for MemFs {
                 |t| data(t.clone().into_bytes()),
             ),
             TIME => data(format!("{} 0 {}", self.time.0, self.time.1).into_bytes()),
-            DISK => {
-                let used: usize = self.files.values().map(Vec::len).sum();
-                data(format!("1000000000 {}", 1_000_000_000 - used).into_bytes())
-            }
+            DISK => match self.bed.quota() {
+                Some(q) => data(format!("{q} {}", q.saturating_sub(self.used_bytes())).into_bytes()),
+                None => {
+                    let used: usize = self.files.values().map(Vec::len).sum();
+                    data(format!("1000000000 {}", 1_000_000_000usize.saturating_sub(used)).into_bytes())
+                }
+            },
             CHDIR => {
                 if self.dirs.contains(&p) {
                     self.cwd = p;
@@ -2694,6 +2714,7 @@ impl Fs for MemFs {
                     err(EISDIR)
                 } else if self.files.remove(&p).is_some() || self.links.remove(&p).is_some() {
                     self.ino.remove(&p);
+                    self.testbed_forget(&p);
                     ok()
                 } else {
                     err(ENOENT)
@@ -2714,7 +2735,12 @@ impl Fs for MemFs {
             RENAME => match text(b) {
                 Some(pb) => {
                     let to = self.resolve(pb);
-                    self.rename(&p, &to)
+                    let r = self.rename(&p, &to);
+                    if r.0 >= 0 && p != to {
+                        self.testbed_forget(&to);
+                        self.testbed_rename(&p, &to);
+                    }
+                    r
                 }
                 None => err(EINVAL),
             },

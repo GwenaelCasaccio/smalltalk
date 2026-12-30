@@ -43,6 +43,7 @@ This file holds the rules. History, plans and measurements are in [`docs/journal
 | Image, boot items | `src/image.rs`, `SysRtImage`, `SysRtKernel` | [compilateur](docs/journal/compilateur.md) |
 | Saved images, offline migration, snapshots | `st/kernel/88-image*.st`, `SysRtImage`, `st/contract/N.txt` | [migration-image](docs/journal/migration-image.md), `docs/migration-image.md` |
 | Native GUI (pixels, Monolithe theme, display helper) | `st/kernel/91-*.st`, `93-desktopnative.st`, `93-desktopmonolithe.st`, `ffi/st-display.c`, `ffi/display-core.c`, `web/www/display.js` | [ihm-native](docs/journal/ihm-native.md), `docs/ihm-native.md` |
+| I/O manager (file jobs), `MemFs` test bed | `st/kernel/86-iojob.st` (`IoJob`, `IoProgress`, `IoCopyFile`), `86-iomanager.st` (`IoManager`, `IoQuestion`, observers), `src/fs/testbed.rs`, `MemFsControl` (`85-files.st`) | [fichiers](docs/journal/fichiers.md) |
 | Desktop and applications | `st/kernel/93-desktop*.st`, `92-widgets.st`, `92-w*.st` | [bureau](docs/journal/bureau.md), `docs/bureau.md`, `docs/applications.md` |
 | Spreadsheet, slides, calendar | `st/kernel/99-sheet*.st`, `99-deck*.st`, `86-datetime.st`, `99-calendar*.st`, `99-planner*.st` | [tableur](docs/journal/tableur.md), [presentation](docs/journal/presentation.md), [agenda](docs/journal/agenda.md) and guides |
 | Web page | `web/`, `wasm/` | [wasm](docs/journal/wasm.md), `docs/web.md` |
@@ -98,6 +99,7 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
 - `ST_BOOT_DIR=dir`: `st` starts on the objects of that directory (no image, no cache).
 - The objects are kept in git but never merged: `st/boot/regen.sh --git` declares the `boot-object` merge driver (a merge keeps our side); then remake them with the script.
 - An instance variable removed from a kernel class stays in the live class of the system that rebuilds the object. `KernelObject` compiles against the shape declared by the source (`StLoader reloadedShapeOf:`, `KernelObject>>scopeFor:`).
+- Adding an instance variable to a kernel class that **already has a subclass** in `st/boot` fails at startup ("cannot add instance variables": `class-add-ivars!` refuses a used class), so `regen.sh` cannot run. Transition: regenerate once with the subclasses removed from the source, then put them back with the new variables and regenerate again.
 
 ## Tests
 - **Locally, run only targeted tests.** The whole suite, its variants and `./bench/check.sh` take more than 20 min: they are for CI. No local command over about 2 minutes: split it.

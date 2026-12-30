@@ -16,6 +16,7 @@ Error subclass: FileError [
   FileError class >> describe: c [
     c = 1 ifTrue: [^'Operation not permitted'].
     c = 2 ifTrue: [^'No such file or directory'].
+    c = 5 ifTrue: [^'Input/output error'].
     c = 11 ifTrue: [^'Resource temporarily unavailable'].
     c = 13 ifTrue: [^'Permission denied'].
     c = 17 ifTrue: [^'File exists'].
@@ -23,6 +24,9 @@ Error subclass: FileError [
     c = 20 ifTrue: [^'Not a directory'].
     c = 21 ifTrue: [^'Is a directory'].
     c = 22 ifTrue: [^'Invalid argument'].
+    c = 27 ifTrue: [^'File too large'].
+    c = 28 ifTrue: [^'No space left on device'].
+    c = 30 ifTrue: [^'Read-only file system'].
     c = 38 ifTrue: [^'Not supported'].
     c = 39 ifTrue: [^'Directory not empty'].
     ^'I/O error ' , c printString
@@ -47,6 +51,57 @@ String extend [
 ]
 
 "Verrou tenu (Fs tryLock:exclusive:) : release le libère (sans effet s'il l'est déjà)"
+"Test bed of MemFs for long file operations (tests only; epic #573, step 1): a disk that fills
+ up, injected faults, read-only places, volumes, huge virtual files (patterns) and sinks that keep
+ only the size and a digest of what is written under them. Each message runs a simulated program
+ of MemFs (src/fs/testbed.rs); outside MemFs it raises an error and changes nothing."
+Object subclass: MemFsControl [
+  MemFsControl class >> run: args [
+    | r |
+    self isAvailable ifFalse: [^self error: 'MemFsControl works only on the simulated file system'].
+    r := self exec: args.
+    r status = 0 ifFalse: [^FileError code: 22 path: (args inject: '' into: [:a :x | a , ' ' , x])].
+    ^r output
+  ]
+  MemFsControl class >> absolute: p [ ^Fs absolute: p ]
+  MemFsControl class >> exec: args [ ^Fs exec: args stdin: '' ]
+  "true on MemFs (the harness), false on the real file system"
+  MemFsControl class >> isAvailable [
+    ^[(self exec: #('memfs-testbed')) output = ('memfs' , (String with: Character lf))]
+      on: Error do: [:e | e return: false]
+  ]
+  "no quota, faults, read-only places, volumes nor sinks (call it in setUp)"
+  MemFsControl class >> reset [ self run: #('memfs-testbed' 'reset') ]
+  "the disk holds n bytes (stored files and sinks, not patterns): a write past it writes what fits,
+   then fails with ENOSPC; DISK reports it"
+  MemFsControl class >> quota: n [ self run: {'memfs-quota'. n printString} ]
+  MemFsControl class >> noQuota [ self run: #('memfs-quota' 'none') ]
+  "op (#read #write #mkdir #unlink #rmdir #rename #fsync #chmod #touch #symlink #readdir #stat #any)
+   on paths under prefix fails with errno; after: bytes moved by matching calls first, skip: matching
+   calls that succeed first, times: number of failures (nil = forever)"
+  MemFsControl class >> fault: op under: prefix errno: e [ self fault: op under: prefix errno: e after: nil skip: nil times: nil ]
+  MemFsControl class >> fault: op under: prefix errno: e after: bytes skip: calls times: n [
+    | args |
+    args := OrderedCollection new.
+    args add: 'memfs-fault'; add: op asString; add: (self absolute: prefix); add: e printString.
+    bytes isNil ifFalse: [args add: 'after'; add: bytes printString].
+    calls isNil ifFalse: [args add: 'skip'; add: calls printString].
+    n isNil ifFalse: [args add: 'times'; add: n printString].
+    self run: args asArray
+  ]
+  MemFsControl class >> clearFaults [ self run: #('memfs-fault' 'clear') ]
+  "writes, renames and removals under p fail with EACCES; its modes show no write permission"
+  MemFsControl class >> readOnly: p [ self run: {'memfs-readonly'. self absolute: p} ]
+  "p is the root of a second volume: a rename across volumes fails with EXDEV"
+  MemFsControl class >> volume: p [ self run: {'memfs-volume'. self absolute: p} ]
+  "a file of n bytes computed from (offset, seed), read without being stored (n up to 2^63 - 1)"
+  MemFsControl class >> pattern: p size: n seed: s [ self run: {'memfs-pattern'. self absolute: p. n printString. s printString} ]
+  "files written under p keep only their size and digest"
+  MemFsControl class >> sink: p [ self run: {'memfs-sink'. self absolute: p} ]
+  "'size hex' of a file, a pattern or a sink file: equal for equal bytes"
+  MemFsControl class >> digestOf: p [ ^(self run: {'memfs-digest'. self absolute: p}) trimSeparators ]
+]
+
 Object subclass: FileLock [
   | path handle exclusive |
   FileLock class >> path: p handle: n exclusive: b [ ^self new setPath: p handle: n exclusive: b ]
