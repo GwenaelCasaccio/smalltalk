@@ -35,17 +35,26 @@ Object subclass: KernelObject [
    parts de taille voisine, chacune faite dans une copie du système (VmWorld new, comme TypeCheckRun),
    puis les sections remises dans l'ordre du chargement : même texte qu'en un seul tenant"
   KernelObject class >> textOfFiles: names jobs: n [
-    | s sections |
+    | s sections head size at |
     sections := Dictionary new.
     n <= 1
       ifTrue: [names do: [:f | sections at: f put: (self textOfFile: f)]]
       ifFalse: [
         (self evaluateParts: (self names: names parts: n)) do: [:part |
           1 to: part size by: 2 do: [:i | sections at: (part at: i) put: (part at: i + 1)]]].
-    s := WriteStream on: (String new: 1048576).
-    s nextPutAll: 'stobj '; print: self version; nl.
-    names do: [:f | s nextPutAll: (sections at: f)].
-    ^s contents
+    "the text is built at its exact size: a growing stream would hold its buffer, a doubled buffer and
+     the copy made by contents at once, three times the object (more than the harness heap allows)"
+    head := 'stobj ' , self version printString , (String with: Character nl).
+    size := head size.
+    names do: [:f | size := size + (sections at: f) size].
+    s := String new: size.
+    s primReplaceFrom: 1 to: head size with: head startingAt: 1.
+    at := head size.
+    names do: [:f | | t |
+      t := sections at: f.
+      s primReplaceFrom: at + 1 to: at + t size with: t startingAt: 1.
+      at := at + t size].
+    ^s
   ]
   "sections des fichiers nommés (nom, texte, nom, texte…, que Wire copie), pour une part faite dans une
    VM enfant"

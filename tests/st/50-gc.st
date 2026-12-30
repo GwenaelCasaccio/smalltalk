@@ -301,15 +301,63 @@ SysModule subclass: RtGc [
     Rt eq: ((Lisp call: 'st-send1' with: (Lisp call: 'new-instance' with: self a) with: (self sym: 'id:') with: (self int: 6)) as: 'Word') to: (self int: 6).
     ^0
   ]
+  "a minor collection promotes into an old space at its maximum whose free space is in pieces smaller
+   than a young object, during a marking (the trap 2 of the glitches suite, gc-heap-full! in mn-copy):
+   the old space is compacted first, without a minor collection, and the marking dropped"
+  RtGc class >> testPromotionIntoFragmentedOldSpace [
+    | n sz k first last ya big small nc a i |
+    "all the free space in the allocation region"
+    Lisp call: 'gc-compact-old!'.
+    n := (Lisp at: 'young-max') + 24.
+    sz := n quo: 4.
+    Lisp at: 'sth-max' put: (Lisp at: 'sth-end').
+    "the old space filled with byte objects of n / 4 bytes, one kept in two, the byte 0 numbering them"
+    k := 0.
+    first := -1.
+    [(Lisp call: 'old-free-bytes') >= ((2 * sz) + 64)] whileTrue: [
+      a := Lisp call: 'oop-alloc-old' with: (Lisp at: 'cls-bytearray') with: (Lisp at: 'fmt-bytes') with: sz - 24.
+      (k bitAnd: 1) = 0 ifTrue: [Memory u8At: (self w: a) + 24 put: ((k quo: 2) bitAnd: 255). last := Lisp call: 'root-add!' with: a. first < 0 ifTrue: [first := last]].
+      k := k + 1].
+    Lisp call: 'gc!'.
+    Rt true: (Lisp call: 'fl-largest') < n.
+    Rt true: (Lisp call: 'old-free-bytes') >= n.
+    Lisp call: 'gc-start-cycle!'.
+    Rt eq: (Lisp at: 'gc-phase') to: 1.
+    "in the eden: an array pointing to the last kept object, which the compaction moves, a small object,
+     then the largest young one: to-space takes the first two, the last one must be promoted"
+    ya := Lisp call: 'root-add!' with: (Lisp call: 'array-new' with: 1).
+    Lisp call: 'oop-at-put!' with: (Lisp call: 'root-get' with: ya) with: 0 with: (self rootOf: last).
+    small := Lisp call: 'root-add!' with: (Lisp call: 'st-string' with: 'petit').
+    big := Lisp call: 'root-add!' with: (Lisp call: 'oop-alloc' with: (Lisp at: 'cls-bytearray') with: (Lisp at: 'fmt-bytes') with: (Lisp at: 'young-max') - 24).
+    Rt eq: (Lisp call: 'young?' with: (self rootOf: big)) to: 1.
+    Memory u8At: (self rootOf: big) + (Lisp at: 'young-max') - 1 put: 77.
+    nc := Lisp at: 'gc-compactions'.
+    Lisp call: 'gc-minor!'.
+    Rt eq: (Lisp at: 'gc-compactions') to: nc + 1.
+    Rt eq: (Lisp at: 'gc-phase') to: 0.
+    Rt eq: (Memory u8At: (self rootOf: big) + (Lisp at: 'young-max') - 1) to: 77.
+    Rt eq: (Lisp call: 'st-str=' with: (self rootOf: small) with: 'petit') to: 1.
+    Rt eq: (self at: (self rootOf: ya) i: 0) to: (self rootOf: last).
+    i := first.
+    k := 0.
+    [i <= last] whileTrue: [Rt eq: (Memory u8At: (self rootOf: i) + 24) to: (k bitAnd: 255). k := k + 1. i := i + 1].
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    "the next marking cycle runs to its end"
+    Lisp call: 'gc!'.
+    Rt eq: (Memory u8At: (self rootOf: big) + (Lisp at: 'young-max') - 1) to: 77.
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    ^0
+  ]
   RtGc class >> main [
     <lisp: 'rt-test!'>
     | k |
     k := Rt requested.
-    k < 0 ifTrue: [Sys print: 2. ^0].
+    k < 0 ifTrue: [Sys print: 3. ^0].
     self setUp.
     k caseOf: {
       [0] -> [self testBootHeapIsConsistent].
-      [1] -> [self testGraphSurvives]} otherwise: [Sys trap: 7].
+      [1] -> [self testGraphSurvives].
+      [2] -> [self testPromotionIntoFragmentedOldSpace]} otherwise: [Sys trap: 7].
     ^0
   ]
 ]

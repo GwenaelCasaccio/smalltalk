@@ -239,9 +239,10 @@ TestCase subclass: IoCopyFileTest [
     (self expect: (self partsIn: '/cp/dst') size) to beAtMost: 1
   ]
   "4 GiB + 1 (past 2^32) from a virtual pattern into a sink, in 64 KiB chunks: digest equal, heap
-   flat. 20 GB would take about 100 s of real time in the harness (journal fichiers.md, step 2)."
+   flat. 20 GB would take about 100 s of real time in the harness (journal fichiers.md, step 2). The
+   GC variants (small incremental steps, a 64 KB young generation) push it past 120 s of virtual time."
   testHugeCopyIntoASink [
-    <timeout: 120000>
+    <timeout: 600000>
     | job size before after |
     size := 4 * 1024 * 1024 * 1024 + 1.
     MemFsControl pattern: '/cp/src/huge' size: size seed: 11.

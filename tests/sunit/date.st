@@ -113,6 +113,9 @@ TestCase subclass: DateTest [
 
   "--- échéances : tâches et DSL"
   testDueDatesInTheDsl [
+    "the first outline load of the run builds the sandbox template (about 4.4 s of virtual time,
+     4.7 s for the whole test): too close to the default 5 s"
+    <timeout: 15000>
     | o again |
     o := Outline title: 'agenda' do: [:n1 |
       n1 task: 'rendre le rapport' do: [:n2 | n2 due: Date today + 3].
