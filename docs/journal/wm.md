@@ -1,0 +1,198 @@
+# Window manager in Smalltalk, X11 first (epic #560)
+
+Work log of epic #560: a window manager written in Smalltalk that frames, places and focuses the windows of native X applications, speaking X11 from Smalltalk over a plain socket. Rules to keep in mind are in [`AGENTS.md`](../../AGENTS.md); the user guide is [`docs/wm.md`](../wm.md). Index: [README.md](README.md).
+
+## Step 0 (#548): inventory and decisions (2026-12-30)
+
+### Scope: X11 first
+
+An X11 window manager is an ordinary client: the X server composites the clients' pixels, the manager only frames, places and focuses them and draws its own frames. Everything is bytes on a socket (`Socket connectAddress:` on `unix:PATH` or TCP, `MemNet` in the harness): **no new primitive and no new `Sys` op**. The frames are rendered by the existing `PixelLook` code into a `Form`, whose B G R x bytes are exactly the ZPixmap of the usual TrueColor visual. Alternatives, studied with numbers in step 11:
+- **Wayland compositor**: needs descriptor passing (`SCM_RIGHTS`) for `wl_shm` buffers and keymaps, mapping client memory, and compositing every client frame in Smalltalk without a rendering primitive (a full desktop repaint is already about 60 ms). New generic VM mechanisms and a performance question.
+- **Bare metal (epic #81)**: no foreign clients there; windows are Smalltalk applications and child VMs, already managed by `Desktop` on the frame buffer. Step 11 decides whether the manager's policies (workspaces, pixel tiling, switcher, snapping) become a policy shared with `Desktop`.
+- **Only the desktop's cell windows**: that is `Desktop` today; it would not manage native applications.
+
+### Protocol subset
+
+Byte order: always little-endian (`'l'`), protocol 11.0. Requests (opcode), with the step that first needs them:
+
+| Request | Op | Step | Request | Op | Step |
+|---|---|---|---|---|---|
+| CreateWindow | 1 | 3 | SendEvent | 25 | 3 |
+| ChangeWindowAttributes | 2 | 3 | GrabPointer / UngrabPointer | 26 / 27 | 5 |
+| GetWindowAttributes | 3 | 3 | GrabButton / UngrabButton | 28 / 29 | 3 |
+| DestroyWindow | 4 | 3 | GrabKey / UngrabKey | 33 / 34 | 5 |
+| ChangeSaveSet | 6 | 3 | AllowEvents | 35 | 3 |
+| ReparentWindow | 7 | 3 | QueryPointer | 38 | 5 |
+| MapWindow / MapSubwindows / UnmapWindow | 8 / 9 / 10 | 3 | SetInputFocus / GetInputFocus | 42 / 43 | 3 |
+| ConfigureWindow | 12 | 3 | OpenFont / CloseFont (`cursor` only) | 45 / 46 | 4 |
+| GetGeometry | 14 | 3 | CreatePixmap / FreePixmap | 53 / 54 | 4 (measurements) |
+| QueryTree | 15 | 1 | CreateGC / FreeGC | 55 / 60 | 4 |
+| InternAtom / GetAtomName | 16 / 17 | 1 | ClearArea | 61 | 4 |
+| ChangeProperty / DeleteProperty / GetProperty | 18 / 19 / 20 | 1 | PutImage / GetImage (tests) | 72 / 73 | 4 |
+| SetSelectionOwner / GetSelectionOwner | 22 / 23 | 3 | CreateGlyphCursor | 94 | 4 |
+| GetKeyboardMapping / GetModifierMapping | 101 / 119 | 5 | KillClient | 113 | 3 |
+
+Events (code): KeyPress/KeyRelease 2/3, ButtonPress/ButtonRelease 4/5, MotionNotify 6, EnterNotify/LeaveNotify 7/8, FocusIn/FocusOut 9/10, Expose 12, CreateNotify 16, DestroyNotify 17, UnmapNotify 18, MapNotify 19, MapRequest 20, ReparentNotify 21, ConfigureNotify 22, ConfigureRequest 23, CirculateNotify/CirculateRequest 26/27, PropertyNotify 28, SelectionClear 29, ClientMessage 33, MappingNotify 34. One layout table (`X11Event class >> layouts`) decodes them and encodes them (SendEvent, and the simulated server of step 2). Errors: all 17 core codes are named; `BadWindow`, `BadDrawable`, `BadAccess`, `BadMatch`, `BadValue`, `BadAtom`, `BadLength` have their own `X11ProtocolError` subclass.
+
+Extensions:
+- **BIG-REQUESTS: not used.** The maximum request of every server seen is 65535 × 4 = 262 140 bytes; `X11Connection>>putForm:rect:gc:on:x:y:` cuts an image in bands of rows under it (65 rows of a 1000-pixel band). The desktop's own damages are already chunks of 196 608 bytes (`DisplaySession ChunkBytes`), so step 7 needs nothing more. Revisit only if a single row exceeds the limit (a 65 000-pixel-wide window).
+- **RANDR**: later (several monitors are out of scope of the epic).
+- **No XKB, MIT-SHM, Composite or RENDER** (no transparency in this project; MIT-SHM would need shared memory with the VM).
+
+### Visuals
+
+Accepted: the root visual is TrueColor, depth 24, 32 bits per pixel (pixmap format of depth 24), image byte order LSB first, masks `FF0000`/`FF00`/`FF`: a `Form`'s bytes go out unchanged (`X11Setup>>supportsFormPixels:`). Xvfb (`-screen 0 WxHx24`), Xephyr, Xorg and Xwayland all give it. Anything else is refused by the manager at start with an `X11Error` saying which visual it found (step 3); no conversion code.
+
+### ICCCM / EWMH coverage
+
+| Property or message | Step | Support |
+|---|---|---|
+| `WM_S<n>` selection, `MANAGER` client message | 3 | taking the screen, `--replace` |
+| `SubstructureRedirect` on the root (BadAccess: another manager) | 3 | yes |
+| `WM_NAME` (STRING / UTF8_STRING) | 3 | title |
+| `WM_CLASS` | 3 | instance and class (Dock in step 7) |
+| `WM_HINTS` (input, initial state, urgency, group) | 3 | yes; urgency shown in step 7 |
+| `WM_NORMAL_HINTS` (min, max, increments, base, aspect, gravity) | 3 | honoured on configure; while resizing in 5 |
+| `WM_TRANSIENT_FOR` | 3 | placement over the parent; stacking together in 5 |
+| `WM_PROTOCOLS`: `WM_DELETE_WINDOW`, `WM_TAKE_FOCUS` | 3 | yes |
+| `WM_STATE` (written by the manager) | 3 | normal, iconic, withdrawn |
+| `WM_CHANGE_STATE` (iconify) | 3 | yes |
+| Synthetic `UnmapNotify` (withdraw), synthetic `ConfigureNotify` (ICCCM 4.1.5) | 3 | yes |
+| `WM_COLORMAP_WINDOWS`, `WM_ICON_NAME`, `WM_ICON_SIZE`, `WM_CLIENT_MACHINE`, `WM_COMMAND` | — | ignored (`WM_CLIENT_MACHINE` read in step 10 for kill offers) |
+| `_NET_SUPPORTED`, `_NET_SUPPORTING_WM_CHECK`, `_NET_CLIENT_LIST(_STACKING)`, `_NET_ACTIVE_WINDOW`, `_NET_WORKAREA` | 6 | yes |
+| `_NET_WM_NAME`, `_NET_WM_VISIBLE_NAME` | 6 | yes |
+| `_NET_WM_WINDOW_TYPE` (normal, dialog, utility, splash, dock, desktop, notification, toolbar) | 6 | yes |
+| `_NET_WM_STATE` (fullscreen, maximized, hidden, above, below, demands attention, modal, skip taskbar/pager, sticky) | 6 | yes |
+| `_NET_WM_STRUT(_PARTIAL)`, `_NET_FRAME_EXTENTS`, `_NET_REQUEST_FRAME_EXTENTS` | 6 | yes |
+| `_NET_WM_PID`, `_NET_WM_USER_TIME`, `_NET_WM_ICON` (bounded) | 6 | yes |
+| `_NET_CLOSE_WINDOW`, `_NET_MOVERESIZE_WINDOW`, `_NET_WM_MOVERESIZE`, `_NET_RESTACK_WINDOW` | 6 | yes (client-side decorations move through the manager) |
+| `_MOTIF_WM_HINTS` (no decorations) | 6 | yes (GTK 4 header bars) |
+| `_NET_WM_PING` | 6 | yes, "not responding" look of the desktop |
+| `_NET_NUMBER_OF_DESKTOPS`, `_NET_CURRENT_DESKTOP`, `_NET_DESKTOP_NAMES`, `_NET_WM_DESKTOP` | 8 | yes |
+| `_NET_WM_SYNC_REQUEST`, `_NET_WM_FULLSCREEN_MONITORS`, pagers, XDND, X selections clipboard | — | later (issues in step 11) |
+
+### Authentication and addresses
+
+`DISPLAY` is `[protocol/]host:display[.screen]`: an empty host, `unix` or the `unix/` protocol is the local socket `<dir>/X<display>`; a host starting with `/` is a socket path (XQuartz's launchd form); any other host is TCP port 6000 + display (works, not tested). `XAUTHORITY`, else `~/.Xauthority`: entries {family, address, number, name, data}, big-endian 16-bit lengths, each bounded by what remains (a cut file keeps the entries before the cut). Only `MIT-MAGIC-COOKIE-1` is used: family 65535 (any address) or 256 (local, address = host name) with the display number or an empty number. Host lookups are `Platform` methods: `x11DisplayName`, `x11AuthorityPath`, `x11SocketDirectory`, `hostName`; `Platform` answers nil for all of them (the web page and the bare-metal platform inherit "no X server"), `NativePlatform` reads the environment and `/proc/sys/kernel/hostname` or `/etc/hostname`. On the development machine, the Xwayland server of the session authenticates with a family-65535 entry.
+
+### Testing without a display
+
+| Layer | Checks | Where |
+|---|---|---|
+| Simulated server (`X11ServerSimulator`, Smalltalk, `MemNet` Unix socket, virtual clock) | the manager's logic and the X semantics it relies on (redirection, save-sets, grabs and replay, focus, properties), pixels by checksum of the composed screen | harness, every step |
+| Recorded transcripts (`tests/x11/*.xrec`, `X11ReplayServer`) | the codec against what a real server really sends, byte for byte, for fixed scripts | harness; re-recorded by `tests/x11/record.st` |
+| Real Xvfb with real clients (`tests/x11/run.sh`) | real applications (xterm, GTK 4), real timing | the existing `ffi` CI job (step 9) |
+
+The development machine has no Xvfb; a container gives one, its socket directory mounted where the host can reach it (`docker run --user 1000:1000 -v DIR:/tmp/.X11-unix IMAGE Xvfb :9 -screen 0 800x600x24 -nolisten tcp`, then `X11Connection openUnix: 'DIR/X9'`). Transcripts are recorded on it (never on the session's server: its window tree is private).
+
+### Where the code lives
+
+| File | Contents | Category | Package |
+|---|---|---|---|
+| `st/kernel/88-x11.st` | protocol: `X11Connection`, `X11Reader`/`X11Writer`, `X11Event`, `X11Setup`, `X11Auth`, `X11Address`, property decoders | `X11` | `X11` (requires `Bureau`, `Noyau`, `Réseau`, `Système`) |
+| `st/kernel/88-x11server.st` | `X11ServerSimulator`, `X11TestClient`, `X11ReplayServer`, `X11Demo` | `X11` | `X11` |
+| `st/kernel/95-wm.st` (step 3) and `95-wm*.st` | `WindowManager`, `WmClient`, frames (`WmFrame`, step 4) | `Window manager` | `Window manager` (requires `Bureau`, `X11`) |
+
+The `X11` package requires `Bureau` only for `Form` and `Rect` (images, the simulated screen and its checksum) and `Réseau`, `Système` for sockets and `Platform`. The manager's package requires the desktop (it reuses `PixelLook`, themes, fonts, `Application`). Class prefixes `X11…` and `Wm…`.
+
+Command-line names, used from step 7 and 9: `st --gui=x11` (the desktop as an X client, no `st-display`), `st wm [--replace] [--display=:N]` (the manager).
+
+### Process model
+
+One reader process per connection (priority one above its owner) decodes the server's stream; requests with a reply answer an `X11Pending` that the caller waits on with a timeout (5 s by default), so round trips pipeline; events and errors of void requests go, in order, to a queue read by the owner. The manager is one application process (priority 5); it never waits on a client, only on server round trips; an error while handling one client is caught per event.
+
+### Measurements
+
+Throwaway scripts, `st --profile-evals` (instructions of the `Eval`s) and wall clock (`Delay millisecondClock`), against the session's Xwayland (`:0`, 1920 × 1080, protocol identical to Xvfb's for these requests):
+
+| What | Instructions | Wall clock |
+|---|---|---|
+| connection with setup (Xwayland announces many visuals) | about 25 M (most of it waiting) | 24 ms |
+| `InternAtom` round trip | about 0.45 M including the idle loop while waiting | 0.68 ms each in sequence, 0.25 ms pipelined (1000 in 681 ms / 253 ms) |
+| `PutImage` of a 1000 × 24 band (copy of the `Form`, request, send) | 555 k | 0.35 ms (100 in 35 ms) |
+| decoding one event, first design (a `Dictionary` per event, a reader per field) | 293 k | |
+| decoding one event and reading six fields, final design (fields read lazily from the 32 bytes, layout table indexed by code) | 86 k | 63 µs (10 000 in 633 ms) |
+
+The first decoding design was dropped on these numbers. A round trip costs little next to rendering; the frame paint (step 4) will dominate.
+
+### Changes to the following steps
+
+None to the order. Decided here: no BIG-REQUESTS (bands), transcripts recorded on a containerised Xvfb, test fixtures (`tests/x11/*.xrec`) visible to the `x11*` and `wm*` suites under `/x11/` of their `MemFs` (the harness copies them; other suites see nothing new), command names `st --gui=x11` and `st wm`.
+
+## Step 1 (#549): the X11 client protocol (2026-12-30)
+
+`st/kernel/88-x11.st`, package `X11`: `X11Connection` and its helpers, described in [`docs/wm.md`](../wm.md). Everything is Smalltalk over a `Socket`; the only socket use is `X11Connection class >> connect:timeoutMs:`, and the host lookups are the four `Platform` methods of step 0.
+
+- **Sequence numbers**: kept as 64-bit counts; a reply's 16-bit sequence is widened against the last one sent (`widen:`). The protocol cannot tell a reply that is 65 536 requests late from a fresh one, so after 65 000 requests without a reply the connection slips a `GetInputFocus` in (`syncEvery`; a test lowers it to 10 and checks the slipped request and that replies still reach their callers across the 16-bit wrap).
+- **Replies** are matched to `X11Pending`s in order; a reply or error with a sequence the connection has not sent, or a missing reply, breaks the connection (`X11Error`, every waiter woken). A reply longer than `maxReplyBytes` (64 MB) breaks it before reading.
+- **XIDs**: `base | n << shift(mask)`; freed ids (`freeGC:`, `freePixmap:`, `freeId:`) are reused; exhaustion raises `X11Error`.
+- **Setup**: refused setups give the server's reason; a setup with a zero resource mask, a maximum request under 4 KB, or lengths that do not add up is an `X11Error`.
+- **Events** decode lazily: the 32 bytes are kept and a field is read on first access (step 0's measurement).
+- **Recording**: `openUnix:recordTo:` writes `X11Transcript` frames (magic `XREC1`, then `C`/`S`, a 32-bit length, the bytes); the setup request is recorded without its authorization.
+
+Tests: `tests/sunit/x11proto.st`, 19 tests against a capture server on a `MemNet` socket (bytes of every request kind, an oversized request, replies, errors and events in order, sequence wrap and slipped sync, XID exhaustion, refused and truncated setups, event decoding, an oversized reply, a server that closes, a reply that never comes, property bounds and decoders, `DISPLAY` forms, Xauthority files with cut entries, no `DISPLAY`, keyboard mapping). Fuzz target `x11` (`tests/fuzz.rs`, `docs/fuzz.md`): setup, Xauthority, transcripts, addresses, a stream of server messages through every event field and reply decoder (the reply decoders are class methods so that the fuzzer reaches them), properties and size constraints; only `X11Error` is allowed. A first campaign of 1294 inputs (600 s) found nothing; the smoke test runs 300.
+
+By hand: `X11Demo reportOn:` (setup, atoms, a property, the tree, a geometry, an atom name) against the session's Xwayland (read only) and the containerised Xvfb, with Xauthority.
+
+## Step 2 (#550): simulated X server and transcripts (2026-12-30)
+
+`st/kernel/88-x11server.st`: `X11ServerSimulator`, `X11TestClient`, `X11ReplayServer`, `X11Demo` (see the guide). The simulator is a real server on a socket, so the code under test is the same `X11Connection` as against Xorg. It answers the requests of step 0's table; anything else gets `BadRequest` and is logged.
+
+- **One request at a time** for the whole server (a mutual exclusion around each request and each synthetic input), like a real server: without it, the events a request causes could reach another client after that client's later replies, and sequence numbers went back (a test failed one run in three before this).
+- A client counts as connected until the server has cleaned up after it (save-set, its windows, grabs, selections), so a test that waits for a client to leave sees the cleanup.
+- The accept loop starts each client in a method of its own (`startClient:`): in a block of the loop, the temporaries are shared with the next turn, and two clients that connected close together were served by one process.
+- Synthetic input: `pointerX:y:`, `press:`/`release:` with modifiers, `key:mods:`, `mapKeycode:to:` (MappingNotify). Pixels: `PutImage` into each window's `Form`, the screen composed in stacking order, `checksum` as `DisplaySimulator checksumOf:`.
+
+Transcripts: `tests/x11/demo.xrec` (706 bytes) is `X11Demo` recorded on Xvfb (`tests/x11/record.st`); `X11ReplayServer` plays it to the same demo and compares each request with the recorded one. The harness copies `tests/x11/*.xrec` to `/x11/` of the `MemFs` of the `x11*` and `wm*` suites (`suite_fs` in `tests/smalltalk.rs`).
+
+Tests: `tests/sunit/x11server.st`, 12 tests (redirect ownership, map and configure redirection, property notifications, focus, a passive grab and its replay, an active grab and key events, a scene's checksum and `GetImage`, save-sets, a malformed client, the demo against the simulator, the transcript replayed, a replay refusing a different request).
+
+## Step 3 (#551): the core ICCCM manager (2026-12-30)
+
+`st/kernel/95-wm.st`, package `Window manager` (requires `Bureau`, `Noyau`, `X11`): `WindowManager`, `WmClient`, `WmError`. Frames are plain coloured windows here (active and inactive colours); step 4 draws them.
+
+- **Taking the screen** (ICCCM 2.8): a server timestamp from a zero-length property append, `WM_S<n>` owned by a small override-redirect window, the `MANAGER` client message, then `SubstructureRedirect` on the root. Another manager: `WmError` (selection owned, or `BadAccess` on the redirection). `startReplacing` waits up to 3 s for the old owner's window to be destroyed; a manager that receives `SelectionClear` stops cleanly (`wasReplaced`).
+- **Adopting**: at start, the root's mapped (or `WM_STATE` iconic) children that are not override-redirect are managed.
+- **Managing** a window: what the manager needs (geometry, attributes, `WM_NAME` and `_NET_WM_NAME`, `WM_CLASS`, `WM_HINTS`, `WM_NORMAL_HINTS`, `WM_TRANSIENT_FOR`, `WM_PROTOCOLS`) is read in one pipelined round trip, each property bounded (`maxPropertyBytes`, 4096). Then save-set, frame, reparent, `WM_STATE`, map, the synthetic `ConfigureNotify` of ICCCM 4.1.5, focus. The size is constrained by the size hints; the position follows `win_gravity` when the client gives a position (`USPosition`/`PPosition`, or a non-zero one), a transient is centred over its parent, the rest is placed in cascade.
+- **Requests**: `ConfigureRequest` of a managed client goes through the size hints and gravity, then the frame and the client are configured and the client gets a synthetic `ConfigureNotify`; that of an unmanaged window is passed as asked. `WM_CHANGE_STATE` iconifies, a later `MapRequest` maps back. A real `UnmapNotify` (not one the manager caused, counted per client) or a synthetic one withdraws: the window goes back to the root with `WM_STATE` withdrawn.
+- **Focus** (ICCCM 4.1.7): click to focus through a synchronous passive grab of button 1 on unfocused clients, the click replayed to the client (`AllowEvents ReplayPointer`); `SetInputFocus` for clients with the input hint, `WM_TAKE_FOCUS` for those that ask for it.
+- **Close**: `WM_DELETE_WINDOW` when offered; otherwise `KillClient` only if `confirmKill:` agrees (step 7 asks the user).
+- **Leaving**: `stop` gives every client back to the root, at the place its gravity says (a NorthWest window takes its frame's corner), with its border, out of the save-set; the selection is released. If the manager dies, the server's save-set processing maps its clients back on the root.
+- **Containment**: each event is handled under a handler; an error (a window gone between `MapRequest` and the reads) is logged per event and the manager goes on. Asynchronous `BadWindow`/`BadMatch`/`BadDrawable` about windows the manager no longer manages (a client that destroyed its window while it was being given back) are expected and dropped.
+
+Tests: `tests/sunit/wm.st`, 14 tests against the simulator (taking the screen and refusing a second manager, replacement, framing with `WM_STATE` and the synthetic `ConfigureNotify`, adopting only mapped non-override windows, titles followed and cut, size hints, a transient, withdraw and map again, destroy, iconify and map back, close by `WM_DELETE_WINDOW` then `KillClient`, click to focus with the click replayed, a vanishing client, a clean exit and a manager that dies).
+
+By hand on the containerised Xvfb: the manager adopted a running `xterm` and `xeyes`, framed them, focused the last one, and `stop` gave them back to the root.
+
+## Step 4 (#552): Monolithe frames (2026-12-30)
+
+`st/kernel/95-wmframe.st`: `WmFrameStyle` (geometry and look of one theme) and `WmFrame` (one frame's `Form` and state). A frame is painted with the desktop's own decorations, `PixelLook` `#wtitle` (the title tab, with its close, minimize and zoom boxes on the active tab) and `#wframe` `#bottom` (NeXT's resize bar); no second drawing of the theme. Layout: the title row is one cell high (`#code` font height, as the desktop's title row), the tab as wide as the desktop's (`Window>>tabColumns`: about a cell per character plus 15, at least 17 cells, at most the frame), the rest of the row the theme's desk colour (no transparency, no shaped windows), a 1-pixel ink line under the row and 1-pixel ink sides, the resize bar `px: 9` high.
+
+- **Sending**: `WindowManager>>show:rect:` sends a rectangle of the frame's `Form` with `PutImage` (bands under the maximum request). A change of title, focus, hover or press paints and sends the title row only; a resize paints all; `Expose` is answered from the `Form`, without painting.
+- **Boxes**: hover draws a light inner frame, press inverts the box; a box acts when the button comes up over the box it went down on (close: `WM_DELETE_WINDOW` or the confirmed kill of step 3; minimize: iconify; zoom: the whole screen and back, through the size hints).
+- **Pointer shapes**: the core cursor font (`CreateGlyphCursor`), from the desktop's names (`#arrow #move #resize #resizeH #resizeV #hand #wait #forbidden` → glyphs 68, 52, 14, 108, 116, 60, 150, 0), created once each; the frame shows `#resize` over the resize bar.
+- **Themes and scale**: `WindowManager>>style:` lays out and repaints every frame (offsets follow the theme's scale).
+- **Titles** are cut to 400 bytes on a character boundary before any measuring.
+
+Measurements (`st --profile-evals`, a 640 × 400 frame, the simulated server): painting the title row (focus on and off, 100 times) **645 k instructions** each; sending it (a 640 × 17 `PutImage`, 100 times) **8.7 k** each. Painting dominates, as step 0 expected; these are warm numbers (the title image comes from `Color caches`, so most of it is the fills and the copy into the frame's `Form`). Cold, the first paint of a frame of a new size costs about 23 M instructions and the first paint of a theme rasterizes its fonts, a few hundred million: the frame tests carry `<timeout: 30000>` for that. Not added to `bench/` (the existing `decorations` bench already covers `PixelLook` painting).
+
+Tests: `tests/sunit/wmframe.st`, 11 tests: the tab and the bar equal the `PixelLook` images of the same theme and size (checksums), the rest of the title row is the desk; incremental paint equals a full repaint after title, focus, hover, press and resize, in `platine` and `nuit`; the themes differ; boxes only on the active tab and the parts of the frame; a 10 000-byte title cut without splitting a character; a 1 × 1 client and a 3000-pixel-wide one; on the simulated server, the screen after the manager's incremental sends equals the screen after every frame is sent whole (after a click that moves the focus and a title change; after a theme change, which changes the screen), an `Expose` leaves the screen unchanged, and the boxes act (zoom and back, a press that leaves the box, the resize pointer, close).
+
+By hand on the containerised Xvfb: `xterm` (active, yellow tab with its boxes) and `xeyes` (inactive) framed as desktop windows, read back with `GetImage`.
+
+## Step 5 (#553): move, resize, raise and keys, in part (2026-12-30)
+
+`st/kernel/95-wmmove.st` (`WmDrag`, and the manager's dragging and shortcuts).
+
+- **Title drag**: a press of button 1 on the title tab focuses and raises the frame, then `GrabPointer` on the frame (button release and motion, the `#move` cursor) starts an opaque move: each motion event configures the frame. Motion events already queued are merged (only the last counts), as `Desktop>>dispatchPending:` does. The frame snaps to the screen edges and to the edges of the other shown frames within 8 pixels. The client gets its synthetic `ConfigureNotify` when the button comes up.
+- **Resize** from the resize bar: the bottom-left corner (`px: 24`, as `PixelLook` draws it) resizes leftwards, the bar itself the height, the bottom-right corner both; every size goes through `WM_NORMAL_HINTS` (minimum, maximum, increments, base, aspect), and the title shows the size in the client's increments while resizing (a terminal's columns × rows), or in pixels.
+- **Escape** cancels a drag (back to the starting geometry): it is grabbed on the root for the length of the drag only.
+- **Grabs are always released**: at the end of a drag, on Escape, when the dragged client goes (unmapped or destroyed), and on any error while handling an event (`guard:about:`).
+- **Stacking**: the manager keeps the stacking order of its frames (`stacking`, the top last); raising a frame raises its transients above it; `ConfigureRequest` `Above`/`Below` update it.
+- **Shortcuts**, declared as the desktop declares them (`WindowManager class >> shortcuts`: `#('Alt-Tab' #cycleNext)`…): passive `GrabKey`s on the root for every keycode of the keysym (`GetKeyboardMapping`) and every Caps Lock / Num Lock variant (Num Lock's modifier from `GetModifierMapping`), grabbed again after a `MappingNotify`. Alt-Tab raises and focuses the focusable window under the top one, Alt-Shift-Tab the bottom one; Alt-F4 closes, Alt-F9 minimizes, Alt-F10 zooms.
+
+Not done in this step (left for later): the Alt-Tab switcher drawn by `PixelLook` (cycling works without it, in stacking order rather than in focus order while Alt is held), moving and resizing from the keyboard (needs `WarpPointer` or key-driven drags), the window menu on a right click on the title, double-click zoom, a configurable "raise on click", the `Above`/`Below` layers (step 6 adds them with `_NET_WM_STATE`), resizing from the side edges (the sides are 1 pixel wide: only the bar resizes), shortcuts shown in a menu.
+
+Tests: `tests/sunit/wmmove.st`, 8 tests with synthetic pointer and key input on the simulated server: a title drag and snapping to an edge, Escape cancelling a drag, a resize through increments and minimum and maximum sizes with the size in the title, the aspect ratio, raise with a transient, Alt-Tab and Alt-Shift-Tab with Caps Lock and Num Lock on and Alt-F9, the grab released when the client dies mid-drag, Tab moved to another keycode by a `MappingNotify`; the screen equals a full repaint after the moves, the resize and the shortcuts.
+
+By hand on the containerised Xvfb (input from `xdotool`): an `xterm` dragged by its title (it snapped to the `xeyes` frame), another resized from its corner in its character increments, Alt-Tab moving the focus between the two `xterm`s (`xeyes` takes no input and is skipped), Alt-F4 closing one through `WM_DELETE_WINDOW`.

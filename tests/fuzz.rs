@@ -1950,6 +1950,75 @@ Eval [
     budget: 50_000_000,
 };
 
+const X11: Target = Target {
+    name: "x11",
+    // X11 protocol (st/kernel/88-x11.st, epic #560): an input is read as a connection setup answer,
+    // an Xauthority file, a transcript, a stream of server messages (events and errors decoded with
+    // every field read, replies through every reply decoder) and as property values (text, lists,
+    // WM_HINTS, WM_NORMAL_HINTS and their size constraints); only X11Error is allowed
+    driver: r#"
+Object subclass: FzX11 [
+  FzX11 class >> quiet: aBlock [ ^aBlock on: X11Error do: [:e | e return: nil] ]
+  FzX11 class >> check: in [
+    | r |
+    self quiet: [X11Setup decode: in].
+    (X11Auth fromBytes: in) credentialsFor: (X11Address parse: ':0') hostName: 'box'.
+    self quiet: [X11Transcript fromBytes: X11Transcript magic , in].
+    self quiet: [X11Address parse: in].
+    r := X11Reader on: in.
+    [r remaining >= 32] whileTrue: [ | h |
+      h := r bytes: 32.
+      (h at: 1) value = 1
+        ifTrue: [ | n rep |
+          n := (X11Reader on: h from: 5 to: 8) u32 * 4.
+          n := n min: r remaining.
+          rep := X11Reply on: h , (r bytes: n).
+          #(#decodeProperty: #decodeTree: #decodeGeometry: #decodeWindowAttributes: #decodeAtomName: #decodeKeyboardMapping: #decodeModifierMapping:)
+            do: [:sel | self quiet: [X11Connection perform: sel with: rep]]]
+        ifFalse: [ | e |
+          e := X11Event decode: h.
+          e fieldNames do: [:f | e at: f].
+          e printString. e data32. e bytes.
+          e isError ifTrue: [(X11ProtocolError fromEvent: e) messageText]]].
+    #(8 16 32) do: [:f | | p s |
+      p := X11Property type: 31 format: f value: in bytesAfter: 0.
+      p cardinals. p int32s. p strings. p textWithUtf8: 300.
+      (X11WmHints fromProperty: p) ifNotNil: [:x | x input. x initialState. x isUrgent. x windowGroup].
+      s := X11SizeHints fromProperty: p.
+      s minSize. s maxSize. s isFixedSize.
+      #(#(1 1) #(100 50) #(5000 3000) #(0 0)) do: [:wh | | c |
+        c := s constrainWidth: wh first height: (wh at: 2).
+        (c allSatisfy: [:v | v isInteger and: [v >= 1]]) ifFalse: [^'size hints gave ' , c printString]]].
+    ^nil
+  ]
+]
+Eval [
+  | w |
+  w := X11Writer new.
+  1 to: 18 do: [:i | w u32: i * 7].
+  Fuzz seeds: {X11Setup replyBase: 16r400000 mask: 16r1FFFFF root: 16r100 width: 64 height: 48 visual: 16r21 vendor: 'fz'.
+    (X11Event type: #ConfigureRequest fields: {#window -> 5. #x -> -3. #width -> 9}) bytes ,
+      (X11Event type: #ClientMessage fields: {#format -> 32. #window -> 1. #messageType -> 2}) bytes.
+    (String with: (Character value: 1)) , (String new: 3 withAll: (Character value: 0)) , (String with: (Character value: 4)) , (String new: 43 withAll: (Character value: 0)).
+    w contents}.
+  Fuzz run: [:in | FzX11 check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"\x01\x00",
+        b"\x00\x03",
+        b"\xff\xff\xff\xff",
+        b"\x00\x00\x00\x40",
+        b"\x16\x00",
+        b"\x21\x20",
+        b"MIT-MAGIC-COOKIE-1",
+        b"\x01\x00\x00\x00",
+    ],
+    max_len: 2048,
+    budget: 200_000_000,
+};
+
 fn target_named(n: &str) -> &'static Target {
     match n {
         "wire" => &WIRE,
@@ -1981,8 +2050,9 @@ fn target_named(n: &str) -> &'static Target {
         "ir" => &IR,
         "irlink" => &IR_LINK,
         "lir" => &LIR,
+        "x11" => &X11,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11)"
         ),
     }
 }
@@ -2153,6 +2223,14 @@ fn ics_smoke() {
 fn font_smoke() {
     let (e, found) = campaign(&FONT, 1, 200, 900);
     let r = report(&FONT, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn x11_smoke() {
+    let (e, found) = campaign(&X11, 1, 300, 600);
+    let r = report(&X11, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

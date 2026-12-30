@@ -312,7 +312,7 @@ fn smalltalk_suites() {
                 Step::Load(fs::read_to_string(&u.path).unwrap()),
                 Step::Load(suite_part_eval(u.part)),
             ]);
-            vm.set_fs(Box::new(stl_fs()));
+            vm.set_fs(Box::new(suite_fs(&name)));
             vm.set_virtual_clock();
             let start = std::time::Instant::now();
             let result = vm.run();
@@ -402,6 +402,26 @@ fn smalltalk_features() {
 
 fn stl_fs() -> vm::fs::MemFs {
     vm::fs::MemFs::new().with_env("HOME", "/home")
+}
+
+/// File system of a suite: the X11 and window manager suites (`x11*`, `wm*`) also see the recorded
+/// X sessions of `tests/x11/*.xrec` in `/x11/` (epic #560); the others see nothing more.
+fn suite_fs(name: &str) -> vm::fs::MemFs {
+    let mut mem = stl_fs();
+    if name.starts_with("x11") || name.starts_with("wm") {
+        assert!(mem.restore_dir("/x11", None, 0));
+        let mut recs: Vec<_> = fs::read_dir(root().join("tests/x11"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "xrec"))
+            .collect();
+        recs.sort();
+        for p in recs {
+            let n = p.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(mem.restore_file(&format!("/x11/{n}"), fs::read(&p).unwrap(), None, 0));
+        }
+    }
+    mem
 }
 
 /// Exécute le programme `t` (noyau relu depuis l'image) ; compare le texte produit au `.txt` / `.err`.

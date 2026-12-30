@@ -46,6 +46,13 @@ Object subclass: Platform [
     Fs write: d , '/' , aName with: aString.
     ^true
   ]
+  "X server (88-x11.st): its DISPLAY, its Xauthority file, the directory of its local sockets and
+   the host name of the Xauthority entries; nil everywhere means there is no X server (the web page,
+   the bare-metal system)"
+  x11DisplayName [ ^nil ]
+  x11AuthorityPath [ ^nil ]
+  x11SocketDirectory [ ^nil ]
+  hostName [ ^nil ]
   printOn: aStream [ aStream nextPutAll: 'Platform('; print: self name; nextPut: $) ]
 ]
 
@@ -72,6 +79,21 @@ Platform subclass: NativePlatform [
   ]
   isNative [ ^true ]
   clipboardBackend [ ^SystemClipboard detectNative ]
+  x11DisplayName [ | d | d := Fs getenv: 'DISPLAY'. ^(d isNil or: [d isEmpty]) ifTrue: [nil] ifFalse: [d] ]
+  "XAUTHORITY, else ~/.Xauthority"
+  x11AuthorityPath [
+    | a home |
+    a := Fs getenv: 'XAUTHORITY'.
+    (a notNil and: [a notEmpty]) ifTrue: [^a].
+    home := Fs getenv: 'HOME'.
+    ^home isNil ifTrue: [nil] ifFalse: [home , '/.Xauthority']
+  ]
+  x11SocketDirectory [ ^'/tmp/.X11-unix' ]
+  hostName [
+    #('/proc/sys/kernel/hostname' '/etc/hostname') do: [:p |
+      (Fs exists: p) ifTrue: [ | h | h := (Fs read: p) trimSeparators. h isEmpty ifFalse: [^h]]].
+    ^nil
+  ]
 ]
 
 "page web : la copie part par OSC 52 vers le terminal de la page, qui la range dans le
