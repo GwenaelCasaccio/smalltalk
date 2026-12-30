@@ -212,6 +212,8 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
         }
         None => println!("st-os: no network card"),
     }
+    // the memory windows of the devices left to drivers in Smalltalk
+    hw::init();
     if cpu::rdrand().is_none() {
         println!("st-os: no RDRAND: random bytes from the time-stamp counter (predictable)");
     }
@@ -295,6 +297,10 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
             j.compile_us as f64 / 1e6,
             exec::mapped_pages()
         );
+    }
+    let (dma, dma_bytes) = hw::dma_stats();
+    if dma > 0 {
+        println!("st-os: DMA buffers: {dma} still held ({} KiB)", dma_bytes >> 10);
     }
     if smp::online() > 1 {
         println!("st-os: processors:{}", smp::stats());

@@ -13,7 +13,8 @@
 #   wire-b.st are two machines on one wire (QEMU socket network, static addresses);
 # - drivers written in Smalltalk (tests/os/drivers/, os/st/hardware.st): against a simulated 16550,
 #   then the PCI walk and the 16550 driver on COM2 (a pipe: the host sends a line, reads the
-#   answer), and what a driver without the capability cannot touch;
+#   answer), what a driver without the capability cannot touch, and device memory and DMA
+#   buffers on QEMU's edu device (skipped without it);
 # - tools (tests/os/run.sh tools): the ISO booted by BIOS and by UEFI (OVMF), the REPL answering
 #   through GRUB; the kernel stopped by gdb at kernel_main through QEMU's gdb server; each part
 #   skipped (and said so) when its tools are missing: grub-mkrescue and xorriso, mtools and OVMF,
@@ -201,6 +202,13 @@ case drivers/ in "$only"*)
   check drivers/2-pci-uart tests/os/drivers/2-pci-uart $status
   run_script tests/os/drivers/3-refused.st -- -serial null
   check drivers/3-refused tests/os/drivers/3-refused $?
+  # QEMU's educational device (its DMA reaches all of the 32-bit space: dma_mask)
+  if qemu-system-x86_64 -device help 2>/dev/null | grep -q '"edu"'; then
+    run_script tests/os/drivers/4-edu.st -- -serial null -device edu,dma_mask=0xffffffff
+    check drivers/4-edu tests/os/drivers/4-edu $?
+  else
+    echo "skip drivers/4-edu: this QEMU has no edu device"
+  fi
   ;;
 esac
 

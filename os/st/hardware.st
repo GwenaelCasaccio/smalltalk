@@ -5,9 +5,15 @@
    /dev/irqN     an interrupt line: each read claims it and answers the interrupts since the
                  last read; each interrupt is a VM event tagged iN (Job addWaiter:key:), delivered
                  outside the handler, never during a primitive; writing 'release' gives it back
+   /dev/mem      the memory-mapped registers of PCI devices: READ_AT 'address width' (1, 2, 4 or
+                 8 bytes, aligned), WRITE_AT 'address bytes', only inside the memory BARs of the
+                 devices the kernel does not drive; a read lists them ('base size' lines)
+   /dev/dma      writing a size makes a DMA buffer /dev/dmaK (K the status): reading it gives
+                 'address size', READ_AT and WRITE_AT reach its bytes, writing 'release' frees it
  Here they become capabilities in the object sense: Hardware holds a capability that allows
  system calls and hands out narrow objects, an IoPorts for a range of ports, an InterruptLine
- for one line, a PciBus for the configuration ports. A driver receives only those: its own
+ for one line, a PciBus for the configuration ports, a MmioRegion for registers in a device's
+ memory, a DmaBuffer for memory a device reads and writes by DMA. A driver receives only those: its own
  system calls can be refused (Fs useCapability:during: with an attenuated capability, or a light
  vat, where Capability system is nil), the objects it holds still work, and only within their
  range. Each driver also runs against simulated devices (SimulatedUart, SimulatedInterruptLine),
@@ -66,10 +72,61 @@ Object subclass: Hardware [
   ]
   errorText: st [
     st = -1 ifTrue: [^'refused by the kernel'].
+    st = -2 ifTrue: [^'no such buffer'].
+    st = -28 ifTrue: [^'no room for more DMA buffers'].
     st = -22 ifTrue: [^'invalid access'].
     ^'error ' , st negated printString
   ]
   interruptsOf: n [ ^(self read: 11 a: '/dev/irq' , n printString b: '') asInteger ]
+  "the memory windows of the devices left to Smalltalk: an Array of MmioRegion"
+  memoryWindows [
+    ^((self read: 11 a: '/dev/mem' b: '') splitLines reject: [:l | l isEmpty]) asArray collect: [:l | | f |
+      f := l substrings.
+      MmioRegion new setHardware: self base: f first asInteger size: (f at: 2) asInteger writable: true]
+  ]
+  "the window of BAR i of aPciFunction (HardwareError if the kernel does not leave it)"
+  memoryOf: aPciFunction bar: i [
+    | base |
+    base := aPciFunction memoryBar: i.
+    ^self memoryWindows detect: [:r | r base = base] ifNone: [HardwareError signal: 'no such device memory']
+  ]
+  "a register of 1, 2, 4 or 8 bytes in device memory"
+  inMemory: a width: w [
+    | b v |
+    b := self read: 44 a: '/dev/mem' b: a printString , ' ' , w printString.
+    v := 0.
+    b size to: 1 by: -1 do: [:i | v := (v bitShift: 8) + (b at: i) value].
+    ^v
+  ]
+  outMemory: a width: w value: v [
+    | st |
+    st := self sys: 96 a: '/dev/mem' b: a printString , ' ' , (self bytesOf: v width: w).
+    st < 0 ifTrue: [^HardwareError signal: 'device memory ' , (a printString: 16) , ': ' , (self errorText: st)].
+    ^v
+  ]
+  bytesOf: v width: w [
+    | s |
+    s := String new: w.
+    1 to: w do: [:i | s at: i put: (Character value: ((v bitShift: 8 - (8 * i)) bitAnd: 255))].
+    ^s
+  ]
+  "a zeroed buffer of n bytes (1 byte to 1 MiB) for a device's DMA"
+  dmaBuffer: n [
+    | st f |
+    (n isInteger and: [n between: 1 and: 16r100000]) ifFalse: [^HardwareError signal: 'a DMA buffer holds 1 byte to 1 MiB'].
+    st := self sys: 12 a: '/dev/dma' b: n printString.
+    st < 0 ifTrue: [^HardwareError signal: '/dev/dma: ' , (self errorText: st)].
+    f := (self read: 11 a: '/dev/dma' , st printString b: '') substrings.
+    ^DmaBuffer new setHardware: self number: st address: f first asInteger offset: 0 size: n writable: true
+  ]
+  dmaRead: k at: pos count: n [ ^self read: 44 a: '/dev/dma' , k printString b: pos printString , ' ' , n printString ]
+  dmaWrite: k at: pos bytes: aString [
+    | st |
+    st := self sys: 96 a: '/dev/dma' , k printString b: pos printString , ' ' , aString.
+    st < 0 ifTrue: [^HardwareError signal: 'DMA buffer: ' , (self errorText: st)].
+    ^aString
+  ]
+  dmaRelease: k [ self sys: 12 a: '/dev/dma' , k printString b: 'release' ]
   releaseLine: n [ self sys: 12 a: '/dev/irq' , n printString b: 'release' ]
   printOn: aStream [ aStream nextPutAll: 'a Hardware' ]
 ]
@@ -97,6 +154,79 @@ Object subclass: IoPorts [
     ^IoPorts new setHardware: hw base: base + offset size: n
   ]
   printOn: aStream [ aStream nextPutAll: 'IoPorts '; nextPutAll: self rangeString ]
+]
+
+"Registers in a device's memory (a PCI memory BAR): offsets 0 to size - 1, each register aligned
+ on its width. Attenuable: a narrower range (from:size:), a view that only reads (readOnly)"
+Object subclass: MmioRegion [
+  | hw base size writable |
+  setHardware: h base: b size: n writable: w [ hw := h. base := b. size := n. writable := w ]
+  base [ ^base ]
+  size [ ^size ]
+  isWritable [ ^writable ]
+  check: offset width: w [
+    (offset isInteger and: [offset >= 0 and: [offset + w <= size and: [offset \\ w = 0]]])
+      ifFalse: [^HardwareError signal: 'register ' , offset printString , ' outside the region of ' , size printString , ' bytes' , ((offset isInteger and: [offset \\ w ~= 0]) ifTrue: [' (unaligned)'] ifFalse: [''])]
+  ]
+  checkWrite [ writable ifFalse: [^HardwareError signal: 'read-only device memory'] ]
+  rangeString [ ^(base printString: 16) , '+' , (size printString: 16) ]
+  read: offset width: w [ self check: offset width: w. ^hw inMemory: base + offset width: w ]
+  write: offset width: w value: v [ self checkWrite. self check: offset width: w. ^hw outMemory: base + offset width: w value: v ]
+  at: offset [ ^self read: offset width: 1 ]
+  at: offset put: v [ ^self write: offset width: 1 value: v ]
+  wordAt: offset [ ^self read: offset width: 2 ]
+  wordAt: offset put: v [ ^self write: offset width: 2 value: v ]
+  longAt: offset [ ^self read: offset width: 4 ]
+  longAt: offset put: v [ ^self write: offset width: 4 value: v ]
+  quadAt: offset [ ^self read: offset width: 8 ]
+  quadAt: offset put: v [ ^self write: offset width: 8 value: v ]
+  "a narrower region inside this one"
+  from: offset size: n [
+    (offset isInteger and: [n isInteger and: [offset >= 0 and: [n >= 1 and: [offset + n <= size]]]])
+      ifFalse: [^HardwareError signal: 'outside the region of ' , size printString , ' bytes'].
+    ^MmioRegion new setHardware: hw base: base + offset size: n writable: writable
+  ]
+  readOnly [ ^MmioRegion new setHardware: hw base: base size: size writable: false ]
+  printOn: aStream [ aStream nextPutAll: 'MmioRegion '; nextPutAll: self rangeString; nextPutAll: (writable ifTrue: [''] ifFalse: [' read-only']) ]
+]
+
+"Memory for a device's DMA: bytes 0 to size - 1 of a kernel buffer, and the physical address a
+ device is given (deviceAddress). Attenuable like MmioRegion; release frees the kernel buffer
+ (stop the device first: it would write freed memory)"
+Object subclass: DmaBuffer [
+  | hw number address offset size writable |
+  setHardware: h number: k address: a offset: o size: n writable: w [
+    hw := h. number := k. address := a. offset := o. size := n. writable := w
+  ]
+  size [ ^size ]
+  isWritable [ ^writable ]
+  "the address the device reads and writes"
+  deviceAddress [ ^address + offset ]
+  check: pos count: n [
+    (pos isInteger and: [n isInteger and: [pos >= 0 and: [n >= 0 and: [pos + n <= size]]]])
+      ifFalse: [^HardwareError signal: 'bytes ' , pos printString , '+' , n printString , ' outside the buffer of ' , size printString]
+  ]
+  "n bytes from pos (a String of bytes)"
+  bytesAt: pos count: n [ self check: pos count: n. ^hw dmaRead: number at: offset + pos count: n ]
+  bytesAt: pos put: aString [
+    writable ifFalse: [^HardwareError signal: 'read-only DMA buffer'].
+    self check: pos count: aString size.
+    ^hw dmaWrite: number at: offset + pos bytes: aString
+  ]
+  at: pos [ ^(self bytesAt: pos count: 1) first value ]
+  at: pos put: aByte [ self bytesAt: pos put: (String with: (Character value: aByte)). ^aByte ]
+  longAt: pos [ | b v | b := self bytesAt: pos count: 4. v := 0. 4 to: 1 by: -1 do: [:i | v := (v bitShift: 8) + (b at: i) value]. ^v ]
+  longAt: pos put: v [ self bytesAt: pos put: (hw bytesOf: v width: 4). ^v ]
+  from: pos size: n [
+    (n >= 1) ifFalse: [^HardwareError signal: 'an empty part'].
+    self check: pos count: n.
+    ^DmaBuffer new setHardware: hw number: number address: address offset: offset + pos size: n writable: writable
+  ]
+  readOnly [ ^DmaBuffer new setHardware: hw number: number address: address offset: offset size: size writable: false ]
+  release [ hw dmaRelease: number ]
+  printOn: aStream [
+    aStream nextPutAll: 'DmaBuffer of '; print: size; nextPutAll: ' bytes'; nextPutAll: (writable ifTrue: [''] ifFalse: [' read-only'])
+  ]
 ]
 
 "An interrupt line: its interrupts wake the processes that wait for it"
@@ -174,6 +304,16 @@ Object subclass: PciFunction [
   isBridge [ ^self classCode = 6 and: [self subclassCode = 4] ]
   secondaryBus [ ^((self config: 16r18) bitShift: -8) bitAnd: 255 ]
   bar: i [ ^self config: 16r10 + (4 * i) ]
+  "the address of memory BAR i (64-bit BARs read with the next one), nil for an I/O BAR"
+  memoryBar: i [
+    | b |
+    b := self bar: i.
+    (b bitAnd: 1) = 1 ifTrue: [^nil].
+    ((b bitShift: -1) bitAnd: 3) = 2 ifTrue: [^(b bitAnd: 16rFFFFFFF0) + ((self bar: i + 1) bitShift: 32)].
+    ^b bitAnd: 16rFFFFFFF0
+  ]
+  "memory decoding and bus mastering (DMA) on"
+  enableMemoryAndDma [ pci configAt: bus device: device function: function register: 4 put: (((self config: 4) bitAnd: 16rFFFF) bitOr: 6) ]
   interruptLine [ ^(self config: 16r3C) bitAnd: 255 ]
   hex: n digits: k [ | s | s := n printString: 16. ^(String new: (k - s size max: 0) withAll: $0) , s ]
   printOn: aStream [
@@ -234,6 +374,49 @@ Object subclass: Uart16550 [
   interrupts [ ^interrupts ]
   sent [ ^sent ]
   close [ ports at: 1 put: 0. line release ]
+]
+
+"QEMU's educational PCI device (-device edu, 1234:11e8): registers in its memory BAR 0 (an
+ identity register, a liveness check, a factorial unit) and a DMA engine between the machine's
+ memory and its own 4 KiB buffer (at device address 16r40000). Polled: its interrupt line is
+ level-triggered, which /dev/irqN does not serve."
+Object subclass: EduDevice [
+  | regs |
+  EduDevice class >> vendor [ ^16r1234 ]
+  EduDevice class >> device [ ^16r11E8 ]
+  "the first edu function of aHardware's PCI bus, its memory and DMA on (nil if none)"
+  EduDevice class >> findIn: aHardware [
+    | f |
+    f := aHardware pci functions detect: [:x | x vendorId = self vendor and: [x deviceId = self device]] ifNone: [^nil].
+    f enableMemoryAndDma.
+    ^self on: (aHardware memoryOf: f bar: 0)
+  ]
+  EduDevice class >> on: aMmioRegion [ ^self new setRegs: aMmioRegion ]
+  setRegs: r [ regs := r ]
+  regs [ ^regs ]
+  "16r010000ED: version 1.0"
+  identification [ ^regs longAt: 0 ]
+  "the device answers the bitwise complement of what it is given"
+  isAlive [ regs longAt: 4 put: 16r5A5AA5A5. ^(regs longAt: 4) = 16rA5A55A5A ]
+  "n factorial, computed by the device (32 bits)"
+  factorial: n [
+    regs longAt: 8 put: n.
+    [((regs longAt: 16r20) bitAnd: 1) = 0] whileFalse: [Processor yield].
+    ^regs longAt: 8
+  ]
+  "copies n bytes by DMA, from the machine's memory at src to the device's at dst (toDevice
+   true) or back, and waits for the end"
+  dma: n from: src to: dst toDevice: toDevice [
+    regs quadAt: 16r80 put: src.
+    regs quadAt: 16r88 put: dst.
+    regs quadAt: 16r90 put: n.
+    regs quadAt: 16r98 put: (toDevice ifTrue: [1] ifFalse: [3]).
+    [((regs quadAt: 16r98) bitAnd: 1) = 0] whileFalse: [Processor yield]
+  ]
+  "aDmaBuffer's first n bytes to the device's buffer at offset"
+  send: aDmaBuffer count: n at: offset [ self dma: n from: aDmaBuffer deviceAddress to: 16r40000 + offset toDevice: true ]
+  "n bytes of the device's buffer at offset into aDmaBuffer"
+  receive: aDmaBuffer count: n at: offset [ self dma: n from: 16r40000 + offset to: aDmaBuffer deviceAddress toDevice: false ]
 ]
 
 "A 16550 in Smalltalk, for the driver's tests: the registers it uses, loopback, FIFO, and an
