@@ -540,7 +540,6 @@ pub const EPIPE: i64 = 32;
 pub const ENOSYS: i64 = 38;
 pub const ENOTEMPTY: i64 = 39;
 pub const EFBIG: i64 = 27;
-pub const ENOSPC: i64 = 28;
 /// message illisible (étiquette d'un chiffré qui ne correspond pas : `CRYPTO open`)
 pub const EBADMSG: i64 = 74;
 
