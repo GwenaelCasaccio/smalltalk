@@ -88,7 +88,16 @@ mod imp {
         pub fn fork(&mut self) -> CodeBuf {
             let (len, cap) = (self.len, self.cap);
             if len > 0
-                && let Some((map, base)) = cow::copy(&mut self.map, &mut self.cow, &mut None, [0; 3], len * SIZE, cap * SIZE, false)
+                && let Some((map, base)) = cow::copy(
+                    &mut self.map,
+                    &mut self.cow,
+                    &mut None,
+                    [0; 3],
+                    len * SIZE,
+                    cap * SIZE,
+                    false,
+                    false,
+                )
             {
                 return CodeBuf {
                     map,

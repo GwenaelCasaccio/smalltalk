@@ -509,3 +509,4 @@
 0.5 stl/92-text-wordkill.st
 0.4 stl/92-lineinput-selectall.st
 0.4 stl/13-err-syntax.st
+8.0 sunit/speculation.st

@@ -168,9 +168,26 @@ impl Memory {
     /// les pages écrites relevées alors resservent (sans relire `/proc/self/pagemap`, dont la
     /// lecture est proportionnelle à la plage, réservation comprise).
     pub fn cow_copy(&mut self, len: usize, stamp: [u64; 3]) -> Option<Memory> {
+        self.cow_copy_with(len, stamp, false)
+    }
+
+    /// `cow_copy`, where `refresh` lets the base be brought up to date in place when no copy maps
+    /// it any more (research track #96: copies of a running VM, made one after the other). The
+    /// pages written since the base go into it, at the cost of those pages, instead of a new base
+    /// at the cost of the whole written memory.
+    pub fn cow_copy_with(&mut self, len: usize, stamp: [u64; 3], refresh: bool) -> Option<Memory> {
         #[cfg(all(feature = "native", target_os = "linux"))]
         {
-            let (map, base) = cow::copy(&mut self.map, &mut self.cow, &mut self.cow_dirty, stamp, len, self.cells * 8, true)?;
+            let (map, base) = cow::copy(
+                &mut self.map,
+                &mut self.cow,
+                &mut self.cow_dirty,
+                stamp,
+                len,
+                self.cells * 8,
+                true,
+                refresh,
+            )?;
             Some(Memory {
                 map,
                 cells: self.cells,
@@ -180,7 +197,7 @@ impl Memory {
         }
         #[cfg(not(all(feature = "native", target_os = "linux")))]
         {
-            let _ = (len, stamp);
+            let _ = (len, stamp, refresh);
             None
         }
     }
@@ -296,7 +313,15 @@ impl Memory {
         let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) })
             .ok()
             .filter(|&p| p > 0)?;
-        let (pa, pb) = (a.div_ceil(page) * page, b / page * page);
+        #[allow(unused_mut)]
+        let (mut pa, pb) = (a.div_ceil(page) * page, b / page * page);
+        // over a copy-on-write base, a page remapped anonymous looks unwritten to `cow::copy`,
+        // whose next copies would see the base there instead of zeros: the pages the base covers
+        // are left to the scan, which writes them
+        #[cfg(target_os = "linux")]
+        if let Some(base) = self.cow.as_ref() {
+            pa = pa.max(base.len.div_ceil(page) * page);
+        }
         if pb <= pa || pb - pa < 1 << 20 {
             return None;
         }
@@ -384,6 +409,14 @@ pub(crate) mod cow {
         stamp: [u64; 3],
         len: usize,
         pages: Vec<usize>,
+    }
+
+    impl Dirty {
+        /// Pages copied into the last copy besides the base.
+        #[cfg(test)]
+        pub(crate) fn count(&self) -> usize {
+            self.pages.len()
+        }
     }
 
     const PRESENT: u64 = 1 << 63;
@@ -529,6 +562,7 @@ pub(crate) mod cow {
         len: usize,
         size: usize,
         words: bool,
+        refresh: bool,
     ) -> Option<(MmapMut, Arc<Base>)> {
         let page = page_size()?;
         let len = len
@@ -550,6 +584,20 @@ pub(crate) mod cow {
                 match cur.as_ref() {
                     Some(b) if b.len >= len => {
                         let d: Vec<usize> = flags.iter().enumerate().filter(|(_, f)| dirty(**f)).map(|(i, _)| i).collect();
+                        // nothing else maps the base (its copies are gone): the pages written since
+                        // are put into it in place, and mapped from it again (cost of the written
+                        // pages, not of the whole memory as `rebuild`)
+                        if refresh && Arc::strong_count(b) == 1 {
+                            let b = b.clone();
+                            if refresh_in_place(map, &b, page, &d) {
+                                *known = Some(Dirty {
+                                    stamp,
+                                    len,
+                                    pages: Vec::new(),
+                                });
+                                return finish(&b, Vec::new(), map, size);
+                            }
+                        }
                         // trop d'écrit depuis : une base neuve (sinon chaque copie le recopie)
                         if d.len() * page > (b.len / 8).clamp(1 << 20, 4 << 20) {
                             (rebuild(map, cur, len, page, &flags, words)?, Vec::new())
@@ -566,6 +614,13 @@ pub(crate) mod cow {
             len,
             pages: dirty_pages.clone(),
         });
+        finish(&base, dirty_pages, map, size)
+    }
+
+    /// The copy itself: a new region of `size` bytes mapping `base`, plus the pages of `map` written
+    /// since (`dirty_pages`).
+    fn finish(base: &Arc<Base>, dirty_pages: Vec<usize>, map: &MmapMut, size: usize) -> Option<(MmapMut, Arc<Base>)> {
+        let page = page_size()?;
         let mut c = anon(size)?;
         if !map_private(&mut c, &base.fd, base.len) {
             return None;
@@ -575,7 +630,47 @@ pub(crate) mod cow {
             // d'octets sans type (octets de remplissage du code compris)
             unsafe { core::ptr::copy_nonoverlapping(map.as_ptr().add(i * page), c.as_mut_ptr().add(i * page), page) };
         }
-        Some((c, base))
+        Some((c, base.clone()))
+    }
+
+    /// Writes the pages `dirty` of `map` into the file of `base` (which nothing else maps) and maps
+    /// them from it again; false if a write or a mapping failed (the base is then unusable for
+    /// sharing: the caller rebuilds).
+    fn refresh_in_place(map: &mut MmapMut, base: &Arc<Base>, page: usize, dirty: &[usize]) -> bool {
+        let mut i = 0;
+        while i < dirty.len() {
+            let mut j = i + 1;
+            while j < dirty.len() && dirty[j] == dirty[j - 1] + 1 {
+                j += 1;
+            }
+            let (a, b) = (dirty[i] * page, (dirty[j - 1] + 1) * page);
+            let mut off = a;
+            while off < b {
+                // SAFETY: bytes of our mmap (read by the kernel), our descriptor.
+                let k = unsafe { libc::pwrite(base.fd.as_raw_fd(), map.as_ptr().add(off).cast(), b - off, off as libc::off_t) };
+                if k <= 0 {
+                    return false;
+                }
+                off += k as usize;
+            }
+            // SAFETY: [a, b) is inside the mmap and inside the file (b <= len <= base.len), replaced
+            // in place with the same rights.
+            let r = unsafe {
+                libc::mmap(
+                    map.as_mut_ptr().add(a).cast(),
+                    b - a,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_PRIVATE | libc::MAP_FIXED,
+                    base.fd.as_raw_fd(),
+                    a as libc::off_t,
+                )
+            };
+            if r == libc::MAP_FAILED {
+                return false;
+            }
+            i = j;
+        }
+        true
     }
 
     /// Pages écrites depuis la base, par tranche de `1 << shift` octets (mise au point).
@@ -631,6 +726,60 @@ mod tests {
         // la mémoire reste utilisable après
         m.write(300_000, 7).unwrap();
         assert_eq!(m.read(300_000).unwrap(), 7);
+    }
+
+    #[cfg(all(feature = "native", target_os = "linux"))]
+    #[test]
+    fn zero_cells_of_a_large_range_after_a_cow_copy_reaches_the_next_copies() {
+        // 4 MB written, copied (a base holds them), then zeroed in the source: a copy made after
+        // must see zeros, not the base (a range remapped anonymous looks unwritten to pagemap)
+        let cells = (64 << 20) / 8;
+        let mut m = Memory::new(cells).unwrap();
+        m.fill_words(0, (4 << 20) / 8, 7).unwrap();
+        let c1 = m.cow_copy(8 << 20, [0; 3]).expect("memfd");
+        m.zero_cells(0, (4 << 20) / 8).unwrap();
+        let c2 = m.cow_copy(8 << 20, [1, 0, 0]).unwrap();
+        for a in [0u64, 1000, 300_000, (4 << 20) / 8 - 1] {
+            assert_eq!((m.read(a).unwrap(), c1.read(a).unwrap(), c2.read(a).unwrap()), (0, 7, 0));
+        }
+        drop((c1, c2));
+        let c3 = m.cow_copy_with(8 << 20, [2, 0, 0], true).unwrap();
+        assert_eq!(c3.read(300_000).unwrap(), 0);
+    }
+
+    #[cfg(all(feature = "native", target_os = "linux"))]
+    #[test]
+    fn cow_copy_refreshes_the_base_in_place_only_when_no_copy_maps_it() {
+        let cells = (64 << 20) / 8;
+        let mut m = Memory::new(cells).unwrap();
+        for a in [0u64, 7, 70_000, 1_000_000] {
+            m.write(a, a + 1).unwrap();
+        }
+        let c1 = m.cow_copy_with(8 << 20, [0; 3], true).expect("memfd");
+        // a copy is alive: the pages written since are copied, the base is left alone
+        m.write(7, 70).unwrap();
+        let c2 = m.cow_copy_with(8 << 20, [1, 0, 0], true).unwrap();
+        assert_eq!((c1.read(7).unwrap(), c2.read(7).unwrap()), (8, 70));
+        assert_eq!(m.cow_dirty.as_ref().map(|d| d.count()), Some(1));
+        drop(c1);
+        drop(c2);
+        // no copy left: the written pages go into the base, the next copy shares them
+        m.write(7, 71).unwrap();
+        m.write(70_000, 5).unwrap();
+        let mut c3 = m.cow_copy_with(8 << 20, [2, 0, 0], true).unwrap();
+        assert_eq!(
+            (c3.read(7).unwrap(), c3.read(70_000).unwrap(), c3.read(1_000_000).unwrap()),
+            (71, 5, 1_000_001)
+        );
+        assert_eq!(m.cow_dirty.as_ref().map(|d| d.count()), Some(0));
+        // the source and the copy stay isolated after the refresh
+        m.write(7, 72).unwrap();
+        c3.write(70_000, 6).unwrap();
+        assert_eq!((m.read(7).unwrap(), m.read(70_000).unwrap()), (72, 5));
+        assert_eq!((c3.read(7).unwrap(), c3.read(70_000).unwrap()), (71, 6));
+        let c4 = m.cow_copy_with(8 << 20, [3, 0, 0], true).unwrap();
+        assert_eq!((c4.read(7).unwrap(), c4.read(70_000).unwrap()), (72, 5));
+        assert_eq!(c3.read(7).unwrap(), 71);
     }
 
     #[cfg(all(feature = "native", target_os = "linux"))]

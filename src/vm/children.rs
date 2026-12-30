@@ -549,7 +549,18 @@ impl Vm {
             return -fs::EINVAL;
         };
         let code = self.code.fork();
-        let Some(child) = clone_vm(self, code, &zones, true, None) else {
+        // `cow` (research track #96, opt-in): the memory in copy-on-write (`Memory::cow_copy_with`,
+        // base refreshed in place between copies) instead of the live zones copied: the cost no
+        // longer depends on the reserved heap, only on the address range scanned and on the pages
+        // written since the previous copy
+        let mem = if words.contains(&"cow") {
+            let top = self.sp * 8;
+            let stamp = [self.instructions(), self.sp, self.ip];
+            usize::try_from(top).ok().and_then(|n| self.mem.cow_copy_with(n, stamp, true))
+        } else {
+            None
+        };
+        let Some(child) = clone_vm(self, code, &zones, true, mem) else {
             return -fs::EINVAL;
         };
         self.adopt(child, &words, kind, budget, priority)

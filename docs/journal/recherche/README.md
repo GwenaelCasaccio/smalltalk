@@ -47,6 +47,14 @@ Chaque piste gardée ou reformulée a au moins un point de nouveauté justifié 
 
 Cet ordre garde la priorité de l'épique (le temps comme dimension du système : 2, 3, 1), y glisse la 10 pour son rapport coût/nouveauté, et repousse les pistes dont la nouveauté s'est réduite ou dont la mesure sort du comptage déterministe.
 
+## Results of the tracks
+
+Each track's file holds its prototypes and measurements after its review.
+
+| Track | Status | Result in one line |
+|---|---|---|
+| [#96](piste-96-execution-speculative.md) | prototype 1, continue | Throwaway copy of the running host in copy-on-write with an in-place base refresh: 20–50 ms instead of 0.4–3 s, independent of the live heap; still proportional to the reserved range (`pagemap`); a full GC in the copy writes the whole live heap (H2 false). |
+
 ## Liens
 
 - Épique #70 et snapshots #80 : base des pistes 1, 2 et 3.
