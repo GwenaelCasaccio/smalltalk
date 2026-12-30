@@ -30,6 +30,9 @@ TestCase subclass: SymbolTableTest [
     (self expect: s asString asSymbol) to beIdenticalTo: s
   ]
   testGrowsAndKeepsEverySymbol [
+    "(about 4.3 virtual seconds under ST_GC_STEP=200 ST_GC_YOUNG=65536, and 5.9 when an incremental cycle
+      is under way at the gcAtOnce, which then finishes it before its own full cycle: past the default 5 s)"
+    <timeout: 20000>
     | t cap made |
     t := SymbolTable current.
     cap := t capacity.
