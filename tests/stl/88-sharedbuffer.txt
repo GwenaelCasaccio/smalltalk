@@ -1,4 +1,4 @@
-SharedBuffer(1, 64 octets)
+true
 64
 (0 0 104 101 108 108 111 0 0 0 )
 101
