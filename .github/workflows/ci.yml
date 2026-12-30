@@ -177,7 +177,8 @@ jobs:
 
   # Bare-metal system (epic #81): the VM core without std, the kernel (os/kernel) and its image
   # (os/mkimage), then the headless QEMU tests (tests/os/run.sh: scripts compared with their
-  # expected output, SUnit suites, the serial REPL). KVM when the runner has it (about 15 s of
+  # expected output, disk, network, drivers, ISO by BIOS and UEFI, gdb, SUnit suites, the serial
+  # REPL). KVM when the runner has it (about 15 s of
   # tests), else QEMU's emulator (about 4 min).
   os:
     name: OS x86_64 on bare metal (QEMU)
@@ -207,7 +208,9 @@ jobs:
       - name: QEMU, and KVM when the runner allows it
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86
+          # the ISO (BIOS and UEFI) and the debugger, for the tools tests of tests/os/run.sh
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 grub-common grub-pc-bin \
+            grub-efi-amd64-bin xorriso mtools ovmf gdb
           if [ -e /dev/kvm ]; then
             echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
             sudo udevadm control --reload-rules

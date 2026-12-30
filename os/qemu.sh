@@ -2,7 +2,8 @@
 # Runs the bare-metal system in QEMU, the console on the terminal (serial port on stdio, no
 # screen). Build it first with os/build.sh.
 # Usage: os/qemu.sh [--script FILE.st] [--virtual-clock] [--gui] [--desktop] [--append WORDS]
-#                   [--tcg] [--no-image] [-- QEMU ARGS...]
+#                   [--tcg] [--no-image] [--disk FILE] [--net SPEC] [--mac MAC] [--iso FILE]
+#                   [--uefi] [--gdb] [-- QEMU ARGS...]
 #   --script F       run the Smalltalk file F, then power off (exit status: the script's)
 #   --virtual-clock  the VM's clock counts instructions (deterministic tests)
 #   --gui            show the screen in a QEMU window (the console stays on the terminal)
@@ -19,10 +20,18 @@
 #                    the host), socket,listen=:5560 and socket,connect=127.0.0.1:5560 (two
 #                    machines on one wire); without it, no card
 #   --mac MAC        the card's address (two machines on one wire need two)
+#   --iso FILE       boot FILE (os/mkiso.sh, os/dist.sh) from the optical drive through its GRUB
+#                    instead of loading the kernel directly (--script, --append, --no-image ignored)
+#   --uefi           with --iso: UEFI firmware (OVMF, $OVMF_CODE or /usr/share/OVMF) instead of BIOS,
+#                    on the q35 machine
+#   --gdb            QEMU's gdb server on localhost:1234, the machine stopped before its first
+#                    instruction: gdb os/out/st-os -ex 'target remote :1234' (see docs/os-x86.md)
 # Ctrl-D at the REPL stops the system; Ctrl-A X leaves QEMU.
 # The exit status is the system's (0 = success), or 255 when QEMU stopped otherwise.
 cd "$(dirname "$0")"
 out=out
+# from the release archive (os/dist.sh): the files next to this script
+[ ! -e out/st-os ] && [ -e st-os ] && out=.
 script=
 append=
 display="-display none"
@@ -33,6 +42,9 @@ image=$out/st-os.img
 disk=
 net=
 mac=
+iso=
+uefi=
+gdb=
 while [ $# -gt 0 ]; do
   case "$1" in
     --script) script="$2"; append="$append script"; shift 2 ;;
@@ -45,6 +57,9 @@ while [ $# -gt 0 ]; do
     --disk) disk="$2"; shift 2 ;;
     --net) net="$2"; shift 2 ;;
     --mac) mac=",mac=$2"; shift 2 ;;
+    --iso) iso="$2"; shift 2 ;;
+    --uefi) uefi=1; shift ;;
+    --gdb) gdb="-gdb tcp:127.0.0.1:1234 -S"; shift ;;
     --) shift; break ;;
     *) echo "os/qemu.sh: unknown option $1" >&2; exit 2 ;;
   esac
@@ -57,6 +72,10 @@ case "$disk" in
   ""|/*) ;;
   *) disk="$OLDPWD/$disk" ;;
 esac
+case "$iso" in
+  ""|/*) ;;
+  *) iso="$OLDPWD/$iso" ;;
+esac
 modules="$image"
 if [ -n "$script" ]; then
   # the script is the second module: an empty first module when there is no image
@@ -66,12 +85,30 @@ fi
 # no network card unless asked (QEMU's pc machine has one by default)
 nic="-nic none"
 [ -n "$net" ] && nic=
+# the ISO through its boot loader (and firmware) instead of the kernel and its modules
+firmware=
+if [ -n "$iso" ]; then
+  if [ -n "$uefi" ]; then
+    code=${OVMF_CODE:-}
+    for f in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/ovmf/OVMF.fd /usr/share/qemu/OVMF.fd; do
+      [ -z "$code" ] && [ -e "$f" ] && code=$f
+    done
+    [ -n "$code" ] || { echo "os/qemu.sh: no OVMF firmware (set OVMF_CODE)" >&2; exit 2; }
+    # q35: OVMF's reads from the pc machine's IDE optical drive fail under GRUB
+    firmware="-machine q35 -drive if=pflash,format=raw,readonly=on,file=$code"
+  fi
+  # shellcheck disable=SC2086
+  set -- $firmware -drive "if=ide,index=2,media=cdrom,format=raw,readonly=on,file=$iso" "$@"
+else
+  # shellcheck disable=SC2086
+  set -- -kernel $out/st-os ${modules:+-initrd "$modules"} ${append:+-append "$append"} "$@"
+fi
 # shellcheck disable=SC2086
 qemu-system-x86_64 $accel -cpu max -m 1G -no-reboot $display -vga std -serial stdio \
   -device isa-debug-exit,iobase=0xf4,iosize=0x04 \
   $nic ${net:+-netdev "$net,id=net0" -device "e1000,netdev=net0$mac"} \
   ${disk:+-device ahci,id=ahci -drive "if=none,id=disk0,format=raw,file=$disk" -device ide-hd,drive=disk0,bus=ahci.0} \
-  -kernel $out/st-os ${modules:+-initrd "$modules"} ${append:+-append "$append"} "$@"
+  $gdb "$@"
 status=$?
 # isa-debug-exit: QEMU exits with 2 * code + 1
 if [ $((status % 2)) -eq 1 ]; then

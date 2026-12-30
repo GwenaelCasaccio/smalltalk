@@ -6,11 +6,15 @@ What works today (step 6 of the epic): the REPL on the serial console, Smalltalk
 
 ## Build
 
-Requirements: the Rust toolchain of the repository with the target `x86_64-unknown-none` (`rustup target add x86_64-unknown-none`), QEMU (`qemu-system-x86_64`); for an ISO, `grub-mkrescue` (packages `grub-pc-bin`, and `grub-efi-amd64-bin` plus `mtools` for UEFI) and `xorriso`.
+Requirements: the Rust toolchain of the repository with the target `x86_64-unknown-none` (`rustup target add x86_64-unknown-none`), QEMU (`qemu-system-x86_64`); for an ISO, `grub-mkrescue` (packages `grub-common`, `grub-pc-bin`, and `grub-efi-amd64-bin` plus `mtools` for UEFI) and `xorriso`; `ovmf` to boot it under UEFI in QEMU; `gdb` to debug the kernel.
 
 ```sh
 os/build.sh          # os/out/st-os (the kernel) and os/out/st-os.img (its image)
+os/dist.sh           # also os/out/st-os.iso (BIOS + UEFI) and os/out/st-os.disk (data disk with the image)
+os/dist.sh --archive NAME   # and os/out/NAME.tar.gz: kernel, image, ISO, disk, qemu.sh, vbox.sh, this guide
 ```
+
+Each release publishes that archive (`vm-vX.Y.Z-os-x86_64.tar.gz`, job `os` of `release.yml`, after checking that the ISO boots by BIOS and UEFI). Unpacked, `./qemu.sh` and `./vbox.sh` use the files next to them.
 
 The kernel is a Multiboot executable (ELF, loaded at 1 MiB). The image is written on the host by `os/mkimage`, which runs the same program as the kernel (`os/recipe.rs`) with the JIT: about 3 s. The kernel has no JIT yet, so loading the Smalltalk kernel from its sources would take minutes; it resumes the image in about a second. The image only fits the kernel built from the same sources: rebuild both together.
 
@@ -27,6 +31,9 @@ os/qemu.sh --disk st.disk           # with a SATA disk backed by the raw file st
 os/qemu.sh --no-image --disk st.disk   # boot from the image kept on the disk
 os/qemu.sh --net user              # an e1000 card on QEMU's user network (NAT, DHCP)
 os/qemu.sh --net user,hostfwd=tcp:127.0.0.1:7000-:7000   # port 7000 of the host reaches the machine
+os/qemu.sh --iso os/out/st-os.iso   # boot the ISO through GRUB (BIOS)
+os/qemu.sh --iso os/out/st-os.iso --uefi   # the same under UEFI (OVMF, q35 machine)
+os/qemu.sh --gdb --script t.st      # stopped before the first instruction, gdb server on :1234
 os/qemu.sh -- -smp 2                # extra QEMU arguments after --
 ```
 
@@ -91,14 +98,30 @@ dev output.
 - **Cost** (QEMU with KVM, interpreter only, no JIT yet on bare metal): a raw call on `/dev/port` about 0.1 ms, a port access through `IoPorts` about 1 ms, so a 16550 at 115 200 baud (87 µs per byte) cannot be kept up with in bursts longer than its 16-byte FIFO. The kernel's drivers stay in Rust until the JIT runs on bare metal (step 7); Smalltalk drivers suit slow or rare devices, and prototypes.
 - Not yet: memory-mapped registers (BARs) and DMA buffers as capabilities, level-triggered and shared lines.
 
+## Debugging
+
+- **Console log**: everything the kernel and the VM print goes to the first serial port (`os/qemu.sh`: the terminal; VirtualBox: the file of `os/vbox.sh`). A CPU exception prints the registers there and powers off (status 3), a kernel panic its message (status 4), a VM error its trap and backtrace (status 2).
+- **gdb**: the kernel ELF (`os/out/st-os`) keeps its symbols and line tables (release profile with debug info).
+
+  ```sh
+  os/qemu.sh --gdb --script t.st &      # or with the REPL in another terminal
+  gdb os/out/st-os -ex 'set architecture i386:x86-64' -ex 'target remote :1234' \
+      -ex 'hbreak kernel_main' -ex continue
+  ```
+
+  Use `hbreak` for a breakpoint set before the kernel runs (the machine starts in 32-bit mode); `set architecture i386:x86-64` avoids gdb's confusion when the mode changes. Smalltalk code is debugged from Smalltalk (backtraces on the console, the REPL).
+- Not yet: fatal errors drawn on the screen (they are on the serial console only).
+
 ## ISO, VirtualBox and real machines
 
 ```sh
 os/mkiso.sh                    # os/out/st-os.iso: GRUB, the kernel and its image
 os/mkiso.sh out/r.iso reboot   # kernel arguments after the file name
+os/vbox.sh                     # a VirtualBox machine st-os from os/dist.sh's ISO and disk
+os/vbox.sh other --recreate    # another name; --recreate replaces an existing machine
 ```
 
-The ISO boots under BIOS and UEFI (GRUB). Its menu has two entries: the REPL on the serial port (the default) and the desktop full screen. The console is the first serial port (COM1, 115200 bits/s); GRUB's menu is on the serial port and the screen. In VirtualBox: a machine of type "Other (64-bit)" with 1 GiB of memory, the graphics controller VBoxVGA or VBoxSVGA, PS/2 mouse and keyboard, the ISO in its optical drive, the network card "Intel PRO/1000 MT Desktop" (NAT gives DHCP), a SATA (AHCI) hard disk for the files (a new, empty one is formatted at the first commit; `VBoxManage convertfromraw` turns a disk of `os/mkimage --disk` into a VDI), and its serial port 1 (COM1) set to a raw file or a pipe/socket to talk to the REPL.
+The ISO boots under BIOS and UEFI (GRUB; without `mtools`, `os/mkiso.sh` makes a BIOS-only ISO and says so). Under QEMU with OVMF, use the q35 machine (`os/qemu.sh --uefi` does): OVMF fails to read the pc machine's IDE optical drive under GRUB. The ISO is hybrid: written to a USB key (`dd`), it boots a PC the same way. `os/vbox.sh` makes the machine described below (VBoxManage: ISO on IDE, the data disk converted to VDI on SATA/AHCI, e1000 on NAT, COM1 into `os/out/NAME-serial.log`); start it with `VBoxManage startvm st-os`. Its menu has two entries: the REPL on the serial port (the default) and the desktop full screen. The console is the first serial port (COM1, 115200 bits/s); GRUB's menu is on the serial port and the screen. In VirtualBox: a machine of type "Other (64-bit)" with 1 GiB of memory, the graphics controller VBoxVGA or VBoxSVGA, PS/2 mouse and keyboard, the ISO in its optical drive, the network card "Intel PRO/1000 MT Desktop" (NAT gives DHCP), a SATA (AHCI) hard disk for the files (a new, empty one is formatted at the first commit; `VBoxManage convertfromraw` turns a disk of `os/mkimage --disk` into a VDI), and its serial port 1 (COM1) set to a raw file or a pipe/socket to talk to the REPL.
 
 ## Kernel command line
 
@@ -132,6 +155,7 @@ OS_BLESS=1 tests/os/run.sh NAME      # write the expected output of tests/os/NAM
 - `tests/os/disk/N-*.st` run in order on one blank disk, each boot finding what the previous ones left; a first line `"os: ARGS"` gives more `os/qemu.sh` arguments (`2-change-cut.st`: `--append disk-cut=1`, a power cut in the middle of a commit, after which `3-after-cut.st` finds the state before it). `disk/boot.st` boots from a disk written by `os/mkimage --disk`, without an image module.
 - `tests/os/net/`: `client.st` connects to a server of the host (started by `run.sh`) over QEMU's user network, `server.st` is reached from the host by port forwarding, `wire-*` and `node-*` are pairs of machines on one wire (A prints `ready`, then B starts): plain TCP, then distributed nodes (handshake with a shared secret, remote sends with a block). Ports 47311-47313 of the host's loopback.
 - `tests/os/drivers/`: the 16550 driver against `SimulatedUart`; the PCI walk and the driver on COM2 (QEMU's second serial port on a pipe: loopback, a change of the driver's code while it runs, a line from the host received by interrupts, the answer read by the host); what a driver without the capability cannot do (attenuated capability, light vat, ports and lines of the kernel).
+- tools (`tests/os/run.sh tools`): the ISO booted by BIOS and by UEFI, the REPL answering through GRUB; gdb stopping the kernel at `kernel_main` through QEMU's gdb server. Each part is skipped, and says so, when its tools are missing.
 - `tests/os/suites.txt` lists SUnit suites of `tests/sunit/` that must pass on bare metal.
 - The REPL test types `(3 + 4) * 6` on the serial port and waits for `=> 42`.
 

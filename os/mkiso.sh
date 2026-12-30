@@ -18,6 +18,10 @@ cp out/st-os "$root/boot/st-os"
 cp out/st-os.img "$root/boot/st-os.img"
 cat >"$root/boot/grub/grub.cfg" <<CFG
 insmod all_video
+insmod iso9660
+insmod part_msdos
+insmod multiboot
+search --no-floppy --file --set=root /boot/st-os
 serial --unit=0 --speed=115200
 terminal_input serial console
 terminal_output serial console
@@ -33,5 +37,13 @@ menuentry "Smalltalk desktop (st-os)" {
   boot
 }
 CFG
-grub-mkrescue -o "$iso" "$root" 2>&1 | grep -v "^xorriso : UPDATE" || true
+# UEFI needs mtools (mformat) for the EFI partition: without it, BIOS only
+platforms=
+if ! command -v mformat >/dev/null 2>&1 && [ -d /usr/lib/grub/i386-pc ]; then
+  echo "os/mkiso.sh: no mtools: BIOS only (no UEFI)" >&2
+  platforms="-d /usr/lib/grub/i386-pc"
+fi
+rm -f "$iso"
+# shellcheck disable=SC2086
+grub-mkrescue $platforms -o "$iso" "$root" 2>&1 | grep -v "^xorriso : UPDATE" || true
 [ -s "$iso" ] && echo "$iso"

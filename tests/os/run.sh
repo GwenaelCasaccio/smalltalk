@@ -14,6 +14,10 @@
 # - drivers written in Smalltalk (tests/os/drivers/, os/st/hardware.st): against a simulated 16550,
 #   then the PCI walk and the 16550 driver on COM2 (a pipe: the host sends a line, reads the
 #   answer), and what a driver without the capability cannot touch;
+# - tools (tests/os/run.sh tools): the ISO booted by BIOS and by UEFI (OVMF), the REPL answering
+#   through GRUB; the kernel stopped by gdb at kernel_main through QEMU's gdb server; each part
+#   skipped (and said so) when its tools are missing: grub-mkrescue and xorriso, mtools and OVMF,
+#   gdb;
 # - each SUnit suite named in tests/os/suites.txt runs and must pass (with a network card: local
 #   sockets stay in the machine, listeners also listen on the card);
 # - the REPL answers a line typed on the serial port.
@@ -209,25 +213,69 @@ if [ -z "$only" ] || [ "$only" = suites ]; then
   [ -f "$tmp/failed" ] && fail=1
 fi
 
-if [ -z "$only" ] || [ "$only" = repl ]; then
-  # wait for the prompt, type a line, wait for its answer, then Ctrl-D
+# the REPL of os/qemu.sh ARGS: wait for the prompt, type a line, wait for its answer, then Ctrl-D;
+# $1: the test's name
+repl() {
+  name=$1
+  shift
+  rm -f "$tmp/in" "$tmp/repl"
   mkfifo "$tmp/in"
-  os/qemu.sh <"$tmp/in" >"$tmp/repl" 2>"$tmp/qemu.err" &
+  os/qemu.sh "$@" <"$tmp/in" >"$tmp/repl" 2>"$tmp/qemu.err" &
   qemu=$!
   exec 3>"$tmp/in"
-  waitfor() { waitline "$tmp/repl" "$1"; }
-  if waitfor 'st:/> ' && printf '(3 + 4) * 6\r' >&3 && waitfor '=> 42'; then
+  if waitline "$tmp/repl" 'st:/> ' && printf '(3 + 4) * 6\r' >&3 && waitline "$tmp/repl" '=> 42'; then
     printf '\004' >&3
     exec 3>&-
     wait $qemu
-    echo "ok   repl"
+    echo "ok   $name"
   else
     exec 3>&-
     kill $qemu 2>/dev/null
-    echo "FAIL repl"
+    echo "FAIL $name"
     sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$tmp/repl"
     cat "$tmp/qemu.err"
     fail=1
   fi
+}
+
+if [ -z "$only" ] || [ "$only" = tools ]; then
+  if command -v grub-mkrescue >/dev/null && command -v xorriso >/dev/null; then
+    os/mkiso.sh "$tmp/st-os.iso" >/dev/null 2>"$tmp/mkiso.err" || cat "$tmp/mkiso.err"
+    repl iso/bios --iso "$tmp/st-os.iso"
+    ovmf=
+    for f in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/ovmf/OVMF.fd; do
+      [ -z "$ovmf" ] && [ -e "$f" ] && ovmf=$f
+    done
+    if command -v mformat >/dev/null && [ -n "$ovmf" ]; then
+      repl iso/uefi --iso "$tmp/st-os.iso" --uefi
+    else
+      echo "skip iso/uefi (needs mtools and OVMF)"
+    fi
+  else
+    echo "skip iso (needs grub-mkrescue and xorriso)"
+  fi
+  if command -v gdb >/dev/null; then
+    echo "Eval [ Transcript showCr: 'after gdb' ]" >"$tmp/gdb.st"
+    OS_TIMEOUT=120 run_script "$tmp/gdb.st" --gdb &
+    qemu=$!
+    sleep 1
+    timeout 60 gdb -batch -nx os/out/st-os -ex 'set architecture i386:x86-64' -ex 'target remote 127.0.0.1:1234' \
+      -ex 'hbreak kernel_main' -ex continue -ex 'info symbol $pc' -ex delete -ex detach >"$tmp/gdb.out" 2>&1
+    wait $qemu
+    status=$?
+    if [ $status -eq 0 ] && grep -q '^kernel_main' "$tmp/gdb.out" && grep -q '^after gdb' "$tmp/out"; then
+      echo "ok   gdb"
+    else
+      echo "FAIL gdb (status $status)"
+      cat "$tmp/gdb.out" "$tmp/out"
+      fail=1
+    fi
+  else
+    echo "skip gdb"
+  fi
+fi
+
+if [ -z "$only" ] || [ "$only" = repl ]; then
+  repl repl
 fi
 exit $fail
