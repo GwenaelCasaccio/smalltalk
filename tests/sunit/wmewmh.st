@@ -119,7 +119,7 @@ TestCase subclass: WmEwmhTest [
     "not framed, not a client"
     (self expect: (wm clientOf: d window)) to beNil.
     (self expect: (srv window: d window) parent) to beIdenticalTo: srv root.
-    (self expect: (self cardinals: '_NET_WORKAREA' of: srv root id)) to equal: #(0 20 400 280).
+    (self expect: ((self cardinals: '_NET_WORKAREA' of: srv root id) copyFrom: 1 to: 4)) to equal: #(0 20 400 280).
     a := self app: 'max'. a map. self settle.
     c := wm clientOf: a window.
     wm zoom: c. self settle.
@@ -128,7 +128,7 @@ TestCase subclass: WmEwmhTest [
     "the frames stay under the dock"
     (self expect: ((srv root children collect: [:w | w id]) asArray indexOf: c frame) < ((srv root children collect: [:w | w id]) asArray indexOf: d window)) to beTrue.
     d destroy. self settle.
-    (self expect: (self cardinals: '_NET_WORKAREA' of: srv root id)) to equal: #(0 0 400 300).
+    (self expect: ((self cardinals: '_NET_WORKAREA' of: srv root id) copyFrom: 1 to: 4)) to equal: #(0 0 400 300).
     (self expect: c y) to equal: 0
   ]
   checkNames [

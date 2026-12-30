@@ -216,7 +216,9 @@ Desktop extend [
     opened size > 1 ifTrue: [r add: (I18n ui: 'Fenêtre suivante (F8)') -> [self cycleWindows: 1]].
     (self propertyAt: #panel) ifNotNil: [:p | | es |
       es := p windowMenuEntries.
-      es isEmpty ifFalse: [r add: (I18n ui: 'Applications X11') -> es]].
+      es isEmpty ifFalse: [r add: (I18n ui: 'Applications X11') -> es].
+      es := p workspaceMenuEntries.
+      es isEmpty ifFalse: [r add: (I18n ui: 'Espaces de travail') -> es]].
     ^r asArray
   ]
   helpMenuEntries [

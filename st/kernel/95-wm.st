@@ -19,7 +19,8 @@ X11Error subclass: WmError [ ]
 "One managed top-level window: the client window, its frame, geometry and ICCCM hints"
 Object subclass: WmClient [
   | window frame x y width height borderWidth title wmClass hints sizeHints transientFor protocols state ignoreUnmaps grabbed
-    decor restore pointerPart layer windowType netStates strut pid machine userTime icon undecorated pingTime unresponsive |
+    decor restore pointerPart layer windowType netStates strut pid machine userTime icon undecorated pingTime unresponsive
+    desk floatGeometry tileRect |
   WmClient class >> window: w [ ^self basicNew setWindow: w ]
   setWindow: w [ window := w. ignoreUnmaps := 0. state := 0. protocols := #(). title := ''. wmClass := #(). grabbed := false. layer := #normal.
     windowType := #normal. netStates := Set new. undecorated := false. unresponsive := false ]
@@ -80,11 +81,11 @@ Object subclass: WmClient [
 Object subclass: WindowManager [
   | conn screen root clients frames focused process running atoms owner selection log cascade
     lastTime style gc cursors confirmKill replaced deferred pressedBox drag keyBindings stacking
-    popup raiseOnClick lastClick focusOrder bareStyle docks workarea clientsInOrder |
+    popup raiseOnClick lastClick focusOrder bareStyle docks workarea clientsInOrder workspaces currentDesk |
   WindowManager class >> on: aConnection [ ^self basicNew setConnection: aConnection ]
   "atoms the manager uses, interned at start in one pipelined round trip"
   WindowManager class >> atomNames [
-    ^#('MANAGER' 'WM_PROTOCOLS' 'WM_DELETE_WINDOW' 'WM_TAKE_FOCUS' 'WM_STATE' 'WM_CHANGE_STATE' 'UTF8_STRING' '_NET_WM_NAME') , self netAtomNames
+    ^#('MANAGER' 'WM_PROTOCOLS' 'WM_DELETE_WINDOW' 'WM_TAKE_FOCUS' 'WM_STATE' 'WM_CHANGE_STATE' 'UTF8_STRING' '_NET_WM_NAME' '_ST_WM_LAYOUT') , self netAtomNames
   ]
   "longest property value read (titles, hints): a client cannot make the manager read more"
   WindowManager class >> maxPropertyBytes [ ^4096 ]
@@ -96,7 +97,8 @@ Object subclass: WindowManager [
     confirmKill := [:client | false]. replaced := false.
     raiseOnClick := true. focusOrder := OrderedCollection new.
     bareStyle := WmBareStyle theme: style theme. docks := Dictionary new. clientsInOrder := OrderedCollection new.
-    workarea := Rect x: 0 y: 0 width: screen width height: screen height
+    workarea := Rect x: 0 y: 0 width: screen width height: screen height.
+    workspaces := WmWorkspace defaults. currentDesk := 0
   ]
   connection [ ^conn ]
   root [ ^root ]
@@ -139,7 +141,7 @@ Object subclass: WindowManager [
   screenNumber [ ^(conn setup screens indexOf: screen) - 1 ]
   "take the screen without starting the event process (tests drive processEvents)"
   takeScreen: replace [
-    | names ids sel current |
+    | names ids sel current layout |
     (conn setup supportsFormPixels: screen) ifFalse: [
       ^WmError new signal: 'wm: the screen is not TrueColor depth 24 with 32-bit pixels (visual ' , screen rootVisual printString , ')'].
     names := WindowManager atomNames , {'WM_S' , self screenNumber printString}.
@@ -167,9 +169,13 @@ Object subclass: WindowManager [
       ^WmError new signal: 'wm: another window manager is running (SubstructureRedirect is taken)'].
     gc := conn createGC: root values: #().
     running := true.
+    "the workspaces of the last manager first (before they are announced), then the windows, then
+     its tiling"
+    layout := self readLayout.
     self announceEwmh.
     self grabKeys.
-    self adoptExisting
+    self adoptExisting.
+    self restoreTiles: layout
   ]
   "a server timestamp: a zero-length append on our window comes back as PropertyNotify (ICCCM 2.1)"
   serverTime [
@@ -458,6 +464,10 @@ Object subclass: WindowManager [
     stacking remove: c ifAbsent: [nil].
     focusOrder remove: c ifAbsent: [nil].
     clientsInOrder remove: c ifAbsent: [nil].
+    "it goes: no geometry to give back, the others share its tile"
+    c floatGeometry: nil.
+    self untile: c.
+    self retile.
     self clientListChanged
   ]
 
@@ -467,6 +477,8 @@ Object subclass: WindowManager [
     c := clients at: ev window ifAbsent: [nil].
     mask := ev at: #valueMask.
     c isNil ifTrue: [^self passConfigure: ev].
+    "a tiled window keeps its tile"
+    (self isTiled: c) ifTrue: [^self sendConfigureNotify: c].
     get := [:bit :v :default | (mask bitAnd: bit) ~= 0 ifTrue: [v] ifFalse: [default]].
     w := get value: 4 value: ev width value: c width.
     h := get value: 8 value: ev height value: c height.
@@ -668,7 +680,7 @@ Object subclass: WindowManager [
   ]
   focusNext [
     | c |
-    c := clients values detect: [:k | k isIconic not and: [k acceptsInput]] ifNone: [nil].
+    c := clients values detect: [:k | k isIconic not and: [k acceptsInput and: [self isShown: k]]] ifNone: [nil].
     c isNil ifTrue: [conn setInputFocus: 1 revertTo: 1 time: lastTime. ^self activeChanged].
     self focus: c
   ]
@@ -726,7 +738,8 @@ Object subclass: WindowManager [
     conn unmapWindow: c frame.
     self setState: 3 of: c.
     c netStates add: #hidden. self writeNetState: c.
-    focused == c ifTrue: [focused := nil. self focusNext]
+    focused == c ifTrue: [focused := nil. self focusNext].
+    self retile
   ]
   deiconify: c [
     conn mapWindow: c window.
@@ -734,7 +747,8 @@ Object subclass: WindowManager [
     self setState: 1 of: c.
     c netStates remove: #hidden ifAbsent: [nil]. self writeNetState: c.
     self raise: c.
-    self focus: c
+    self focus: c.
+    self retile
   ]
   "close: WM_DELETE_WINDOW when the client offers it (#deleted), else KillClient once confirmKill
    agrees (#killed), else nothing (#kept)"
@@ -775,5 +789,5 @@ Object subclass: WindowManager [
 ]
 
 "unit of the kernel: free names (82-units.st, checked by tests/sunit/kernelunits.st)"
-"requires: Array Delay Dictionary Error Object OrderedCollection Rect Set WmBareStyle WmFrame WmFrameStyle X11Connection X11Error
+"requires: Array Delay Dictionary Error Object OrderedCollection Rect Set WmBareStyle WmFrame WmFrameStyle WmWorkspace X11Connection X11Error
   X11Event X11ProtocolError X11SizeHints X11Values X11WmHints"

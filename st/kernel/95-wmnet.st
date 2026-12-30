@@ -120,7 +120,7 @@ WindowManager extend [
       '_NET_ACTIVE_WINDOW' '_NET_WORKAREA' '_NET_WM_VISIBLE_NAME' '_NET_WM_WINDOW_TYPE' '_NET_WM_STATE' '_NET_WM_STRUT'
       '_NET_WM_STRUT_PARTIAL' '_NET_FRAME_EXTENTS' '_NET_REQUEST_FRAME_EXTENTS' '_NET_WM_PID' '_NET_WM_USER_TIME'
       '_NET_WM_ICON' '_NET_CLOSE_WINDOW' '_NET_MOVERESIZE_WINDOW' '_NET_WM_MOVERESIZE' '_NET_RESTACK_WINDOW'
-      '_NET_WM_PING' '_MOTIF_WM_HINTS').
+      '_NET_WM_PING' '_MOTIF_WM_HINTS' '_NET_NUMBER_OF_DESKTOPS' '_NET_CURRENT_DESKTOP' '_NET_DESKTOP_NAMES' '_NET_WM_DESKTOP').
     2 to: self netTypes size by: 2 do: [:i | r add: '_NET_WM_WINDOW_TYPE_' , (self netTypes at: i)].
     2 to: self netStateNames size by: 2 do: [:i | r add: '_NET_WM_STATE_' , (self netStateNames at: i)].
     ^r asArray
@@ -161,7 +161,8 @@ WindowManager extend [
     conn changeProperty: root atom: (self atom: '_NET_SUPPORTING_WM_CHECK') type: 33 format: 32 data: {owner}.
     self updateWorkarea.
     self clientListChanged.
-    self activeChanged
+    self activeChanged.
+    self workspacesChanged
   ]
   "_NET_CLIENT_LIST in mapping order, _NET_CLIENT_LIST_STACKING bottom to top"
   clientListChanged [
@@ -188,14 +189,18 @@ WindowManager extend [
     l := l min: screen width // 4. r := r min: screen width // 4. t := t min: screen height // 4. b := b min: screen height // 4.
     old := workarea.
     workarea := Rect x: l y: t width: screen width - l - r height: screen height - t - b.
-    running ifTrue: [conn changeProperty: root atom: (self atom: '_NET_WORKAREA') type: 6 format: 32 data: {l. t. workarea width. workarea height}].
-    old = workarea ifFalse: [clients do: [:c | (c netStates includes: #maximizedVert) | (c netStates includes: #maximizedHorz)
-      ifTrue: [self guard: [self applyGeometry: c] about: c]]]
+    "one rectangle per workspace (EWMH), the same for all"
+    running ifTrue: [conn changeProperty: root atom: (self atom: '_NET_WORKAREA') type: 6 format: 32
+      data: ((1 to: workspaces size) inject: #() into: [:a :i | a , {l. t. workarea width. workarea height}])].
+    old = workarea ifFalse: [
+      clients do: [:c | (c netStates includes: #maximizedVert) | (c netStates includes: #maximizedHorz)
+        ifTrue: [self guard: [self applyGeometry: c] about: c]].
+      self retile]
   ]
 
   "--- reading the client's properties (one pipelined round trip)"
   readNetProperties: c [
-    | w ty st s sp mo pid ut mc ic |
+    | w ty st s sp mo pid ut mc ic dk |
     w := c window.
     ty := conn getPropertyAsync: w atom: (self atom: '_NET_WM_WINDOW_TYPE') type: 4 maxBytes: 64.
     st := conn getPropertyAsync: w atom: (self atom: '_NET_WM_STATE') type: 4 maxBytes: 128.
@@ -206,10 +211,12 @@ WindowManager extend [
     ut := conn getPropertyAsync: w atom: (self atom: '_NET_WM_USER_TIME') type: 6 maxBytes: 4.
     mc := conn getPropertyAsync: w atom: 36 type: 0 maxBytes: 256.
     ic := conn getPropertyAsync: w atom: (self atom: '_NET_WM_ICON') type: 6 maxBytes: WindowManager maxIconBytes.
+    dk := conn getPropertyAsync: w atom: (self atom: '_NET_WM_DESKTOP') type: 6 maxBytes: 4.
     self readType: ty value of: c.
     self readStates: st value of: c.
     self readStrut: s value partial: sp value of: c.
     self readMotif: mo value of: c.
+    self readDesktop: dk value of: c.
     pid := pid value cardinals. c pid: (pid isEmpty ifTrue: [nil] ifFalse: [pid first]).
     ut := ut value cardinals. c userTime: (ut isEmpty ifTrue: [nil] ifFalse: [ut first]).
     mc := mc value strings. c machine: (mc isEmpty ifTrue: [nil] ifFalse: [mc first]).
@@ -285,6 +292,7 @@ WindowManager extend [
     self writeFrameExtents: c window style: (self styleOf: c).
     self writeNetState: c.
     (c isFullscreen or: [(c netStates includes: #maximizedVert) or: [c netStates includes: #maximizedHorz]]) ifTrue: [self applyGeometry: c].
+    self placeOnWorkspace: c.
     self clientListChanged
   ]
   writeFrameExtents: w style: s [
@@ -318,7 +326,8 @@ WindowManager extend [
       s == #hidden ifTrue: [aBool ifTrue: [self iconify: c] ifFalse: [c isIconic ifTrue: [self deiconify: c]]]]].
     restyle ifTrue: [self restyle: c].
     geometry ifTrue: [self applyGeometry: c. c isFullscreen ifTrue: [self raise: c]].
-    self writeNetState: c
+    self writeNetState: c.
+    geometry ifTrue: [self retile]
   ]
   "another frame style (decorations or fullscreen changed): the client moves in its frame"
   restyle: c [
@@ -363,7 +372,7 @@ WindowManager extend [
     (t = (self atom: 'WM_PROTOCOLS') and: [d first = (self atom: '_NET_WM_PING')]) ifTrue: [self pong: (d at: 3). ^true].
     t = (self atom: '_NET_REQUEST_FRAME_EXTENTS') ifTrue: [
       (clients includesKey: ev window) ifFalse: [self writeFrameExtents: ev window style: style]. ^true].
-    ^false
+    ^self workspaceMessage: t data: d
   ]
   netMessage: ev client: c [
     | t d |
@@ -373,6 +382,7 @@ WindowManager extend [
     t = (self atom: '_NET_WM_STATE') ifTrue: [^self stateMessage: d of: c].
     t = (self atom: '_NET_MOVERESIZE_WINDOW') ifTrue: [^self moveResizeMessage: d of: c].
     t = (self atom: '_NET_WM_MOVERESIZE') ifTrue: [^self dragMessage: d of: c].
+    t = (self atom: '_NET_WM_DESKTOP') ifTrue: [^self moveClient: c toDesk: d first].
     t = (self atom: '_NET_RESTACK_WINDOW') ifTrue: [^(d at: 3) = 1 ifTrue: [self lower: c] ifFalse: [self raise: c]]
   ]
   "source 1: an application (focus stealing prevention against the focused window's last input);
@@ -380,6 +390,7 @@ WindowManager extend [
   activate: c source: source time: t [
     (source = 1 and: [focused notNil and: [focused ~~ c and: [focused userTime notNil and: [t ~= 0 and: [(t - focused userTime) < 0]]]]])
       ifTrue: [^self demandAttention: c].
+    (self isShown: c) ifFalse: [self switchToDesk: c desk].
     c isIconic ifTrue: [^self deiconify: c].
     self raise: c.
     self focus: c

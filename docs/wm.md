@@ -36,6 +36,15 @@ Moving and resizing: drag the title tab to move a window (it snaps to the screen
 | Alt-F9 | minimize |
 | Alt-F10 | zoom |
 | Alt-Space | window menu of the focused window |
+| Ctrl-Alt-Left, Ctrl-Alt-Right | previous, next workspace |
+| Ctrl-Alt-Shift-Left, Ctrl-Alt-Shift-Right | send the focused window to the previous, next workspace |
+| Super-T | tiling on or off for this workspace |
+| Super-R | turn the split around the focused window |
+| Super-arrows | focus the nearest window in that direction |
+
+## Workspaces and tiling
+
+Four workspaces by default (EWMH: pagers such as `wmctrl -s 2` switch, `wmctrl -r :ACTIVE: -t 1` moves a window; up to 16). Each workspace floats its windows or tiles them with the desktop's own split tree (`Tile`): a new window splits the most recently focused one along its longer side; dialogs, transients, fixed-size, fullscreen, maximized and sticky windows float above. A terminal's character increments leave a small gap instead of a half character. The layout is kept on the root window, so restarting the manager (`--replace`, or after a crash) finds its workspaces and tiles again.
 
 ## The desktop as an X client and panel
 

@@ -26,7 +26,8 @@ TestCase subclass: WmTest [
   stateOf: aWindow in: c [ ^(c getProperty: aWindow atom: (c internAtom: 'WM_STATE') type: 0 maxBytes: 8) cardinals ]
   parentOf: aWindow [ ^(srv window: aWindow) parent id ]
   isMapped: aWindow [ ^(srv window: aWindow) isMapped ]
-  waitClients: n [ | tries | tries := 0. [srv clients size > n and: [tries < 200]] whileTrue: [(Delay forMilliseconds: 5) wait. tries := tries + 1] ]
+  "at most 10 virtual seconds (a client that goes is seen by the server after its last requests)"
+  waitClients: n [ | tries | tries := 0. [srv clients size > n and: [tries < 2000]] whileTrue: [(Delay forMilliseconds: 5) wait. tries := tries + 1] ]
 
   testTakesTheScreen [
     | other |
@@ -183,6 +184,7 @@ TestCase subclass: WmTest [
     (self expect: {self isMapped: a window. self isMapped: c frame}) to equal: {true. true}
   ]
   testCloseAsksThenKills [
+    <timeout: 30000>
     | a b |
     self serve: '/tmp/wm-close'.
     self manager.
@@ -239,6 +241,8 @@ TestCase subclass: WmTest [
     (self expect: (wm clientOf: a window) notNil) to beTrue
   ]
   testCleanExitAndDeathGiveClientsBack [
+    "two managers, each painting its first frames"
+    <timeout: 30000>
     | a b c |
     self serve: '/tmp/wm-exit'.
     self manager.

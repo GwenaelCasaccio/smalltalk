@@ -45,7 +45,11 @@ WindowManager extend [
   "shortcuts, as the desktop declares them: {keys. action}"
   WindowManager class >> shortcuts [
     ^#(#('Alt-Tab' #cycleNext) #('Alt-Shift-Tab' #cyclePrevious) #('Alt-F4' #closeFocused) #('Alt-F9' #minimizeFocused)
-       #('Alt-F10' #zoomFocused) #('Alt-F7' #keyboardMoveFocused) #('Alt-F8' #keyboardResizeFocused) #('Alt-Space' #menuFocused))
+       #('Alt-F10' #zoomFocused) #('Alt-F7' #keyboardMoveFocused) #('Alt-F8' #keyboardResizeFocused) #('Alt-Space' #menuFocused)
+       #('Ctrl-Alt-Right' #nextWorkspace) #('Ctrl-Alt-Left' #previousWorkspace)
+       #('Ctrl-Alt-Shift-Right' #sendFocusedToNextWorkspace) #('Ctrl-Alt-Shift-Left' #sendFocusedToPreviousWorkspace)
+       #('Super-T' #toggleTiling) #('Super-R' #rotateFocusedSplit)
+       #('Super-Left' #focusLeft) #('Super-Right' #focusRight) #('Super-Up' #focusUp) #('Super-Down' #focusDown))
   ]
   "{modifier mask. keysym} of 'Alt-Shift-Tab' (nil: a key the manager does not know)"
   WindowManager class >> chordOf: aString [
@@ -65,6 +69,10 @@ WindowManager extend [
     aName = 'Escape' ifTrue: [^16rFF1B].
     aName = 'Return' ifTrue: [^16rFF0D].
     aName = 'Space' ifTrue: [^32].
+    aName = 'Left' ifTrue: [^16rFF51].
+    aName = 'Up' ifTrue: [^16rFF52].
+    aName = 'Right' ifTrue: [^16rFF53].
+    aName = 'Down' ifTrue: [^16rFF54].
     (aName size between: 2 and: 3) & (aName first = $F) ifTrue: [ | n |
       n := [(aName copyFrom: 2 to: aName size) asInteger] on: Error do: [:e | e return: nil].
       (n notNil and: [n between: 1 and: 12]) ifTrue: [^16rFFBE + n - 1]].
@@ -106,7 +114,7 @@ WindowManager extend [
 
   "--- keyboard actions"
   "clients in stacking order, the top last (only the shown ones)"
-  shownClients [ ^stacking select: [:c | (clients includesKey: c window) and: [c isIconic not]] ]
+  shownClients [ ^stacking select: [:c | (clients includesKey: c window) and: [c isIconic not and: [self isShown: c]]] ]
   "those that take the focus (input hint or WM_TAKE_FOCUS)"
   focusableClients [ ^self shownClients select: [:c | c acceptsInput or: [c protocols includes: (self atom: 'WM_TAKE_FOCUS')]] ]
   cycleNext [ self cycle: 1 ]
