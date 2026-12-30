@@ -5427,6 +5427,9 @@ Object subclass: SysRuntime [
   SysRtObject class >> globalFind: name [
     <lisp: ''global-find''>
     <returns: ''Oop''>
+    "(none before the table of the globals exists: om-init! verifies the methods of the block primitives,
+     which looks for the class Process, before it makes the table)"
+    (Lisp at: ''glob-index'') = 0 ifTrue: [^(0) as: ''Oop''].
     (SysRtBase hashHas: (Lisp at: ''glob-index'') k: name) ifTrue: [^self oopAt: (Lisp at: ''st-globals'') i: (SysRtBase hashGet: (Lisp at: ''glob-index'') k: name) - 1].
     ^(0) as: ''Oop''
   ]
@@ -15111,8 +15114,8 @@ Object subclass: SysRuntime [
 ]' ]
   "src/lang/stdlib.lisp : prélude du langage Lisp (vecteurs, tampons de chaînes, tables de hachage, allocation) ; étape 10e (#310)"
   SysRuntime class >> baseSource [ ^'SysModule subclass: SysRtBase [
-  "chunks given back by the regions (region-leave!), linked by their first word, for the next ones"
-  RegionPool := 0.
+  "frees refused because the pointer is not a block of malloc (counted, for the tests)"
+  MfreeForeign := 0.
   SysRtBase class >> mfreeClass: n [
     <lisp: ''mfree-class''>
     | c s |
@@ -15122,10 +15125,16 @@ Object subclass: SysRuntime [
     [s < n and: [c < 47]] whileTrue: [s := s << 1. c := c + 1].
     ^c
   ]
+  "malloc: blocks [header][payload], the payload a multiple of 8 and at least 24 bytes; header = size
+   of the payload, bit 0: a block of a region (ralloc, never freed alone), bit 1: free block, bit 2:
+   the block before is free. A free block holds its size in its last word (footer), is in the list of
+   its size class (doubly linked: next in its first word, previous in its second) and never has a
+   free neighbour: free joins it with them, and a free block that reaches heap-ptr goes back to it
+   (zeroed: everything past heap-ptr is zero). The memory malloc gives is always zeroed."
   SysRtBase class >> mfreeInit [
     <lisp: ''mfree-init!''>
-    Lisp at: ''mfree-heads'' put: (Lisp at: ''heap-ptr'').
-    Lisp at: ''heap-ptr'' put: (Lisp at: ''heap-ptr'') + 384.
+    "(the table of the list heads is a block like any other: the first one)"
+    Lisp at: ''mfree-heads'' put: (self mbump: 384).
     ^Memory fill: (Lisp at: ''mfree-heads'') words: 48 with: 0
   ]
   SysRtBase class >> mbump: n [
@@ -15137,35 +15146,145 @@ Object subclass: SysRuntime [
     Lisp at: ''heap-ptr'' put: p + (n + 8).
     ^p + 8
   ]
+  "puts the free block p of size n first in the list of its class"
+  SysRtBase class >> mfreeLink: p n: n [
+    | h next |
+    h := (Lisp at: ''mfree-heads'') + ((self mfreeClass: n) * 8).
+    next := Memory at: h.
+    Memory at: p put: next.
+    Memory at: p + 8 put: 0.
+    next ~= 0 ifTrue: [Memory at: next + 8 put: p].
+    Memory at: h put: p.
+    ^0
+  ]
+  "takes the free block p of size n out of its list and out of the free bytes"
+  SysRtBase class >> mfreeUnlink: p n: n [
+    | next prev |
+    next := Memory at: p.
+    prev := Memory at: p + 8.
+    prev = 0 ifTrue: [Memory at: (Lisp at: ''mfree-heads'') + ((self mfreeClass: n) * 8) put: next] ifFalse: [Memory at: prev put: next].
+    next ~= 0 ifTrue: [Memory at: next + 8 put: prev].
+    Lisp at: ''mfree-bytes'' put: (Lisp at: ''mfree-bytes'') - (n + 8).
+    ^0
+  ]
+  "p, of size n, becomes a free block (the block before it is not free; a block follows it)"
+  SysRtBase class >> mfreePut: p n: n [
+    Memory at: p - 8 put: (n bitOr: 2).
+    Memory at: (p + n) - 8 put: n.
+    Memory at: p + n put: ((Memory at: p + n) bitOr: 4).
+    self mfreeLink: p n: n.
+    Lisp at: ''mfree-bytes'' put: (Lisp at: ''mfree-bytes'') + (n + 8).
+    ^0
+  ]
+  "the free block p of size s given for n bytes (n <= s): the rest, if it can make a block, is free
+   again; the payload given is zeroed"
+  SysRtBase class >> mfreeTake: p size: s n: n [
+    self mfreeUnlink: p n: s.
+    (s - n) >= 32
+      ifTrue: [Memory at: p - 8 put: n. self mfreePut: (p + n) + 8 n: (s - n) - 8]
+      ifFalse: [Memory at: p - 8 put: s. Memory at: p + s put: ((Memory at: p + s) bitAnd: -5)].
+    Memory fill: p words: (Memory at: p - 8) >> 3 with: 0.
+    ^p
+  ]
+  "a free block of at least n bytes, the first that fits in the list of class c or of a larger one; 0
+   if there is none"
   SysRtBase class >> mfreeTakeLarge: n c: c [
     <lisp: ''mfree-take-large!''>
-    | b prev p size |
+    | b p size |
     b := c.
-    prev := 0.
     p := 0.
     size := 0.
-    [b <= 47] whileTrue: [prev := 0. p := Memory at: (Lisp at: ''mfree-heads'') + (b * 8). [p ~= 0] whileTrue: [size := Memory at: p - 8. size >= n ifTrue: [prev = 0 ifTrue: [Memory at: (Lisp at: ''mfree-heads'') + (b * 8) put: (Memory at: p)] ifFalse: [Memory at: prev put: (Memory at: p)]. Lisp at: ''mfree-bytes'' put: (Lisp at: ''mfree-bytes'') - (size + 8). (size - n) >= 64 ifTrue: [Memory at: p - 8 put: n. Memory at: p + n put: (size - n) - 8. self free: p + (n + 8). size := n]. Memory fill: p words: size >> 3 with: 0. ^p]. prev := p. p := Memory at: p]. b := b + 1]
+    [b <= 47] whileTrue: [
+      p := Memory at: (Lisp at: ''mfree-heads'') + (b * 8).
+      [p ~= 0] whileTrue: [
+        size := (Memory at: p - 8) bitAnd: -8.
+        size >= n ifTrue: [^self mfreeTake: p size: size n: n].
+        p := Memory at: p].
+      b := b + 1].
+    ^0
   ]
   SysRtBase class >> malloc: n [
     <lisp: ''malloc''>
-    | n2 c p |
-    n2 := n < 8 ifTrue: [8] ifFalse: [(n + 7) bitAnd: -8].
-    c := 0.
+    | n2 p |
+    n2 := n < 24 ifTrue: [24] ifFalse: [(n + 7) bitAnd: -8].
     p := 0.
     (Lisp at: ''mfree-heads'') = 0 ifTrue: [self mfreeInit].
-    c := self mfreeClass: n2.
-    c < 32 ifTrue: [p := Memory at: (Lisp at: ''mfree-heads'') + (c * 8). p ~= 0 ifTrue: [Memory at: (Lisp at: ''mfree-heads'') + (c * 8) put: (Memory at: p). Lisp at: ''mfree-bytes'' put: (Lisp at: ''mfree-bytes'') - (n2 + 8). Memory fill: p words: n2 >> 3 with: 0. ^p]] ifFalse: [p := self mfreeTakeLarge: n2 c: c. p ~= 0 ifTrue: [^p]].
+    p := self mfreeTakeLarge: n2 c: (self mfreeClass: n2).
+    p ~= 0 ifTrue: [^p].
     ^self mbump: n2
   ]
+  "gives back the block p: joined with its free neighbours, then given back to heap-ptr if it reaches
+   it, otherwise put in its list; a block of a region, a free block or 0 is left alone"
   SysRtBase class >> free: p [
     <lisp: ''free''>
-    | n c |
-    (p ~= 0 and: [((Memory at: p - 8) bitAnd: 1) = 0]) ifTrue: [n := Memory at: p - 8. (Lisp at: ''mfree-heads'') = 0 ifTrue: [self mfreeInit]. c := self mfreeClass: n. Memory at: p put: (Memory at: (Lisp at: ''mfree-heads'') + (c * 8)). Memory at: (Lisp at: ''mfree-heads'') + (c * 8) put: p. Lisp at: ''mfree-bytes'' put: (Lisp at: ''mfree-bytes'') + (n + 8). ^0].
-    ^0
+    | h n start next ps |
+    "(only a block of malloc: between the first block and heap-ptr, with a size that stays there)"
+    ((Lisp at: ''mfree-heads'') = 0 or: [p < (Lisp at: ''mfree-heads'') or: [p >= (Lisp at: ''heap-ptr'')]]) ifTrue: [MfreeForeign := MfreeForeign + 1. ^0].
+    h := Memory at: p - 8.
+    (h bitAnd: 3) ~= 0 ifTrue: [^0].
+    n := h bitAnd: -8.
+    (n < 24 or: [(p + n) > (Lisp at: ''heap-ptr'')]) ifTrue: [MfreeForeign := MfreeForeign + 1. ^0].
+    start := p.
+    next := p + n.
+    (next ~= (Lisp at: ''heap-ptr'') and: [((Memory at: next) bitAnd: 2) ~= 0]) ifTrue: [
+      ps := (Memory at: next) bitAnd: -8.
+      self mfreeUnlink: next + 8 n: ps.
+      n := (n + 8) + ps].
+    (h bitAnd: 4) ~= 0 ifTrue: [
+      ps := Memory at: p - 16.
+      start := (p - 8) - ps.
+      self mfreeUnlink: start n: ps.
+      n := (n + 8) + ps].
+    (start + n) = (Lisp at: ''heap-ptr'') ifTrue: [
+      Lisp at: ''heap-ptr'' put: start - 8.
+      Memory fill: start - 8 words: (n + 8) >> 3 with: 0.
+      ^0].
+    ^self mfreePut: start n: n
   ]
   SysRtBase class >> mfreeTotal [
     <lisp: ''mfree-total''>
     ^(Lisp at: ''mfree-bytes'')
+  ]
+  "checks the blocks of malloc, from the first one to heap-ptr (tests): 0 when everything holds, or a
+   code (1 size, 2 a free block beside another free block or heap-ptr, 3 footer, 4 bit of the block
+   before, 5 lists, 6 free bytes)"
+  SysRtBase class >> mallocVerify [
+    <lisp: ''malloc-verify''>
+    | p h n prevFree pf frees bytes c b q |
+    (Lisp at: ''mfree-heads'') = 0 ifTrue: [^0].
+    p := Lisp at: ''mfree-heads''.
+    prevFree := 0.
+    frees := 0.
+    bytes := 0.
+    [p < (Lisp at: ''heap-ptr'')] whileTrue: [
+      h := Memory at: p - 8.
+      n := h bitAnd: -8.
+      (n < 8 or: [(p + n) > (Lisp at: ''heap-ptr'')]) ifTrue: [^1].
+      pf := (h bitAnd: 4) ~= 0 ifTrue: [1] ifFalse: [0].
+      pf = prevFree ifFalse: [^4].
+      (h bitAnd: 2) ~= 0
+        ifTrue: [
+          prevFree = 1 ifTrue: [^2].
+          (Memory at: (p + n) - 8) = n ifFalse: [^3].
+          (p + n) = (Lisp at: ''heap-ptr'') ifTrue: [^2].
+          frees := frees + 1.
+          bytes := bytes + (n + 8).
+          prevFree := 1]
+        ifFalse: [prevFree := 0].
+      p := (p + n) + 8].
+    c := 0.
+    b := 0.
+    [b <= 47] whileTrue: [
+      q := Memory at: (Lisp at: ''mfree-heads'') + (b * 8).
+      [q ~= 0] whileTrue: [
+        ((Memory at: q - 8) bitAnd: 2) = 0 ifTrue: [^5].
+        (self mfreeClass: ((Memory at: q - 8) bitAnd: -8)) = b ifFalse: [^5].
+        c := c + 1.
+        q := Memory at: q].
+      b := b + 1].
+    c = frees ifFalse: [^5].
+    bytes = (Lisp at: ''mfree-bytes'') ifFalse: [^6].
+    ^0
   ]
   SysRtBase class >> regionEnter [
     <lisp: ''region-enter!''>
@@ -15180,29 +15299,9 @@ Object subclass: SysRuntime [
     | c next |
     c := Memory at: (Lisp at: ''cur-region'').
     next := 0.
-    "the chunks go to the pool of the regions, not back to malloc: malloc splits a large free block for
-     a smaller request and never joins blocks again, so the chunks of every JIT translation (a few KB to
-     a few MB) would cut its memory into pieces too small for the next large chunk"
-    [c ~= 0] whileTrue: [next := Memory at: c. Memory at: c put: RegionPool. RegionPool := c. c := next].
+    [c ~= 0] whileTrue: [next := Memory at: c. self free: c. c := next].
     self free: (Lisp at: ''cur-region'').
     Lisp at: ''cur-region'' put: old
-  ]
-  "a chunk of at least n bytes for a region: the smallest one of the pool that is large enough (zeroed,
-   like any malloc memory), or a new one"
-  SysRtBase class >> regionTake: n [
-    | c prev best bestPrev |
-    c := RegionPool.
-    prev := 0.
-    best := 0.
-    bestPrev := 0.
-    [c ~= 0] whileTrue: [
-      ((Memory at: c - 8) >= n and: [best = 0 or: [(Memory at: c - 8) < (Memory at: best - 8)]]) ifTrue: [best := c. bestPrev := prev].
-      prev := c.
-      c := Memory at: c].
-    best = 0 ifTrue: [^self xmalloc: n].
-    bestPrev = 0 ifTrue: [RegionPool := Memory at: best] ifFalse: [Memory at: bestPrev put: (Memory at: best)].
-    Memory fill: best words: (Memory at: best - 8) >> 3 with: 0.
-    ^best
   ]
   SysRtBase class >> ralloc: n [
     <lisp: ''ralloc''>
@@ -15213,8 +15312,7 @@ Object subclass: SysRuntime [
     p := 0.
     c := 0.
     size := 0.
-    "(a large chunk is a power of two, so that the pool has one that fits the next large request)"
-    ((Memory at: r + 8) + (n2 + 8)) > (Memory at: r + 16) ifTrue: [size := self regionChunk. [size < (n2 + 16)] whileTrue: [size := size * 2]. c := self regionTake: size. size := Memory at: c - 8. Memory at: c put: (Memory at: r). Memory at: r put: c. Memory at: r + 8 put: c + 8. Memory at: r + 16 put: c + size].
+    ((Memory at: r + 8) + (n2 + 8)) > (Memory at: r + 16) ifTrue: [size := self max: self regionChunk b: n2 + 16. c := self xmalloc: size. Memory at: c put: (Memory at: r). Memory at: r put: c. Memory at: r + 8 put: c + 8. Memory at: r + 16 put: c + size].
     p := Memory at: r + 8.
     Memory at: p put: (n2 bitOr: 1).
     Memory at: r + 8 put: p + (n2 + 8).
