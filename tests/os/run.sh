@@ -220,7 +220,7 @@ case smp/ in "$only"*)
     smp_run "$st" "${st%.st}"
   done
   # programs of the host's harness whose output does not depend on where child VMs run
-  for p in 88-parallel 88-vat 99-world 99-vmworld-codesync 99-vmworld-quota; do
+  for p in 88-parallel 88-vat 99-world 99-vmworld-codesync 99-vmworld-quota 99-vmworld-shared; do
     smp_run "tests/stl/$p.st" "tests/stl/$p"
   done
   ;;

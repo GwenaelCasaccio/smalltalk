@@ -244,11 +244,17 @@ const EXCEPTIONS: [&str; 32] = [
 extern "C" fn isr_dispatch(f: &mut Frame) {
     let v = f.vector as u8;
     if v == crate::smp::WAKE {
-        // the local APIC's timer or a wake-up IPI: only ends a `hlt`
+        // the local APIC's timer or a wake-up IPI: ends a `hlt`, and drops the translations of
+        // VM memory that lost rights (vmem.rs)
         crate::smp::eoi();
+        crate::vmem::flush_point();
         return;
     }
     if v == crate::smp::SPURIOUS {
+        return;
+    }
+    // a page of a VM's memory touched for the first time (vmem.rs)
+    if v == 14 && crate::vmem::fault(cr2(), f.error & 2 != 0) {
         return;
     }
     if v < IRQ_BASE {
@@ -286,6 +292,7 @@ extern "C" fn isr_dispatch(f: &mut Frame) {
     match irq {
         0 => {
             TICKS.fetch_add(1, Ordering::Relaxed);
+            crate::vmem::flush_point();
         }
         1 | 12 => crate::ps2::interrupt(),
         4 => serial::interrupt(),

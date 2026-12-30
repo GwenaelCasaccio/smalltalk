@@ -179,3 +179,31 @@ What is done: the other processors started, kernel threads on them, and the VM's
 - Kernel word `stop-on-error`: after a fatal error the machine stops (`hlt`) instead of powering off, so the message stays on the screen; the ISO's desktop entry passes it.
 - Test `tests/os/run.sh fatal` (5 s): a VM error with `stop-on-error`, QEMU's monitor dumps the screen, its top-left pixel must be the message's red; it fails (black pixel) when the drawing is turned off.
 - The guide is now `docs/os.md`, as the issue asks; `docs/os-x86.md` is a short note pointing to it. Links updated (`AGENTS.md`, this journal, `os/qemu.sh`, `os/dist.sh`, whose archive now holds `os.md`).
+
+## The 302 MB allocation: demand-paged, copy-on-write VM memory (2026-12-30)
+
+- **Cause.** "memory allocation of 302547384 bytes failed" is a whole VM memory: `(2 × HEAP_MAX + 32 MiB) / 8` cells plus the 64 Ki cells of stack, 288.5 MiB. Without an operating system `Memory::new` was a `vec![0; n]`, which the kernel's heap gave whole (and zeroed, so every page taken). With QEMU's 1 GiB, the root VM and two children fit, the third failed: `99-vmworld-nested` on one processor, and the measuring script of step 7 with the method JIT on, which started a container. On a host the same reservation is an `mmap` that costs only the pages written.
+- **Fix: the kernel pages VM memory on demand** (`os/kernel/src/vmem.rs`), through new host hooks of the core (`vm::sys::MemoryHooks { reserve, release, copy, zero }`, used by `memory.rs` for memories from 1 MiB, and by `codebuf.rs` for the VM's code):
+  - a region of 192 GiB of addresses at 320 GiB (PDPT entries 320-511, after the JIT's code); a reservation is recorded in a sorted list of live ranges, its page directories and tables made at the first touch;
+  - the page-fault handler maps the shared zero frame on a read and a zeroed heap frame on a write; under a spin lock taken with interrupts off, never by the heap or by this module themselves (they never touch VM memory);
+  - `zero` clears only the pages already written: the heap's reservation is cleared at start (`zero_cells`), and reading it took 196 000 faults (a script ran in 2.9-3.9 s instead of 1.4-2.1 s); with `zero`, 14 000 faults (the image's pages) and the same time as before;
+  - **copy on write**: a child VM's memory (`VM_SPAWN`, always on bare metal: copying the parent's live zones took its whole heap, about 50 MiB per child) and its code (`CodeBuf::fork`: 8 MB of runtime code per VM, which filled the heap at 86 VMs) share the written pages read-only, counted per frame; a write copies the page unless no other entry holds it;
+  - **other processors' translations**: a release or a copy that removes rights increments an epoch; each processor flushes (`CR3`) when it sees a newer epoch, at each tick of its timer (the PIT on the first processor, the local APIC timer on the others), each wake-up IPI, the AP scheduler loop and each reservation. A released range is reused only once every processor has flushed since (fresh addresses meanwhile); a copy sends the wake-up IPI to the others and waits until they have flushed (a 2 s bound, then a kernel panic rather than a silent corruption).
+- **Runtime memory**: with the reservation free, `99-vmworld-shared` then failed with "heap full": a template copy's `heap-verify` ran out of the runtime's own memory (trap 2 from `xmalloc`): 20 MB free on bare metal against 815 MB on a host (`Smalltalk memoryReport`, `#lispFree`). `os/recipe.rs` now reserves `RUNTIME` = 512 MiB besides the heap (it was 32 MiB): 768 MiB per VM, paid only as written.
+- **Measured** (QEMU with KVM, a loaded host): `99-vmworld-nested` on one processor and 1 GiB: 86 VMs over the run, 95 MiB of VM memory written at the end (119 at most), 1.48 million pages shared by copies, 18 752 copied at a write, 7.6-16 s; `99-vmworld-shared` passes (14.5 s); a short script 1.5-2.1 s, as before (master 1.4-2.1 s); the kernel's heap after a short script 101 MiB in large blocks (336 before: the VM's 288 MiB block).
+- **The method JIT** (`SysRtJit`) **and the optimizer, tried on again** (no more allocation failure). Script `bench.st` (loop of 300 000 `r := r + (i \\ 7)`, `collect:`/`inject:into:` over 20 000, 1 000 port reads twice, the desktop's first frame at 640 x 480, a window, two full repaints, the loop again), ms, ranges of 2-3 runs on a loaded host:
+
+  | | method JIT off | on, optimizer on | on, optimizer off |
+  |---|---|---|---|
+  | loop 300 000 | 670-710 | 190-200 | 90-170 |
+  | `collect:` 20 000 | 300-320 | 240-305 | 190-260 |
+  | 1 000 port reads, first / second | 1030-1060 / 150-250 | 940-980 / 140-150 | 525-880 / 80-150 |
+  | desktop first frame | 1010-1170 | 2320-2780 | 1580-2380 |
+  | a window | 570-650 | 1080-1330 | 580-1110 |
+  | full repaint, first / second | 190 / 105-112 | 260-340 / 290-350 | 106-230 / 260-510 |
+  | loop again | 480-890 | 180-280 | 94-125 |
+  | VM JIT compile time in the script | 2.7-2.8 s | 4.7-5.4 s | 2.8-4.3 s |
+  | a short script (boot to halt) | 1.5-2.1 s | 1.9-2.4 s | 1.5 s |
+
+  Loops and collections pay; the desktop does not (its first frame and repaints get slower: each translated method is VM code that the VM's JIT compiles again, 6-25 ms per region). **Decision: both stay off** (`ST_JIT = 0`, `ST_OPT = 0` in `os/recipe.rs`, constants now); worth trying again with the native code cache (regions compiled at each boot) or a cheaper region compile.
+- **Tests**: `tests/os/30-vms.st` (twelve containers alive at once in 1 GiB, each with a private global, then twelve more in the released memory; a template copy that writes 3 000 arrays, collects three times and passes `heap-verify`; a chain of three nested VMs). It fails on master: "memory allocation of 302547400 bytes failed" at the third container. `99-vmworld-shared` joins the `smp/` programs. `99-vmworld-nested` passes on one processor except its placement line (`det`, a property of one processor); on 4 processors it hung once in 8 runs in `[true] whileTrue` with a timeout (a native child VM looping on an AP whose other threads are never preempted: the next item), so it is not in the list.

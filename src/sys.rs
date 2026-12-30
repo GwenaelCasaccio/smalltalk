@@ -169,6 +169,40 @@ pub fn log(line: &str) {
     nostd::log_line(line);
 }
 
+/// Large memory of a host without an operating system (epic #81): `reserve` gives `n` bytes
+/// (a multiple of 4 KiB) reading as zero, whose pages the host only takes when first written
+/// (demand paging), or null; `release` gives back what `reserve` or `copy` gave; `copy(p, n, len)`
+/// gives a copy of the `n` bytes at `p` (given by `reserve` or `copy`) whose bytes from `len` on
+/// are zero, in copy on write (both sides share the pages until one writes), or null; `zero(p, n)`
+/// sets `n` bytes of such memory to zero without taking the pages never written. The VM
+/// memories (hundreds of MiB reserved for the heap's maximum, mostly never touched) come from
+/// there, like `mmap` on a host and `memory.grow` on wasm32; without these hooks they are ordinary
+/// zeroed heap blocks, all taken.
+#[derive(Clone, Copy)]
+pub struct MemoryHooks {
+    pub reserve: fn(usize) -> *mut u8,
+    pub release: fn(*mut u8, usize),
+    pub copy: fn(*mut u8, usize, usize) -> *mut u8,
+    pub zero: fn(*mut u8, usize),
+}
+
+/// Installs the host's large memory (without an operating system, before the first VM; a no-op
+/// elsewhere).
+pub fn set_memory_hooks(m: MemoryHooks) {
+    #[cfg(target_os = "none")]
+    nostd::install_memory(m);
+    #[cfg(not(target_os = "none"))]
+    let _ = m;
+}
+
+/// The host's large memory, if it installed [`MemoryHooks`] (never with an operating system).
+pub fn memory_hooks() -> Option<MemoryHooks> {
+    #[cfg(target_os = "none")]
+    return nostd::memory().copied();
+    #[cfg(not(target_os = "none"))]
+    None
+}
+
 /// Installs the host's hooks (without an operating system; a no-op elsewhere, where `std` gives
 /// them).
 pub fn set_host_hooks(c: HostHooks) {
@@ -180,7 +214,7 @@ pub fn set_host_hooks(c: HostHooks) {
 
 #[cfg(target_os = "none")]
 mod nostd {
-    use super::{HostHooks, ThreadHooks};
+    use super::{HostHooks, MemoryHooks, ThreadHooks};
     use core::cell::UnsafeCell;
     use core::ops::{Add, AddAssign, Deref, DerefMut, Sub};
     use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
@@ -220,6 +254,19 @@ mod nostd {
     pub(super) fn install_threads(t: ThreadHooks) {
         let b = alloc::boxed::Box::leak(alloc::boxed::Box::new(t));
         THREADS.store(b, Ordering::Release);
+    }
+
+    static MEMORY: AtomicPtr<MemoryHooks> = AtomicPtr::new(core::ptr::null_mut());
+
+    pub(super) fn install_memory(m: MemoryHooks) {
+        let b = alloc::boxed::Box::leak(alloc::boxed::Box::new(m));
+        MEMORY.store(b, Ordering::Release);
+    }
+
+    pub(super) fn memory() -> Option<&'static MemoryHooks> {
+        let p = MEMORY.load(Ordering::Acquire);
+        // SAFETY: set once from a leaked Box, never freed
+        (!p.is_null()).then(|| unsafe { &*p })
     }
 
     pub(super) fn threads() -> Option<&'static ThreadHooks> {

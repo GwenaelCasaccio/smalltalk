@@ -18,6 +18,22 @@ pub const HEAP: u64 = 32 << 20;
 /// Largest size the old heap may grow to (bytes; reserved in the VM memory).
 pub const HEAP_MAX: u64 = 128 << 20;
 
+/// VM memory besides the heap's two blocks (bytes): the runtime's own memory (`malloc`: its
+/// tables, inline caches, Lisp units; `heap-verify` of a container's 64 MB heap needs more than
+/// 20 MB of it). The kernel's memory is demand-paged (`os/kernel/src/vmem.rs`): reserving it
+/// costs only the pages written. It was 32 MiB, and `99-vmworld-shared` ran out of it (trap 2,
+/// "heap full"), where the host gives about 800 MiB.
+pub const RUNTIME: u64 = 512 << 20;
+
+/// Threshold of the method JIT (`st --st-jit`: entries of a method before its translation into VM
+/// code; 0 = off) and sampling of the adaptive optimizer (`st --st-opt`; 0 = off). Both off: on
+/// (10000 and 10000, or 10000 without the optimizer), loops and collections get 2 to 6 times
+/// faster, but the desktop's first frame and its repaints get slower (the VM JIT compiles each
+/// translated method again: 1.6-2.8 s for the first frame against 1.0-1.2 s; see
+/// docs/journal/os-x86.md, "the 302 MB allocation").
+pub const ST_JIT: u64 = 0;
+pub const ST_OPT: u64 = 0;
+
 /// `ST_PLATFORM` of the machine (`BareMetalPlatform`, `os/st/baremetal.st`), in the kernel and
 /// when the image is written.
 pub const PLATFORM: &str = "bare-metal";
@@ -40,9 +56,9 @@ fn st_string(s: &str) -> String {
 pub fn compile() -> Result<Compiled, String> {
     let driver = ("(driver)", "(st-cli-main!)\n");
     // VM memory, in cells: the two blocks of the Smalltalk heap (reserved at the maximum size,
-    // like the web page) and 32 MB for the rest (runtime, Lisp units)
+    // like the web page) and `RUNTIME` for the rest
     let opts = CompileOptions {
-        heap_cells: (2 * HEAP_MAX + (32 << 20)) / 8,
+        heap_cells: (2 * HEAP_MAX + RUNTIME) / 8,
         spare_globals: 1024,
     };
     compile_runtime(&driver, &opts).map_err(|e| e.to_string())
@@ -53,9 +69,10 @@ pub fn compile() -> Result<Compiled, String> {
 pub fn fingerprint(compiled: &Compiled) -> [u8; 32] {
     let code: Vec<u8> = compiled.code.iter().flat_map(|i| i.encode()).flat_map(u64::to_le_bytes).collect();
     let cfg = format!(
-        "os-x86 {} {} {HEAP} {HEAP_MAX} 1 0 {PLATFORM}",
+        "os-x86 {} {} {HEAP} {HEAP_MAX} {} {ST_OPT} {PLATFORM}",
         env!("CARGO_PKG_VERSION"),
-        compiled.memory_cells
+        compiled.memory_cells,
+        ST_JIT + 1
     );
     let mut parts: Vec<&[u8]> = vec![&code, cfg.as_bytes()];
     for (n, s) in crate::KERNEL {
@@ -83,15 +100,16 @@ pub fn boot_items(mode: &Mode) -> Vec<Vec<u8>> {
         }
     };
     // heap, no container template, mode, kernel size, late sources, Smalltalk compiler after
-    // boot, no bootstrap, method JIT off (no VM JIT here: its translation would not pay), maximum
+    // boot, no bootstrap, method JIT threshold (`ST_JIT`, off), maximum
     // heap, the native screen's caches warmed up in the image (`Platform warmUpBinaryImage`:
     // the first desktop frame at 640 x 480 drops from 9.9 s to 1.9 s of VM time, the image grows
-    // by 3 MB), no opstats, whole kernel
+    // by 3 MB), the optimizer (`ST_OPT`, off), no opstats
     let mut boot: Vec<Vec<u8>> = vec![
         format!(
-            "{HEAP} 0 {mode_number} {} {} 1 0 1 {HEAP_MAX} 1 0 0",
+            "{HEAP} 0 {mode_number} {} {} 1 0 {} {HEAP_MAX} 1 {ST_OPT} 0",
             crate::KERNEL.len(),
-            late.len()
+            late.len(),
+            ST_JIT + 1
         )
         .into_bytes(),
     ];

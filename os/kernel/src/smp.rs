@@ -458,6 +458,8 @@ extern "C" fn ap_main(index: usize) -> ! {
     lapic_write(0x380, TIMER_PER_MS.load(Ordering::Relaxed) as u32);
     c.alive.store(true, Ordering::Release);
     loop {
+        // translations of released VM memory dropped (vmem.rs)
+        crate::vmem::flush_point();
         let now = cpu::monotonic_ns();
         let next = {
             let mut q = c.queue.lock().unwrap_or_else(|e| e.into_inner());
@@ -501,6 +503,22 @@ extern "C" fn thread_start() -> ! {
         switch_stack(&mut dead, *c.sched_rsp.get());
     }
     unreachable!()
+}
+
+/// Sends the wake-up interrupt to every other processor (they flush their translations then:
+/// `vmem::flush_point`).
+pub fn wake_others() {
+    if online() < 2 {
+        return;
+    }
+    // fixed delivery, assert, shorthand "all excluding self"
+    lapic_write(0x300, (3 << 18) | (1 << 14) | u32::from(WAKE));
+    for _ in 0..1_000_000 {
+        if lapic_read(0x300) & (1 << 12) == 0 {
+            break;
+        }
+        core::hint::spin_loop();
+    }
 }
 
 /// Runs `f` on a thread of its own on the AP with the fewest threads; false without APs.
