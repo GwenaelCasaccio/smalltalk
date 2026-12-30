@@ -6,6 +6,9 @@
    VM_VIRTUAL_CLOCK=1 VM_TRACE_INPUTS=/tmp/b ./target/release/st bench/realtime/hostinputs.st
    cmp /tmp/a /tmp/b
  Each line: instruction count, kind (sys, clock, idle, key, pending, irq), values. Writes no other file.
+ Replay (step 2): VM_REPLAY_INPUTS=/tmp/a VM_STATE_DIGEST=1 ./target/release/st bench/realtime/hostinputs.st
+ gives the digest of the recording run (VM_STATE_DIGEST=1 there too); VM_SNAPSHOT_AT=N VM_SNAPSHOT_FILE=F
+ while recording, VM_RESUME_SNAPSHOT=F while replaying, to start from instruction N.
  Results: docs/journal/recherche/piste-97-debogage-omniscient.md."
 Eval [
   | s w p sem |
