@@ -68,7 +68,7 @@ Dialog subclass: IoQuestionDialog [
 Application subclass: IoJobsTool [
   | manager jobsTable historyTable undoLabel asking |
   IoJobsTool class >> appName [ ^'Jobs (files)' ]
-  IoJobsTool class >> appInitial [ ^$Y ]
+  IoJobsTool class >> appInitial [ ^$2 ]
   IoJobsTool class >> appDescription [ ^'file jobs: progress, pause, cancel, undo' ]
   IoJobsTool class >> appCategory [ ^'Outils' ]
   IoJobsTool class >> isSingleInstance [ ^true ]
