@@ -1269,6 +1269,14 @@ Object subclass: X11Connection [
     i := keycode - setup minKeycode * per + 1.
     ^(i between: 1 and: (m at: 2) size) ifTrue: [(m at: 2) at: i] ifFalse: [0]
   ]
+  "the keysym of a column of the keycode (1 plain, 2 with Shift; 0 when none)"
+  keysymOf: keycode column: n [
+    | m per i |
+    m := self keyboardMapping. per := m first max: 1.
+    (n between: 1 and: per) ifFalse: [^0].
+    i := keycode - setup minKeycode * per + n.
+    ^(i between: 1 and: (m at: 2) size) ifTrue: [(m at: 2) at: i] ifFalse: [0]
+  ]
   "modifier bit (1 Shift, 2 Lock, 4 Control, 8 Mod1…) of the keycodes of keysym, 0 when none"
   modifierOf: keysym [
     | codes map |

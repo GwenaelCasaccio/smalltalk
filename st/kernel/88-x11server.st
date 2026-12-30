@@ -852,10 +852,10 @@ X11Error subclass: X11SimRequestError [
 "A scriptable test application: a top-level window with ICCCM properties, that answers
  WM_DELETE_WINDOW (or not) and records the events it receives"
 Object subclass: X11TestClient [
-  | connection window events process ignoresDelete deleted atomsCache |
+  | connection window events process ignoresDelete deleted atomsCache ignoresPing |
   X11TestClient class >> on: aConnection [ ^self basicNew setConnection: aConnection ]
   X11TestClient class >> openUnix: aPath [ ^self on: (X11Connection openUnix: aPath) ]
-  setConnection: c [ connection := c. events := OrderedCollection new. ignoresDelete := false. deleted := false ]
+  setConnection: c [ connection := c. events := OrderedCollection new. ignoresDelete := false. deleted := false. ignoresPing := false ]
   connection [ ^connection ]
   window [ ^window ]
   events [ ^events ]
@@ -863,6 +863,22 @@ Object subclass: X11TestClient [
   "do not answer WM_DELETE_WINDOW"
   ignoreDelete [ ignoresDelete := true ]
   wasDeleted [ ^deleted ]
+  "do not answer _NET_WM_PING (a hung application)"
+  ignorePing [ ignoresPing := true ]
+  answerPing [ ignoresPing := false ]
+  "any property: atom and type by name, format 8 (a String) or 32 (integers)"
+  set: aName type: typeName format: f data: d [
+    connection changeProperty: window atom: (self atom: aName) type: (typeName isInteger ifTrue: [typeName] ifFalse: [self atom: typeName]) format: f data: d
+  ]
+  "a client message to the root, as EWMH asks (SubstructureNotify and SubstructureRedirect)"
+  sendRoot: typeName data: values [ ^self sendRoot: typeName window: window data: values ]
+  sendRoot: typeName window: w data: values [
+    | wr |
+    wr := X11Writer new.
+    1 to: 5 do: [:i | wr u32: (i <= values size ifTrue: [values at: i] ifFalse: [0])].
+    connection sendEvent: (X11Event type: #ClientMessage fields: {#format -> 32. #window -> w. #messageType -> (self atom: typeName). #data -> wr contents})
+      to: connection root mask: (X11Values eventMask: #(#substructureRedirect #substructureNotify)) propagate: false
+  ]
   "a top-level window (not mapped yet): WM_NAME, WM_CLASS, WM_PROTOCOLS"
   createTitle: aString x: x y: y width: w height: h [
     window := connection createWindowIn: connection root x: x y: y width: w height: h border: 0
@@ -907,6 +923,8 @@ Object subclass: X11TestClient [
     | e |
     [(e := connection nextEvent) notNil] whileTrue: [
       events add: e.
+      (e type == #ClientMessage and: [ignoresPing not and: [e data32 first = (self atom: '_NET_WM_PING')]]) ifTrue: [
+        self sendRoot: 'WM_PROTOCOLS' window: connection root data: e data32].
       (e type == #ClientMessage and: [ignoresDelete not]) ifTrue: [ | d |
         d := e data32.
         (d first = (self atom: 'WM_DELETE_WINDOW')) ifTrue: [deleted := true. connection destroyWindow: window. connection close]]]

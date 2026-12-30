@@ -37,6 +37,25 @@ Moving and resizing: drag the title tab to move a window (it snaps to the screen
 | Alt-F10 | zoom |
 | Alt-Space | window menu of the focused window |
 
+### EWMH (`st/kernel/95-wmnet.st`)
+
+| Supported | How |
+|---|---|
+| `_NET_SUPPORTED`, `_NET_SUPPORTING_WM_CHECK` | the manager's window, named `Smalltalk` |
+| `_NET_CLIENT_LIST`, `_NET_CLIENT_LIST_STACKING`, `_NET_ACTIVE_WINDOW` | kept up to date (`wmctrl -l`, `xprop -root`) |
+| `_NET_WORKAREA`, `_NET_WM_STRUT(_PARTIAL)` | the screen less the docks' struts (at most a quarter per side) |
+| `_NET_WM_WINDOW_TYPE` | dock and desktop: not framed; splash, notification: no decoration; dialog, utility, toolbar: framed |
+| `_NET_WM_STATE` | fullscreen, maximized (the zoom box), hidden, above/below (layers), demands attention, modal, skip taskbar/pager, sticky |
+| `_NET_FRAME_EXTENTS`, `_NET_REQUEST_FRAME_EXTENTS` | yes |
+| `_NET_WM_NAME`, `_NET_WM_VISIBLE_NAME` | UTF-8 titles; the visible name while not responding |
+| `_NET_WM_PID`, `WM_CLIENT_MACHINE`, `_NET_WM_PING` | a client silent for `Desktop unresponsiveMicros` is "not responding"; closing it kills it once confirmed (`confirmKill:`), by pid on this host only |
+| `_NET_WM_USER_TIME` | focus stealing prevention: a late or 0-time window demands attention instead |
+| `_NET_WM_ICON` | bounded (256 KB, 1024 px), scaled to the title height |
+| `_MOTIF_WM_HINTS` | no decorations (GTK header bars) |
+| messages | `_NET_ACTIVE_WINDOW`, `_NET_CLOSE_WINDOW`, `_NET_WM_STATE`, `_NET_MOVERESIZE_WINDOW`, `_NET_WM_MOVERESIZE` (client-side decorations), `_NET_RESTACK_WINDOW` |
+
+Malformed properties are ignored for that window and logged once (`wm log`).
+
 Caps Lock and Num Lock do not matter. Settings: `wm raiseOnClick: false` (a click in a window focuses it without raising it; its title still raises), `wm setLayer: #above of: client` (`#above`, `#normal`, `#below`: a window never goes above one of a higher layer).
 
 ## The X11 protocol from Smalltalk

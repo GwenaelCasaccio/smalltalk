@@ -30,6 +30,8 @@ Object subclass: WmFrameStyle [
   ]
   theme [ ^theme ]
   look [ ^look ]
+  "no frame at all (WmBareStyle: undecorated and fullscreen clients)"
+  isBare [ ^false ]
   "client offsets in the frame"
   left [ ^sideWidth ]
   top [ ^titleHeight + 1 ]
@@ -97,8 +99,10 @@ Object subclass: WmFrame [
   tabRect [ ^Rect x: 0 y: 0 width: width height: style titleHeight ]
   "--- changes; each answers the rectangle to send (nil: nothing changed)"
   width: w height: h [
-    (w = width and: [h = height and: [form notNil]]) ifTrue: [^nil].
+    (w = width and: [h = height and: [form notNil or: [style isBare]]]) ifTrue: [^nil].
     width := w max: 1. height := h max: 1.
+    "a bare frame is covered by its client: nothing to paint or keep"
+    style isBare ifTrue: [form := nil. ^nil].
     ^self paintAll
   ]
   title: aString [
@@ -118,13 +122,14 @@ Object subclass: WmFrame [
   pressed: aBox [ aBox = pressed ifTrue: [^nil]. pressed := aBox. ^self paintTab ]
   "the box at a point of the frame (only an active tab has boxes)"
   boxAtX: x y: y [
-    active ifFalse: [^nil].
+    (active not or: [style isBare]) ifTrue: [^nil].
     (style boxesIn: self tabWidth zoom: self zoom) do: [:b | ((b at: 2) containsX: x y: y) ifTrue: [^b first]].
     ^nil
   ]
   "where the pointer is: #title, a box name, #resize (bottom bar), #side or #client"
   partAtX: x y: y [
     | b |
+    style isBare ifTrue: [^#client].
     y < style titleHeight ifTrue: [
       b := self boxAtX: x y: y.
       b notNil ifTrue: [^b].

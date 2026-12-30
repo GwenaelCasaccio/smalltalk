@@ -19,8 +19,20 @@ Object subclass: WmDrag [
   "#move or #resize"
   kind [ ^kind ]
   "for a resize: #left (bottom-left corner), #bottom (the bar), #right (bottom-right corner), #leftSide
-   and #rightSide (the sides: the width only)"
+   and #rightSide (the sides: the width only); #top, #topLeft, #topRight (_NET_WM_MOVERESIZE)"
   edge [ ^edge ]
+  "the sides an edge moves: {left. right. top. bottom}"
+  WmDrag class >> sidesOf: anEdge [
+    anEdge == #left ifTrue: [^#(true false false true)].
+    anEdge == #right ifTrue: [^#(false true false true)].
+    anEdge == #bottom ifTrue: [^#(false false false true)].
+    anEdge == #leftSide ifTrue: [^#(true false false false)].
+    anEdge == #rightSide ifTrue: [^#(false true false false)].
+    anEdge == #top ifTrue: [^#(false false true false)].
+    anEdge == #topLeft ifTrue: [^#(true false true false)].
+    anEdge == #topRight ifTrue: [^#(false true true false)].
+    ^#(false false false false)
+  ]
   startX [ ^startX ]
   startY [ ^startY ]
   geometry [ ^geometry ]
@@ -149,7 +161,7 @@ WindowManager extend [
     c width: size first height: (size at: 2).
     self layout: c.
     c decor title: (self sizeLabelOf: c).
-    self show: c rect: (c decor width: (style frameWidthFor: c width) height: (style frameHeightFor: c height))
+    self show: c rect: (c decor width: ((self styleOf: c) frameWidthFor: c width) height: ((self styleOf: c) frameHeightFor: c height))
   ]
 
   "--- dragging"
@@ -198,12 +210,12 @@ WindowManager extend [
   "a frame origin stuck to the screen edges and the other frames' edges within snapDistance"
   snap: p client: c [
     | fw fh xs ys x y |
-    fw := style frameWidthFor: c width. fh := style frameHeightFor: c height.
+    fw := (self styleOf: c) frameWidthFor: c width. fh := (self styleOf: c) frameHeightFor: c height.
     xs := OrderedCollection with: 0 with: screen width.
     ys := OrderedCollection with: 0 with: screen height.
     self shownClients do: [:k | k == c ifFalse: [
-      xs add: k x; add: k x + (style frameWidthFor: k width).
-      ys add: k y; add: k y + (style frameHeightFor: k height)]].
+      xs add: k x; add: k x + ((self styleOf: k) frameWidthFor: k width).
+      ys add: k y; add: k y + ((self styleOf: k) frameHeightFor: k height)]].
     x := self snapValue: p first size: fw to: xs.
     y := self snapValue: (p at: 2) size: fh to: ys.
     ^{x. y}
@@ -217,17 +229,18 @@ WindowManager extend [
     ^best
   ]
   dragResizeTo: rx y: ry [
-    | c g e dx dy w h size |
-    c := drag client. g := drag geometry. e := drag edge.
+    | c g sides dx dy w h size |
+    c := drag client. g := drag geometry. sides := WmDrag sidesOf: drag edge.
     dx := rx - drag startX. dy := ry - drag startY.
-    w := e == #bottom ifTrue: [g at: 3] ifFalse: [(e == #left or: [e == #leftSide]) ifTrue: [(g at: 3) - dx] ifFalse: [(g at: 3) + dx]].
-    h := (e == #leftSide or: [e == #rightSide]) ifTrue: [g at: 4] ifFalse: [(g at: 4) + dy].
+    w := (g at: 3) + ((sides at: 2) ifTrue: [dx] ifFalse: [0]) - (sides first ifTrue: [dx] ifFalse: [0]).
+    h := (g at: 4) + ((sides at: 4) ifTrue: [dy] ifFalse: [0]) - ((sides at: 3) ifTrue: [dy] ifFalse: [0]).
     size := c sizeHints constrainWidth: (w max: 1) height: (h max: 1).
     c width: size first height: (size at: 2).
-    (e == #left or: [e == #leftSide]) ifTrue: [c x: (g at: 1) + (g at: 3) - c width y: c y].
+    sides first ifTrue: [c x: (g at: 1) + (g at: 3) - c width y: c y].
+    (sides at: 3) ifTrue: [c x: c x y: (g at: 2) + (g at: 4) - c height].
     self layout: c.
     c decor title: (self sizeLabelOf: c).
-    self show: c rect: (c decor width: (style frameWidthFor: c width) height: (style frameHeightFor: c height))
+    self show: c rect: (c decor width: ((self styleOf: c) frameWidthFor: c width) height: ((self styleOf: c) frameHeightFor: c height))
   ]
   "the size shown while resizing: in the client's increments when it has some (a terminal's columns
    and rows), else in pixels"
@@ -245,7 +258,7 @@ WindowManager extend [
     c := drag client.
     self releaseDrag.
     (clients includesKey: c window) ifFalse: [^self].
-    self show: c rect: (c decor title: c title).
+    self showTitle: c.
     self sendConfigureNotify: c
   ]
   "Escape: back where it started"
@@ -258,8 +271,8 @@ WindowManager extend [
     c x: (g at: 1) y: (g at: 2).
     c width: (g at: 3) height: (g at: 4).
     self layout: c.
-    c decor title: c title.
-    self show: c rect: (c decor width: (style frameWidthFor: c width) height: (style frameHeightFor: c height)).
+    c decor title: (self shownTitleOf: c).
+    self show: c rect: (c decor width: ((self styleOf: c) frameWidthFor: c width) height: ((self styleOf: c) frameHeightFor: c height)).
     self sendConfigureNotify: c
   ]
   "the grabs of a drag, always given back"

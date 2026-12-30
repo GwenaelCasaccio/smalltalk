@@ -1955,7 +1955,8 @@ const X11: Target = Target {
     // X11 protocol (st/kernel/88-x11.st, epic #560): an input is read as a connection setup answer,
     // an Xauthority file, a transcript, a stream of server messages (events and errors decoded with
     // every field read, replies through every reply decoder) and as property values (text, lists,
-    // WM_HINTS, WM_NORMAL_HINTS and their size constraints); only X11Error is allowed
+    // WM_HINTS, WM_NORMAL_HINTS and their size constraints, the window manager's EWMH struts, Motif
+    // hints and _NET_WM_ICON); only X11Error is allowed
     driver: r#"
 Object subclass: FzX11 [
   FzX11 class >> quiet: aBlock [ ^aBlock on: X11Error do: [:e | e return: nil] ]
@@ -1988,7 +1989,12 @@ Object subclass: FzX11 [
       s minSize. s maxSize. s isFixedSize.
       #(#(1 1) #(100 50) #(5000 3000) #(0 0)) do: [:wh | | c |
         c := s constrainWidth: wh first height: (wh at: 2).
-        (c allSatisfy: [:v | v isInteger and: [v >= 1]]) ifFalse: [^'size hints gave ' , c printString]]].
+        (c allSatisfy: [:v | v isInteger and: [v >= 1]]) ifFalse: [^'size hints gave ' , c printString]].
+      "EWMH and Motif properties of the window manager (95-wmnet.st)"
+      (WmProperties strut: p cardinals partial: p cardinals) ifNotNil: [:st | st size = 4 ifFalse: [^'strut ' , st printString]].
+      WmProperties isUndecorated: p cardinals.
+      self quiet: [(WmProperties icon: p cardinals side: 7 desk: 16r808080) ifNotNil: [:f |
+        (f width = 7 and: [f height = 7]) ifFalse: [^'icon of ' , f width printString]]]].
     ^nil
   ]
 ]
