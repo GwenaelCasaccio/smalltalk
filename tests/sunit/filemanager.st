@@ -19,7 +19,9 @@ TestCase subclass: FileManagerTest [
     self go: '/fm'
   ]
   tearDown [
-    app isNil ifFalse: [app listing isNil ifFalse: [app listing cancel]].
+    app isNil ifFalse: [
+      app listing isNil ifFalse: [app listing cancel].
+      app watcher isNil ifFalse: [app watcher stop]].
     MemFsControl reset.
     (Fs lexists: '/fm') ifTrue: [self removeTree: '/fm']
   ]
@@ -187,11 +189,15 @@ TestCase subclass: FileManagerTest [
     self settle.
     (self expect: (self names includes: 'gamma')) to beTrue
   ]
+  "a change made outside, seen by the folder's watcher (polling here: no helper in the harness)"
   testRefreshAfterAnOutsideChange [
+    | t |
+    app watchSource: (PollFileEvents every: 50).
     Fs mkdir: '/fm/delta'.
     "as a real file system does when an entry is added (MemFs only stamps the new entry)"
     Fs touch: '/fm'.
-    app checkChanged.
+    t := Delay clock.
+    [(self names includes: 'delta') or: [Delay clock - t > 2000000]] whileFalse: [(Delay forMilliseconds: 5) wait].
     self settle.
     (self expect: (self names includes: 'delta')) to beTrue
   ]
@@ -298,7 +304,7 @@ TestCase subclass: FilePlacesFileTest [
 TestCase subclass: FileManagerVatTest [
   testPlacesOfALightVat [
     "measured: 0.1 s of virtual time"
-    | v done places refusals dir home |
+    | v done places refusals dir home polling |
     Processor timeSlice: 0.
     MemFsControl reset.
     home := Fs expand: '~'.
@@ -319,12 +325,16 @@ TestCase subclass: FileManagerVatTest [
          places := app places collect: [:x | x first].
          dir := app content entries collect: [:e | e label].
          app go: '/'.
-         app listing isNil ifFalse: [app listing cancel]] ensure: [done signal]].
+         app listing isNil ifFalse: [app listing cancel].
+         polling := app watcher isPolling.
+         app watcher stop] ensure: [done signal]].
       p environment at: #fileAccess put: FileManager newAppAccess.
       p resume.
       done wait].
     (self expect: dir asArray) to equal: #('x').
     (self expect: places asArray) to equal: {home}.
+    "a light vat that may not run programs polls (the helper is not even looked for)"
+    (self expect: polling) to beTrue.
     "'/' is not granted: refused by the application itself, before any system call"
     (self expect: refusals) to beEmpty.
     Fs unlink: home , '/fmv/x'. Fs rmdir: home , '/fmv'
@@ -350,7 +360,11 @@ TestCase subclass: FileManagerNativeTest [
     "the first frame lays the window out: the oracle starts from a painted desktop"
     self fullRepaintChecksum
   ]
-  tearDown [ device isNil ifFalse: [device close]. MemFsControl reset ]
+  tearDown [
+    (app notNil and: [app watcher notNil]) ifTrue: [app watcher stop].
+    device isNil ifFalse: [device close].
+    MemFsControl reset
+  ]
   fullRepaintChecksum [
     desktop screen invalidate. desktop invalidate. desktop refresh.
     ^DisplaySimulator checksumOf: device painter form

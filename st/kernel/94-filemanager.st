@@ -4,8 +4,9 @@
  icons: only the visible rows are drawn) and a status line. A folder is listed by a background
  process at priority 4, made by the application's process (its vat and FileAccess), that sends the
  entries in chunks and sorts them at the end, so a huge folder never freezes the application. The
- view refreshes after the jobs that touch the folder, on F5 / Ctrl-R, and through a quiet timer that
- compares the folder's modification time. Bookmarks and per-folder view settings are kept in a
+ view refreshes after the jobs that touch the folder, on F5 / Ctrl-R, and on the file system events of
+ the folder (FileWatcher, 94-filewatcher.st: GFileMonitor in the remote FFI helper, or polling).
+ Bookmarks and per-folder view settings are kept in a
  settings file parsed with bounds (FilePlacesFile). Docs: journal docs/journal/fichiers.md."
 
 "An error of a places file (settings or GTK bookmarks): the only error the parsers raise"
@@ -474,7 +475,7 @@ Input subclass: FileLocationInput [
 "The file manager application (browsing)"
 Application subclass: FileManager [
   | dir history historyIndex listing generation entries hidden mode sortKey descending placesView crumb location content status
-    timer lastStamp views bookmarks loaded watched |
+    watcher watchSource refreshQueued views bookmarks loaded watched |
   FileManager class >> appName [ ^'Files' ]
   FileManager class >> appInitial [ ^$Z ]
   FileManager class >> appDescription [ ^'browse folders: places, location, details, list and icons' ]
@@ -482,8 +483,6 @@ Application subclass: FileManager [
   "in a light vat with the home folder writable (step 6): it reaches files only through its access"
   FileManager class >> defaultPlacement [ ^#vat ]
   FileManager class >> vatFiles [ ^#('~') ]
-  "ms between two looks at the folder's modification time (quiet: an idle folder costs no drawing)"
-  FileManager class >> pollMs [ ^2000 ]
   "the name of its settings file (Platform preferencePath:)"
   FileManager class >> settingsName [ ^'files' ]
   FileManager class >> defineActions: a [
@@ -545,8 +544,7 @@ Application subclass: FileManager [
     self refreshPlaces.
     self go: self startFolder.
     self mainWindow focusView: content.
-    self watchJobs.
-    self startTimer
+    self watchJobs
   ]
   layout [
     | v h |
@@ -568,8 +566,9 @@ Application subclass: FileManager [
   ]
   stopped [
     listing isNil ifFalse: [listing cancel].
-    timer isNil ifFalse: [timer cancel].
-    watched isNil ifFalse: [watched unobserve: self]
+    watcher isNil ifFalse: [watcher stop].
+    watched isNil ifFalse: [watched unobserve: self].
+    (watchSource notNil and: [watchSource respondsTo: #close]) ifTrue: [[watchSource close] on: Error do: [:e | nil]]
   ]
   dir [ ^dir ]
   content [ ^content ]
@@ -624,6 +623,7 @@ Application subclass: FileManager [
       (history notEmpty and: [history last = p]) ifFalse: [history add: p].
       historyIndex := history size].
     dir := p.
+    self watchDir.
     self applyViewSettings.
     crumb path: self crumbNames.
     self hideLocation.
@@ -714,7 +714,6 @@ Application subclass: FileManager [
     entries := OrderedCollection new.
     content entries: #().
     content sortKey: sortKey descending: descending.
-    lastStamp := self stampOf: dir.
     me := self.
     l := FileListing dir: dir hidden: hidden.
     l sortKey: sortKey descending: descending.
@@ -754,21 +753,32 @@ Application subclass: FileManager [
   ]
   toggleHidden [ hidden := hidden not. self list ]
   refresh [ self refreshPlaces. self list ]
-  "the folder's modification time and entry count (changes made outside the jobs)"
-  stampOf: aPath [ ^[| f | f := Fs statAll: aPath. f isNil ifTrue: [nil] ifFalse: [f at: 6]] on: FileError do: [:e | e return: nil] ]
-  checkChanged [
-    | s |
-    (dir isNil or: [loaded ~~ true]) ifTrue: [^self].
-    s := self stampOf: dir.
-    s = lastStamp ifFalse: [self list]
+  "--- file system events of the shown folder (step 12): one watcher, moved with the folder; a burst
+   of events is one listing (refreshQueued)"
+  "(polling compares no names: any change lists the folder again)"
+  watchSource [
+    watchSource isNil ifTrue: [
+      watchSource := FileWatcher defaultSource.
+      watchSource isPolling ifTrue: [watchSource diffNames: false]].
+    ^watchSource
   ]
-  startTimer [
-    desktop isNil ifTrue: [^self].
-    timer := desktop every: FileManager pollMs do: [self checkChanged].
-    timer quiet.
-    timer owner: self mainWindow
+  "another source (tests: a simulated helper, a faster polling)"
+  watchSource: aSource [ watchSource := aSource. dir isNil ifFalse: [self watchDir] ]
+  watcher [ ^watcher ]
+  watchDir [
+    | me |
+    watcher isNil ifFalse: [watcher stop. watcher := nil].
+    dir isNil ifTrue: [^self].
+    me := self.
+    watcher := [FileWatcher on: dir do: [:e | me diskChanged: e] source: self watchSource]
+      on: Error do: [:e | nil]
   ]
-  timer [ ^timer ]
+  "in the watcher's process"
+  diskChanged: anEvent [
+    refreshQueued == true ifTrue: [^self].
+    refreshQueued := true.
+    self post: [refreshQueued := false. self list]
+  ]
   "jobs of the I/O manager that touch the shown folder refresh it when they end"
   watchJobs [
     watched := IoManager default.
@@ -870,6 +880,6 @@ IoTreeJob extend [
 Eval [ Application register: FileManager ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Association Attr Breadcrumb Character Constraint Date Delay Dictionary Error FileEntry FileError Fs
+"requires: Application Array Association Attr Breadcrumb FileWatcher Character Constraint Date Delay Dictionary Error FileEntry FileError Fs
   Horizontal Input IoJob IoManager IoTreeJob Key Label ListView Object OrderedCollection Platform Processor Rect Set
   String Trash Utf8 Vertical Widget WriteStream"

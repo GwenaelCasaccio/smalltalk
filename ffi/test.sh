@@ -1,7 +1,8 @@
 #!/bin/sh
 # Assistant du FFI distant : construit, puis vérifié contre la VM (st --test, CLI : aucun fichier
 # touché, l'assistant est lancé et piloté par ses tubes).
-#   ffi/test.sh                    codec et protocole (Gio, GObject : sans écran), assistant
+#   ffi/test.sh                    codec et protocole (Gio, GObject : sans écran), file system events
+#                                  (GFileMonitor, on a temporary folder), assistant
 #                                  d'affichage st-display en --headless
 #   FFI_GTK=1 ffi/test.sh          aussi GTK 4 (un écran : DISPLAY ou WAYLAND_DISPLAY, xvfb-run en CI),
 #                                  pour st-ffi et pour la fenêtre de st-display
@@ -23,6 +24,10 @@ fi
 cargo build -q --release --bin st
 if [ "${FFI_DISPLAY_ONLY:-0}" != 1 ]; then
   ST_FFI=ffi/st-ffi ./target/release/st --test ffi/tests/assistant.st
+  # file system events (GFileMonitor) on a fresh temporary folder, the only files touched
+  fw=$(mktemp -d)
+  FW_DIR="$fw" ST_FFI=ffi/st-ffi ./target/release/st --test ffi/tests/filewatch.st || { rm -rf "$fw"; exit 1; }
+  rm -rf "$fw"
 fi
 ST_DISPLAY=ffi/st-display ./target/release/st --test ffi/tests/display.st
 if [ "${FFI_GTK:-0}" = 1 ]; then
