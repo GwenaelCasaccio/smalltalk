@@ -531,6 +531,7 @@ pub const EPIPE: i64 = 32;
 pub const ENOSYS: i64 = 38;
 pub const ENOTEMPTY: i64 = 39;
 pub const EFBIG: i64 = 27;
+pub const ENOSPC: i64 = 28;
 /// message illisible (étiquette d'un chiffré qui ne correspond pas : `CRYPTO open`)
 pub const EBADMSG: i64 = 74;
 
@@ -1926,6 +1927,76 @@ impl MemFs {
             }
             _ => None,
         }
+    }
+
+    /// Directories (but `/`) with their mode (`None`: never set) and date, in path order: what a
+    /// disk file system keeps (`diskfs`).
+    pub fn disk_dirs(&self) -> Vec<(&str, Option<u32>, u64)> {
+        self.dirs
+            .iter()
+            .filter(|d| d.as_str() != "/")
+            .map(|d| (d.as_str(), self.modes.get(d).copied(), self.mtimes.get(d).copied().unwrap_or(0)))
+            .collect()
+    }
+
+    /// Files with their content, mode and date, in path order (`diskfs`).
+    pub fn disk_files(&self) -> Vec<(&str, &[u8], Option<u32>, u64)> {
+        self.files
+            .iter()
+            .map(|(p, c)| {
+                (
+                    p.as_str(),
+                    c.as_slice(),
+                    self.modes.get(p).copied(),
+                    self.mtimes.get(p).copied().unwrap_or(0),
+                )
+            })
+            .collect()
+    }
+
+    /// Symbolic links and their targets, in path order (`diskfs`).
+    pub fn disk_links(&self) -> Vec<(&str, &str)> {
+        self.links.iter().map(|(l, t)| (l.as_str(), t.as_str())).collect()
+    }
+
+    fn restore_meta(&mut self, p: &str, mode: Option<u32>, mtime: u64) {
+        if let Some(m) = mode {
+            self.modes.insert(p.to_string(), m & 0o7777);
+        }
+        self.mtimes.insert(p.to_string(), mtime);
+        self.clock = self.clock.max(mtime);
+    }
+
+    /// A directory read back from a disk (`diskfs`): false when the path is not normalized and
+    /// absolute, exists already, or its parent is not a directory, or the date is out of range
+    /// (above `i64::MAX`: the dates go on from it).
+    pub fn restore_dir(&mut self, p: &str, mode: Option<u32>, mtime: u64) -> bool {
+        if p == "/" || mtime > i64::MAX as u64 || self.resolve(p) != p || self.exists(p) || !self.parent_is_dir(p) {
+            return false;
+        }
+        self.dirs.insert(p.to_string());
+        self.restore_meta(p, mode, mtime);
+        true
+    }
+
+    /// A file read back from a disk (`diskfs`), its content moved in; same refusals as
+    /// `restore_dir`.
+    pub fn restore_file(&mut self, p: &str, content: Vec<u8>, mode: Option<u32>, mtime: u64) -> bool {
+        if p == "/" || mtime > i64::MAX as u64 || self.resolve(p) != p || self.exists(p) || !self.parent_is_dir(p) {
+            return false;
+        }
+        self.files.insert(p.to_string(), content);
+        self.restore_meta(p, mode, mtime);
+        true
+    }
+
+    /// A symbolic link read back from a disk (`diskfs`); same refusals as `restore_dir`.
+    pub fn restore_link(&mut self, link: &str, target: &str) -> bool {
+        if link == "/" || self.resolve(link) != link || self.exists(link) || !self.parent_is_dir(link) {
+            return false;
+        }
+        self.links.insert(link.to_string(), target.to_string());
+        true
     }
 
     /// Heure murale rendue par `TIME` (secondes UTC, décalage local en secondes).

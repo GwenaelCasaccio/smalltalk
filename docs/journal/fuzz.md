@@ -77,3 +77,7 @@ Plan : A, notre fuzzer pour les formats lus par du code exécuté dans la VM (co
 La courte campagne `proxy_smoke` a signalé une « boucle » avec l'entrée `[219, 201, 0, 99]`. Ce n'était pas un défaut des mandataires, et master avait le même. Le pilote faisait `oc at: 3 put: oc`, et afficher ou comparer une collection qui se contient elle-même ne finit pas. La campagne, déterministe, n'atteignait cette entrée qu'avec la couverture de la branche multicœur (PR #313).
 
 Le pilote vérifie maintenant, après chaque envoi, si le receveur ou le résultat contient un cycle (`cyclic`, par un chemin d'identités). Une valeur cyclique est remplacée dans la réserve et notée `<cyclique>`, de la même façon dans les deux mondes ; sous un mandataire, le cycle se voit un niveau plus bas. L'entrée est gardée parmi les graines.
+
+### Disk file system of the bare-metal system (2026-12-30)
+
+New cargo-fuzz target `diskfs` (`vm::diskfs::fuzz_check`, epic #81 step 4): the input is metadata, put behind a superblock whose checksums are computed by the harness (random bytes would never pass SHA-256), plus the first blocks of the disk. It found two defects in its first minutes, both regression tests in `tests/fuzz_regressions.rs`: a superblock of generation `u64::MAX` was accepted and the next commit overflowed (now refused), and a file dated `u64::MAX` became the clock of `MemFs`, which overflowed at the next change (`MemFs::restore_*` refuse dates above `i64::MAX`).

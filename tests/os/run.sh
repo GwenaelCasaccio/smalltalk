@@ -5,6 +5,9 @@
 #   writes it);
 # - each tests/os/input/NAME.st too, the lines of NAME.monitor sent to the QEMU monitor (keys,
 #   mouse) once the script prints "ready";
+# - the scripts of tests/os/disk/N-*.st run in order on one blank disk (AHCI), so each boot finds
+#   what the previous ones left (a first line "os: ARGS" gives more os/qemu.sh arguments: a
+#   simulated power cut); then tests/os/disk/boot.st boots from a disk holding the image only;
 # - each SUnit suite named in tests/os/suites.txt runs and must pass;
 # - the REPL answers a line typed on the serial port.
 # Build first with os/build.sh. Usage: tests/os/run.sh [NAME-PREFIX]
@@ -80,6 +83,25 @@ for st in tests/os/input/*.st; do
   exec 4>&- 5>&-
   check "$name" "${st%.st}" $status
 done
+
+case disk/ in "$only"*)
+  truncate -s 32M "$tmp/disk.raw"
+  for st in tests/os/disk/[0-9]*.st; do
+    name=disk/$(basename "$st" .st)
+    args=$(sed -n '1s/^"os: \(.*\)"$/\1/p' "$st")
+    # shellcheck disable=SC2086
+    run_script "$st" --disk "$tmp/disk.raw" $args
+    check "$name" "${st%.st}" $?
+  done
+  # no image module: the kernel takes the image of the disk (else it would load the sources for
+  # minutes and time out)
+  os/mkimage/target/release/st-os-mkimage "$tmp/boot.img" --disk "$tmp/boot.raw" 64 >/dev/null
+  run_script tests/os/disk/boot.st --no-image --disk "$tmp/boot.raw"
+  status=$?
+  grep -q '^st-os: image from the disk' "$tmp/out" || status=1
+  check disk/boot tests/os/disk/boot $status
+  ;;
+esac
 
 if [ -z "$only" ] || [ "$only" = suites ]; then
   grep -v '^#' tests/os/suites.txt | while read -r suite; do

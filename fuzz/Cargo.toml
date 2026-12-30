@@ -87,3 +87,10 @@ path = "fuzz_targets/native.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "diskfs"
+path = "fuzz_targets/diskfs.rs"
+test = false
+doc = false
+bench = false

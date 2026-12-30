@@ -1,4 +1,4 @@
-//! The VM's file system: the in-memory one (`MemFs`) plus device files under `/dev`, the way
+//! The VM's file system: the files (in memory, `MemFs`, or kept on the disk, `disk.rs`) plus device files under `/dev`, the way
 //! Smalltalk reaches the screen and the input devices (no new primitive):
 //! - `/dev/fb0`: the frame buffer, bytes B G R x row after row (`pitch` bytes each): written
 //!   with `WRITE_AT` (`position bytes`), read with `READ_AT`; its size is `pitch × height`;
@@ -13,12 +13,14 @@
 
 use alloc::vec::Vec;
 
-use vm::fs::{self, Fs, MemFs};
+use alloc::boxed::Box;
+
+use vm::fs::{self, Fs};
 
 use crate::{fb, ps2};
 
 pub struct DevFs {
-    mem: MemFs,
+    files: Box<dyn Fs>,
     /// Checksum of the last pixels written to `/dev/checksum`.
     sum: u32,
 }
@@ -26,8 +28,8 @@ pub struct DevFs {
 const DEV: &str = "/dev";
 
 impl DevFs {
-    pub fn new(mem: MemFs) -> DevFs {
-        DevFs { mem, sum: FNV_START }
+    pub fn new(files: Box<dyn Fs>) -> DevFs {
+        DevFs { files, sum: FNV_START }
     }
 
     fn names() -> Vec<&'static str> {
@@ -127,6 +129,14 @@ fn checksum(f: fb::Fb) -> u32 {
 }
 
 impl Fs for DevFs {
+    fn set_notifier(&mut self, n: fs::Notifier) {
+        self.files.set_notifier(n);
+    }
+
+    fn busy(&self) -> bool {
+        self.files.busy()
+    }
+
     fn call(&mut self, op: u64, a: &[u8], b: &[u8]) -> (i64, Vec<u8>) {
         if let Ok(path) = core::str::from_utf8(a) {
             if path == DEV {
@@ -136,6 +146,6 @@ impl Fs for DevFs {
                 return self.device(op, name, b);
             }
         }
-        self.mem.call(op, a, b)
+        self.files.call(op, a, b)
     }
 }

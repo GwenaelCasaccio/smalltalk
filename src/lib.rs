@@ -11,6 +11,7 @@ pub mod aead;
 pub mod asm;
 pub mod codebuf;
 pub mod disasm;
+pub mod diskfs;
 pub mod error;
 pub mod executor;
 pub mod fs;

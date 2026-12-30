@@ -270,6 +270,7 @@ extern "C" fn isr_dispatch(f: &mut Frame) {
         }
         1 | 12 => crate::ps2::interrupt(),
         4 => serial::interrupt(),
+        n if Some(n) == crate::ahci::irq() => crate::ahci::interrupt(),
         _ => {}
     }
     // end of interrupt: the slave controller too for IRQ 8..15
@@ -345,6 +346,16 @@ pub fn init() {
     let per_ms = (c1 - c0) / ms.max(1);
     TSC_PER_MS.store(per_ms.max(1), Ordering::Relaxed);
     TSC0.store(c0, Ordering::Relaxed);
+}
+
+/// Lets the 8259 deliver interrupt line `irq` (0-15; a slave line also opens the cascade).
+pub fn unmask_irq(irq: u8) {
+    if irq < 8 {
+        outb(0x21, inb(0x21) & !(1 << irq));
+    } else if irq < 16 {
+        outb(0xA1, inb(0xA1) & !(1 << (irq - 8)));
+        outb(0x21, inb(0x21) & !(1 << 2));
+    }
 }
 
 /// Monotonic nanoseconds since the calibration (time-stamp counter; the timer ticks before).

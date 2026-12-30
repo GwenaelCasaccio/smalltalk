@@ -49,3 +49,17 @@ fn memfs_files_written_through_a_link_save_and_load_identically() {
     assert!(again.load_files(&saved));
     assert_eq!(again.save_files(), saved);
 }
+
+/// Disk file system of the bare-metal system (`vm::diskfs`): a superblock of the last possible
+/// generation was accepted, and the next commit overflowed computing the one after it; refused.
+#[test]
+fn diskfs_superblock_of_the_last_generation_is_refused() {
+    vm::diskfs::fuzz_check(&crash("diskfs-last-generation.bin"));
+}
+
+/// Disk file system: a file dated `u64::MAX` became the clock of `MemFs`, and the next change
+/// overflowed it (`touch`); dates above `i64::MAX` are refused.
+#[test]
+fn diskfs_file_of_the_last_date_is_refused() {
+    vm::diskfs::fuzz_check(&crash("diskfs-last-date.bin"));
+}
