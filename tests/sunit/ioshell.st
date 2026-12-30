@@ -110,6 +110,49 @@ TestCase subclass: IoShellTest [
     (self expect: (io history includes: job)) to beTrue.
     (self expect: [io cancel: 0]) to raise: IoError
   ]
+  "an interactive shell answers the questions left to #ask at a prompt: the first letter of a
+   choice, upper case for all; unknown answers ask again; the end of input cancels"
+  prompted: lines during: aBlock [
+    | out q env |
+    q := lines readStream.
+    out := WriteStream on: String new.
+    env := Processor activeProcess environment.
+    env at: #ioPrompt put: [:p | out nextPutAll: p; nl. q atEnd ifTrue: [nil] ifFalse: [q next]].
+    [Transcript redirectTo: out during: aBlock] ensure: [env removeKey: #ioPrompt ifAbsent: [nil]].
+    ^out contents
+  ]
+  testShellPromptKeepsBoth [
+    | out |
+    Fs write: '/s/b/f' with: 'old'.
+    out := self prompted: #('x' '' 'k') during: [Cp new from: '/s/a/f' to: '/s/b' onConflict: #ask].
+    (self expect: (out includesSubstring: 'f exists in /s/b (existing 3 B, new 3 B)')) to beTrue.
+    (self expect: (out includesSubstring: '[R]eplace, [S]kip, [K]eep both, [C]ancel, upper case for all? ')) to beTrue.
+    (self expect: (Fs read: '/s/b/f')) to equal: 'old'.
+    (self expect: (Fs read: '/s/b/f 2')) to equal: 'eff'
+  ]
+  testShellPromptUpperCaseAnswersAll [
+    | out |
+    Fs mkdir: '/s/b/a'. Fs write: '/s/b/a/f' with: 'old'. Fs write: '/s/a/g' with: 'gee'. Fs write: '/s/b/a/g' with: 'old'.
+    out := self prompted: #('M' 'R') during: [Cp new from: '/s/a' to: '/s/b' onConflict: #ask].
+    "one question for the folder (merge), one for its files (replace all)"
+    (self expect: (out occurrencesOfString: 'upper case for all?')) to equal: 2.
+    (self expect: (Fs read: '/s/b/a/f')) to equal: 'eff'.
+    (self expect: (Fs read: '/s/b/a/g')) to equal: 'gee'
+  ]
+  testShellPromptEndOfInputCancels [
+    | job |
+    Fs write: '/s/b/f' with: 'old'.
+    self prompted: #() during: [Cp new from: '/s/a/f' to: '/s/b' onConflict: #ask].
+    job := self manager history first.
+    (self expect: job state) to equal: #cancelled.
+    (self expect: (Fs read: '/s/b/f')) to equal: 'old'
+  ]
+  "without a prompt (not interactive) nobody answers: the job fails as in step 3"
+  testAskWithoutAPromptFails [
+    Fs write: '/s/b/f' with: 'old'.
+    (self expect: [Cp new from: '/s/a/f' to: '/s/b' onConflict: #ask]) to raise: IoError.
+    (self expect: (Fs read: '/s/b/f')) to equal: 'old'
+  ]
   testSizeStrings [
     (self expect: (#(0 999 1000 1234567 1000000000 5500000000000) collect: [:n | IoJob sizeString: n]))
       to equal: #('0 B' '999 B' '1.0 kB' '1.2 MB' '1.0 GB' '5.5 TB')
@@ -143,6 +186,13 @@ TestCase subclass: IoJobsToolTest [
   shows: aString [
     desktop draw.
     ^screen lines anySatisfy: [:l | (l indexOfSubstring: aString) > 0]
+  ]
+  "aString shows within 2 s of virtual time (events delivered after the manager went idle)"
+  eventuallyShows: aString [
+    | t |
+    t := Delay clock.
+    [(self shows: aString) or: [Delay clock - t > 2000000]] whileFalse: [(Delay forMilliseconds: 5) wait].
+    ^self shows: aString
   ]
   testRowsAndHistory [
     | job s |
@@ -232,5 +282,163 @@ TestCase subclass: IoJobsToolTest [
     desktop handleEvent: (Key withCtrl: $z value).
     [m isIdle] whileFalse: [(Delay forMilliseconds: 1) wait].
     (self expect: (Fs names: '/p/dst')) to beEmpty
+  ]
+  "the top-bar indicator: running jobs and their percent; a click opens the panel"
+  testIndicatorInTheTopBar [
+    | job s seg |
+    app requestQuit. desktop draw.
+    desktop watchJobs: m.
+    (self expect: (self shows: ' Jobs ')) to beFalse.
+    MemFsControl pattern: '/p/src/big' size: 300000 seed: 1.
+    job := IoCopyJob from: '/p/src/big' to: '/p/dst'.
+    job checkpointHook: [:j :k | k = 4 ifTrue: [j pause]].
+    s := Semaphore new.
+    job when: [:ev :j | ev == #paused ifTrue: [s signal]].
+    m submit: job.
+    s wait.
+    (self expect: (self shows: ' Jobs 1 · ' , job progress percent printString , ' % ')) to beTrue.
+    (self expect: job progress percent > 0) to beTrue.
+    seg := desktop topBarSegments detect: [:x | (x at: 3) == #jobs].
+    (self expect: (desktop applicationOfClass: IoJobsTool)) to beNil.
+    desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: (seg at: 1) + 1 y: 0 mods: 0)).
+    (self expect: (desktop applicationOfClass: IoJobsTool) notNil) to beTrue.
+    (self expect: (self shows: 'Copy big')) to beTrue.
+    m resume: job.
+    self settle: job.
+    [desktop jobsWatcher text notNil] whileTrue: [(Delay forMilliseconds: 1) wait].
+    (self expect: (self shows: ' Jobs 1 · ')) to beFalse.
+    desktop unwatchJobs
+  ]
+  "a question while the panel is closed: a notification, and the panel opens on it"
+  testQuestionOpensThePanel [
+    | job |
+    app requestQuit. desktop draw.
+    (self expect: (desktop applicationOfClass: IoJobsTool)) to beNil.
+    desktop watchJobs: m.
+    Fs write: '/p/dst/f' with: 'old'.
+    job := m submit: (IoCopyJob from: '/p/src/f' to: '/p/dst').
+    [job question notNil and: [(desktop applicationOfClass: IoJobsTool) notNil]] whileFalse: [(Delay forMilliseconds: 1) wait].
+    (self expect: (self shows: 'Copy f: a question is waiting')) to beTrue.
+    (self expect: (self shows: 'A file named f exists in /p/dst.')) to beTrue.
+    desktop handleEvent: Key enter.
+    self settle: job.
+    (self expect: (Fs read: '/p/dst/f')) to equal: 'new'.
+    desktop unwatchJobs
+  ]
+  "the end of a long job while the panel is closed is notified; a short one is not"
+  testEndNotifiedWhenThePanelIsClosed [
+    | job |
+    app requestQuit. desktop draw.
+    desktop watchJobs: m.
+    m run: (IoCopyJob from: '/p/src/f' to: '/p/dst').
+    [m isIdle] whileFalse: [(Delay forMilliseconds: 1) wait].
+    (self expect: (self shows: 'Copy f: done')) to beFalse.
+    Fs unlink: '/p/dst/f'.
+    job := IoCopyJob from: '/p/src/f' to: '/p/dst'.
+    job checkpointHook: [:j :k | k = 1 ifTrue: [(Delay forMilliseconds: IoDesktopWatcher notifyAfterMs + 100) wait]].
+    self settle: (m submit: job).
+    (self expect: (self eventuallyShows: 'Copy f: done')) to beTrue.
+    desktop unwatchJobs
+  ]
+  "files dropped on a window that shows a folder: a copy job into it, by the application"
+  testDropStartsACopyJob [
+    | target w before job |
+    target := desktop launch: IoDropTargetApp.
+    desktop draw.
+    w := target mainWindow.
+    before := IoManager default history size.
+    desktop dropFiles: #('/p/src/f') atX: w bounds x + 2 y: w bounds y + 2.
+    [IoManager default isIdle] whileFalse: [(Delay forMilliseconds: 1) wait].
+    job := IoManager default history first.
+    (self expect: job class) to equal: IoCopyJob.
+    (self expect: IoManager default history size > before) to beTrue.
+    (self expect: (Fs read: '/p/dst/f')) to equal: 'new'
+  ]
+]
+
+"An application that shows a folder: files dropped on it are copied there"
+Application subclass: IoDropTargetApp [
+  dropDirectory [ ^'/p/dst' ]
+  start [ super start. self open: (Label text: 'drop here') title: 'Drop' ]
+]
+
+"The jobs panel and its dialogs in the native GUI: what the helper shows is the form painted, and an
+ incremental paint equals a full repaint, in both themes"
+TestCase subclass: IoJobsToolNativeTest [
+  | device desktop m app |
+  variants [ ^#(#platine #nuit) ]
+  setUpFor: variant [
+    Processor timeSlice: 0.
+    MemFsControl reset.
+    (Fs lexists: '/q') ifTrue: [self removeTree: '/q'].
+    Fs mkdir: '/q'. Fs mkdir: '/q/src'. Fs mkdir: '/q/dst'.
+    Fs write: '/q/src/f' with: 'new'. Fs write: '/q/dst/f' with: 'old'.
+    device := NativeCellDevice on: DisplaySession simulated settings: (UiSettings new variant: variant; yourself).
+    device openTitle: 'jobs' columns: 64 rows: 18.
+    desktop := Desktop on: (Screen width: 64 height: 18).
+    desktop device: device.
+    m := IoManager new.
+    app := desktop launch: IoJobsTool.
+    app watch: m
+  ]
+  tearDown [ device isNil ifFalse: [device close]. MemFsControl reset. (Fs lexists: '/q') ifTrue: [self removeTree: '/q'] ]
+  removeTree: p [
+    (Fs lkind: p) = 1 ifTrue: [(Fs names: p) do: [:n | self removeTree: (Fs join: p with: n)]. ^Fs rmdir: p].
+    Fs unlink: p
+  ]
+  fullRepaintChecksum [
+    desktop screen invalidate. desktop invalidate. desktop refresh.
+    ^DisplaySimulator checksumOf: device painter form
+  ]
+  "an incremental paint (the desktop damaged as by an event: the cells repainted, the pixels only
+   where cells changed) equals a full repaint"
+  checkPaint [
+    | incremental |
+    desktop invalidate. desktop refresh.
+    incremental := DisplaySimulator checksumOf: device painter form.
+    (self expect: self fullRepaintChecksum) to equal: incremental.
+    ^incremental
+  ]
+  testPanelAndDialogPaint: variant [
+    <data: #variants>
+    <timeout: 60000>
+    "measured: 27 s (platine) and 36 s (nuit) of virtual time, mostly checksums of the form in Smalltalk"
+    | job s rows dialog |
+    self setUpFor: variant.
+    desktop watchJobs: m.
+    job := IoCopyJob from: '/q/src/f' to: '/q/dst'.
+    job checkpointHook: [:j :k | k = 1 ifTrue: [j pause]].
+    s := Semaphore new.
+    job when: [:ev :j | ev == #paused ifTrue: [s signal]].
+    m submit: job.
+    s wait.
+    rows := self checkPaint.
+    (self expect: (desktop screen decorations anySatisfy: [:d | d first == #menubar])) to beTrue.
+    m resume: job.
+    [job question notNil] whileFalse: [(Delay forMilliseconds: 1) wait].
+    dialog := self checkPaint.
+    (self expect: dialog = rows) to beFalse.
+    desktop handleEvent: Key escape.
+    m waitFor: job.
+    [m isIdle] whileFalse: [(Delay forMilliseconds: 1) wait].
+    "past the end notification (its toast fades with time)"
+    (Delay forMilliseconds: 5000) wait.
+    self checkPaint.
+    "what the helper shows is the form painted"
+    (self expect: device session remoteChecksum) to equal: (DisplaySimulator checksumOf: device painter form).
+    desktop unwatchJobs
+  ]
+  "the two themes paint the panel differently"
+  testThemesDiffer [
+    <timeout: 30000>
+    "measured: 11 s of virtual time"
+    | sums |
+    sums := #(#platine #nuit) collect: [:v | | r |
+      self setUpFor: v.
+      r := self checkPaint.
+      self tearDown.
+      device := nil.
+      r].
+    (self expect: sums first = sums last) to beFalse
   ]
 ]

@@ -1701,7 +1701,7 @@ fn a_process_forked_by_the_interface_does_not_compete_with_it() {
     // une action de l'interface lance une boucle sans fin par fork : elle naît à la priorité 4
     // (sous l'interface), la frappe reste servie
     let setup = Step::Load(
-        "Eval [ Desktop registerTool: 'Ybusy' action: [:d |
+        "Eval [ Desktop registerTool: '9busy' action: [:d |
            Smalltalk at: #BusyProc put: [[true] whileTrue] fork.
            Smalltalk at: #BusyHover put: ([nil] forkAt: Processor userInterruptPriority) priority.
            d open: TextView new title: 'Busy'] ]"
@@ -1711,7 +1711,7 @@ fn a_process_forked_by_the_interface_does_not_compete_with_it() {
         "Eval [ (Smalltalk at: #BusyProc) priority printNl. (Smalltalk at: #BusyHover) printNl. (Smalltalk at: #BusyProc) terminate ]"
             .into(),
     );
-    let mut now = tool('Y');
+    let mut now = tool('9');
     now.extend(typed("bonjour"));
     let mut vm = make_vm(&[setup, Step::Gui, check], now, 100, 30);
     vm.feed_keys_at(at(20_000_000), [ctrl('q')]);

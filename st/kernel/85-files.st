@@ -708,14 +708,15 @@ Command subclass: Rm [
 Command subclass: Cp [
   helpText [ ^'cp from: a to: b     copy a file or directory (recursive); b may be a directory
   cp from: a to: b onConflict: #skip   #replace (default: files replaced, directories merged),
-                      #skip or #rename (« name 2.ext ») when the target exists
+                      #skip or #rename (« name 2.ext ») when the target exists, or #ask
+                      (a prompt in an interactive shell, a dialog on the desktop)
   cp matching: glob to: dir   copy the files matching a pattern into a directory
   see also: io (jobs, undo)' ]
   value [ ^self helpText ]
   "a copy job of the I/O manager run in this process (shown with the other jobs, interrupted by
    Ctrl-C, undoable): files replaced, directories merged, the first error raised"
   from: source to: target [ ^self from: source to: target onConflict: #replace ]
-  "onConflict: #replace (merge directories), #skip or #rename"
+  "onConflict: #replace (merge directories), #skip, #rename or #ask"
   from: source to: target onConflict: aSymbol [
     | job dest |
     dest := self destinationOf: source in: target.
@@ -734,7 +735,7 @@ Command subclass: Cp [
 
 Command subclass: Mv [
   helpText [ ^'mv from: a to: b     move or rename; b may be a directory (also to another file system)
-  mv from: a to: b onConflict: #skip   #replace (default), #skip or #rename
+  mv from: a to: b onConflict: #skip   #replace (default), #skip, #rename or #ask
   mv matching: glob to: dir   move the files matching a pattern into a directory
   see also: io (jobs, undo)' ]
   value [ ^self helpText ]

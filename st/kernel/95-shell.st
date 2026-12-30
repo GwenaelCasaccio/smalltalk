@@ -432,6 +432,8 @@ Object subclass: Shell [
   Shell class >> startup [
     | rc |
     Fs echoing: true.
+    "questions of file jobs left to #ask (cp from:to:onConflict: #ask) are answered at a prompt"
+    Processor activeProcess environment at: #ioPrompt put: [:p | | r | r := LineEditor new readLine: p width: (Utf8 columnsOf: p). r isString ifTrue: [r] ifFalse: [nil]].
     self loadHistory.
     rc := self homeFile: '.strc'.
     (rc notNil and: [(Fs exists: rc) and: [(Fs isDirectory: rc) not]]) ifTrue: [self load: rc]

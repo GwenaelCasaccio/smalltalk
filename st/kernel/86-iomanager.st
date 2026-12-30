@@ -272,6 +272,69 @@ Object subclass: IoManager [
   printOn: aStream [ aStream nextPutAll: 'an IoManager('; print: running size; nextPutAll: ' running, '; print: queue size; nextPutAll: ' queued)' ]
 ]
 
+"Answers the questions of a job run in place by an interactive shell (step 5): prints the question
+ and its choices, then reads a line through a reader block (the shell's line editor; a script in
+ tests). A choice is the first letter of its label (Replace, Merge, Skip, Keep both, Cancel; Retry,
+ Skip, Ignore all, Cancel); an upper-case letter answers it for all the following questions of the
+ same kind. An empty or unknown answer asks again (5 times at most); the end of input, Ctrl-C or a
+ reader error cancels the job. The shell's process holds the reader under #ioPrompt."
+IoJobObserver subclass: IoPromptAnswerer [
+  | reader output |
+  IoPromptAnswerer class >> reader: aBlock output: aStream [ ^self new setReader: aBlock output: aStream ]
+  "the answerer of the calling process's interactive shell (#ioPrompt: a block [:prompt | line or
+   nil]), nil when there is none"
+  IoPromptAnswerer class >> current [
+    | b |
+    b := Processor activeProcess environment at: #ioPrompt ifAbsent: [nil].
+    ^b isNil ifTrue: [nil] ifFalse: [self reader: b output: Transcript]
+  ]
+  "choice -> label; the first letters are distinct within a question's choices"
+  IoPromptAnswerer class >> labels [
+    ^#(#(#replace 'Replace') #(#merge 'Merge') #(#skip 'Skip') #(#rename 'Keep both') #(#cancel 'Cancel')
+      #(#retry 'Retry') #(#skipAll 'Ignore all'))
+  ]
+  IoPromptAnswerer class >> labelOf: aChoice [
+    self labels do: [:e | e first == aChoice ifTrue: [^e last]].
+    ^aChoice asString
+  ]
+  setReader: aBlock output: aStream [ reader := aBlock. output := aStream ]
+  answersIoQuestions [ ^true ]
+  "(the job's process, the shell's) answered before the job waits for it"
+  jobQuestion: aJob [ aJob question ifNotNil: [:q | self ask: q of: aJob] ]
+  describe: q of: aJob [
+    | s |
+    s := q subject.
+    q kind == #conflict ifFalse: [^aJob title , ': ' , s description , ' (' , s path , ')'].
+    ^(Fs basename: s target) , ' exists in ' , (Fs dirname: s target) , ' (existing '
+      , (s targetKind == #directory ifTrue: ['folder'] ifFalse: [IoJob sizeString: s targetSize]) , ', new '
+      , (s sourceKind == #directory ifTrue: ['folder'] ifFalse: [IoJob sizeString: s sourceSize]) , ')'
+  ]
+  promptFor: q [
+    | w |
+    w := WriteStream on: String new.
+    q choices do: [:c | | l | l := self class labelOf: c. w nextPut: $[; nextPut: l first; nextPut: $]; nextPutAll: (l copyFrom: 2 to: l size); nextPutAll: ', '].
+    w nextPutAll: 'upper case for all? '.
+    ^w contents
+  ]
+  choiceFor: aChar in: q [
+    | c |
+    c := aChar asLowercase.
+    ^q choices detect: [:k | (self class labelOf: k) first asLowercase = c] ifNone: [nil]
+  ]
+  ask: q of: aJob [
+    | line c |
+    output show: (self describe: q of: aJob); nl.
+    5 timesRepeat: [
+      line := [reader value: (self promptFor: q)] on: Error do: [:e | e return: nil].
+      line isString ifFalse: [^q answer: #cancel applyToAll: false].
+      line := line trimSeparators.
+      line isEmpty ifFalse: [
+        c := self choiceFor: line first in: q.
+        c notNil ifTrue: [^q answer: c applyToAll: line first isUppercase]]].
+    ^q answer: #cancel applyToAll: false
+  ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Delay DomainLocal Error FileError Fs IoError IoJob IoUndoManager Object OrderedCollection Processor
-  Semaphore"
+  Semaphore String Transcript WriteStream"
