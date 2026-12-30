@@ -1,0 +1,120 @@
+# Window manager in Smalltalk, X11 first (epic #560)
+
+Work log of epic #560: a window manager written in Smalltalk that frames, places and focuses the windows of native X applications, speaking X11 from Smalltalk over a plain socket. Rules to keep in mind are in [`AGENTS.md`](../../AGENTS.md); the user guide is [`docs/wm.md`](../wm.md). Index: [README.md](README.md).
+
+## Step 0 (#548): inventory and decisions (2026-12-30)
+
+### Scope: X11 first
+
+An X11 window manager is an ordinary client: the X server composites the clients' pixels, the manager only frames, places and focuses them and draws its own frames. Everything is bytes on a socket (`Socket connectAddress:` on `unix:PATH` or TCP, `MemNet` in the harness): **no new primitive and no new `Sys` op**. The frames are rendered by the existing `PixelLook` code into a `Form`, whose B G R x bytes are exactly the ZPixmap of the usual TrueColor visual. Alternatives, studied with numbers in step 11:
+- **Wayland compositor**: needs descriptor passing (`SCM_RIGHTS`) for `wl_shm` buffers and keymaps, mapping client memory, and compositing every client frame in Smalltalk without a rendering primitive (a full desktop repaint is already about 60 ms). New generic VM mechanisms and a performance question.
+- **Bare metal (epic #81)**: no foreign clients there; windows are Smalltalk applications and child VMs, already managed by `Desktop` on the frame buffer. Step 11 decides whether the manager's policies (workspaces, pixel tiling, switcher, snapping) become a policy shared with `Desktop`.
+- **Only the desktop's cell windows**: that is `Desktop` today; it would not manage native applications.
+
+### Protocol subset
+
+Byte order: always little-endian (`'l'`), protocol 11.0. Requests (opcode), with the step that first needs them:
+
+| Request | Op | Step | Request | Op | Step |
+|---|---|---|---|---|---|
+| CreateWindow | 1 | 3 | SendEvent | 25 | 3 |
+| ChangeWindowAttributes | 2 | 3 | GrabPointer / UngrabPointer | 26 / 27 | 5 |
+| GetWindowAttributes | 3 | 3 | GrabButton / UngrabButton | 28 / 29 | 3 |
+| DestroyWindow | 4 | 3 | GrabKey / UngrabKey | 33 / 34 | 5 |
+| ChangeSaveSet | 6 | 3 | AllowEvents | 35 | 3 |
+| ReparentWindow | 7 | 3 | QueryPointer | 38 | 5 |
+| MapWindow / MapSubwindows / UnmapWindow | 8 / 9 / 10 | 3 | SetInputFocus / GetInputFocus | 42 / 43 | 3 |
+| ConfigureWindow | 12 | 3 | OpenFont / CloseFont (`cursor` only) | 45 / 46 | 4 |
+| GetGeometry | 14 | 3 | CreatePixmap / FreePixmap | 53 / 54 | 4 (measurements) |
+| QueryTree | 15 | 1 | CreateGC / FreeGC | 55 / 60 | 4 |
+| InternAtom / GetAtomName | 16 / 17 | 1 | ClearArea | 61 | 4 |
+| ChangeProperty / DeleteProperty / GetProperty | 18 / 19 / 20 | 1 | PutImage / GetImage (tests) | 72 / 73 | 4 |
+| SetSelectionOwner / GetSelectionOwner | 22 / 23 | 3 | CreateGlyphCursor | 94 | 4 |
+| GetKeyboardMapping / GetModifierMapping | 101 / 119 | 5 | KillClient | 113 | 3 |
+
+Events (code): KeyPress/KeyRelease 2/3, ButtonPress/ButtonRelease 4/5, MotionNotify 6, EnterNotify/LeaveNotify 7/8, FocusIn/FocusOut 9/10, Expose 12, CreateNotify 16, DestroyNotify 17, UnmapNotify 18, MapNotify 19, MapRequest 20, ReparentNotify 21, ConfigureNotify 22, ConfigureRequest 23, CirculateNotify/CirculateRequest 26/27, PropertyNotify 28, SelectionClear 29, ClientMessage 33, MappingNotify 34. One layout table (`X11Event class >> layouts`) decodes them and encodes them (SendEvent, and the simulated server of step 2). Errors: all 17 core codes are named; `BadWindow`, `BadDrawable`, `BadAccess`, `BadMatch`, `BadValue`, `BadAtom`, `BadLength` have their own `X11ProtocolError` subclass.
+
+Extensions:
+- **BIG-REQUESTS: not used.** The maximum request of every server seen is 65535 × 4 = 262 140 bytes; `X11Connection>>putForm:rect:gc:on:x:y:` cuts an image in bands of rows under it (65 rows of a 1000-pixel band). The desktop's own damages are already chunks of 196 608 bytes (`DisplaySession ChunkBytes`), so step 7 needs nothing more. Revisit only if a single row exceeds the limit (a 65 000-pixel-wide window).
+- **RANDR**: later (several monitors are out of scope of the epic).
+- **No XKB, MIT-SHM, Composite or RENDER** (no transparency in this project; MIT-SHM would need shared memory with the VM).
+
+### Visuals
+
+Accepted: the root visual is TrueColor, depth 24, 32 bits per pixel (pixmap format of depth 24), image byte order LSB first, masks `FF0000`/`FF00`/`FF`: a `Form`'s bytes go out unchanged (`X11Setup>>supportsFormPixels:`). Xvfb (`-screen 0 WxHx24`), Xephyr, Xorg and Xwayland all give it. Anything else is refused by the manager at start with an `X11Error` saying which visual it found (step 3); no conversion code.
+
+### ICCCM / EWMH coverage
+
+| Property or message | Step | Support |
+|---|---|---|
+| `WM_S<n>` selection, `MANAGER` client message | 3 | taking the screen, `--replace` |
+| `SubstructureRedirect` on the root (BadAccess: another manager) | 3 | yes |
+| `WM_NAME` (STRING / UTF8_STRING) | 3 | title |
+| `WM_CLASS` | 3 | instance and class (Dock in step 7) |
+| `WM_HINTS` (input, initial state, urgency, group) | 3 | yes; urgency shown in step 7 |
+| `WM_NORMAL_HINTS` (min, max, increments, base, aspect, gravity) | 3 | honoured on configure; while resizing in 5 |
+| `WM_TRANSIENT_FOR` | 3 | placement over the parent; stacking together in 5 |
+| `WM_PROTOCOLS`: `WM_DELETE_WINDOW`, `WM_TAKE_FOCUS` | 3 | yes |
+| `WM_STATE` (written by the manager) | 3 | normal, iconic, withdrawn |
+| `WM_CHANGE_STATE` (iconify) | 3 | yes |
+| Synthetic `UnmapNotify` (withdraw), synthetic `ConfigureNotify` (ICCCM 4.1.5) | 3 | yes |
+| `WM_COLORMAP_WINDOWS`, `WM_ICON_NAME`, `WM_ICON_SIZE`, `WM_CLIENT_MACHINE`, `WM_COMMAND` | — | ignored (`WM_CLIENT_MACHINE` read in step 10 for kill offers) |
+| `_NET_SUPPORTED`, `_NET_SUPPORTING_WM_CHECK`, `_NET_CLIENT_LIST(_STACKING)`, `_NET_ACTIVE_WINDOW`, `_NET_WORKAREA` | 6 | yes |
+| `_NET_WM_NAME`, `_NET_WM_VISIBLE_NAME` | 6 | yes |
+| `_NET_WM_WINDOW_TYPE` (normal, dialog, utility, splash, dock, desktop, notification, toolbar) | 6 | yes |
+| `_NET_WM_STATE` (fullscreen, maximized, hidden, above, below, demands attention, modal, skip taskbar/pager, sticky) | 6 | yes |
+| `_NET_WM_STRUT(_PARTIAL)`, `_NET_FRAME_EXTENTS`, `_NET_REQUEST_FRAME_EXTENTS` | 6 | yes |
+| `_NET_WM_PID`, `_NET_WM_USER_TIME`, `_NET_WM_ICON` (bounded) | 6 | yes |
+| `_NET_CLOSE_WINDOW`, `_NET_MOVERESIZE_WINDOW`, `_NET_WM_MOVERESIZE`, `_NET_RESTACK_WINDOW` | 6 | yes (client-side decorations move through the manager) |
+| `_MOTIF_WM_HINTS` (no decorations) | 6 | yes (GTK 4 header bars) |
+| `_NET_WM_PING` | 6 | yes, "not responding" look of the desktop |
+| `_NET_NUMBER_OF_DESKTOPS`, `_NET_CURRENT_DESKTOP`, `_NET_DESKTOP_NAMES`, `_NET_WM_DESKTOP` | 8 | yes |
+| `_NET_WM_SYNC_REQUEST`, `_NET_WM_FULLSCREEN_MONITORS`, pagers, XDND, X selections clipboard | — | later (issues in step 11) |
+
+### Authentication and addresses
+
+`DISPLAY` is `[protocol/]host:display[.screen]`: an empty host, `unix` or the `unix/` protocol is the local socket `<dir>/X<display>`; a host starting with `/` is a socket path (XQuartz's launchd form); any other host is TCP port 6000 + display (works, not tested). `XAUTHORITY`, else `~/.Xauthority`: entries {family, address, number, name, data}, big-endian 16-bit lengths, each bounded by what remains (a cut file keeps the entries before the cut). Only `MIT-MAGIC-COOKIE-1` is used: family 65535 (any address) or 256 (local, address = host name) with the display number or an empty number. Host lookups are `Platform` methods: `x11DisplayName`, `x11AuthorityPath`, `x11SocketDirectory`, `hostName`; `Platform` answers nil for all of them (the web page and the bare-metal platform inherit "no X server"), `NativePlatform` reads the environment and `/proc/sys/kernel/hostname` or `/etc/hostname`. On the development machine, the Xwayland server of the session authenticates with a family-65535 entry.
+
+### Testing without a display
+
+| Layer | Checks | Where |
+|---|---|---|
+| Simulated server (`X11ServerSimulator`, Smalltalk, `MemNet` Unix socket, virtual clock) | the manager's logic and the X semantics it relies on (redirection, save-sets, grabs and replay, focus, properties), pixels by checksum of the composed screen | harness, every step |
+| Recorded transcripts (`tests/x11/*.xrec`, `X11ReplayServer`) | the codec against what a real server really sends, byte for byte, for fixed scripts | harness; re-recorded by `tests/x11/record.st` |
+| Real Xvfb with real clients (`tests/x11/run.sh`) | real applications (xterm, GTK 4), real timing | the existing `ffi` CI job (step 9) |
+
+The development machine has no Xvfb; a container gives one, its socket directory mounted where the host can reach it (`docker run --user 1000:1000 -v DIR:/tmp/.X11-unix IMAGE Xvfb :9 -screen 0 800x600x24 -nolisten tcp`, then `X11Connection openUnix: 'DIR/X9'`). Transcripts are recorded on it (never on the session's server: its window tree is private).
+
+### Where the code lives
+
+| File | Contents | Category | Package |
+|---|---|---|---|
+| `st/kernel/88-x11.st` | protocol: `X11Connection`, `X11Reader`/`X11Writer`, `X11Event`, `X11Setup`, `X11Auth`, `X11Address`, property decoders | `X11` | `X11` (requires `Noyau`) |
+| `st/kernel/88-x11server.st` | `X11ServerSimulator`, `X11TestClient`, `X11ReplayServer`, `X11Demo` | `X11` | `X11` |
+| `st/kernel/95-wm.st` (step 3) and `95-wm*.st` | `WindowManager`, `WmClient`, frames (`WmFrame`, step 4) | `Window manager` | `Window manager` (requires `Bureau`, `X11`) |
+
+The `X11` package needs no desktop: a recipe without the desktop can still speak X (step 7's display transport). The manager's package requires the desktop (it reuses `PixelLook`, themes, fonts, `Application`). Class prefixes `X11…` and `Wm…`.
+
+Command-line names, used from step 7 and 9: `st --gui=x11` (the desktop as an X client, no `st-display`), `st wm [--replace] [--display=:N]` (the manager).
+
+### Process model
+
+One reader process per connection (priority one above its owner) decodes the server's stream; requests with a reply answer an `X11Pending` that the caller waits on with a timeout (5 s by default), so round trips pipeline; events and errors of void requests go, in order, to a queue read by the owner. The manager is one application process (priority 5); it never waits on a client, only on server round trips; an error while handling one client is caught per event.
+
+### Measurements
+
+Throwaway scripts, `st --profile-evals` (instructions of the `Eval`s) and wall clock (`Delay millisecondClock`), against the session's Xwayland (`:0`, 1920 × 1080, protocol identical to Xvfb's for these requests):
+
+| What | Instructions | Wall clock |
+|---|---|---|
+| connection with setup (Xwayland announces many visuals) | about 25 M (most of it waiting) | 24 ms |
+| `InternAtom` round trip | about 0.45 M including the idle loop while waiting | 0.68 ms each in sequence, 0.25 ms pipelined (1000 in 681 ms / 253 ms) |
+| `PutImage` of a 1000 × 24 band (copy of the `Form`, request, send) | 555 k | 0.35 ms (100 in 35 ms) |
+| decoding one event, first design (a `Dictionary` per event, a reader per field) | 293 k | |
+| decoding one event and reading six fields, final design (fields read lazily from the 32 bytes, layout table indexed by code) | 86 k | 63 µs (10 000 in 633 ms) |
+
+The first decoding design was dropped on these numbers. A round trip costs little next to rendering; the frame paint (step 4) will dominate.
+
+### Changes to the following steps
+
+None to the order. Decided here: no BIG-REQUESTS (bands), transcripts recorded on a containerised Xvfb, test fixtures (`tests/x11/*.xrec`) visible to the `x11*` and `wm*` suites under `/x11/` of their `MemFs` (the harness copies them; other suites see nothing new), command names `st --gui=x11` and `st wm`.
