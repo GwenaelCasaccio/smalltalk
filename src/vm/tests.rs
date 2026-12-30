@@ -1417,6 +1417,38 @@ fn mem_find_finds_first_occurrence() {
 }
 
 #[test]
+fn mem_find_bills_the_bytes_scanned() {
+    // 4096 zero bytes with a 1 at byte 640, the needle (a 1) at byte 4096
+    let billed = |n: u64, needle: u64| {
+        let mut v = Vm::with_memory(
+            vec![
+                Alloc(520),
+                Push(640),
+                Push(1),
+                Store,
+                Push(4096),
+                Push(needle),
+                Store,
+                Push(0),
+                Push(n),
+                Push(4096),
+                Push(1),
+                MemFind,
+                Halt,
+            ],
+            1024,
+        )
+        .unwrap();
+        v.run().unwrap();
+        (v.stack()[520] as i64, v.billed())
+    };
+    // found: billed up to the match, not the whole range given
+    assert_eq!(billed(4096, 1), (640, 641 / BULK_BYTES_PER_INSTR));
+    // not found: the whole range
+    assert_eq!(billed(4096, 2), (-1, 4096 / BULK_BYTES_PER_INSTR));
+}
+
+#[test]
 fn mem_hash_is_djb2_on_32_bits() {
     let w = [bytes_word(b"abcdefgh"), u64::MAX, u64::MAX, u64::MAX];
     let djb2 = |b: &[u8]| b.iter().fold(5381u64, |h, &c| (h * 33 + c as u64) & 0xFFFF_FFFF);

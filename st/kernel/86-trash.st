@@ -55,7 +55,9 @@ Object subclass: Trash [
   ]
 
   "--- mettre à la corbeille ; rend le TrashItem"
-  Trash class >> put: aPath [
+  Trash class >> put: aPath [ ^self put: aPath mover: [:from :to | self move: from to: to] ]
+  "same, the move done by aBlock value: from value: to (an IoTrashJob moves in chunks)"
+  Trash class >> put: aPath mover: aBlock [
     | p name item |
     p := Fs absolute: aPath.
     Fs lkind: p.
@@ -65,11 +67,11 @@ Object subclass: Trash [
     name := self uniqueName: (Fs basename: p).
     item := TrashItem name: name path: p date: self now.
     self isMac
-      ifTrue: [self move: p to: (Fs join: self filesDir with: name). self noteMac: item]
+      ifTrue: [aBlock value: p value: (Fs join: self filesDir with: name). self noteMac: item]
       ifFalse: [
         "la description d'abord (spécification) ; retirée si le déplacement échoue"
         Fs write: (self infoPathOf: name) with: (self infoText: item).
-        [self move: p to: (Fs join: self filesDir with: name)]
+        [aBlock value: p value: (Fs join: self filesDir with: name)]
           ifCurtailed: [[Fs unlink: (self infoPathOf: name)] on: Error do: [:e | nil]]].
     ^item
   ]
@@ -93,17 +95,7 @@ Object subclass: Trash [
     [Fs chmod: to to: (Fs mode: from)] on: Error do: [:e | nil]
   ]
   "nom libre dans la corbeille : nom, puis « nom 2.ext », « nom 3.ext »…"
-  Trash class >> uniqueName: aName [
-    | stem ext i n |
-    i := aName size.
-    [i > 1 and: [(aName at: i) ~= $.]] whileTrue: [i := i - 1].
-    i > 1 ifTrue: [stem := aName copyFrom: 1 to: i - 1. ext := aName copyFrom: i to: aName size]
-      ifFalse: [stem := aName. ext := ''].
-    n := aName.
-    i := 1.
-    [self isTaken: n] whileTrue: [i := i + 1. n := stem , ' ' , i printString , ext].
-    ^n
-  ]
+  Trash class >> uniqueName: aName [ ^IoJob freeName: aName taken: [:n | self isTaken: n] ]
   Trash class >> isTaken: aName [
     (Fs lexists: (Fs join: self filesDir with: aName)) ifTrue: [^true].
     ^self isMac not and: [Fs exists: (self infoPathOf: aName)]
@@ -206,13 +198,15 @@ Object subclass: Trash [
     ^all detect: [:x | x path = p] ifNone: [FileError code: 2 path: aString]
   ]
   "remet à sa place (rend son chemin) ; refusé si quelque chose y est déjà (EEXIST)"
-  Trash class >> restore: nameOrPath [
+  Trash class >> restore: nameOrPath [ ^self restore: nameOrPath mover: [:from :to | self move: from to: to] ]
+  "same, the move done by aBlock value: from value: to"
+  Trash class >> restore: nameOrPath mover: aBlock [
     | item rec |
     item := self itemNamed: nameOrPath.
     item path isNil ifTrue: [^RunError signal: 'trash: original place of ' , item name , ' unknown (use the Finder)'].
     (Fs lexists: item path) ifTrue: [^FileError code: 17 path: item path].
     (Fs exists: (Fs dirname: item path)) ifFalse: [Mkdir new parents: (Fs dirname: item path)].
-    self move: item trashPath to: item path.
+    aBlock value: item trashPath value: item path.
     self isMac
       ifTrue: [rec := self macRecords. rec removeKey: item name ifAbsent: [nil]. self saveMacRecords: rec]
       ifFalse: [[Fs unlink: (self infoPathOf: item name)] on: Error do: [:e | nil]].
@@ -278,5 +272,5 @@ Command subclass: TrashCommand [
 Eval [ Smalltalk at: 'trash' put: TrashCommand new ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Character Command Date Dictionary Error FileError Fs Glob Integer Mkdir Object OrderedCollection Rm
+"requires: Character Command Date Dictionary Error FileError Fs Glob Integer IoJob Mkdir Object OrderedCollection Rm
   RunError Smalltalk String WriteStream"

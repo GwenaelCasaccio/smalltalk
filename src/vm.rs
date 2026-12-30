@@ -1332,7 +1332,9 @@ impl Vm {
                     (0..=hay.len() - needle.len()).find(|&i| hay[i] == first && hay[i..i + needle.len()] == *needle)
                 };
                 self.push(i.map_or(-1, |i| i as i64) as u64)?;
-                self.bill(n, BULK_BYTES_PER_INSTR);
+                // billed by the bytes scanned (like `StrLen`), not by the whole range given: a loop
+                // that finds the next separator in the rest of a buffer stays linear
+                self.bill(i.map_or(n, |i| i as u64 + m), BULK_BYTES_PER_INSTR);
             }
             Instr::MemHash => {
                 let n = self.pop()?;

@@ -143,6 +143,14 @@ Object subclass: IoJob [
     | policy a |
     policy := self policyFor: aQuestion kind.
     policy == #ask ifFalse: [^policy].
+    a := self waitForAnswer: aQuestion.
+    aQuestion applyToAll ifTrue: [self policyFor: aQuestion kind put: a].
+    ^a
+  ]
+  "(the job's own process) asks aQuestion whatever the policy: waits for an observer's answer, fails
+   (IoError) when no observer answers questions, cancels the job on #cancel"
+  waitForAnswer: aQuestion [
+    | a |
     self hasAnswerer ifFalse: [^IoError new signal: self title , ': a question (' , aQuestion kind asString , ') and no one to answer it'].
     question := aQuestion.
     self notify: #question.
@@ -150,7 +158,6 @@ Object subclass: IoJob [
     a := aQuestion waitAnswer.
     question := nil.
     (cancelRequested or: [a == #cancel]) ifTrue: [cancelRequested := true. state := #cancelling. ^IoCancelled new signal].
-    aQuestion applyToAll ifTrue: [self policyFor: aQuestion kind put: a].
     ^a
   ]
   id [ ^id ]
@@ -239,6 +246,39 @@ Object subclass: IoJob [
     paused ifTrue: [state := #running. self notify: #resumed].
     cancelRequested ifTrue: [state := #cancelling. IoCancelled new signal]
   ]
+  "bytes per chunk of the file copies of this job"
+  chunkSize [ ^IoCopyFile defaultChunkSize ]
+  "copies the file source (size bytes) to target through the hidden part: chunks appended with a
+   checkpoint before the first and after each, then mode, sync, rename over target, sync of the
+   directory. A cancellation or an error removes the part; the previous target stays intact. Paths
+   are absolute and normalized."
+  copyFile: source to: target size: size mode: mode [
+    | part pos chunk done n dir |
+    part := IoJob partFor: target.
+    dir := Fs dirname: target.
+    n := self chunkSize.
+    done := false.
+    [self call: 12 a: part b: ''.
+     pos := 0.
+     self checkpoint.
+     [pos < size] whileTrue: [
+       chunk := self data: 44 a: source b: pos printString , ' ' , (n min: size - pos) printString.
+       "the source shrank under the copy"
+       chunk isEmpty ifTrue: [^FileError code: 5 path: source].
+       self call: 13 a: part b: chunk.
+       pos := pos + chunk size.
+       progress addBytes: chunk size.
+       chunk := nil.
+       self checkpoint].
+     self call: 24 a: part b: (mode bitAnd: 8r7777) printString.
+     self call: 55 a: part b: nil.
+     self call: 10 a: part b: target.
+     done := true.
+     self call: 55 a: dir b: nil]
+      ensure: [done ifFalse: [self removePart: part]].
+    ^target
+  ]
+  removePart: part [ [(self sys: 16 a: part b: nil) >= 0 ifTrue: [self call: 8 a: part b: nil]] on: FileError do: [:e | e return: nil] ]
   "the first error's FileError code, or nil"
   errorCode [
     errors isEmpty ifTrue: [^nil].
@@ -287,32 +327,11 @@ IoJob subclass: IoCopyFile [
     result := target
   ]
   copyBytes: size mode: mode [
-    | part pos chunk done |
-    part := IoJob partFor: target.
     progress bytesTotal: size.
-    done := false.
-    [Fs write: part with: ''.
-     pos := 0.
-     self checkpoint.
-     [pos < size] whileTrue: [
-       chunk := self data: 44 a: source b: pos printString , ' ' , (chunkSize min: size - pos) printString.
-       "the source shrank under the copy"
-       chunk isEmpty ifTrue: [^FileError code: 5 path: source].
-       self call: 13 a: part b: chunk.
-       pos := pos + chunk size.
-       progress addBytes: chunk size.
-       chunk := nil.
-       self checkpoint].
-     Fs chmod: part to: (mode bitAnd: 8r7777).
-     Fs fsync: part.
-     Fs rename: part to: target.
-     done := true.
-     Fs fsync: (Fs dirname: target)]
-      ensure: [done ifFalse: [self removePart: part]].
+    self copyFile: source to: target size: size mode: mode.
     progress addItems: 1.
     result := target
   ]
-  removePart: part [ [(Fs sys: 16 a: part b: nil) >= 0 ifTrue: [Fs unlink: part]] on: FileError do: [:e | e return: nil] ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"

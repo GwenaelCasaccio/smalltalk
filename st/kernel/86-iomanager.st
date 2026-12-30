@@ -110,7 +110,7 @@ IoJobObserver subclass: IoBlockObserver [
  Queued jobs can be reordered (moveToFront:), paused (they wait in the queue), cancelled (they end
  at once). Finished jobs go to a bounded history, most recent first."
 Object subclass: IoManager [
-  | queue running concurrency mutex history historyLimit observers nextId |
+  | queue running concurrency mutex history historyLimit observers nextId undo |
   Default := DomainLocal new.
   IoManager class >> default [ ^Default ifAbsentPut: [self new] ]
   IoManager class >> new [ ^self basicNew initManager ]
@@ -163,6 +163,9 @@ Object subclass: IoManager [
   ]
   runWorker: aJob [ [aJob runHere] ensure: [self ended: aJob] ]
   ended: aJob [
+    "what a job did is recorded for undo, even when it was cancelled or failed half way"
+    ((aJob respondsTo: #undoRecord) and: [aJob isFinished]) ifTrue: [
+      [aJob undoRecord ifNotNil: [:r | self undoManager record: r]] on: Error do: [:e | e return: nil]].
     mutex critical: [
       running remove: aJob ifAbsent: [nil].
       queue remove: aJob ifAbsent: [nil].
@@ -212,10 +215,41 @@ Object subclass: IoManager [
     aJob unobserveLink: l.
     ^aJob
   ]
+  "the undo stack of the jobs of this manager"
+  undoManager [ ^undo ifNil: [undo := IoUndoManager new] ]
+  "submits the undo job of the last undoable job (answers it)"
+  undo [ ^self submit: self undoManager undoJob ]
+  "hidden partial files (.NAME.iopart) left in a tree by copies cut short (power cut, killed
+   process); links are not followed"
+  partialsIn: aDirectory [
+    | r |
+    r := OrderedCollection new.
+    self partialsIn: (Fs absolute: aDirectory) into: r.
+    ^r asArray
+  ]
+  partialsIn: dir into: r [
+    | raw i f |
+    raw := [Fs namesAndStats: dir] on: FileError do: [:e | e return: nil].
+    raw isNil ifTrue: [^self].
+    i := 1.
+    [(f := Fs statFieldsIn: raw at: i named: true) notNil] whileTrue: [| p |
+      i := f at: 10.
+      p := Fs join: dir with: (f at: 1).
+      (f at: 2) = 1
+        ifTrue: [self partialsIn: p into: r]
+        ifFalse: [((f at: 2) = 0 and: [IoJob isPartName: (f at: 1)]) ifTrue: [r add: p]]]
+  ]
+  "removes them; answers their paths"
+  cleanupPartialsIn: aDirectory [
+    | parts |
+    parts := self partialsIn: aDirectory.
+    parts do: [:p | [Fs unlink: p] on: FileError do: [:e | e return: nil]].
+    ^parts
+  ]
   "submit, then wait for the end (shell, scripts): the job, finished"
   run: aJob [ self submit: aJob. ^self waitFor: aJob ]
   printOn: aStream [ aStream nextPutAll: 'an IoManager('; print: running size; nextPutAll: ' running, '; print: queue size; nextPutAll: ' queued)' ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Delay DomainLocal Error IoError Object OrderedCollection Semaphore"
+"requires: Delay DomainLocal Error FileError Fs IoError IoJob IoUndoManager Object OrderedCollection Semaphore"
