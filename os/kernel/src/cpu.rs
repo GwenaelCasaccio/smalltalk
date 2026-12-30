@@ -105,7 +105,8 @@ pub struct Frame {
     ss: u64,
 }
 
-// One stub per vector 0..48: push a zero error code when the processor does not, push the vector,
+// One stub per vector 0..47, 48 (the local APIC's timer and wake-up IPI, several processors) and
+// 255 (its spurious interrupts): push a zero error code when the processor does not, push the vector,
 // save the general registers and call `isr_dispatch(frame)`. The stack is 16-byte aligned at the
 // call (the processor aligns it before its 5 words; 2 + 15 more words keep the alignment even).
 core::arch::global_asm!(
@@ -132,7 +133,7 @@ isr\n:
     .irp n, 8,10,11,12,13,14,17,21,29,30
     ISR_ERR \n
     .endr
-    .irp n, 32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47
+    .irp n, 32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,255
     ISR_NOERR \n
     .endr
 
@@ -177,7 +178,7 @@ isr_common:
     .balign 8
     .global isr_table
 isr_table:
-    .irp n, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47
+    .irp n, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,255
     .quad isr\n
     .endr
 "#,
@@ -185,7 +186,7 @@ isr_table:
 );
 
 unsafe extern "C" {
-    static isr_table: [u64; 48];
+    static isr_table: [u64; 50];
 }
 
 /// First vector of the hardware interrupts (IRQ 0..15 after the PIC remapping).
@@ -242,13 +243,22 @@ const EXCEPTIONS: [&str; 32] = [
 #[unsafe(no_mangle)]
 extern "C" fn isr_dispatch(f: &mut Frame) {
     let v = f.vector as u8;
+    if v == crate::smp::WAKE {
+        // the local APIC's timer or a wake-up IPI: only ends a `hlt`
+        crate::smp::eoi();
+        return;
+    }
+    if v == crate::smp::SPURIOUS {
+        return;
+    }
     if v < IRQ_BASE {
         // an exception in the kernel: report it on the console and stop the machine
         serial::write_str("\r\nst-os: CPU exception: ");
         serial::write_str(EXCEPTIONS[v as usize]);
         crate::println!(
-            " (vector {v}, error {:#x})\r\nst-os:   rip {:#x} rsp {:#x} rflags {:#x} cr2 {:#x}\r\nst-os:   rax {:#x} rbx {:#x} rcx {:#x} rdx {:#x}\r\nst-os:   rsi {:#x} rdi {:#x} rbp {:#x}",
+            " (vector {v}, error {:#x}, processor {})\r\nst-os:   rip {:#x} rsp {:#x} rflags {:#x} cr2 {:#x}\r\nst-os:   rax {:#x} rbx {:#x} rcx {:#x} rdx {:#x}\r\nst-os:   rsi {:#x} rdi {:#x} rbp {:#x}",
             f.error,
+            crate::smp::cpu_index(),
             f.rip,
             f.rsp,
             f.rflags,
@@ -300,14 +310,8 @@ fn set_gate(v: usize, handler: u64) {
     }
 }
 
-/// Interrupt table, controllers, timer at `TIMER_HZ`; interrupts enabled; time-stamp counter
-/// calibrated.
-pub fn init() {
-    // SAFETY: the table of the stubs above
-    let table = unsafe { &*core::ptr::addr_of!(isr_table) };
-    for (v, &h) in table.iter().enumerate() {
-        set_gate(v, h);
-    }
+/// Loads the interrupt table (shared by every processor).
+pub fn load_idt() {
     #[repr(C, packed)]
     struct Ptr {
         limit: u16,
@@ -319,6 +323,18 @@ pub fn init() {
     };
     // SAFETY: a valid table of 256 gates
     unsafe { core::arch::asm!("lidt [{}]", in(reg) &ptr, options(readonly, nostack, preserves_flags)) };
+}
+
+/// Interrupt table, controllers, timer at `TIMER_HZ`; interrupts enabled; time-stamp counter
+/// calibrated.
+pub fn init() {
+    // SAFETY: the table of the stubs above
+    let table = unsafe { &*core::ptr::addr_of!(isr_table) };
+    for (v, &h) in table.iter().enumerate().take(49) {
+        set_gate(v, h);
+    }
+    set_gate(crate::smp::SPURIOUS as usize, table[49]);
+    load_idt();
 
     // 8259: master at IRQ_BASE, slave at IRQ_BASE + 8, cascade on IRQ 2
     outb(0x20, 0x11);

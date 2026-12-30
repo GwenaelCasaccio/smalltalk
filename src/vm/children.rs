@@ -248,11 +248,16 @@ fn placement(vm: &Vm, words: &[&str]) -> Result<Kind, i64> {
     if vm.deny_spawn || (kind == Kind::Pool && vm.deny_native) {
         return Err(-fs::EPERM);
     }
-    // sans la feature `native` (wasm32), pas de fils système : le groupe de fils devient un Web
-    // Worker si l'hôte en lance (la page), sinon la file déterministe de l'arbre
+    // without the `native` feature: on wasm32 the thread pool becomes a Web Worker if the host
+    // starts them (the page); on bare metal it stays the pool when the kernel gave threads (its
+    // other processors); otherwise the deterministic queue of the tree
     #[cfg(not(feature = "native"))]
-    let kind = if kind == Kind::Pool && super::remote::enabled() {
+    let kind = if kind != Kind::Pool {
+        kind
+    } else if super::remote::enabled() {
         Kind::Worker
+    } else if cfg!(target_os = "none") && crate::sys::threads_available() {
+        Kind::Pool
     } else {
         Kind::Det
     };

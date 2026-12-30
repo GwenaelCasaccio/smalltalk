@@ -3,8 +3,10 @@
 //!
 //! On every hosted target (Linux, macOS, wasm32) this module only re-exports `std`: nothing
 //! changes for the host versions. Without `std`:
-//! - `Mutex`, `Condvar`, `OnceLock` are single-threaded versions (spin flag, no blocking): the
-//!   bare-metal kernel runs the VM tree on one CPU, with child VMs on the deterministic queue;
+//! - `Mutex`, `Condvar`, `OnceLock` are spin-lock versions (no blocking: a condition wait sleeps
+//!   a millisecond through the host's hook and returns); the kernel runs the VM on its first
+//!   processor and, when it installs [`ThreadHooks`] (several processors, epic #81 step 8), the
+//!   threads of the thread pool on the others; `thread_local!` keeps one value per thread then;
 //! - `Instant`, `SystemTime` read clocks that the host installs with [`set_clocks`] (the kernel:
 //!   timer ticks and the RTC); [`sleep`] waits through the host's hook (`hlt` until the next
 //!   interrupt); see [`set_host_hooks`];
@@ -74,24 +76,55 @@ pub fn sleep(d: core::time::Duration) {
     nostd::sleep_for(d);
 }
 
-/// Number of CPUs to use for worker threads (1 without an operating system).
+/// Number of CPUs to use for worker threads (without an operating system: the host's
+/// [`ThreadHooks`], else 1).
 pub fn available_parallelism() -> usize {
     #[cfg(not(target_os = "none"))]
     return std::thread::available_parallelism().map_or(4, |n| n.get());
     #[cfg(target_os = "none")]
-    1
+    nostd::threads().map_or(1, |t| (t.parallelism)().max(1))
 }
 
-/// Starts a named thread; `false` when it cannot (always without an operating system, where the
-/// VM tree runs on one thread and child VMs use the deterministic queue).
+/// Starts a named thread; `false` when it cannot (without an operating system: unless the host
+/// installed [`ThreadHooks`], the VM tree runs on one thread and child VMs use the deterministic
+/// queue).
 pub fn spawn_thread(name: String, f: impl FnOnce() + Send + 'static) -> bool {
     #[cfg(not(target_os = "none"))]
     return std::thread::Builder::new().name(name).spawn(f).is_ok();
     #[cfg(target_os = "none")]
     {
-        let _ = (name, f);
-        false
+        let _ = name;
+        nostd::threads().is_some_and(|t| (t.spawn)(Box::new(f)))
     }
+}
+
+/// Whether threads can be started (always with an operating system; without one, once the host
+/// installed [`ThreadHooks`]).
+pub fn threads_available() -> bool {
+    #[cfg(not(target_os = "none"))]
+    return true;
+    #[cfg(target_os = "none")]
+    nostd::threads().is_some()
+}
+
+/// Threads of a host without an operating system (the kernel's processors, epic #81 step 8):
+/// `spawn` runs a closure on a thread of its own (false if it cannot), `current` names the calling
+/// thread (0 for the first one, the VM's; a number is never reused), `parallelism` is the number of
+/// processors for the threads.
+#[derive(Clone, Copy)]
+pub struct ThreadHooks {
+    pub spawn: fn(Box<dyn FnOnce() + Send>) -> bool,
+    pub current: fn() -> u64,
+    pub parallelism: fn() -> usize,
+}
+
+/// Installs the host's threads (without an operating system, before the first thread-local value
+/// is made; a no-op elsewhere).
+pub fn set_thread_hooks(t: ThreadHooks) {
+    #[cfg(target_os = "none")]
+    nostd::install_threads(t);
+    #[cfg(not(target_os = "none"))]
+    let _ = t;
 }
 
 /// Runs `f`, turning a Rust panic into its message (without an operating system, a panic stops
@@ -147,10 +180,10 @@ pub fn set_host_hooks(c: HostHooks) {
 
 #[cfg(target_os = "none")]
 mod nostd {
-    use super::HostHooks;
+    use super::{HostHooks, ThreadHooks};
     use core::cell::UnsafeCell;
     use core::ops::{Add, AddAssign, Deref, DerefMut, Sub};
-    use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+    use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
     use core::time::Duration;
 
     fn zero() -> u64 {
@@ -182,6 +215,23 @@ mod nostd {
         }
     }
 
+    static THREADS: AtomicPtr<ThreadHooks> = AtomicPtr::new(core::ptr::null_mut());
+
+    pub(super) fn install_threads(t: ThreadHooks) {
+        let b = alloc::boxed::Box::leak(alloc::boxed::Box::new(t));
+        THREADS.store(b, Ordering::Release);
+    }
+
+    pub(super) fn threads() -> Option<&'static ThreadHooks> {
+        let p = THREADS.load(Ordering::Acquire);
+        // SAFETY: set once from a leaked Box, never freed
+        (!p.is_null()).then(|| unsafe { &*p })
+    }
+
+    fn thread_id() -> u64 {
+        threads().map_or(0, |t| (t.current)())
+    }
+
     pub(super) fn sleep_for(d: Duration) {
         (clocks().sleep)(d)
     }
@@ -190,30 +240,44 @@ mod nostd {
         (clocks().log)(line)
     }
 
-    /// Per-thread value of a system with one thread (`thread_local!` without `std`): initialized
-    /// at the first use.
+    /// Per-thread value (`thread_local!` without `std`): the first thread's in the static itself,
+    /// the others' (threads of the host's [`ThreadHooks`]) in a table by thread number, made at
+    /// their first use and never dropped (a thread's values outlive it: few threads, small values).
     pub struct LocalKey<T: 'static> {
         value: UnsafeCell<Option<T>>,
+        others: Mutex<alloc::collections::BTreeMap<u64, usize>>,
         init: fn() -> T,
     }
 
-    // SAFETY: the kernel runs the VM on one thread; values are never shared between threads
+    // SAFETY: each thread reaches only its own value (the first thread's cell, or its entry of
+    // `others`, under its lock); the values never move
     unsafe impl<T> Sync for LocalKey<T> {}
 
     impl<T: 'static> LocalKey<T> {
         pub const fn new(init: fn() -> T) -> Self {
             LocalKey {
                 value: UnsafeCell::new(None),
+                others: Mutex::new(alloc::collections::BTreeMap::new()),
                 init,
             }
         }
         pub fn with<R>(&'static self, f: impl FnOnce(&T) -> R) -> R {
-            // SAFETY: one thread; the value is created once and never moved or dropped
-            let v = unsafe { &mut *self.value.get() };
-            if v.is_none() {
-                *v = Some((self.init)());
+            let id = thread_id();
+            if id == 0 {
+                // SAFETY: the first thread's value: only it reaches it, created once, never moved
+                let v = unsafe { &mut *self.value.get() };
+                if v.is_none() {
+                    *v = Some((self.init)());
+                }
+                return f(v.as_ref().unwrap());
             }
-            f(v.as_ref().unwrap())
+            let p = {
+                let mut m = self.others.lock().unwrap_or_else(|e| e.into_inner());
+                *m.entry(id)
+                    .or_insert_with(|| alloc::boxed::Box::into_raw(alloc::boxed::Box::new((self.init)())) as usize)
+            };
+            // SAFETY: this thread's value, leaked from a Box, never freed or reached by another
+            f(unsafe { &*(p as *const T) })
         }
     }
 
@@ -252,8 +316,9 @@ mod nostd {
 
     pub type LockResult<T> = Result<T, PoisonError<T>>;
 
-    /// Mutual exclusion by a spin flag. The kernel runs one thread: the flag is never contended
-    /// except by a bug (re-entrant locking), which spins forever like `std` would deadlock.
+    /// Mutual exclusion by a spin flag. Threads of one processor only switch when they sleep, and
+    /// nothing sleeps holding a lock (a condition wait releases it), so a holder always runs on;
+    /// re-entrant locking (a bug) spins forever like `std` would deadlock.
     pub struct Mutex<T: ?Sized> {
         locked: AtomicBool,
         value: UnsafeCell<T>,
@@ -326,18 +391,26 @@ mod nostd {
         }
     }
 
-    /// Condition variable of a single-threaded system: nobody else can notify, so a wait releases
-    /// the lock, sleeps until the next interrupt (or the timeout) and returns; callers re-check
-    /// their condition in a loop, as with `std`.
+    /// Condition variable without blocking: a notification bumps a counter; a wait releases the
+    /// lock and sleeps by steps of a millisecond (through the host's hook) until the counter moves
+    /// or its time is up. `wait` returns after one step at most (a spurious wake-up, allowed as
+    /// with `std`: callers re-check their condition in a loop), so a notification is seen within
+    /// a millisecond and a timed wait ends early when notified.
     #[derive(Default)]
-    pub struct Condvar;
+    pub struct Condvar {
+        seq: AtomicU64,
+    }
 
     impl Condvar {
         pub const fn new() -> Self {
-            Condvar
+            Condvar { seq: AtomicU64::new(0) }
         }
-        pub fn notify_one(&self) {}
-        pub fn notify_all(&self) {}
+        pub fn notify_one(&self) {
+            self.seq.fetch_add(1, Ordering::Release);
+        }
+        pub fn notify_all(&self) {
+            self.seq.fetch_add(1, Ordering::Release);
+        }
         pub fn wait<'a, T>(&self, g: MutexGuard<'a, T>) -> LockResult<MutexGuard<'a, T>> {
             let m = g.m;
             drop(g);
@@ -346,11 +419,24 @@ mod nostd {
         }
         pub fn wait_timeout<'a, T>(&self, g: MutexGuard<'a, T>, d: Duration) -> LockResult<(MutexGuard<'a, T>, WaitTimeoutResult)> {
             let m = g.m;
+            let seen = self.seq.load(Ordering::Acquire);
             drop(g);
-            sleep_for(d);
+            let end = (clocks().monotonic_ns)().saturating_add(d.as_nanos().min(u128::from(u64::MAX)) as u64);
+            let mut timed_out = true;
+            loop {
+                let now = (clocks().monotonic_ns)();
+                if now >= end {
+                    break;
+                }
+                if self.seq.load(Ordering::Acquire) != seen {
+                    timed_out = false;
+                    break;
+                }
+                sleep_for(Duration::from_nanos((end - now).min(1_000_000)));
+            }
             m.lock()
-                .map(|g| (g, WaitTimeoutResult(true)))
-                .map_err(|e| PoisonError((e.0, WaitTimeoutResult(true))))
+                .map(|g| (g, WaitTimeoutResult(timed_out)))
+                .map_err(|e| PoisonError((e.0, WaitTimeoutResult(timed_out))))
         }
     }
 
@@ -493,7 +579,7 @@ mod nostd {
     }
 }
 
-/// `thread_local!` without `std`: one value per static (the kernel has one thread).
+/// `thread_local!` without `std`: a `LocalKey` (one value per thread).
 #[cfg(target_os = "none")]
 #[macro_export]
 macro_rules! thread_local {

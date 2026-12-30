@@ -50,6 +50,7 @@ mod ps2;
 mod ring;
 mod rtc;
 mod serial;
+mod smp;
 
 include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
 
@@ -118,13 +119,22 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     vm::sys::set_host_hooks(vm::sys::HostHooks {
         monotonic_ns: cpu::monotonic_ns,
         wall_ns,
-        sleep: cpu::sleep,
+        sleep,
         log: log_line,
     });
 
     let cmdline = mb.cmdline();
     let has_word = |w: &str| cmdline.split_whitespace().any(|x| x == w);
     println!("st-os: command line: {cmdline}");
+    // the other processors (step 8): the VM's thread pool runs child VMs on them
+    // (the trampoline of the other processors goes to a page below the loader's information)
+    if !has_word("nosmp") && mb.start() >= smp::TRAMPOLINE + 0x1000 && smp::init(nx) {
+        vm::sys::set_thread_hooks(vm::sys::ThreadHooks {
+            spawn: smp::spawn,
+            current: smp::current_thread,
+            parallelism: smp::parallelism,
+        });
+    }
     let size = cmdline
         .split_whitespace()
         .find_map(|w| w.strip_prefix("fb="))
@@ -263,6 +273,9 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
             exec::mapped_pages()
         );
     }
+    if smp::online() > 1 {
+        println!("st-os: processors:{}", smp::stats());
+    }
     let (used, managed) = heap::ALLOCATOR.stats();
     let status = match result {
         Ok(()) => {
@@ -280,6 +293,12 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
         power::reboot()
     }
     power::shutdown(status)
+}
+
+/// The VM's sleep: the first processor waits for interrupts (and polls the devices), a thread
+/// on another one lets its other threads run.
+fn sleep(d: core::time::Duration) {
+    if smp::cpu_index() == 0 { cpu::sleep(d) } else { smp::sleep(d) }
 }
 
 #[panic_handler]

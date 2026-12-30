@@ -20,6 +20,10 @@
 #   gdb;
 # - each SUnit suite named in tests/os/suites.txt runs and must pass (with a network card: local
 #   sockets stay in the machine, listeners also listen on the card);
+# - several processors (tests/os/run.sh smp): tests/os/smp/NAME.st and the programs of tests/stl
+#   named below run on 4 processors and 3 GiB without the virtual clock (child VMs on the thread
+#   pool, run by the other processors), compared with their expected output; the kernel's report
+#   must show threads run on two other processors at least;
 # - the REPL answers a line typed on the serial port.
 # OS_APPEND="WORDS" gives every script more kernel words: "jit-threshold=1" (each region of VM code
 # compiled at its first entry: the JIT against the expected outputs, its oracle), "nojit".
@@ -190,6 +194,34 @@ case drivers/ in "$only"*)
   check drivers/2-pci-uart tests/os/drivers/2-pci-uart $status
   run_script tests/os/drivers/3-refused.st -- -serial null
   check drivers/3-refused tests/os/drivers/3-refused $?
+  ;;
+esac
+
+# runs $1 on 4 processors without the virtual clock and checks it like a script ($2: expected
+# output without .txt); then that threads ran on two other processors at least
+smp_run() {
+  {
+    timeout "${OS_TIMEOUT:-600}" os/qemu.sh --script "$1" --append "fb=640x480 ${OS_APPEND:-}" -- -smp 4 -m 3G </dev/null 2>"$tmp/qemu.err"
+    echo $? >"$tmp/status"
+  } | tr -d '\r' >"$tmp/out"
+  status=$(cat "$tmp/status")
+  busy=$(grep '^st-os: processors:' "$tmp/out" | grep -o '[0-9]* runs' | grep -vc '^0 runs')
+  if [ "$busy" -lt 2 ]; then
+    echo "FAIL smp/$(basename "$2"): threads ran on $busy other processors"
+    grep '^st-os: processors' "$tmp/out"
+    fail=1
+  fi
+  check "smp/$(basename "$2")" "$2" "$status"
+}
+
+case smp/ in "$only"*)
+  for st in tests/os/smp/*.st; do
+    smp_run "$st" "${st%.st}"
+  done
+  # programs of the host's harness whose output does not depend on where child VMs run
+  for p in 88-parallel 88-vat 99-world 99-vmworld-codesync 99-vmworld-quota; do
+    smp_run "tests/stl/$p.st" "tests/stl/$p"
+  done
   ;;
 esac
 

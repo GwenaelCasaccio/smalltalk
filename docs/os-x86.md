@@ -2,7 +2,7 @@
 
 The Smalltalk system can boot without an operating system underneath: a small Rust kernel (`os/kernel`) starts the machine and runs the same VM as the host version (`vm` crate, compiled without `std`). This is epic #81; the work log is [`journal/os-x86.md`](journal/os-x86.md).
 
-What works today (step 7 of the epic): the REPL on the serial console, Smalltalk scripts run headless (the tests), the image resumed at boot, the Monolithe desktop full screen on the frame buffer with a PS/2 keyboard and mouse, files kept on a SATA disk (AHCI) and the system booting from an image on that disk, TCP/IP on an e1000 network card (DHCP, DNS, distributed nodes between machines), drivers written in Smalltalk with hardware capabilities (I/O ports, interrupt lines, the PCI bus; a 16550 serial driver), the VM's JIT (Cranelift) with executable memory managed by the kernel. Not yet: TLS, memory-mapped registers and DMA buffers for Smalltalk drivers, the method JIT of Smalltalk and its optimizer, several processors (step 8).
+What works today (step 8 of the epic): the REPL on the serial console, Smalltalk scripts run headless (the tests), the image resumed at boot, the Monolithe desktop full screen on the frame buffer with a PS/2 keyboard and mouse, files kept on a SATA disk (AHCI) and the system booting from an image on that disk, TCP/IP on an e1000 network card (DHCP, DNS, distributed nodes between machines), drivers written in Smalltalk with hardware capabilities (I/O ports, interrupt lines, the PCI bus; a 16550 serial driver), the VM's JIT (Cranelift) with executable memory managed by the kernel, several processors running child VMs (the VM's thread pool on the other processors). Not yet: TLS, memory-mapped registers and DMA buffers for Smalltalk drivers, the method JIT of Smalltalk and its optimizer, the VM itself (and devices) on more than the first processor.
 
 ## Build
 
@@ -84,6 +84,18 @@ The VM's JIT (`src/vm/jit.rs`, `docs/jit.md`: regions of VM instructions compile
 - **Speed** (QEMU with KVM): a loop of 300 000 additions 0.2-0.4 s (3.2 s without), the first desktop frame 1.4 s (13 s), `Object compile:` of a short method 7 ms (121 ms). Compiling costs 6-25 ms per region, paid at each boot: there is no native code cache on bare metal.
 - Not yet: the method JIT of Smalltalk (`SysRtJit`) and the adaptive optimizer are off in `os/recipe.rs` (on, short runs were slower, see the journal), the native code cache.
 
+## Several processors
+
+With more than one processor (QEMU `-smp N`, `os/qemu.sh ... -- -smp 4 -m 3G`), the kernel starts the others and the VM's thread pool (`src/vm/pool.rs`, `docs/parallelisme.md`) runs child VMs on them, as on a host:
+
+- **Start** (`os/kernel/src/smp.rs`): processors listed by the ACPI MADT, started by INIT and STARTUP IPIs into a trampoline at 0x8000 that goes to long mode on the boot page tables. The console says `st-os: N processors`. `nosmp` keeps one processor; without an ACPI table (some UEFI firmware), one processor too.
+- **Roles**: the first processor runs the root VM, the devices (all interrupts go to it) and the network; the others run kernel threads: the pool's workers and monitor, each child VM's slices. Each has its local APIC timer (1 ms) to end its waits; a new thread wakes its processor by an IPI.
+- **Kernel threads**: 1 MiB stack each, placed on the processor with the fewest; they switch only when one sleeps (a condition wait, the monitor's tick) or ends, never preempted. `thread_local!` of the VM core gives each thread its own value (`vm::sys::ThreadHooks`).
+- **Child VMs**: without the virtual clock, `VmWorld`, `Workers`, vats in their own VM go to the pool as on a host (with `virtual-clock`, the deterministic queue of the first processor, as before). Child VMs have no file system of their own, so only the root VM touches devices.
+- **Memory**: each child VM's heap is allocated whole from the kernel's heap (no `mmap`): give QEMU 3 GiB for a template and a few containers. At the end, the console reports per processor its threads and how many times they ran.
+- Speed (QEMU with KVM, 4 processors): a computation split over 3 `Workers` takes half the time it takes on 1 worker (1.4 s against 2.7 s).
+- Not yet: the root VM's own processes on other processors (a VM is single-threaded), device interrupts routed to other processors (I/O APIC), preemption between threads of one processor, freeing a stopped processor's threads' values.
+
 ## Drivers in Smalltalk
 
 The kernel keeps the devices it needs to boot and to run the VM (console, timer, keyboard and mouse, disk, network card, screen). Other devices can be driven from Smalltalk, changed while the system runs (`compile:`), and tested against devices simulated in Smalltalk (`os/st/hardware.st`):
@@ -150,6 +162,7 @@ Words given to the kernel (QEMU `-append`, GRUB `multiboot /boot/st-os WORDS`):
 | `nonet` | do not use the network card |
 | `ip=A.B.C.D/N`, `gw=A.B.C.D`, `dns=A.B.C.D` | a static address instead of DHCP |
 | `nojit` | the VM's JIT off (interpreter only) |
+| `nosmp` | one processor even if the machine has more |
 | `jit-threshold=N` | compile a region of VM code at its N-th entry (1000 by default; 1 in the oracle tests) |
 | `disk-cut=N` | tests: a simulated power cut, the disk drops the block writes after the first `N` |
 
@@ -159,7 +172,7 @@ Modules (QEMU `-initrd image,script`, GRUB `module`): first the image (an empty 
 
 ```sh
 os/build.sh && tests/os/run.sh      # all of them (about 35 s with KVM)
-tests/os/run.sh 10-basics            # one script; `input`, `suites`, `repl`
+tests/os/run.sh 10-basics            # one script; `input`, `suites`, `repl`, `smp/`
 OS_BLESS=1 tests/os/run.sh NAME      # write the expected output of tests/os/NAME.st
 OS_APPEND=jit-threshold=1 tests/os/run.sh   # every script with more kernel words (the JIT oracle; nojit)
 ```
@@ -171,13 +184,14 @@ OS_APPEND=jit-threshold=1 tests/os/run.sh   # every script with more kernel word
 - `tests/os/drivers/`: the 16550 driver against `SimulatedUart`; the PCI walk and the driver on COM2 (QEMU's second serial port on a pipe: loopback, a change of the driver's code while it runs, a line from the host received by interrupts, the answer read by the host); what a driver without the capability cannot do (attenuated capability, light vat, ports and lines of the kernel).
 - tools (`tests/os/run.sh tools`): the ISO booted by BIOS and by UEFI, the REPL answering through GRUB; gdb stopping the kernel at `kernel_main` through QEMU's gdb server. Each part is skipped, and says so, when its tools are missing.
 - `tests/os/suites.txt` lists SUnit suites of `tests/sunit/` that must pass on bare metal.
+- `tests/os/run.sh smp/`: `tests/os/smp/NAME.st` and some programs of `tests/stl` (data parallelism, vats, containers) run on 4 processors and 3 GiB without the virtual clock, against their expected output; the kernel's report must show threads that ran on two other processors at least.
 - The REPL test types `(3 + 4) * 6` on the serial port and waits for `=> 42`.
 
 The CI job `os` checks that the VM core compiles without `std` (`cargo check --lib --target x86_64-unknown-none --no-default-features`), builds the kernel and the image, and runs these tests in QEMU without a screen.
 
 ## How it fits together
 
-- **Core without `std`.** The `vm` crate is `no_std` when the target has no operating system (`target_os = "none"`); what it needed from `std` goes through `src/sys.rs` (locks, clocks, hash maps, environment, threads, logging), which only re-exports `std` on every hosted target. A host without an OS installs its clocks, sleep and log with `vm::sys::set_host_hooks`.
+- **Core without `std`.** The `vm` crate is `no_std` when the target has no operating system (`target_os = "none"`); what it needed from `std` goes through `src/sys.rs` (locks, clocks, hash maps, environment, threads, logging), which only re-exports `std` on every hosted target. A host without an OS installs its clocks, sleep and log with `vm::sys::set_host_hooks`, and its threads, if it has some, with `vm::sys::set_thread_hooks`.
 - **JIT without `std`.** The `jit` feature of `vm` (part of `native`) builds `src/vm/jit.rs` with `cranelift-codegen` and `cranelift-frontend` without `std`. The published `cranelift-frontend` always asks for `std`, so the kernel uses a copy with a corrected manifest (`os/kernel/vendor/cranelift-frontend`, `[patch.crates-io]` of the kernel only).
 - **Kernel** (`os/kernel/src`): `boot.rs` (Multiboot entry, long mode), `cpu.rs` (interrupts, PIC, PIT, time-stamp counter), `serial.rs` (16550), `ps2.rs` (keyboard and mouse bytes), `pci.rs` (bus 0, every function), `fb.rs` (frame buffer), `ahci.rs` (SATA disk), `disk.rs` (the disk's file system), `e1000.rs` (network card), `net.rs` (TCP/IP), `hw.rs` (ports and interrupt lines for Smalltalk drivers), `exec.rs` (executable memory for the JIT), `devfs.rs` (`/dev` files over the files), `heap.rs` (allocator), `rtc.rs` (wall clock), `console.rs` (the VM's terminal on the serial port), `power.rs` (power off, reboot), `main.rs`.
 - **Smalltalk of the bare machine** (`os/st/*.st`: `baremetal.st` platform, screen, input; `hardware.st` drivers): embedded after the Smalltalk kernel and compiled into the image by `os/mkimage`; not part of the host system.
