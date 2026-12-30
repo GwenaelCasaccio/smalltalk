@@ -1,5 +1,6 @@
-use std::collections::HashMap;
-use std::fmt;
+use crate::sys::HashMap;
+use crate::sys::prelude::*;
+use core::fmt;
 
 use crate::instr::Instr;
 
@@ -18,7 +19,7 @@ impl fmt::Display for AsmError {
     }
 }
 
-impl std::error::Error for AsmError {}
+impl core::error::Error for AsmError {}
 
 enum Item {
     Raw(Instr),

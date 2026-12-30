@@ -1,0 +1,509 @@
+//! What the VM core needs from `std`, with a `core` + `alloc` version for targets without an
+//! operating system (`target_os = "none"`: the bare-metal kernel of `os/`, epic #81).
+//!
+//! On every hosted target (Linux, macOS, wasm32) this module only re-exports `std`: nothing
+//! changes for the host versions. Without `std`:
+//! - `Mutex`, `Condvar`, `OnceLock` are single-threaded versions (spin flag, no blocking): the
+//!   bare-metal kernel runs the VM tree on one CPU, with child VMs on the deterministic queue;
+//! - `Instant`, `SystemTime` read clocks that the host installs with [`set_clocks`] (the kernel:
+//!   timer ticks and the RTC); [`sleep`] waits through the host's hook (`hlt` until the next
+//!   interrupt); see [`set_host_hooks`];
+//! - `HashMap`, `HashSet` come from `hashbrown`;
+//! - environment variables do not exist ([`env_var`] gives `None`).
+
+pub use alloc::borrow::ToOwned;
+pub use alloc::boxed::Box;
+pub use alloc::format;
+pub use alloc::string::{String, ToString};
+pub use alloc::vec;
+pub use alloc::vec::Vec;
+
+#[cfg(not(target_os = "none"))]
+pub use std::collections::{HashMap, HashSet, hash_map};
+#[cfg(not(target_os = "none"))]
+pub use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "none"))]
+pub use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
+#[cfg(not(target_os = "none"))]
+pub use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+#[cfg(target_os = "none")]
+pub use hashbrown::{HashMap, HashSet, hash_map};
+#[cfg(target_os = "none")]
+pub use nostd::*;
+
+/// The items every module of the crate uses from the `std` prelude, valid with and without `std`
+/// (`use crate::sys::prelude::*;`).
+pub mod prelude {
+    pub use alloc::borrow::ToOwned;
+    pub use alloc::boxed::Box;
+    pub use alloc::format;
+    pub use alloc::string::{String, ToString};
+    pub use alloc::vec;
+    pub use alloc::vec::Vec;
+}
+
+/// Environment variable of the process (`None` without an operating system).
+pub fn env_var(name: &str) -> Option<String> {
+    #[cfg(not(target_os = "none"))]
+    return std::env::var(name).ok();
+    #[cfg(target_os = "none")]
+    {
+        let _ = name;
+        None
+    }
+}
+
+/// Whether an environment variable is set (`false` without an operating system).
+pub fn env_set(name: &str) -> bool {
+    #[cfg(not(target_os = "none"))]
+    return std::env::var_os(name).is_some();
+    #[cfg(target_os = "none")]
+    {
+        let _ = name;
+        false
+    }
+}
+
+/// Sleeps the calling thread (without an operating system: the host's hook, see
+/// [`set_host_hooks`]).
+pub fn sleep(d: core::time::Duration) {
+    #[cfg(not(target_os = "none"))]
+    std::thread::sleep(d);
+    #[cfg(target_os = "none")]
+    nostd::sleep_for(d);
+}
+
+/// Number of CPUs to use for worker threads (1 without an operating system).
+pub fn available_parallelism() -> usize {
+    #[cfg(not(target_os = "none"))]
+    return std::thread::available_parallelism().map_or(4, |n| n.get());
+    #[cfg(target_os = "none")]
+    1
+}
+
+/// Starts a named thread; `false` when it cannot (always without an operating system, where the
+/// VM tree runs on one thread and child VMs use the deterministic queue).
+pub fn spawn_thread(name: String, f: impl FnOnce() + Send + 'static) -> bool {
+    #[cfg(not(target_os = "none"))]
+    return std::thread::Builder::new().name(name).spawn(f).is_ok();
+    #[cfg(target_os = "none")]
+    {
+        let _ = (name, f);
+        false
+    }
+}
+
+/// Runs `f`, turning a Rust panic into its message (without an operating system, a panic stops
+/// the machine: `f` simply runs).
+pub fn catch_panic<R>(f: impl FnOnce() -> R) -> Result<R, String> {
+    #[cfg(not(target_os = "none"))]
+    return std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|e| {
+        e.downcast_ref::<&str>()
+            .map(|m| m.to_string())
+            .or_else(|| e.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "?".into())
+    });
+    #[cfg(target_os = "none")]
+    Ok(f())
+}
+
+/// Identifier of the process (1 without an operating system).
+pub fn process_id() -> u32 {
+    #[cfg(not(target_os = "none"))]
+    return std::process::id();
+    #[cfg(target_os = "none")]
+    1
+}
+
+/// What a host without an operating system gives the core: monotonic nanoseconds, wall-clock
+/// nanoseconds since the Unix epoch, a sleep that returns at the latest after the duration (or
+/// earlier, at the next interrupt), and a diagnostic log (standard error elsewhere).
+#[derive(Clone, Copy)]
+pub struct HostHooks {
+    pub monotonic_ns: fn() -> u64,
+    pub wall_ns: fn() -> u64,
+    pub sleep: fn(core::time::Duration),
+    pub log: fn(&str),
+}
+
+/// Diagnostic line for the operator (standard error; without an operating system, the host's
+/// log hook).
+pub fn log(line: &str) {
+    #[cfg(not(target_os = "none"))]
+    std::eprintln!("{line}");
+    #[cfg(target_os = "none")]
+    nostd::log_line(line);
+}
+
+/// Installs the host's hooks (without an operating system; a no-op elsewhere, where `std` gives
+/// them).
+pub fn set_host_hooks(c: HostHooks) {
+    #[cfg(target_os = "none")]
+    nostd::install(c);
+    #[cfg(not(target_os = "none"))]
+    let _ = c;
+}
+
+#[cfg(target_os = "none")]
+mod nostd {
+    use super::HostHooks;
+    use core::cell::UnsafeCell;
+    use core::ops::{Add, AddAssign, Deref, DerefMut, Sub};
+    use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+    use core::time::Duration;
+
+    fn zero() -> u64 {
+        0
+    }
+    fn no_sleep(_: Duration) {}
+    fn no_log(_: &str) {}
+
+    static DEFAULT: HostHooks = HostHooks {
+        monotonic_ns: zero,
+        wall_ns: zero,
+        sleep: no_sleep,
+        log: no_log,
+    };
+    static CLOCKS: AtomicPtr<HostHooks> = AtomicPtr::new(core::ptr::null_mut());
+
+    pub(super) fn install(c: HostHooks) {
+        let b = alloc::boxed::Box::leak(alloc::boxed::Box::new(c));
+        CLOCKS.store(b, Ordering::Release);
+    }
+
+    fn clocks() -> &'static HostHooks {
+        let p = CLOCKS.load(Ordering::Acquire);
+        if p.is_null() {
+            &DEFAULT
+        } else {
+            // SAFETY: set once from a leaked Box, never freed
+            unsafe { &*p }
+        }
+    }
+
+    pub(super) fn sleep_for(d: Duration) {
+        (clocks().sleep)(d)
+    }
+
+    pub(super) fn log_line(line: &str) {
+        (clocks().log)(line)
+    }
+
+    /// Per-thread value of a system with one thread (`thread_local!` without `std`): initialized
+    /// at the first use.
+    pub struct LocalKey<T: 'static> {
+        value: UnsafeCell<Option<T>>,
+        init: fn() -> T,
+    }
+
+    // SAFETY: the kernel runs the VM on one thread; values are never shared between threads
+    unsafe impl<T> Sync for LocalKey<T> {}
+
+    impl<T: 'static> LocalKey<T> {
+        pub const fn new(init: fn() -> T) -> Self {
+            LocalKey {
+                value: UnsafeCell::new(None),
+                init,
+            }
+        }
+        pub fn with<R>(&'static self, f: impl FnOnce(&T) -> R) -> R {
+            // SAFETY: one thread; the value is created once and never moved or dropped
+            let v = unsafe { &mut *self.value.get() };
+            if v.is_none() {
+                *v = Some((self.init)());
+            }
+            f(v.as_ref().unwrap())
+        }
+    }
+
+    /// A path without a file system: only a name, for messages (`ImageConfig`).
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct PathBuf(alloc::string::String);
+
+    pub type Path = PathBuf;
+
+    impl PathBuf {
+        pub fn display(&self) -> &str {
+            &self.0
+        }
+    }
+
+    impl From<&str> for PathBuf {
+        fn from(s: &str) -> Self {
+            PathBuf(s.into())
+        }
+    }
+
+    /// Poisoning does not exist here; the type keeps `std`'s `lock().unwrap()` shape.
+    pub struct PoisonError<T>(T);
+
+    impl<T> core::fmt::Debug for PoisonError<T> {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str("PoisonError")
+        }
+    }
+
+    impl<T> PoisonError<T> {
+        pub fn into_inner(self) -> T {
+            self.0
+        }
+    }
+
+    pub type LockResult<T> = Result<T, PoisonError<T>>;
+
+    /// Mutual exclusion by a spin flag. The kernel runs one thread: the flag is never contended
+    /// except by a bug (re-entrant locking), which spins forever like `std` would deadlock.
+    pub struct Mutex<T: ?Sized> {
+        locked: AtomicBool,
+        value: UnsafeCell<T>,
+    }
+
+    // SAFETY: access to `value` is serialized by `locked`
+    unsafe impl<T: ?Sized + Send> Send for Mutex<T> {}
+    // SAFETY: access to `value` is serialized by `locked`
+    unsafe impl<T: ?Sized + Send> Sync for Mutex<T> {}
+
+    impl<T> Mutex<T> {
+        pub const fn new(value: T) -> Self {
+            Mutex {
+                locked: AtomicBool::new(false),
+                value: UnsafeCell::new(value),
+            }
+        }
+    }
+
+    impl<T: ?Sized> Mutex<T> {
+        pub fn lock(&self) -> LockResult<MutexGuard<'_, T>> {
+            while self
+                .locked
+                .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+                .is_err()
+            {
+                core::hint::spin_loop();
+            }
+            Ok(MutexGuard { m: self })
+        }
+    }
+
+    impl<T: Default> Default for Mutex<T> {
+        fn default() -> Self {
+            Mutex::new(T::default())
+        }
+    }
+
+    pub struct MutexGuard<'a, T: ?Sized> {
+        m: &'a Mutex<T>,
+    }
+
+    impl<T: ?Sized> Deref for MutexGuard<'_, T> {
+        type Target = T;
+        fn deref(&self) -> &T {
+            // SAFETY: the guard holds the lock
+            unsafe { &*self.m.value.get() }
+        }
+    }
+
+    impl<T: ?Sized> DerefMut for MutexGuard<'_, T> {
+        fn deref_mut(&mut self) -> &mut T {
+            // SAFETY: the guard holds the lock
+            unsafe { &mut *self.m.value.get() }
+        }
+    }
+
+    impl<T: ?Sized> Drop for MutexGuard<'_, T> {
+        fn drop(&mut self) {
+            self.m.locked.store(false, Ordering::Release);
+        }
+    }
+
+    /// Result of `Condvar::wait_timeout`.
+    pub struct WaitTimeoutResult(bool);
+
+    impl WaitTimeoutResult {
+        pub fn timed_out(&self) -> bool {
+            self.0
+        }
+    }
+
+    /// Condition variable of a single-threaded system: nobody else can notify, so a wait releases
+    /// the lock, sleeps until the next interrupt (or the timeout) and returns; callers re-check
+    /// their condition in a loop, as with `std`.
+    #[derive(Default)]
+    pub struct Condvar;
+
+    impl Condvar {
+        pub const fn new() -> Self {
+            Condvar
+        }
+        pub fn notify_one(&self) {}
+        pub fn notify_all(&self) {}
+        pub fn wait<'a, T>(&self, g: MutexGuard<'a, T>) -> LockResult<MutexGuard<'a, T>> {
+            let m = g.m;
+            drop(g);
+            sleep_for(Duration::from_millis(1));
+            m.lock()
+        }
+        pub fn wait_timeout<'a, T>(&self, g: MutexGuard<'a, T>, d: Duration) -> LockResult<(MutexGuard<'a, T>, WaitTimeoutResult)> {
+            let m = g.m;
+            drop(g);
+            sleep_for(d);
+            m.lock()
+                .map(|g| (g, WaitTimeoutResult(true)))
+                .map_err(|e| PoisonError((e.0, WaitTimeoutResult(true))))
+        }
+    }
+
+    /// A cell written once (single-threaded: the first `get_or_init` wins).
+    pub struct OnceLock<T> {
+        init: AtomicBool,
+        busy: AtomicBool,
+        value: UnsafeCell<Option<T>>,
+    }
+
+    // SAFETY: written once under `busy`, read only after `init`
+    unsafe impl<T: Send + Sync> Sync for OnceLock<T> {}
+    // SAFETY: as above
+    unsafe impl<T: Send> Send for OnceLock<T> {}
+
+    impl<T> Default for OnceLock<T> {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    impl<T> OnceLock<T> {
+        pub const fn new() -> Self {
+            OnceLock {
+                init: AtomicBool::new(false),
+                busy: AtomicBool::new(false),
+                value: UnsafeCell::new(None),
+            }
+        }
+        pub fn get(&self) -> Option<&T> {
+            if self.init.load(Ordering::Acquire) {
+                // SAFETY: written before `init` was set, never again
+                unsafe { (*self.value.get()).as_ref() }
+            } else {
+                None
+            }
+        }
+        pub fn set(&self, v: T) -> Result<(), T> {
+            let mut v = Some(v);
+            self.get_or_init(|| v.take().unwrap());
+            match v {
+                Some(v) => Err(v),
+                None => Ok(()),
+            }
+        }
+        pub fn get_or_init(&self, f: impl FnOnce() -> T) -> &T {
+            if let Some(v) = self.get() {
+                return v;
+            }
+            while self
+                .busy
+                .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+                .is_err()
+            {
+                core::hint::spin_loop();
+            }
+            if !self.init.load(Ordering::Acquire) {
+                let v = f();
+                // SAFETY: under `busy`, before `init`: nobody reads it yet
+                unsafe { *self.value.get() = Some(v) };
+                self.init.store(true, Ordering::Release);
+            }
+            self.busy.store(false, Ordering::Release);
+            self.get().unwrap()
+        }
+    }
+
+    /// Monotonic instant, in nanoseconds of the host's clock.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct Instant(u64);
+
+    impl Instant {
+        pub fn now() -> Instant {
+            Instant((clocks().monotonic_ns)())
+        }
+        pub fn duration_since(&self, earlier: Instant) -> Duration {
+            self.saturating_duration_since(earlier)
+        }
+        pub fn saturating_duration_since(&self, earlier: Instant) -> Duration {
+            Duration::from_nanos(self.0.saturating_sub(earlier.0))
+        }
+        pub fn checked_duration_since(&self, earlier: Instant) -> Option<Duration> {
+            self.0.checked_sub(earlier.0).map(Duration::from_nanos)
+        }
+        pub fn elapsed(&self) -> Duration {
+            Instant::now().saturating_duration_since(*self)
+        }
+        pub fn checked_add(&self, d: Duration) -> Option<Instant> {
+            u64::try_from(d.as_nanos()).ok().and_then(|n| self.0.checked_add(n)).map(Instant)
+        }
+        pub fn checked_sub(&self, d: Duration) -> Option<Instant> {
+            u64::try_from(d.as_nanos()).ok().and_then(|n| self.0.checked_sub(n)).map(Instant)
+        }
+    }
+
+    impl Add<Duration> for Instant {
+        type Output = Instant;
+        fn add(self, d: Duration) -> Instant {
+            self.checked_add(d).expect("overflow when adding duration to instant")
+        }
+    }
+
+    impl AddAssign<Duration> for Instant {
+        fn add_assign(&mut self, d: Duration) {
+            *self = *self + d;
+        }
+    }
+
+    impl Sub<Duration> for Instant {
+        type Output = Instant;
+        fn sub(self, d: Duration) -> Instant {
+            self.checked_sub(d).expect("overflow when subtracting duration from instant")
+        }
+    }
+
+    impl Sub<Instant> for Instant {
+        type Output = Duration;
+        fn sub(self, other: Instant) -> Duration {
+            self.saturating_duration_since(other)
+        }
+    }
+
+    /// Wall-clock time, in nanoseconds since the Unix epoch.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct SystemTime(u64);
+
+    pub const UNIX_EPOCH: SystemTime = SystemTime(0);
+
+    impl SystemTime {
+        pub fn now() -> SystemTime {
+            SystemTime((clocks().wall_ns)())
+        }
+        pub fn duration_since(&self, earlier: SystemTime) -> Result<Duration, Duration> {
+            if self.0 >= earlier.0 {
+                Ok(Duration::from_nanos(self.0 - earlier.0))
+            } else {
+                Err(Duration::from_nanos(earlier.0 - self.0))
+            }
+        }
+    }
+}
+
+/// `thread_local!` without `std`: one value per static (the kernel has one thread).
+#[cfg(target_os = "none")]
+#[macro_export]
+macro_rules! thread_local {
+    () => {};
+    ($(#[$a:meta])* $v:vis static $n:ident : $t:ty = const { $e:expr } ; $($rest:tt)*) => {
+        $(#[$a])* $v static $n: $crate::sys::LocalKey<$t> = $crate::sys::LocalKey::new(|| $e);
+        $crate::thread_local!($($rest)*);
+    };
+    ($(#[$a:meta])* $v:vis static $n:ident : $t:ty = $e:expr ; $($rest:tt)*) => {
+        $(#[$a])* $v static $n: $crate::sys::LocalKey<$t> = $crate::sys::LocalKey::new(|| $e);
+        $crate::thread_local!($($rest)*);
+    };
+}

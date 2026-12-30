@@ -440,7 +440,8 @@ mod tests {
             assert_eq!(Instr::decode(i.encode()), Some(*i));
         }
         // mnémoniques distincts : chaque variante a son opcode
-        let names: std::collections::BTreeSet<String> = all.iter().map(|i| i.to_string().split(' ').next().unwrap().to_string()).collect();
+        let names: alloc::collections::BTreeSet<String> =
+            all.iter().map(|i| i.to_string().split(' ').next().unwrap().to_string()).collect();
         assert_eq!(names.len(), OPCODES as usize);
         // opérandes négatifs, adresses complètes
         for i in [

@@ -22,7 +22,8 @@
 use super::Vm;
 use crate::error::VmError;
 use crate::instr::Instr;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use crate::sys::HashMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 
 /// Seuil par défaut : entrées (appels, retours, sauts arrière) interprétées avant la compilation
 /// d'une région (compiler du WASM coûte peu : plus bas que pour Cranelift).
@@ -74,7 +75,7 @@ const OFF_IRQ: u32 = 48;
 const OFF_CODE_LEN: u32 = 56;
 const OFF_STEP: u32 = 72;
 const _: () = {
-    use std::mem::offset_of;
+    use core::mem::offset_of;
     assert!(offset_of!(Ctx, mem) == OFF_MEM as usize);
     assert!(offset_of!(Ctx, mem_len) == OFF_LEN as usize);
     assert!(offset_of!(Ctx, sp) == OFF_SP as usize);
@@ -1319,7 +1320,7 @@ impl Vm {
                 // SAFETY: indice de table rendu par host_compile pour une fonction du type
                 // (i32, i32) -> i32 produite par `emit` ; elle ne lit et n'écrit la mémoire de la VM
                 // qu'après les vérifications de bornes de l'interpréteur.
-                let native: RegionFn = unsafe { std::mem::transmute::<usize, RegionFn>(f as usize) };
+                let native: RegionFn = unsafe { core::mem::transmute::<usize, RegionFn>(f as usize) };
                 let code = native(&mut ctx, block);
                 self.sp = ctx.sp;
                 self.fp = ctx.fp;

@@ -13,8 +13,11 @@
 //!
 //! Chaque taille est bornée par ce qui reste ; les données sont exactement à la suite les unes des
 //! autres (le format n'a qu'une écriture).
+
 // sans le JIT Cranelift, seuls le décodeur et l'encodeur servent (fuzz)
 #![cfg_attr(not(feature = "native"), allow(dead_code))]
+
+use crate::sys::prelude::*;
 
 const DISK_MAGIC: &[u8] = b"VMNAT3\n";
 /// Lancements sans usage après lesquels une région est retirée du fichier.

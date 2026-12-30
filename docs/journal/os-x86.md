@@ -26,3 +26,10 @@ Work log of epic #81: the Smalltalk system booting directly on QEMU and VirtualB
 **Startup cost.** The kernel has no JIT until step 7. Loading the Smalltalk kernel from its object without any JIT takes **144 s** on the host (`st --no-jit`, 7 s with the JIT); resuming an image takes **0.36 s**. So the system does not boot from the sources: `os/mkimage`, a host program built on the same `os/recipe.rs` (same program, boot items and fingerprint), writes the image with the JIT in 3 s, and the kernel resumes it. Without the image module the kernel still boots from the sources (minutes).
 
 **Order of the next steps.** Unchanged: the core (step 1) is small enough to come first, then the kernel and its console (step 2), on which every later step is tested.
+
+## Step 1 (#83): the VM core without `std` (2026-12-30)
+
+- `src/sys.rs`: prelude (`use crate::sys::prelude::*;` in every module), `Mutex`/`MutexGuard`/`Condvar`/`OnceLock`, `Instant`/`SystemTime`/`UNIX_EPOCH`, `HashMap`/`HashSet`, `Path`/`PathBuf`, `env_var`, `sleep`, `process_id`, `available_parallelism`, `spawn_thread`, `catch_panic`, `log`, a `thread_local!` macro, and `HostHooks` (`monotonic_ns`, `wall_ns`, `sleep`, `log`) given by a host without an OS through `set_host_hooks`. Hosted targets: re-exports of `std`, unchanged behaviour.
+- `std::` paths that exist in `core` or `alloc` rewritten to them; the real-file-system helpers of `fs.rs` (`real_stat_*`, `read_at`, `IoJob`, `RealJob`, `real_chmod`…) compiled only with an OS.
+- Dependency `hashbrown` (already in the lock file through Cranelift) only for `target_os = "none"`.
+- Tests: `cargo check`/`clippy --lib --target x86_64-unknown-none --no-default-features` clean (new CI job `os`); host `cargo clippy --all-targets`, `wasm32-unknown-unknown` check and clippy clean; library tests (262) pass, plus `path_parent_without_std_matches_path` (the string version against `std::path::Path` on 22 paths). Nothing changes on hosted targets: the VM executes the same instructions (benches count instructions).

@@ -14,9 +14,12 @@
 //! mot écrit en partie ne perd pas les octets voisins écrits par une autre VM). Dans la file
 //! déterministe, les VM ne tournent qu'une à la fois : les accès sont ordonnés par elle.
 
-use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use crate::sys::prelude::*;
+
+use crate::sys::Mutex;
+use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::fs;
 

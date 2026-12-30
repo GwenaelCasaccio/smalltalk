@@ -15,8 +15,11 @@
 //! (`apply_delta`) : une réplique d'un système ne fait que quelques centaines de pages de plus que
 //! son modèle, au lieu des 55 Mo (18 Mo compressés) de l'instantané complet.
 
+use crate::sys::prelude::*;
+
 use super::Vm;
-use std::time::{Duration, Instant};
+use crate::sys::Instant;
+use core::time::Duration;
 
 const MAGIC: &[u8; 8] = b"VMSNAP1\0";
 const MAGIC_DELTA: &[u8; 8] = b"VMSNAPD1";
@@ -136,7 +139,7 @@ fn read_tail(r: &mut Reader, w: [u64; 13], irq: Vec<u64>) -> Result<Regs, String
 /// pages consécutives regroupées.
 fn put_page_diff(out: &mut Vec<u8>, mine: &[u8], base: &[u8]) {
     let top = mine.len().max(base.len());
-    let page = |b: &[u8], p: usize| -> Option<std::ops::Range<usize>> { (p < b.len()).then(|| p..(p + PAGE).min(b.len())) };
+    let page = |b: &[u8], p: usize| -> Option<core::ops::Range<usize>> { (p < b.len()).then(|| p..(p + PAGE).min(b.len())) };
     let same = |p: usize| -> bool {
         let n = (p + PAGE).min(top) - p;
         let a = page(mine, p).map(|r| &mine[r]);
@@ -445,7 +448,7 @@ impl Vm {
         self.irq_key = irq_key;
         self.handlers = handlers;
         if let Some(d) = debug {
-            self.debug_info = std::sync::Arc::new(d.to_vec());
+            self.debug_info = alloc::sync::Arc::new(d.to_vec());
             self.jit_flush();
             self.code_note(super::codestats::CodeEvent::Restore);
         }
@@ -475,7 +478,7 @@ impl Vm {
         self.irq_key = state.irq_key;
         self.quantum = state.quantum;
         if !debug.is_empty() {
-            self.debug_info = std::sync::Arc::new(debug.to_vec());
+            self.debug_info = alloc::sync::Arc::new(debug.to_vec());
             self.jit_flush();
             self.code_note(super::codestats::CodeEvent::Restore);
         }

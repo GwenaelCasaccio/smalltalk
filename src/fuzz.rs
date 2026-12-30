@@ -10,6 +10,8 @@
 //! format, varints LEB128), une graine fixe (campagne rejouable), la minimisation d'une entrée qui
 //! fait échouer.
 
+use crate::sys::prelude::*;
+
 /// Ce que l'hôte fait d'un `Event` (`Vm::set_fuzz`) : l'entrée suivante, ou None.
 pub type Hook = Box<dyn FnMut(Event) -> Option<Vec<u8>> + Send>;
 
@@ -88,7 +90,7 @@ impl Coverage {
     /// Table de l'exécution finie, remise à zéro pour la suivante.
     pub fn take(&mut self) -> Vec<u8> {
         self.prev = 0;
-        std::mem::replace(&mut self.map, vec![0; MAP_SIZE])
+        core::mem::replace(&mut self.map, vec![0; MAP_SIZE])
     }
 }
 

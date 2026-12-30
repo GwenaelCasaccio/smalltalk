@@ -7,8 +7,11 @@
 //! Souris (SGR 1006) : code `KEY_MOUSE + bouton*4 + action`, modificateurs comme pour les touches,
 //! colonne (0 = gauche) aux bits 32..46 et ligne (0 = haut) aux bits 46..60.
 
+use crate::sys::prelude::*;
+
+use core::time::Duration;
+#[cfg(feature = "native")]
 use std::io::Write;
-use std::time::Duration;
 
 pub const SHIFT: u64 = 1 << 24;
 pub const ALT: u64 = 2 << 24;
@@ -190,7 +193,7 @@ fn csi_params(s: &[u8]) -> Vec<Option<u64>> {
     s.split(|&b| b == b';')
         .map(|p| {
             let first = p.split(|&b| b == b':').next().unwrap_or(&[]);
-            std::str::from_utf8(first).ok().and_then(|t| t.parse().ok())
+            core::str::from_utf8(first).ok().and_then(|t| t.parse().ok())
         })
         .collect()
 }
@@ -304,7 +307,7 @@ fn try_parse(buf: &[u8]) -> Parsed {
             if buf.len() < len {
                 return Parsed::Incomplete;
             }
-            match std::str::from_utf8(&buf[..len]).ok().and_then(|s| s.chars().next()) {
+            match core::str::from_utf8(&buf[..len]).ok().and_then(|s| s.chars().next()) {
                 Some(c) => Parsed::Key(u64::from(c as u32), len),
                 None => Parsed::Skip(1),
             }
@@ -376,7 +379,7 @@ pub fn decode_all(bytes: &[u8]) -> Vec<u64> {
 #[cfg(feature = "native")]
 pub struct StdIo {
     decoder: KeyDecoder,
-    queue: std::collections::VecDeque<u64>,
+    queue: alloc::collections::VecDeque<u64>,
     out: Vec<u8>,
     saved: Option<libc::termios>,
     kitty: bool,
@@ -398,7 +401,7 @@ impl StdIo {
         // SAFETY: tcgetattr sur le descripteur 0 avec une structure initialisée par la libc.
         let orig = unsafe {
             if libc::isatty(0) == 1 {
-                let mut t: libc::termios = std::mem::zeroed();
+                let mut t: libc::termios = core::mem::zeroed();
                 (libc::tcgetattr(0, &mut t) == 0).then_some(t)
             } else {
                 None
@@ -618,7 +621,7 @@ impl Io for StdIo {
     fn size(&self) -> (u16, u16) {
         // SAFETY: ioctl TIOCGWINSZ sur la sortie standard avec une structure locale.
         unsafe {
-            let mut w: libc::winsize = std::mem::zeroed();
+            let mut w: libc::winsize = core::mem::zeroed();
             if libc::ioctl(1, libc::TIOCGWINSZ, &mut w) == 0 && w.ws_col > 0 {
                 return (w.ws_col, w.ws_row);
             }

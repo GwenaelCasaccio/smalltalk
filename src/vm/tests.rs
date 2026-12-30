@@ -498,7 +498,7 @@ fn termsize_and_flush() {
     assert_eq!(v.stack(), [100 * 65536 + 30]);
 }
 
-struct Capture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+struct Capture(alloc::sync::Arc<crate::sys::Mutex<Vec<u8>>>);
 impl crate::term::Io for Capture {
     fn read_key(&mut self) -> Option<u64> {
         Some(7)
@@ -529,7 +529,7 @@ fn exec_tty_releases_the_terminal_and_prints_the_result_afterwards() {
     let mut v = vm(code);
     v.mem.write_bytes(400, b"echo\0").unwrap();
     v.set_fs(Box::new(fs::MemFs::new()));
-    v.set_io(Box::new(Capture(std::sync::Arc::clone(&buf))));
+    v.set_io(Box::new(Capture(alloc::sync::Arc::clone(&buf))));
     v.run().unwrap();
     assert_eq!(*buf.lock().unwrap(), b"<>\n");
     assert_eq!(v.stack(), [0, 0]);
@@ -539,7 +539,7 @@ fn exec_tty_releases_the_terminal_and_prints_the_result_afterwards() {
 fn io_receives_output_instead_of_the_log() {
     let buf = Default::default();
     let mut v = vm(vec![Push(65), PutChar, Flush, ReadKey, TermSize, Halt]);
-    v.set_io(Box::new(Capture(std::sync::Arc::clone(&buf))));
+    v.set_io(Box::new(Capture(alloc::sync::Arc::clone(&buf))));
     v.run().unwrap();
     assert_eq!(*buf.lock().unwrap(), b"A!");
     assert!(v.text().is_empty());
@@ -1218,7 +1218,7 @@ fn real_idle_waits_for_the_delay() {
 fn the_virtual_clock_advances_with_executed_instructions() {
     // 0 clock | 1..=1000 nop | 1001 clock | 1002 halt
     let mut code = vec![Clock];
-    code.extend(std::iter::repeat_n(Nop, 1000));
+    code.extend(core::iter::repeat_n(Nop, 1000));
     code.extend([Clock, Halt]);
     let mut v = vm(code);
     v.set_virtual_clock();
@@ -1794,8 +1794,8 @@ fn code_patch_replaces_one_instruction() {
 #[test]
 fn images_keep_appended_and_patched_code() {
     // nom unique sans std::process::id (absent sous WASI)
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let stamp = crate::sys::SystemTime::now()
+        .duration_since(crate::sys::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     // std::env::temp_dir n'existe pas sous WASI
     let tmp = std::env::var_os("TMPDIR").map_or_else(|| std::path::PathBuf::from("/tmp"), std::path::PathBuf::from);
@@ -1921,7 +1921,7 @@ fn float_functions() {
     let b = |k: u64, x: f64, y: f64| top_f(&run(vec![Push(k), f(x), f(y), FBin, Halt]));
     assert_eq!(b(0, 2.0, 10.0), 1024.0);
     assert_eq!(b(2, -7.5, 2.0), -1.5);
-    assert_eq!(b(1, 1.0, 1.0), std::f64::consts::FRAC_PI_4);
+    assert_eq!(b(1, 1.0, 1.0), core::f64::consts::FRAC_PI_4);
     assert_eq!(run_err(vec![Push(3), f(1.0), f(1.0), FBin, Halt]), VmError::Overflow);
 }
 

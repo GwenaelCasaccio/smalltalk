@@ -48,6 +48,7 @@ This file holds the rules. History, plans and measurements are in [`docs/journal
 | Web page | `web/`, `wasm/` | [wasm](docs/journal/wasm.md), `docs/web.md` |
 | Fuzzing | `src/fuzz.rs`, `tests/fuzz.rs`, `fuzz/`, `SysRtFuzz`, `st/kernel/99-zfuzz.st` | [fuzz](docs/journal/fuzz.md), `docs/fuzz.md` |
 | Tooling, CI, release | `.github/`, `bench/`, `deny.toml` | [outillage](docs/journal/outillage.md) |
+| Bare-metal x86_64 system: core without `std` | `src/sys.rs` | [os-x86](docs/journal/os-x86.md) |
 
 Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md`, `docs/shell.md`, `docs/odb-serveur.md`, `docs/i18n.md`, `docs/grammars.md`.
 
@@ -65,6 +66,8 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
   - `ST_NO_NATIVE_CACHE=1` disables it.
   Details: `docs/jit.md`.
 - Library without the `native` feature: `cargo check --target wasm32-unknown-unknown --no-default-features` (and clippy); this is CI job `wasm`. Also `cargo deny check`.
+- Library without `std` (bare metal, `target_os = "none"`): `cargo check --lib --target x86_64-unknown-none --no-default-features` (CI job `os`).
+  - Code outside `native` uses `core`/`alloc` paths and `crate::sys` (locks, clocks, `HashMap`, environment, threads, `log`), never `std::`; each module starts with `use crate::sys::prelude::*;`.
 - Web page:
   - `./wasm/build-web.sh` (`VM_RELAY_URL=wss://…` for a relay on another domain) and `node wasm/relay.mjs` (`--allow-origin`, `--verbose`).
   - It builds `st-64.img` (the page, 64 MB heap that grows up to 8×, 512 MB max, `?heap=32`) and `st.img` (32 MB, Node tests).

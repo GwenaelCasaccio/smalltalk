@@ -1,3 +1,4 @@
+use crate::sys::prelude::*;
 #[cfg(feature = "native")]
 use memmap2::MmapMut;
 #[cfg(not(feature = "native"))]
@@ -14,6 +15,8 @@ type MmapMut = pages::Pages;
 /// suivante qui y tient.
 #[cfg(not(feature = "native"))]
 mod pages {
+    use crate::sys::prelude::*;
+
     /// Taille à partir de laquelle la mémoire vient de `memory.grow` (sous wasm32).
     #[cfg(target_arch = "wasm32")]
     const GROW_MIN: usize = 16 << 20;
@@ -35,7 +38,7 @@ mod pages {
     unsafe impl Sync for Pages {}
 
     #[cfg(target_arch = "wasm32")]
-    static FREE: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
+    static FREE: crate::sys::Mutex<Vec<(usize, usize)>> = crate::sys::Mutex::new(Vec::new());
 
     impl Pages {
         /// `n` octets à zéro, ou None si la mémoire wasm ne peut plus grandir.
@@ -48,7 +51,7 @@ mod pages {
                     let (ptr, cap) = free.swap_remove(i);
                     let ptr = ptr as *mut u8;
                     // SAFETY: zone de memory.grow rendue par un Drop, à personne d'autre
-                    unsafe { std::ptr::write_bytes(ptr, 0, n) };
+                    unsafe { core::ptr::write_bytes(ptr, 0, n) };
                     return Some(Pages::Grown { ptr, len: n, cap });
                 }
                 let pages = n.div_ceil(65536);
@@ -75,23 +78,23 @@ mod pages {
         }
     }
 
-    impl std::ops::Deref for Pages {
+    impl core::ops::Deref for Pages {
         type Target = [u8];
         fn deref(&self) -> &[u8] {
             match self {
                 Pages::Vec(v) => v,
                 // SAFETY: zone de memory.grow de len octets, à cette valeur seule
-                Pages::Grown { ptr, len, .. } => unsafe { std::slice::from_raw_parts(*ptr, *len) },
+                Pages::Grown { ptr, len, .. } => unsafe { core::slice::from_raw_parts(*ptr, *len) },
             }
         }
     }
 
-    impl std::ops::DerefMut for Pages {
+    impl core::ops::DerefMut for Pages {
         fn deref_mut(&mut self) -> &mut [u8] {
             match self {
                 Pages::Vec(v) => v,
                 // SAFETY: zone de memory.grow de len octets, à cette valeur seule
-                Pages::Grown { ptr, len, .. } => unsafe { std::slice::from_raw_parts_mut(*ptr, *len) },
+                Pages::Grown { ptr, len, .. } => unsafe { core::slice::from_raw_parts_mut(*ptr, *len) },
             }
         }
     }
@@ -110,7 +113,7 @@ pub struct Memory {
     cells: usize,
     /// Base partagée projetée en copie à l'écriture sur le début de la mémoire (`cow_copy`).
     #[cfg(all(feature = "native", target_os = "linux"))]
-    cow: Option<std::sync::Arc<cow::Base>>,
+    cow: Option<alloc::sync::Arc<cow::Base>>,
     /// Pages écrites depuis la base, relevées à la dernière copie, et l'état de la VM d'alors.
     #[cfg(all(feature = "native", target_os = "linux"))]
     cow_dirty: Option<cow::Dirty>,
@@ -365,9 +368,9 @@ impl Memory {
 /// une base périmée est remplacée.
 #[cfg(all(feature = "native", target_os = "linux"))]
 pub(crate) mod cow {
+    use alloc::sync::Arc;
     use memmap2::MmapMut;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    use std::sync::Arc;
 
     pub(crate) struct Base {
         fd: OwnedFd,
@@ -570,14 +573,14 @@ pub(crate) mod cow {
         for i in dirty_pages {
             // SAFETY : la page i est dans les deux régions (i * page < len <= tailles) ; copie
             // d'octets sans type (octets de remplissage du code compris)
-            unsafe { std::ptr::copy_nonoverlapping(map.as_ptr().add(i * page), c.as_mut_ptr().add(i * page), page) };
+            unsafe { core::ptr::copy_nonoverlapping(map.as_ptr().add(i * page), c.as_mut_ptr().add(i * page), page) };
         }
         Some((c, base))
     }
 
     /// Pages écrites depuis la base, par tranche de `1 << shift` octets (mise au point).
-    pub(crate) fn dirty_histogram(map: &MmapMut, shift: u32) -> std::collections::BTreeMap<usize, usize> {
-        let mut h = std::collections::BTreeMap::new();
+    pub(crate) fn dirty_histogram(map: &MmapMut, shift: u32) -> alloc::collections::BTreeMap<usize, usize> {
+        let mut h = alloc::collections::BTreeMap::new();
         let Some(page) = page_size() else { return h };
         if let Some(flags) = pagemap(map.as_ptr() as usize, page, map.len() / page) {
             for (i, f) in flags.iter().enumerate() {

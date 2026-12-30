@@ -2,6 +2,8 @@
 //! (le réflecteur ne voit que des octets opaques). Disponible avec ou sans la feature `native`
 //! (page web comprise), comme `crate::sha256`. Utilisé par l'op `CRYPTO` (`seal`, `open`).
 
+use crate::sys::prelude::*;
+
 /// Taille de la clé, du nonce et de l'étiquette (octets).
 pub const KEY: usize = 32;
 pub const NONCE: usize = 12;

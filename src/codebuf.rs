@@ -4,8 +4,10 @@
 //! runtime (≈ 8 Mo), seules les pages qu'elle remplace (`CODE_PATCH`) ou ajoute deviennent privées.
 //! Ailleurs, un `Vec`.
 
+use crate::sys::prelude::*;
+
 use crate::instr::Instr;
-use std::ops::{Deref, DerefMut};
+use core::ops::{Deref, DerefMut};
 
 #[cfg(all(feature = "native", target_os = "linux"))]
 pub struct CodeBuf {
@@ -13,7 +15,7 @@ pub struct CodeBuf {
     map: memmap2::MmapMut,
     len: usize,
     cap: usize,
-    cow: Option<std::sync::Arc<crate::memory::cow::Base>>,
+    cow: Option<alloc::sync::Arc<crate::memory::cow::Base>>,
 }
 
 #[cfg(all(feature = "native", target_os = "linux"))]
@@ -21,7 +23,7 @@ mod imp {
     use super::*;
     use crate::memory::cow;
 
-    const SIZE: usize = std::mem::size_of::<Instr>();
+    const SIZE: usize = core::mem::size_of::<Instr>();
     /// Réservation de départ : 16 M instructions (384 Mo d'adresses, rien d'engagé).
     const RESERVE: usize = 16 << 20;
 
@@ -61,7 +63,7 @@ mod imp {
             }
             let mut b = Self::with_capacity(need.max(self.cap * 2));
             // SAFETY : len instructions valides, régions distinctes ; copie d'octets sans type.
-            unsafe { std::ptr::copy_nonoverlapping(self.map.as_ptr(), b.map.as_mut_ptr(), self.len * SIZE) };
+            unsafe { core::ptr::copy_nonoverlapping(self.map.as_ptr(), b.map.as_mut_ptr(), self.len * SIZE) };
             b.len = self.len;
             *self = b;
         }
@@ -103,7 +105,7 @@ mod imp {
         fn clone(&self) -> CodeBuf {
             let mut b = Self::with_capacity(self.cap);
             // SAFETY : comme reserve.
-            unsafe { std::ptr::copy_nonoverlapping(self.map.as_ptr(), b.map.as_mut_ptr(), self.len * SIZE) };
+            unsafe { core::ptr::copy_nonoverlapping(self.map.as_ptr(), b.map.as_mut_ptr(), self.len * SIZE) };
             b.len = self.len;
             b
         }
@@ -115,7 +117,7 @@ mod imp {
         fn deref(&self) -> &[Instr] {
             // SAFETY : les len premières instructions ont été écrites par push (ou copiées d'une
             // région qui les tenait) ; région alignée, vivante tant que self.
-            unsafe { std::slice::from_raw_parts(self.ptr(), self.len) }
+            unsafe { core::slice::from_raw_parts(self.ptr(), self.len) }
         }
     }
 
@@ -123,7 +125,7 @@ mod imp {
         #[inline]
         fn deref_mut(&mut self) -> &mut [Instr] {
             // SAFETY : comme deref, accès exclusif.
-            unsafe { std::slice::from_raw_parts_mut(self.map.as_mut_ptr().cast(), self.len) }
+            unsafe { core::slice::from_raw_parts_mut(self.map.as_mut_ptr().cast(), self.len) }
         }
     }
 }
@@ -185,8 +187,8 @@ impl From<Vec<Instr>> for CodeBuf {
     }
 }
 
-impl std::fmt::Debug for CodeBuf {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for CodeBuf {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_list().entries(self.iter()).finish()
     }
 }
@@ -239,7 +241,7 @@ pub struct ZeroVec<T: Zeroable> {
     #[cfg(not(feature = "native"))]
     v: Vec<T>,
     len: usize,
-    _t: std::marker::PhantomData<T>,
+    _t: core::marker::PhantomData<T>,
 }
 
 impl<T: Zeroable> Default for ZeroVec<T> {
@@ -250,7 +252,7 @@ impl<T: Zeroable> Default for ZeroVec<T> {
             #[cfg(not(feature = "native"))]
             v: Vec::new(),
             len: 0,
-            _t: std::marker::PhantomData,
+            _t: core::marker::PhantomData,
         }
     }
 }
@@ -280,7 +282,7 @@ impl<T: Zeroable> ZeroVec<T> {
         }
         #[cfg(feature = "native")]
         {
-            let size = std::mem::size_of::<T>();
+            let size = core::mem::size_of::<T>();
             let cap = self.map.as_ref().map_or(0, |m| m.len() / size);
             if n > cap {
                 // réserve large : 2 × la demande (le code ajouté grandit par petites unités)
@@ -299,7 +301,7 @@ impl<T: Zeroable> ZeroVec<T> {
         #[cfg(not(feature = "native"))]
         {
             // SAFETY : T tout à zéro est valide (Zeroable).
-            self.v.resize(n, unsafe { std::mem::zeroed() });
+            self.v.resize(n, unsafe { core::mem::zeroed() });
         }
         self.len = n;
     }
@@ -309,7 +311,7 @@ impl<T: Zeroable> ZeroVec<T> {
         {
             self.map
                 .as_ref()
-                .map_or(std::ptr::NonNull::dangling().as_ptr(), |m| m.as_ptr().cast())
+                .map_or(core::ptr::NonNull::dangling().as_ptr(), |m| m.as_ptr().cast())
         }
         #[cfg(not(feature = "native"))]
         {
@@ -323,7 +325,7 @@ impl<T: Zeroable> Deref for ZeroVec<T> {
     #[inline]
     fn deref(&self) -> &[T] {
         // SAFETY : len cases dans la région (alignée sur la page), à zéro ou écrites (Zeroable).
-        unsafe { std::slice::from_raw_parts(self.as_ptr(), self.len) }
+        unsafe { core::slice::from_raw_parts(self.as_ptr(), self.len) }
     }
 }
 
@@ -331,7 +333,7 @@ impl<T: Zeroable> DerefMut for ZeroVec<T> {
     #[inline]
     fn deref_mut(&mut self) -> &mut [T] {
         // SAFETY : comme deref, accès exclusif.
-        unsafe { std::slice::from_raw_parts_mut(self.as_ptr().cast_mut(), self.len) }
+        unsafe { core::slice::from_raw_parts_mut(self.as_ptr().cast_mut(), self.len) }
     }
 }
 
@@ -342,7 +344,7 @@ mod zero_tests {
     #[test]
     fn zerovec_grows_keeps_and_clears() {
         let mut z: ZeroVec<u64> = ZeroVec::new();
-        assert!(z.is_empty() && z.as_ptr() == std::ptr::NonNull::dangling().as_ptr());
+        assert!(z.is_empty() && z.as_ptr() == core::ptr::NonNull::dangling().as_ptr());
         z.grow_to(10);
         z[3] = 7;
         z.grow_to(1 << 20);

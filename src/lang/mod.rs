@@ -2,7 +2,9 @@
 //! (`bootobj::runtime_object`, `link::link`) et les programmes de test (`link::program`). Le
 //! compilateur Lisp qui les produisait est retiré à l'étape 10i-3d ; restent le lieur, l'objet,
 //! les métadonnées de débogage (`debug`) et le service des métadonnées de la VM (`metadata`).
-use std::fmt;
+
+use crate::sys::prelude::*;
+use core::fmt;
 
 pub mod bootobj;
 pub mod debug;
@@ -29,7 +31,7 @@ impl fmt::Display for LangError {
     }
 }
 
-impl std::error::Error for LangError {}
+impl core::error::Error for LangError {}
 
 #[derive(Debug, Clone)]
 pub struct CompileOptions {

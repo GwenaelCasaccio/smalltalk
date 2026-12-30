@@ -2,6 +2,8 @@
 //! Lues depuis la VM par l'op `Sys` `fs::RESOURCE` (même contenu en natif, dans la page web et dans
 //! les harnais de test).
 
+use crate::sys::prelude::*;
+
 include!(concat!(env!("OUT_DIR"), "/resources.rs"));
 
 /// Octets de la ressource `name` (`fonts/x.ttf`).

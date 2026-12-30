@@ -8,12 +8,15 @@
 //! (octets) par un lien partagé (`Link` : deux boîtes et l'état), et chaque message lève le
 //! vecteur `fs::JOBS_VECTOR` chez son destinataire. Un enfant peut avoir ses propres enfants.
 
+use crate::sys::prelude::*;
+
 use super::{Status, Vm};
 use crate::error::VmError;
 use crate::fs::{self, Notifier};
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use crate::sys::Instant;
+use crate::sys::{Mutex, MutexGuard};
+use alloc::collections::VecDeque;
+use alloc::sync::Arc;
 
 /// État d'un enfant vu par son parent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,8 +138,8 @@ enum Kind {
 /// destruction de la VM (`QuotaGuard`). Opérations rares : un seul verrou pour tout le processus.
 pub(crate) struct QuotaNode {
     parent: Option<Arc<QuotaNode>>,
-    limit: std::sync::atomic::AtomicU64,
-    used: std::sync::atomic::AtomicU64,
+    limit: core::sync::atomic::AtomicU64,
+    used: core::sync::atomic::AtomicU64,
 }
 
 static QUOTA_LOCK: Mutex<()> = Mutex::new(());
@@ -145,8 +148,8 @@ impl QuotaNode {
     pub(crate) fn new(parent: Option<Arc<QuotaNode>>, limit: Option<u64>) -> Arc<QuotaNode> {
         Arc::new(QuotaNode {
             parent,
-            limit: std::sync::atomic::AtomicU64::new(limit.unwrap_or(u64::MAX)),
-            used: std::sync::atomic::AtomicU64::new(0),
+            limit: core::sync::atomic::AtomicU64::new(limit.unwrap_or(u64::MAX)),
+            used: core::sync::atomic::AtomicU64::new(0),
         })
     }
     fn ancestors_and_self(self: &Arc<Self>) -> Vec<Arc<QuotaNode>> {
@@ -158,7 +161,7 @@ impl QuotaNode {
     }
     /// Une VM de plus sous ce nœud (et ses ancêtres), si aucun n'est à sa limite.
     fn reserve(self: &Arc<Self>) -> bool {
-        use std::sync::atomic::Ordering::SeqCst;
+        use core::sync::atomic::Ordering::SeqCst;
         let _g = QUOTA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let chain = self.ancestors_and_self();
         if chain.iter().any(|n| n.used.load(SeqCst) >= n.limit.load(SeqCst)) {
@@ -170,7 +173,7 @@ impl QuotaNode {
         true
     }
     fn release(self: &Arc<Self>) {
-        use std::sync::atomic::Ordering::SeqCst;
+        use core::sync::atomic::Ordering::SeqCst;
         let _g = QUOTA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for n in self.ancestors_and_self() {
             let u = n.used.load(SeqCst);
@@ -1130,7 +1133,7 @@ impl Vm {
     /// `VM_MAXVMS numéro [N|-]` : descendants vivants de l'enfant ; avec `N`, sa nouvelle limite
     /// (`-` : aucune) → l'ancienne (-1 = aucune).
     fn maxvms_op(&mut self, args: &str) -> i64 {
-        use std::sync::atomic::Ordering::SeqCst;
+        use core::sync::atomic::Ordering::SeqCst;
         let mut w = args.split_whitespace();
         let Some(Ok(id)) = w.next().map(|x| x.parse::<u64>()) else {
             return -fs::EINVAL;
@@ -1267,7 +1270,7 @@ impl Vm {
     /// Liens directs posés par le parent depuis la dernière fois.
     fn adopt_peers(&mut self) {
         let Some(l) = &self.link else { return };
-        let new = std::mem::take(&mut l.lock().new_peers);
+        let new = core::mem::take(&mut l.lock().new_peers);
         for (id, p, side) in new {
             self.peers.insert(id, (p, side));
         }
@@ -1346,7 +1349,7 @@ impl Vm {
         let msg = if id == 0 {
             // réplique : un message n'est rendu qu'après sa levée à l'`Idle` (un réveil en trop du
             // lecteur ne le lit pas plus tôt sur une réplique que sur une autre)
-            if self.replica.is_some() && !std::mem::take(&mut self.replica_raised) {
+            if self.replica.is_some() && !core::mem::take(&mut self.replica_raised) {
                 return -fs::EAGAIN;
             }
             match &self.link {

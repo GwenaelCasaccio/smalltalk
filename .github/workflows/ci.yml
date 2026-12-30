@@ -175,6 +175,24 @@ jobs:
       - name: codec, protocole, GTK 4, fuzz du décodeur (60 s)
         run: FFI_GTK=1 FFI_FUZZ_SECONDS=60 xvfb-run -a ffi/test.sh
 
+  # Bare-metal system (epic #81): the VM core compiles without std (x86_64-unknown-none)
+  os:
+    name: OS x86_64 on bare metal
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-unknown-none
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: VM core without std (x86_64-unknown-none)
+        run: |
+          cargo check --lib --target x86_64-unknown-none --no-default-features
+          cargo clippy --lib --target x86_64-unknown-none --no-default-features -- -D warnings
+
   # corpus d'images et typage dans un seul job (même compilation release de st, une seule attente
   # de machine)
   recettes:

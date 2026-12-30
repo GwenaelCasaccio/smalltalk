@@ -17,7 +17,7 @@ pub fn wake_fd() -> i32 {
 }
 /// Pas de tube : rien ne peut réveiller l'attente ; elle n'attend pas (la VM n'est jamais bloquée
 /// sans la feature `native` : `run_slice` gare la VM).
-pub(crate) fn wait(_timeout: Option<std::time::Duration>) -> bool {
+pub(crate) fn wait(_timeout: Option<core::time::Duration>) -> bool {
     false
 }
 pub(crate) fn drain() {}
