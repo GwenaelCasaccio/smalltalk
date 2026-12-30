@@ -125,6 +125,9 @@ struct FuzzState {
     mark: u64,
 }
 
+/// Where [`Vm::trace_inputs`] sends the journal: each line, newline included.
+pub type InputSink = Box<dyn FnMut(&str) + Send>;
+
 pub struct Vm {
     code: crate::codebuf::CodeBuf,
     mem: Memory,
@@ -155,7 +158,7 @@ pub struct Vm {
     coverage: Option<alloc::sync::Arc<[core::sync::atomic::AtomicBool]>>,
     /// Journal of the values that enter the VM from outside (`trace_inputs`; research track #97):
     /// one line per event, never copied to child VMs.
-    input_trace: Option<Box<dyn FnMut(&str) + Send>>,
+    input_trace: Option<InputSink>,
     poll_count: u32,
     /// Drapeau IF : les interruptions ne sont livrées que s'il est vrai.
     if_flag: bool,
@@ -513,7 +516,7 @@ impl Vm {
     /// whose journals agree up to an event executed the same instructions up to it, if these points
     /// are the only inputs.
     /// The sink gets each line, newline included (a closure, so that it needs no `std`).
-    pub fn trace_inputs(&mut self, sink: Box<dyn FnMut(&str) + Send>) {
+    pub fn trace_inputs(&mut self, sink: InputSink) {
         self.input_trace = Some(sink);
     }
 
