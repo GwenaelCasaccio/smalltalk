@@ -238,7 +238,9 @@ pub const EXIT_STATUS: u64 = 75;
 /// du processus (`pool`, `vm::pool` : quelques fils pour toutes, une VM qui attend n'en occupe
 /// aucun ; `native` et `pool` ensemble : `-EINVAL`). `limit=N` : l'enfant meurt au-delà de N
 /// instructions (vérifié à chaque tranche) ; `nospawn` / `nonative` : il ne peut pas créer
-/// d'enfant / d'enfant natif ou du groupe (`-EPERM`), ni ses descendants.
+/// d'enfant / d'enfant natif ou du groupe (`-EPERM`), ni ses descendants. `cow` (fork only;
+/// research track #96, opt-in): the memory is copied in copy-on-write, `[0, 8 sp)` whole (the
+/// zones only bound what the copy needs), on Linux; elsewhere the zones are copied.
 pub const VM_SPAWN: u64 = 76;
 /// `p1` = numéro de l'enfant (0 = le parent), `p2` = message (octets) : mis dans sa boîte, vecteur
 /// `JOBS_VECTOR` levé chez le destinataire (enfant tout de suite ; parent à la fin de la tranche

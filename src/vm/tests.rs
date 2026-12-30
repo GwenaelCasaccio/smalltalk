@@ -2233,3 +2233,55 @@ fn replica_is_sealed_from_the_host() {
     snap[k..].copy_from_slice(&u64::MAX.to_le_bytes());
     assert!(vm(vec![Nop, Halt]).restore_snapshot(&snap).is_err());
 }
+
+fn input_journal(code: Vec<Instr>) -> String {
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut v = vm(code);
+    v.set_virtual_clock();
+    v.set_fs(Box::new(fs::MemFs::new()));
+    v.mem.write_bytes(400, b"f").unwrap();
+    let sink = std::sync::Arc::clone(&log);
+    v.trace_inputs(Box::new(move |line: &str| sink.lock().unwrap().extend_from_slice(line.as_bytes())));
+    v.run().unwrap();
+    drop(v);
+    String::from_utf8(log.lock().unwrap().clone()).unwrap()
+}
+
+#[test]
+fn the_input_journal_notes_sys_results_and_clock_reads_with_the_instruction_count() {
+    let code = [
+        vec![Clock, Pop],
+        sys(fs::STAT_KIND, 400, 1, 0, 0),
+        vec![Pop, Push(1), Push(2), Add, Pop, Clock, Pop],
+        sys(fs::CWD, 0, 0, 0, 0),
+        vec![Pop, Halt],
+    ]
+    .concat();
+    let j = input_journal(code.clone());
+    let lines: Vec<Vec<&str>> = j.lines().map(|l| l.split(' ').collect()).collect();
+    let kinds: Vec<&str> = lines.iter().map(|l| l[1]).collect();
+    assert_eq!(kinds, ["clock", "sys", "clock", "sys"]);
+    // the instruction count at each event, the instruction that reads the input included
+    let counts: Vec<u64> = lines.iter().map(|l| l[0].parse().unwrap()).collect();
+    assert_eq!(counts, [1, 8, 14, 21]);
+    assert_eq!(
+        (lines[1][2], lines[3][2]),
+        (fs::STAT_KIND.to_string().as_str(), fs::CWD.to_string().as_str())
+    );
+    // the same program on the virtual clock: the same journal
+    assert_eq!(input_journal(code), j);
+}
+
+#[test]
+fn the_input_journal_tells_two_sys_results_apart() {
+    // "f" absent, then written: STAT_KIND answers differently, and so does the journal line
+    let mut code = sys(fs::STAT_KIND, 400, 1, 0, 0);
+    code.extend(sys(fs::WRITE_FILE, 400, 1, 400, 1));
+    code.extend(sys(fs::STAT_KIND, 400, 1, 0, 0));
+    code.push(Halt);
+    let j = input_journal(code);
+    let lines: Vec<&str> = j.lines().collect();
+    assert_eq!(lines.len(), 3);
+    let digest = |l: &str| l.split(' ').nth(3).unwrap().to_string();
+    assert_ne!(digest(lines[0]), digest(lines[2]));
+}

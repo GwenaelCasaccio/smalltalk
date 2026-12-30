@@ -125,6 +125,9 @@ struct FuzzState {
     mark: u64,
 }
 
+/// Where [`Vm::trace_inputs`] sends the journal: each line, newline included.
+pub type InputSink = Box<dyn FnMut(&str) + Send>;
+
 pub struct Vm {
     code: crate::codebuf::CodeBuf,
     mem: Memory,
@@ -153,6 +156,9 @@ pub struct Vm {
     /// Couverture (`enable_coverage`) : instructions exécutées, par `ip`, partagée avec les VM
     /// enfants (même code) ; notée par le chemin lent, armé à chaque instruction.
     coverage: Option<alloc::sync::Arc<[core::sync::atomic::AtomicBool]>>,
+    /// Journal of the values that enter the VM from outside (`trace_inputs`; research track #97):
+    /// one line per event, never copied to child VMs.
+    input_trace: Option<InputSink>,
     poll_count: u32,
     /// Drapeau IF : les interruptions ne sont livrées que s'il est vrai.
     if_flag: bool,
@@ -375,6 +381,7 @@ impl Vm {
             fuzz: None,
             exit_status: None,
             coverage: None,
+            input_trace: None,
             poll_count: 0,
             if_flag: false,
             watch: false,
@@ -500,6 +507,24 @@ impl Vm {
             }
         }
         true
+    }
+
+    /// Writes to `w` every value that enters the VM from outside, with the instruction count at which
+    /// it enters, the instruction that reads it included (research track #97, inventory of the host's non-determinism): `sys OP STATUS
+    /// DIGEST` (the result a `Sys` op leaves for `FETCH`), `clock US`, `idle R`, `key K`, `pending
+    /// BITS` (interrupts raised from outside: signals, jobs, children), `irq N` (delivery). Two runs
+    /// whose journals agree up to an event executed the same instructions up to it, if these points
+    /// are the only inputs.
+    /// The sink gets each line, newline included (a closure, so that it needs no `std`).
+    pub fn trace_inputs(&mut self, sink: InputSink) {
+        self.input_trace = Some(sink);
+    }
+
+    fn note_input(&mut self, kind: &str, a: u64, b: u64) {
+        let n = self.instructions();
+        if let Some(sink) = self.input_trace.as_mut() {
+            sink(&format!("{n} {kind} {a} {b}\n"));
+        }
     }
 
     /// Horloge virtuelle (tests, déterministe) : `Clock` part de 0, avance de 1 µs toutes les
@@ -1017,7 +1042,13 @@ impl Vm {
                 self.quantum_left = if self.quantum == 0 { u64::MAX } else { self.quantum };
                 self.arm();
             }
-            Instr::Clock => self.push(self.clock_us())?,
+            Instr::Clock => {
+                let t = self.clock_us();
+                if self.input_trace.is_some() {
+                    self.note_input("clock", t, 0);
+                }
+                self.push(t)?
+            }
             Instr::IrqWanted => {
                 let w = self.irq_wanted();
                 self.push(u64::from(w))?;
@@ -1027,7 +1058,12 @@ impl Vm {
                 let watch_input = instr == Instr::Idle;
                 let deadline = (us != u64::MAX).then(|| self.clock_us().saturating_add(us));
                 match self.idle_at(deadline, watch_input, !self.nonblocking) {
-                    Some(r) => self.push(r)?,
+                    Some(r) => {
+                        if self.input_trace.is_some() {
+                            self.note_input("idle", r, 0);
+                        }
+                        self.push(r)?
+                    }
                     None => {
                         self.park = Some(Park::Idle { deadline, watch_input });
                         return Ok(Status::Parked);
@@ -1074,10 +1110,23 @@ impl Vm {
                 let l1 = self.pop()?;
                 let p1 = self.pop()?;
                 let status = self.sys(op, p1, l1, p2, l2)?;
+                if self.input_trace.is_some() {
+                    // FNV-1a of the result left for FETCH
+                    let d = self
+                        .sys_result
+                        .iter()
+                        .fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+                    self.note_input("sys", op, status as u64 ^ d.rotate_left(17));
+                }
                 self.push(status as u64)?;
             }
             Instr::ReadKey => match self.read_key_at(!self.nonblocking) {
-                Some(k) => self.push(k.unwrap_or(u64::MAX))?,
+                Some(k) => {
+                    if self.input_trace.is_some() {
+                        self.note_input("key", k.unwrap_or(u64::MAX), 0);
+                    }
+                    self.push(k.unwrap_or(u64::MAX))?
+                }
                 None => {
                     self.park = Some(Park::ReadKey);
                     return Ok(Status::Parked);
@@ -1629,6 +1678,7 @@ impl Vm {
 
     /// Interruptions venues de l'extérieur : signaux POSIX (VM attachée) et événements des jobs.
     fn merge_external(&mut self) {
+        let before = self.pending;
         if self.signals {
             self.pending |= signal::take();
         }
@@ -1640,6 +1690,9 @@ impl Vm {
         } else {
             bits
         };
+        if self.input_trace.is_some() && self.pending != before {
+            self.note_input("pending", self.pending & !before, 0);
+        }
     }
 
     /// `REPLICA_CLOCK` : l'heure d'une entrée (µs) ; elle ne recule jamais.
@@ -1783,6 +1836,9 @@ impl Vm {
     /// avec le numéro en argument, IF = 0 jusqu'au retour.
     fn deliver(&mut self) -> Result<(), VmError> {
         let n = (self.pending & self.handled).trailing_zeros() as u64;
+        if self.input_trace.is_some() {
+            self.note_input("irq", n, 0);
+        }
         self.pending &= !(1 << n);
         self.push(n)?;
         self.call(self.handlers[n as usize], 1)?;
