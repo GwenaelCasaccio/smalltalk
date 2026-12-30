@@ -305,7 +305,9 @@ Object subclass: ImageSink [
   ImageSink class >> toString [ ^self new setPath: nil ]
   setPath: aPath [
     path := aPath.
-    path isNil ifTrue: [out := WriteStream on: (String new: 4096)] ifFalse: [ImageFile files write: path with: ''].
+    "in memory, the written blocks are kept and joined once by close: a growing stream needed up to
+     three times the image (old buffer, doubled buffer, contents), too much in a child's heap"
+    path isNil ifTrue: [out := OrderedCollection new] ifFalse: [ImageFile files write: path with: ''].
     buffer := String new: ImageSink blockSize.
     pos := 0.
     digests := WriteStream on: (String new: 64)
@@ -324,7 +326,9 @@ Object subclass: ImageSink [
     pos = 0 ifTrue: [^self].
     b := pos = buffer size ifTrue: [buffer] ifFalse: [buffer copyFrom: 1 to: pos].
     digests nextPutAll: (ImageFile digest: b).
-    path isNil ifTrue: [out nextPutAll: b] ifFalse: [ImageFile files append: path with: b].
+    path isNil
+      ifTrue: [out add: b. b == buffer ifTrue: [buffer := String new: ImageSink blockSize]]
+      ifFalse: [ImageFile files append: path with: b].
     pos := 0
   ]
   "écrit la somme ; rend la chaîne écrite (en mémoire) ou le chemin"
@@ -332,9 +336,18 @@ Object subclass: ImageSink [
     | d |
     self flushBlock.
     d := ImageFile digest: digests contents.
-    path isNil ifTrue: [out nextPutAll: d. ^out contents].
+    path isNil ifTrue: [out add: d. ^self joined].
     ImageFile files append: path with: d.
     ^path
+  ]
+  "the blocks written in memory, in one string"
+  joined [
+    | r p |
+    r := String new: (out inject: 0 into: [:n :each | n + each size]).
+    p := 0.
+    out do: [:each | r primReplaceFrom: p + 1 to: p + each size with: each startingAt: 1. p := p + each size].
+    out := nil.
+    ^r
   ]
 ]
 

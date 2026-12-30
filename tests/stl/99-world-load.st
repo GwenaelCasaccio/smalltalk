@@ -43,10 +43,10 @@ Eval [ Smalltalk at: #LoadedOnce put: 21 double ]'.
   w resetFromTemplate.
   w timeLimit: 0.
   (w evaluate: 'Smalltalk includesKey: #Meeting') printNl.
-  w lispQuota: 100000.
-  "symboles (mémoire Lisp) : les compilations n'en prennent plus, le compilateur Smalltalk compile dans
-   le tas (épique #299, étape 7c)"
-  r := [w load: 'Eval [ 1 to: 100000 do: [:i | (''q'' , i printString) asSymbol] ]'. #charge] on: WorldError do: [:e | e messageText].
+  w lispQuota: 20000.
+  "runtime memory: compilations no longer take any (the Smalltalk compiler compiles in the heap,
+   epic #299, step 7c), nor symbols (heap objects since contract 7); each new global's name does"
+  r := [w load: 'Eval [ 1 to: 3000 do: [:i | Smalltalk at: (''q'' , i printString) asSymbol put: i] ]'. #charge] on: WorldError do: [:e | e messageText].
   r printNl.
   w resetFromTemplate.
   w lispQuota: 0.

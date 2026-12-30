@@ -69,7 +69,6 @@ SysModule subclass: RtGcLimits [
     | savedCap savedYoung nHolders holders wjs k h s bigWords bigBytes pieces odd r bg |
     savedCap := Lisp at: 'rs-cap'.
     savedYoung := Lisp at: 'young-max'.
-    Lisp at: 'rs-cap' put: (Lisp at: 'rs-len') + 16.
     nHolders := 40.
     holders := Lisp call: 'vec-new'.
     wjs := Lisp call: 'vec-new'.
@@ -79,6 +78,9 @@ SysModule subclass: RtGcLimits [
       k := k + 1].
     Lisp call: 'gc-minor!'.
     Lisp call: 'gc-minor!'.
+    "the capacity is set once the holders are old: before, the set also held the old symbols whose
+     class was still young (fix-symbol-classes!), which the minor collections let go"
+    Lisp at: 'rs-cap' put: (Lisp at: 'rs-len') + 16.
     k := 0.
     [k < nHolders] whileTrue: [
       Rt eq: (self isYoung: (Lisp call: 'vec-get' with: holders with: k)) to: 0.

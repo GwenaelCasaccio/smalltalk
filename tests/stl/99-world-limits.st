@@ -5,11 +5,12 @@ Object subclass: HostOnly [ ]
 Eval [
   | w t r big |
   w := World new: 16777216.
-  "--- mémoire Lisp : les symboles en consomment ; au-delà du quota, l'enfant meurt"
+  "--- runtime memory: each new global's name takes some (symbols are heap objects); past the quota,
+   the child dies"
   w lispQuota: 300000.
   w lispQuota printNl.
   (w evaluate: '3 + 4') printNl.
-  r := [w evaluate: '1 to: 100000 do: [:i | (''sym'' , i printString) asSymbol]. #fini' budget: nil] on: WorldError do: [:e | e messageText].
+  r := [w evaluate: '1 to: 100000 do: [:i | Smalltalk at: (''sym'' , i printString) asSymbol put: i]. #fini' budget: nil] on: WorldError do: [:e | e messageText].
   r printNl.
   w isDead printNl.
   w deathReason printNl.
@@ -20,7 +21,7 @@ Eval [
   w state printNl.
   w lispQuota printNl.
   (w evaluate: '6 * 7') printNl.
-  r := [w evaluate: '1 to: 100000 do: [:i | (''sym'' , i printString) asSymbol]. #fini' budget: nil] on: WorldError do: [:e | e messageText].
+  r := [w evaluate: '1 to: 100000 do: [:i | Smalltalk at: (''sym'' , i printString) asSymbol put: i]. #fini' budget: nil] on: WorldError do: [:e | e messageText].
   r printNl.
   w resetFrom: nil.
   w lispQuota: 0.
@@ -88,7 +89,7 @@ Eval [
   (big evaluate: 'Smalltalk includesKey: #Trace') printNl.
   "un monde tué se remet à zéro"
   big lispQuota: 1000000.
-  [big evaluate: '1 to: 100000 do: [:i | (''k'' , i printString) asSymbol]' budget: nil] on: WorldError do: [:e | nil].
+  [big evaluate: '1 to: 100000 do: [:i | Smalltalk at: (''k'' , i printString) asSymbol put: i]' budget: nil] on: WorldError do: [:e | nil].
   big isDead printNl.
   big resetFromTemplate.
   big isDead printNl.

@@ -5234,7 +5234,8 @@ Object subclass: SysRuntime [
     Lisp at: ''next-oid'' put: (Lisp at: ''next-oid'') + 1.
     Memory at: o + 16 put: ((n << 8) bitOr: fmt).
     self fillWords: o + 24 end: o + total v: (fmt = self fmtPtr ifTrue: [(Lisp at: ''st-nil'') as: ''Word''] ifFalse: [0]).
-    ((Lisp call: ''ct-big?'' with: o) not or: [(self isYoung: class) or: [self isYoung: (Lisp at: ''st-nil'')]]) ifTrue: [Lisp call: ''remember!'' with: o].
+    "filled with nil, which is old (om-init!): only a young class makes it point into the young generation"
+    (self isYoung: class) ifTrue: [Lisp call: ''remember!'' with: o].
     Lisp call: ''gc-color-new!'' with: o.
     ^o as: ''Oop''
   ]
@@ -5302,7 +5303,7 @@ Object subclass: SysRuntime [
     <returns: ''Oop''>
     <var: #o type: ''Oop''>
     | n o |
-    (Lisp at: ''sym-table'') = 0 ifTrue: [Lisp at: ''sym-table'' put: (self symTableNew: 1024)].
+    (Lisp at: ''sym-table'') = 0 ifTrue: [Lisp at: ''sym-table'' put: (self symTableNew: 256)].
     n := SysRtBase strlen: s.
     o := self symFind: s n: n.
     o ifTrue: [^o].

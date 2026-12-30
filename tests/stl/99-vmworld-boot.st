@@ -24,7 +24,11 @@ Eval [ | w r |
     {r. w isSuspended} printNl.
     [r isNil] whileTrue: [r := w resume: 1000000].
     r printNl.
-    "scellé, quota"
+    "runtime memory quota (each new global's name takes some; symbols are heap objects), then sealed"
+    w lispQuota: 20000.
+    ([w evaluate: '1 to: 3000 do: [:i | Smalltalk at: (''vmwsym'' , i printString) asSymbol put: i]. 1'] on: WorldError do: [:e | e messageText]) printNl.
+    w reset.
+    w lispQuota: 0.
     w sealed: true.
     ([w load: 'Object subclass: VmwBq [ ]'] on: WorldError do: [:e | e messageText]) printNl.
     ([w evaluate: 'Object subclass: #VmwBq2'] on: WorldError do: [:e | 'refusé']) printNl.
@@ -32,8 +36,6 @@ Eval [ | w r |
     w reset.
     (w evaluate: 'Smalltalk includesKey: #VmwBz') printNl.
     ([w load: 'Object subclass: VmwBq [ ]'] on: WorldError do: [:e | e messageText]) printNl.
-    w lispQuota: 20000.
-    ([w evaluate: '1 to: 3000 do: [:i | (''vmwsym'' , i printString) asSymbol]. 1'] on: WorldError do: [:e | e messageText]) printNl.
     w kill].
   "copie d'un modèle démarré depuis des fichiers : elle est du même genre"
   w := VmWorld bootFrom: OutlineSandbox kernelFiles size: 8388608.

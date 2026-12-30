@@ -65,8 +65,10 @@ Object subclass: ImageLayout [
   ]
   buildTable [
     | cap h |
+    "open addressing filled to at most three quarters: a twice-as-big table (load under a half) was one
+     8 MB array for a 300,000-object system, the largest block a snapshot asks of a full heap"
     cap := 16.
-    [cap < (oids size * 2)] whileTrue: [cap := cap * 2].
+    [cap * 3 < (oids size * 4)] whileTrue: [cap := cap * 2].
     table := Array new: cap.
     mask := cap - 1.
     1 to: oids size do: [:r | self insert: r]

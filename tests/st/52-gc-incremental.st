@@ -325,29 +325,23 @@ SysModule subclass: RtGcIncremental [
     Rt eq: (Lisp call: 'heap-verify') to: 0.
     ^0
   ]
-  "table des symboles marquée par tranches : pas au début du cycle (pause qui grandissait avec le
-   nombre de symboles), mais par les pas du marquage ; un symbole que seule la table désigne survit"
+  "the symbol table is an old heap object reached from the root sym-table: a symbol is old as soon
+   as it is made, and one that only the table designates survives a cycle marked in small steps"
   RtGcIncremental class >> testSymbolTableMarkedInSlices [
     | sy w |
     Lisp call: 'gc-finish-cycle!'.
-    Lisp call: 'st-symbol' with: 'symboleSeulementDansLaTable'.
-    Lisp call: 'gc-minor!'.
-    Lisp call: 'gc-minor!'.
-    sy := (Lisp call: 'st-symbol' with: 'symboleSeulementDansLaTable') as: 'Word'.
+    sy := (Lisp call: 'st-symbol' with: 'symbolOnlyInTheTable') as: 'Word'.
     Rt eq: (Lisp call: 'young?' with: sy) to: 0.
+    Rt eq: (Lisp call: 'young?' with: ((Lisp at: 'sym-table') as: 'Word')) to: 0.
     w := Lisp call: 'weak-new!' with: sy.
     Lisp call: 'gc-start-cycle!'.
-    Rt eq: (Lisp at: 'gc-sym-pos') to: 0.
     Rt eq: (self marked: sy) to: 0.
-    "pas de 16 objets : la table est parcourue en plusieurs pas, la remarque attend la fin"
     Lisp call: 'gc-mark-step!' with: 16.
     Rt eq: (Lisp at: 'gc-phase') to: 1.
-    Rt true: (Lisp at: 'gc-sym-pos') > 0.
     [(Lisp at: 'gc-phase') = 1] whileTrue: [Lisp call: 'gc-mark-step!' with: 16].
-    Rt eq: (Lisp at: 'gc-sym-pos') to: -1.
     Lisp call: 'gc-finish-cycle!'.
     Rt eq: (self alive: w) to: 1.
-    Rt eq: ((Lisp call: 'st-symbol' with: 'symboleSeulementDansLaTable') as: 'Word') to: sy.
+    Rt eq: ((Lisp call: 'st-symbol' with: 'symbolOnlyInTheTable') as: 'Word') to: sy.
     Rt eq: (Lisp call: 'heap-verify') to: 0.
     ^0
   ]

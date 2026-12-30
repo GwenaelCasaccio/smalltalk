@@ -60,7 +60,7 @@ Eval [
   t inspectLast.
   titles value.
   s applyLimits: 'lisp=4096'.
-  t evaluate: '(1 to: 3000) do: [:i | (''sym'' , i printString) asSymbol]. 1'.
+  t evaluate: '(1 to: 3000) do: [:i | Smalltalk at: (''sym'' , i printString) asSymbol put: i]. 1'.
   s isDead printNl.
   d message printNl.
   titles value.

@@ -1,5 +1,5 @@
 module 52-gc-incremental
-source 18722
+source 18445
 "Bibliothèque des tests du runtime (tests/st, épique #299, étape 10i-3d) : mise devant un test dont
  la première ligne est avec rt entre guillemets doubles. Un écart écrit les deux valeurs (Sys print:)
  puis arrête la VM (trap 7) : le harnais montre la sortie et la pile d'appels."
@@ -378,29 +378,23 @@ SysModule subclass: RtGcIncremental [
     Rt eq: (Lisp call: 'heap-verify') to: 0.
     ^0
   ]
-  "table des symboles marquée par tranches : pas au début du cycle (pause qui grandissait avec le
-   nombre de symboles), mais par les pas du marquage ; un symbole que seule la table désigne survit"
+  "the symbol table is an old heap object reached from the root sym-table: a symbol is old as soon
+   as it is made, and one that only the table designates survives a cycle marked in small steps"
   RtGcIncremental class >> testSymbolTableMarkedInSlices [
     | sy w |
     Lisp call: 'gc-finish-cycle!'.
-    Lisp call: 'st-symbol' with: 'symboleSeulementDansLaTable'.
-    Lisp call: 'gc-minor!'.
-    Lisp call: 'gc-minor!'.
-    sy := (Lisp call: 'st-symbol' with: 'symboleSeulementDansLaTable') as: 'Word'.
+    sy := (Lisp call: 'st-symbol' with: 'symbolOnlyInTheTable') as: 'Word'.
     Rt eq: (Lisp call: 'young?' with: sy) to: 0.
+    Rt eq: (Lisp call: 'young?' with: ((Lisp at: 'sym-table') as: 'Word')) to: 0.
     w := Lisp call: 'weak-new!' with: sy.
     Lisp call: 'gc-start-cycle!'.
-    Rt eq: (Lisp at: 'gc-sym-pos') to: 0.
     Rt eq: (self marked: sy) to: 0.
-    "pas de 16 objets : la table est parcourue en plusieurs pas, la remarque attend la fin"
     Lisp call: 'gc-mark-step!' with: 16.
     Rt eq: (Lisp at: 'gc-phase') to: 1.
-    Rt true: (Lisp at: 'gc-sym-pos') > 0.
     [(Lisp at: 'gc-phase') = 1] whileTrue: [Lisp call: 'gc-mark-step!' with: 16].
-    Rt eq: (Lisp at: 'gc-sym-pos') to: -1.
     Lisp call: 'gc-finish-cycle!'.
     Rt eq: (self alive: w) to: 1.
-    Rt eq: ((Lisp call: 'st-symbol' with: 'symboleSeulementDansLaTable') as: 'Word') to: sy.
+    Rt eq: ((Lisp call: 'st-symbol' with: 'symbolOnlyInTheTable') as: 'Word') to: sy.
     Rt eq: (Lisp call: 'heap-verify') to: 0.
     ^0
   ]
@@ -2217,7 +2211,7 @@ locals chunk sjr i s young at:i:/o
  push 0
  ret 1
 end
-function RtGcIncremental>>testSymbolTableMarkedInSlices 0 381 404
+function RtGcIncremental>>testSymbolTableMarkedInSlices 0 381 398
 params
 locals sy w
  alloc 2
@@ -2225,39 +2219,30 @@ locals sy w
  call gc-finish-cycle! 0
  pop
  line 384
- pushStr 73796d626f6c655365756c656d656e7444616e734c615461626c65
- call st-symbol 1
- pop
- line 385
- call gc-minor! 0
- pop
- line 386
- call gc-minor! 0
- pop
- line 387
- pushStr 73796d626f6c655365756c656d656e7444616e734c615461626c65
+ pushStr 73796d626f6c4f6e6c79496e5468655461626c65
  call st-symbol 1
  storeLocal 0
- line 388
+ line 385
  loadLocal 0
  call young? 1
  push 0
  call Rt>>eq:to: 2
  pop
- line 389
- loadLocal 0
- call weak-new! 1
- storeLocal 1
- line 390
- call gc-start-cycle! 0
- pop
- line 391
- pushGlobal gc-sym-pos
+ line 386
+ pushGlobal sym-table
  load
+ call young? 1
  push 0
  call Rt>>eq:to: 2
  pop
- line 392
+ line 387
+ loadLocal 0
+ call weak-new! 1
+ storeLocal 1
+ line 388
+ call gc-start-cycle! 0
+ pop
+ line 389
  loadLocal 0
  push 16
  add
@@ -2270,46 +2255,33 @@ locals sy w
  push 0
  call Rt>>eq:to: 2
  pop
- line 394
+ line 390
  push 16
  call gc-mark-step! 1
  pop
- line 395
+ line 391
  pushGlobal gc-phase
  load
  push 1
  call Rt>>eq:to: 2
  pop
- line 396
- pushGlobal gc-sym-pos
- load
- push 0
- gt
- call Rt>>true: 1
- pop
- line 397
+ line 392
  label 1
  pushGlobal gc-phase
  load
  push 1
  eq
  jf 2
- line 397
+ line 392
  push 16
  call gc-mark-step! 1
  pop
  jump 1
  label 2
- line 398
- pushGlobal gc-sym-pos
- load
- push -1
- call Rt>>eq:to: 2
- pop
- line 399
+ line 393
  call gc-finish-cycle! 0
  pop
- line 400
+ line 394
  pushGlobal weak-cells
  load
  loadLocal 1
@@ -2320,45 +2292,45 @@ locals sy w
  push 1
  call Rt>>eq:to: 2
  pop
- line 401
- pushStr 73796d626f6c655365756c656d656e7444616e734c615461626c65
+ line 395
+ pushStr 73796d626f6c4f6e6c79496e5468655461626c65
  call st-symbol 1
  loadLocal 0
  call Rt>>eq:to: 2
  pop
- line 402
+ line 396
  call heap-verify 0
  push 0
  call Rt>>eq:to: 2
  pop
- line 403
+ line 397
  push 0
  ret 1
 end
-function rt-test! 0 405 421
+function rt-test! 0 399 415
 params
 locals k
  alloc 1
- line 408
+ line 402
  call Rt>>requested 0
  storeLocal 0
- line 409
+ line 403
  loadLocal 0
  push 0
  lt
  jf 1
- line 409
+ line 403
  push 8
  print
- line 409
+ line 403
  push 0
  ret 1
  label 1
  label 2
- line 410
+ line 404
  call RtGcIncremental>>setUp 0
  pop
- line 411
+ line 405
  loadLocal 0
  jumpTable 8
  jump 3
@@ -2370,50 +2342,50 @@ locals k
  jump 9
  jump 10
  label 12
- line 419
+ line 413
  trap 7
  jump 11
  label 3
- line 412
+ line 406
  call RtGcIncremental>>testHelpers 0
  pop
  jump 11
  label 4
- line 413
+ line 407
  call RtGcIncremental>>testBlackAndWhites 0
  pop
  jump 11
  label 5
- line 414
+ line 408
  call RtGcIncremental>>testFloatingGarbage 0
  pop
  jump 11
  label 6
- line 415
+ line 409
  call RtGcIncremental>>testOldAllocationDuringCycle 0
  pop
  jump 11
  label 7
- line 416
+ line 410
  call RtGcIncremental>>testSlicedMarking 0
  pop
  jump 11
  label 8
- line 417
+ line 411
  call RtGcIncremental>>testOldActiveContext 0
  pop
  jump 11
  label 9
- line 418
+ line 412
  call RtGcIncremental>>testYoungSurvivorMarkedAtOnce 0
  pop
  jump 11
  label 10
- line 419
+ line 413
  call RtGcIncremental>>testSymbolTableMarkedInSlices 0
  pop
  label 11
- line 420
+ line 414
  push 0
  ret 1
 end
