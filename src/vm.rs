@@ -18,6 +18,7 @@ pub mod nativefile;
 pub mod remote;
 mod shared;
 mod snapshot;
+mod tlsops;
 // wasm32 sans native : JIT qui produit du WASM (plan WASM, étape 3)
 #[cfg(all(not(feature = "jit"), target_family = "wasm"))]
 #[path = "vm/wasmjit.rs"]
@@ -292,6 +293,8 @@ pub struct Vm {
     pub(crate) replica_rng: u64,
     /// Tampons partagés que cette VM peut utiliser (`fs::SHARED_BUFFER`, `vm::shared`).
     pub(crate) shared: shared::SharedTable,
+    /// TLS sessions of this VM (`fs::TLS_*`, `vm::tlsops`).
+    pub(crate) tls: tlsops::TlsTable,
     /// `fs::VM_WATCH` : un message du parent en attente termine `Idle` (raison 4).
     watch_inbox: bool,
     /// VM enfant neuve (`VM_SPAWN fresh`, `fs::VM_FRESH`).
@@ -444,6 +447,7 @@ impl Vm {
             replica_rng: 0,
             watch_inbox: false,
             shared: shared::new_table(),
+            tls: tlsops::TlsTable::default(),
             fresh: false,
             peers: alloc::collections::BTreeMap::new(),
             code_stats: codestats::new(),
@@ -2263,6 +2267,8 @@ impl Vm {
 
     /// `IMAGE_LOAD` : `args` = limite de la mémoire déjà écrite par le programme.
     fn image_load(&mut self, args: &str) -> i64 {
+        // TLS sessions belong to the running system, never to an image
+        self.tls.clear();
         let Some(cfg) = self.image.clone() else { return 0 };
         if !cfg.load {
             return 0;
@@ -2328,6 +2334,9 @@ impl Vm {
             return Ok(r);
         }
         if let Some(r) = self.children_sys(op, p1, l1, p2, l2) {
+            return r;
+        }
+        if let Some(r) = self.tls_sys(op, p1, l1, p2, l2) {
             return r;
         }
         match op {

@@ -363,6 +363,29 @@ pub const POOL_STATS: u64 = 95;
 pub const WRITE_AT: u64 = 96;
 /// Largest end position of a `WRITE_AT` (4 GiB).
 pub const WRITE_AT_LIMIT: u64 = 1 << 32;
+/// TLS sessions over any byte stream (`tls.rs`, epic #587 step 2), handled by the VM for every
+/// `Fs` (`vm/tlsops.rs`): sans-I/O, the caller moves the ciphertext. Inputs are billed as
+/// `CRYPTO`. `TLS_NEW`: `p1` = options, `client name=HOST [pin=SHA256]` or `server cert=PATH
+/// key=PATH` (PEM files read through the `Fs`), and `provider=rust|ring`; status = the session's
+/// number. Randomness comes from the `Fs` (`CRYPTO random`), the time from `TIME`.
+pub const TLS_NEW: u64 = 97;
+/// `p1` = session, `p2` = received ciphertext; status = the number of bytes taken (fewer when the
+/// session is full: give the rest after reading).
+pub const TLS_FEED: u64 = 98;
+/// `p1` = `SESSION MAX`: ciphertext to send (at most MAX bytes), removed from the session.
+pub const TLS_PULL: u64 = 99;
+/// `p1` = session, `p2` = plaintext; status = the number of bytes taken, `-EPIPE` (message as the
+/// result) when the session failed or was closed.
+pub const TLS_WRITE: u64 = 100;
+/// `p1` = `SESSION MAX`: received plaintext (at most MAX bytes), removed from the session.
+pub const TLS_READ: u64 = 101;
+/// `p1` = session: bits `tls::HANDSHAKING READY DATA PEER_CLOSED ERROR OUTGOING CLOSED WANTS_INPUT`.
+pub const TLS_STATE: u64 = 102;
+/// `p1` = session, `p2` = `fingerprint`, `version`, `suite`, `provider`, `role` or `error`.
+pub const TLS_INFO: u64 = 103;
+/// `p1` = session, `p2` = `notify` (send `close_notify` after the pending data), `eof` (the
+/// transport ended: a truncation unless the peer closed cleanly) or empty (forget the session).
+pub const TLS_CLOSE: u64 = 104;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();
@@ -2424,6 +2447,23 @@ impl MemFs {
     }
 }
 
+impl MemFs {
+    /// The certificate and key (DER) that `TLS_CERT` writes in the absolute directory `dir` for
+    /// `hosts` (comma-separated): deterministic, valid from 1975 to 4096.
+    pub fn certificate(dir: &str, hosts: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
+        let names: Vec<&str> = hosts.split(',').map(str::trim).filter(|h| !h.is_empty()).collect();
+        let seed = crate::sha256::digest(format!("memfs-cert:{dir}:{hosts}").as_bytes());
+        crate::tls::cert::self_signed(&names, &seed, crate::net::MEM_CERT_FROM, crate::net::MEM_CERT_TO)
+    }
+    /// Fingerprint (SHA-256, hex) of the certificate `TLS_CERT` writes in `dir` for `hosts`: what a
+    /// TLS server of this `MemFs` presents with that certificate (tests pin it).
+    pub fn certificate_fingerprint(dir: &str, hosts: &str) -> String {
+        Self::certificate(dir, hosts)
+            .map(|(c, _)| crate::tls::sha256_hex(&c))
+            .unwrap_or_default()
+    }
+}
+
 impl Fs for MemFs {
     fn set_notifier(&mut self, n: Notifier) {
         self.net.set_notifier(n.clone());
@@ -2432,6 +2472,24 @@ impl Fs for MemFs {
 
     fn call(&mut self, op: u64, a: &[u8], b: &[u8]) -> (i64, Vec<u8>) {
         let Some(pa) = text(a) else { return err(EINVAL) };
+        self.net.now = self.time.0.max(0) as u64;
+        if op == NET_LISTEN {
+            // a TLS server's certificate and key are files of this MemFs (as on the host)
+            let opts = core::str::from_utf8(b).unwrap_or("");
+            let word = |k: &str| {
+                opts.split_whitespace()
+                    .find_map(|o| o.strip_prefix(k).and_then(|r| r.strip_prefix('=')))
+            };
+            let tls = opts.split_whitespace().any(|o| o == "tls");
+            if let (true, Some(cert), Some(key)) = (tls, word("cert"), word("key")) {
+                let (cert, key) = (self.resolve(cert), self.resolve(key));
+                let (Some(c), Some(k)) = (self.files.get(&cert).cloned(), self.files.get(&key).cloned()) else {
+                    let missing = if self.files.contains_key(&cert) { key } else { cert };
+                    return (-EINVAL, format!("{missing}: No such file or directory").into_bytes());
+                };
+                return self.net.listen_with(pa, opts, Some((&c, &k)));
+            }
+        }
         if let Some(r) = net_call(&mut self.net, op, pa, b) {
             return r;
         }
@@ -2446,20 +2504,26 @@ impl Fs for MemFs {
             return crate::net::crypto(pa, b, &mut |out| net.random(out));
         }
         if op == TLS_CERT {
-            // certificat simulé : fichiers PEM factices, empreinte déterministe
+            // a real self-signed certificate, deterministic: its key comes from the directory and
+            // the names (the same request gives the same certificate, whatever the order of calls)
             let Some(hosts) = text(b) else { return err(EINVAL) };
             let dir = self.resolve(pa);
+            let (cert, key) = match MemFs::certificate(&dir, hosts) {
+                Ok(x) => x,
+                Err(e) => return (-EINVAL, e.into_bytes()),
+            };
             let _ = self.call(MKDIR, dir.as_bytes(), b"");
-            let fp = crate::net::sha256_hex(format!("memfs-cert:{hosts}").as_bytes());
-            let cert = format!("{dir}/cert.pem");
-            let key = format!("{dir}/key.pem");
             self.write(
-                &cert,
-                format!("-----BEGIN CERTIFICATE-----\n{fp}\n-----END CERTIFICATE-----\n").as_bytes(),
+                &format!("{dir}/cert.pem"),
+                crate::tls::cert::pem("CERTIFICATE", &cert).as_bytes(),
                 false,
             );
-            self.write(&key, b"-----BEGIN PRIVATE KEY-----\nmemfs\n-----END PRIVATE KEY-----\n", false);
-            return data(fp.into_bytes());
+            self.write(
+                &format!("{dir}/key.pem"),
+                crate::tls::cert::pem("PRIVATE KEY", &key).as_bytes(),
+                false,
+            );
+            return data(crate::tls::sha256_hex(&cert).into_bytes());
         }
         if op == JOB_START {
             return match (split_argv(a), text(b)) {
@@ -3398,8 +3462,52 @@ mod tests {
         assert_eq!(s(m.call(NET_INFO, srv.to_string().as_bytes(), b"fingerprint")).1, fp);
         let c = m.call(NET_CONNECT, b"localhost:7000", format!("tls pin={fp}").as_bytes()).0;
         assert_eq!(m.call(NET_STATE, c.to_string().as_bytes(), b"").0 & CONNECTED, CONNECTED);
+        // the real engine: TLS 1.3 with the pure-Rust provider, data both ways
+        let info = |m: &mut MemFs, id: i64, k: &str| s(m.call(NET_INFO, id.to_string().as_bytes(), k.as_bytes())).1;
+        assert_eq!(info(&mut m, c, "tls-version"), "TLSv1.3");
+        assert_eq!(info(&mut m, c, "tls-provider"), "rust");
+        assert_eq!(info(&mut m, c, "fingerprint"), fp);
+        let sv = m.call(NET_ACCEPT, srv.to_string().as_bytes(), b"").0;
+        assert_eq!(m.call(NET_WRITE, c.to_string().as_bytes(), &[7u8; 100_000]).0, 100_000);
+        assert_eq!(m.call(NET_READ, sv.to_string().as_bytes(), b"200000").1, vec![7u8; 100_000]);
+        m.call(NET_WRITE, sv.to_string().as_bytes(), b"back");
+        assert_eq!(s(m.call(NET_READ, c.to_string().as_bytes(), b"10")).1, "back");
+        // a clean close reaches the server as the end of the stream, without error
+        m.call(NET_CLOSE, c.to_string().as_bytes(), b"");
+        assert_eq!(m.call(NET_STATE, sv.to_string().as_bytes(), b"").0 & (EOF | ERROR), EOF);
         let c = m.call(NET_CONNECT, b"localhost:7000", b"tls pin=00").0;
         assert!(s(m.call(NET_INFO, c.to_string().as_bytes(), b"error")).1.contains("mismatch"));
+        assert_eq!(
+            m.call(NET_ACCEPT, srv.to_string().as_bytes(), b"").0,
+            -EAGAIN,
+            "a failed handshake is never accepted"
+        );
+        // a real certificate from TLS_CERT, served from MemFs files; missing files are an error
+        let (st, fp2) = s(m.call(TLS_CERT, b"/certs", b"localhost,127.0.0.1"));
+        assert_eq!((st, fp2.len()), (64, 64));
+        assert_eq!(s(m.call(TLS_CERT, b"/certs", b"localhost,127.0.0.1")).1, fp2, "deterministic");
+        let srv2 = m
+            .call(NET_LISTEN, b"0.0.0.0:7002", b"tls cert=/certs/cert.pem key=/certs/key.pem")
+            .0;
+        assert_eq!(info(&mut m, srv2, "fingerprint"), fp2);
+        let c = m.call(NET_CONNECT, b"localhost:7002", format!("tls pin={fp2}").as_bytes()).0;
+        assert_eq!(m.call(NET_STATE, c.to_string().as_bytes(), b"").0 & CONNECTED, CONNECTED);
+        assert_eq!(
+            m.call(NET_LISTEN, b"0.0.0.0:7003", b"tls cert=/absent key=/certs/key.pem").0,
+            -EINVAL
+        );
+        m.call(
+            WRITE_FILE,
+            b"/certs/bad.pem",
+            b"-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----\n",
+        );
+        assert_eq!(
+            m.call(NET_LISTEN, b"0.0.0.0:7003", b"tls cert=/certs/bad.pem key=/certs/key.pem").0,
+            -EINVAL
+        );
+        // a clear client to a TLS server: the server's session fails on the bytes
+        let c = m.call(NET_CONNECT, b"localhost:7002", b"").0;
+        m.call(NET_WRITE, c.to_string().as_bytes(), b"GET / HTTP/1.0\r\n\r\n");
         let c = m.call(NET_CONNECT, b"localhost:7001", b"").0;
         assert_eq!(s(m.call(NET_INFO, c.to_string().as_bytes(), b"error")).1, "connection refused");
         assert_eq!(m.call(NET_LISTEN, b"0.0.0.0:7000", b"").0, -98);

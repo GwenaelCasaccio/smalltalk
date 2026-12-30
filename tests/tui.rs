@@ -1396,7 +1396,7 @@ fn the_text_editor_has_multiple_cursors() {
 fn ctrl_click_on_a_channel_reference_in_the_chat() {
     // un message qui cite #dev : Ctrl+clic sur #dev propose de rejoindre le canal (souris réelle
     // du terminal, modificateur Ctrl)
-    let fp = vm::net::sha256_hex(b"memfs-cert-file:/srv/cert.pem");
+    let fp = vm::fs::MemFs::certificate_fingerprint("/srv", "localhost,127.0.0.1");
     let mut now = tool('S');
     now.extend(typed(&format!(
         "(ChatServer new directory: '/srv'; port: 7800; iterations: 2; yourself) addAccount: 'alice' password: 'secret1'; startInBackground. KnownServers remember: '{fp}' for: 'localhost:7800'\n"
@@ -1437,7 +1437,7 @@ fn chat_from_a_desktop_shell() {
     // un serveur lancé depuis un shell du bureau (réseau simulé), son empreinte déjà connue (la
     // question de confiance est testée dans tests/stl/83-chat-tool.st), puis `chat` : serveur, port,
     // pseudo, mot de passe (masqué) ; un message envoyé s'affiche
-    let fp = vm::net::sha256_hex(b"memfs-cert-file:/srv/cert.pem");
+    let fp = vm::fs::MemFs::certificate_fingerprint("/srv", "localhost,127.0.0.1");
     let mut now = tool('S');
     now.extend(typed(&format!(
         "(ChatServer new directory: '/srv'; port: 7800; iterations: 2; yourself) addAccount: 'alice' password: 'secret1'; startInBackground. KnownServers remember: '{fp}' for: 'localhost:7800'\n"

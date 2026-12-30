@@ -80,7 +80,7 @@ no hardware back end.) Hence ChaCha20 first where AES is software.
 Size of a `wasm32-wasip1` cdylib (LTO) that makes the whole engine reachable: `rustls-rustcrypto`
 0.0.2-alpha 892,506 B (gzip 256,287), **ours 652,337 B (gzip 206,799)**, `ring` 381,445 B (gzip
 125,272). Baseline before the epic: `st` text 31,810,995 B, bare-metal kernel text 28,164,050 B,
-`vm_web.wasm` 24,539,392 B; after step 2: see below.
+`vm_web.wasm` 24,539,392 B (measured on the epic's starting commit); after step 2: see below.
 
 Not measured: the bare-metal handshake under QEMU (the host software back ends stand in for it),
 Ed25519 handshakes.
@@ -106,3 +106,51 @@ Ed25519 handshakes.
   certificates; certificate dates; RFC 7748 X25519 vectors; RFC 5869 HKDF and hash vectors; record
   protection identical to `ring`'s for every suite; signatures verified across providers (and RFC
   8032 Ed25519 test 1). A full RFC 8448 trace is not replayable: our provider has no RSA signing.
+
+## Step 2 (#590): session ops, `TlsStream`, the real engine in `MemNet` (2026-12-30)
+- **Sys ops 97–104** (`TLS_NEW FEED PULL WRITE READ STATE INFO CLOSE`, `src/fs.rs`), handled by the
+  VM for every `Fs` (`src/vm/tlsops.rs`): a table of at most 1024 sessions per VM, numbered from a
+  random start, forgotten by an image load. Inputs billed at the `CRYPTO` rate (also in replay).
+  Unknown session `-ENOENT`, bad arguments `-EINVAL` with a message, sizes clamped to 1 MiB.
+- **Smalltalk** (`st/kernel/88-tls.st`, package Réseau): `TlsConfig` (client name + optional pin, or
+  server certificate and key files; `provider:`), `TlsStream on:config:` with the protocol of
+  `Socket` over any stream with `send:`, `receiveAvailable`, `ended`, `atEnd`, `waitUntil:[timeoutMs:]`
+  and `close`; `TlsError` (a `NetError`); `BytePipe pair` (an in-image byte stream).
+- **`MemNet`** runs the real engine: each simulated TLS connection is a client and a server session
+  pumped synchronously, with seeds from a counter of its own (it does not move `CRYPTO random`) and
+  `MemFs`'s wall clock. A server without `cert=` presents a deterministic certificate of its address
+  (`MemNet::identity_of`); with `cert=`/`key=`, `MemFs` reads its own files. `TLS_CERT` on `MemFs`
+  writes a real certificate, deterministic from the directory and the names (valid 1975 to 4096). A
+  failed handshake is never queued for `accept`. `NET_INFO` gains `tls-version`, `tls-suite`,
+  `tls-provider`.
+- **Fingerprints changed once**: the `MemFs` fingerprints were hashes of fake strings, they are now
+  hashes of real certificates. No expected output printed one (the programs compare them), so
+  `tests/stl/81-net`, `82-chat-*`, `83-chat-*` and `89-node` pass unchanged: nothing was blessed.
+- `tests/stl/99-recipetool.txt` blessed: one more kernel unit (`88-tls`) in the `bureau` (282 after
+  the window manager) and `serveur` (109) recipes. Inventory ceiling `serviceMethods` +4 (859 after
+  the window manager): the file system is named by
+  three class methods of `TlsStream` (`sys:a:b:`, `fetch`, `absolute:`) and the clock by
+  `BytePipe>>waitUntil:timeoutMs:`.
+- **Sizes** (release, against `origin/master` ce7816a9 built the same way): `st` text 31,862,927 →
+  32,580,275 B (+717 KB, +2.3 %); `vm_web.wasm` (`wasm32-wasip1`) 24,562,181 → 25,930,737 B
+  (+1.37 MB, +5.6 %); bare-metal kernel `st-os` text 28,242,338 → 29,438,306 B (+1.20 MB, +4.2 %).
+- The real desktop tests `chat_from_a_desktop_shell` and `ctrl_click_on_a_channel_reference_in_the_chat`
+  (`tests/tui.rs`) pinned the old fake fingerprint (`sha256("memfs-cert-file:/srv/cert.pem")`), so the
+  chat client refused the server ("unexpected fingerprint") and never got its channels. They now pin
+  `MemFs::certificate_fingerprint(dir, hosts)`, the fingerprint of the certificate `TLS_CERT` writes
+  (one function makes it for both). All of `tests/tui.rs` passes (69 tests).
+- Fuzzing found that flushing the alert of a failed session with more than one call re-deframes the
+  faulty input and queues a second fatal alert (a rustls debug assertion): one call now, and the
+  regression test `an_undeframable_record_fails_once_with_one_alert`.
+- Fuzz: cargo-fuzz target `tls` (`fuzz/fuzz_targets/tls.rs`): a client or a server fed hostile
+  records in pieces of varying sizes, and the PEM loaders.
+- Tests: `tests/sunit/tls.st` (TlsStream over a pipe, simulated TCP and Unix sockets; sizes 1 B to
+  1.1 MB in both directions; clean close; truncation; wrong pin; corrupted handshake and record;
+  plain peer; bad configurations; the ops with bad arguments; billing linear in the size),
+  `fs::tests::memfs_network_and_crypto` (real handshake, data, close, certificates from files).
+  The billing test fails without `Vm::bill` in the ops (checked). The suite passes under
+  `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` and `ST_GC_STEP=200 ST_GC_YOUNG=65536`; `tests/chat.rs`
+  (two `st` processes over real TLS) passes with both providers; a 150 s `tls` fuzz campaign after
+  the fix found nothing more (15,137 runs: each run builds a session, and a server one a certificate).
+- Not done here: TLS through `NET_*` on bare metal (step 6) and in the browser (step 7) — the session
+  ops are there, untested under QEMU and in the page.

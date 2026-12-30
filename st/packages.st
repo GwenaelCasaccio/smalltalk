@@ -61,7 +61,7 @@
       '95-profiletool' '98-editor' '99-debugger'))
   #('Réseau' 'sockets et TLS'
     #('Noyau')
-    #('88-net'))
+    #('88-net' '88-tls'))
   #('X11' 'X11 client protocol, simulated X server and transcripts'
     #('Bureau' 'Noyau' 'Réseau' 'Système')
     #('88-x11' '88-x11server'))

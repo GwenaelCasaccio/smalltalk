@@ -6,7 +6,7 @@ A Rust stack VM (crate `vm`, edition 2024, `publish = false`, `rust-version = 1.
 
 The old Lisp layer is gone. Runtime functions keep their Lisp names (`<lisp: 'name'>`): these are the names used by the linker, metadata, backtraces and the profiler.
 
-Dependencies: `memmap2`, `libc`, TLS `rustls` (ring), `ring`, `rcgen`, `cranelift-*` 0.131 (the last release for Rust 1.92).
+Dependencies: `memmap2`, `libc`, TLS `rustls` (ring on hosts; our pure-Rust provider over RustCrypto crates everywhere, `src/tls/rustcrypto.rs`), `ring`, `rcgen`, `cranelift-*` 0.131 (the last release for Rust 1.92).
 
 This file holds the rules. History, plans and measurements are in [`docs/journal/`](docs/journal/README.md), user guides in `docs/`.
 
@@ -35,6 +35,7 @@ This file holds the rules. History, plans and measurements are in [`docs/journal
 | Domains, units and linking, edges, bindings | `st/kernel/89-domain.st`, `82-units.st` (`Unit`, `UnitLinker`, `Assembly`, `ClassRegistry`), `82-domainlocal.st`, `89-vatmembrane.st`, `99-domaintool.st` | [domaines](docs/journal/domaines.md), `docs/domaines.md` |
 | Distribution: nodes, CapTP, remote VMs, supervisors, simulated network | `st/kernel/89-vatnode.st`, `99-nodetool.st`, `wasm/relay.mjs`, `MemNet` (`src/net.rs`) | [distribution](docs/journal/distribution.md), `docs/distribution.md` |
 | Croquet-style replicated VMs | `Vm::replica`, `src/aead.rs`, `src/lz.rs`, `st/kernel/89-replica.st`, `89-reflector.st`, `89-replicasession.st`, `93-shared*.st`, `wasm/reflector.mjs` | [croquet](docs/journal/croquet.md), `docs/croquet.md` |
+| TLS (one sans-I/O engine, providers, session ops `TLS_*`, `TlsStream`) | `src/tls.rs`, `src/tls/`, `src/vm/tlsops.rs`, `src/net_real.rs`, `MemNet` (`src/net.rs`), `st/kernel/88-tls.st` | [tls](docs/journal/tls.md) |
 | Proxies | `SysRtPrims`, `st/kernel/81-proxy.st` | [proxys](docs/journal/proxys.md), `docs/proxys.md` |
 | Edges (membranes), declared views | `st/kernel/89-vatmembrane.st` (`Edge`, `MembraneRef`) | [bords](docs/journal/bords.md) |
 | Declared primitives, capabilities, kernel units, per-domain state | `SysRtPrims`, `st/kernel/82-units.st`, `82-domainlocal.st`, `82-inventory.st` | [explicite](docs/journal/explicite.md), `docs/explicite.md` |
