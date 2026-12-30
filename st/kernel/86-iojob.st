@@ -87,7 +87,8 @@ Object subclass: IoProgress [
  IoManager (step 3) runs jobs in their own processes. Listeners (when:) receive [:event :job]:
  #started #item #progress #paused #resumed #finished; a listener's error never reaches the job."
 Object subclass: IoJob [
-  | id title state progress result errors listeners pauseRequested cancelRequested wakeup checkpoints checkpointHook cap |
+  | id title state progress result errors listeners pauseRequested cancelRequested wakeup checkpoints checkpointHook cap
+    manager worker links question onConflict onError |
   IoJob class >> new [ ^self basicNew initJob ]
   "suffix of the hidden partial files of copies: .NAME.iopart (cleanup recognizes it)"
   IoJob class >> partSuffix [ ^'.iopart' ]
@@ -100,7 +101,57 @@ Object subclass: IoJob [
   ]
   initJob [
     state := #queued. progress := IoProgress new. errors := OrderedCollection new. listeners := OrderedCollection new.
-    pauseRequested := false. cancelRequested := false. wakeup := Semaphore new. checkpoints := 0
+    pauseRequested := false. cancelRequested := false. wakeup := Semaphore new. checkpoints := 0.
+    links := #(). onConflict := #ask. onError := #ask
+  ]
+  "the IoManager that runs the job (nil for runHere), and the worker process it made for it"
+  manager [ ^manager ]
+  manager: anIoManager [ manager := anIoManager ]
+  worker [ ^worker ]
+  worker: aProcess [ worker := aProcess ]
+  "--- observers of this job only (IoManager>>observe: observes every job)"
+  links [ ^links ]
+  observe: anObserver [ ^self observe: anObserver in: nil ]
+  "events delivered through aPoster's post: (an Application); answers the link (unobserveLink:)"
+  observe: anObserver in: aPoster [
+    | l |
+    l := IoObserverLink observer: anObserver poster: aPoster.
+    links := links , {l}.
+    ^l
+  ]
+  unobserveLink: aLink [ links := links reject: [:l | l == aLink] ]
+  "--- questions: the waiting one, and the policies that answer without asking"
+  question [ ^question ]
+  "#ask (default), #skip, #replace, #rename, #merge: the answer to every conflict"
+  onConflict: aSymbol [ onConflict := aSymbol ]
+  onConflict [ ^onConflict ]
+  "#ask (default), #skip, #retry, #fail: the answer to every error"
+  onError: aSymbol [ onError := aSymbol ]
+  onError [ ^onError ]
+  policyFor: aKind [ ^aKind == #conflict ifTrue: [onConflict] ifFalse: [onError] ]
+  policyFor: aKind put: anAnswer [ aKind == #conflict ifTrue: [onConflict := anAnswer] ifFalse: [onError := anAnswer] ]
+  "an observer of the job or of its manager shows questions to someone who answers them"
+  hasAnswerer [
+    (links anySatisfy: [:l | l answersQuestions]) ifTrue: [^true].
+    ^manager notNil and: [manager links anySatisfy: [:l | l answersQuestions]]
+  ]
+  "(the job's own process) the answer to aQuestion: the job's policy for its kind unless it is #ask;
+   with #ask, the job waits for an answer from an observer (#question event); with no observer that
+   answers, the job fails (IoError) rather than wait forever. #cancel, or a cancellation while
+   waiting, cancels the job. An answer given with applyToAll becomes the policy for its kind."
+  ask: aQuestion [
+    | policy a |
+    policy := self policyFor: aQuestion kind.
+    policy == #ask ifFalse: [^policy].
+    self hasAnswerer ifFalse: [^IoError new signal: self title , ': a question (' , aQuestion kind asString , ') and no one to answer it'].
+    question := aQuestion.
+    self notify: #question.
+    cancelRequested ifTrue: [aQuestion withdraw].
+    a := aQuestion waitAnswer.
+    question := nil.
+    (cancelRequested or: [a == #cancel]) ifTrue: [cancelRequested := true. state := #cancelling. ^IoCancelled new signal].
+    aQuestion applyToAll ifTrue: [self policyFor: aQuestion kind put: a].
+    ^a
   ]
   id [ ^id ]
   id: n [ id := n ]
@@ -121,8 +172,11 @@ Object subclass: IoJob [
   checkpointHook: aBlock [ checkpointHook := aBlock ]
   when: aBlock [ listeners add: aBlock ]
   removeListener: aBlock [ listeners remove: aBlock ifAbsent: [nil] ]
+  "listeners (blocks) and observers of the job, then those of its manager"
   notify: anEvent [
-    listeners do: [:b | [b value: anEvent value: self] on: Error do: [:e | e return: nil]]
+    listeners do: [:b | [b value: anEvent value: self] on: Error do: [:e | e return: nil]].
+    links do: [:l | l event: anEvent job: self].
+    manager isNil ifFalse: [manager job: self event: anEvent]
   ]
 
   "--- control (from any process)"
@@ -136,6 +190,7 @@ Object subclass: IoJob [
   cancel [
     self isFinished ifTrue: [^self].
     cancelRequested := true.
+    question isNil ifFalse: [question withdraw].
     state == #paused ifTrue: [wakeup signal]
   ]
   "state of a job that was cancelled before it started (IoManager)"
@@ -261,4 +316,4 @@ IoJob subclass: IoCopyFile [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Delay Error Exception FileError Fs Object OrderedCollection Semaphore"
+"requires: Array Delay Error Exception FileError Fs IoObserverLink Object OrderedCollection Semaphore"

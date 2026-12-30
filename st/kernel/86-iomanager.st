@@ -1,0 +1,221 @@
+"Kernel: the I/O manager (epic #573, step 3). A kernel service, one per domain (the host and each
+ light vat), independent of any application: it queues jobs, runs them with bounded concurrency in
+ their own processes at priority 4, reports to any number of observers without ever waiting for
+ them, and turns conflicts and errors into questions answered asynchronously by a UI, or by the
+ job's policy when nobody answers. Docs: docs/files.md, journal docs/journal/fichiers.md."
+
+"A question of a job: kind #conflict or #error, a subject (paths, the error), the possible choices.
+ answer: (from any process, once) wakes the job, which waits on the question's own semaphore and on
+ nothing else; applyToAll asks the job to give the same answer to the next questions of this kind."
+Object subclass: IoQuestion [
+  | job kind subject choices answer applyToAll sem |
+  IoQuestion class >> job: aJob kind: aKind subject: aSubject choices: anArray [ ^self new setJob: aJob kind: aKind subject: aSubject choices: anArray ]
+  setJob: aJob kind: aKind subject: aSubject choices: anArray [ job := aJob. kind := aKind. subject := aSubject. choices := anArray. applyToAll := false. sem := Semaphore new ]
+  job [ ^job ]
+  kind [ ^kind ]
+  subject [ ^subject ]
+  choices [ ^choices ]
+  answer [ ^answer ]
+  applyToAll [ ^applyToAll ]
+  isAnswered [ ^answer notNil ]
+  answer: aChoice [ ^self answer: aChoice applyToAll: false ]
+  "the first answer wins; a choice that is not offered is an error"
+  answer: aChoice applyToAll: aBoolean [
+    answer notNil ifTrue: [^self].
+    (choices includes: aChoice) ifFalse: [^IoError new signal: 'not a choice: ' , aChoice printString].
+    answer := aChoice.
+    applyToAll := aBoolean == true.
+    sem signal
+  ]
+  "the job gives up waiting (cancelled): #cancel"
+  withdraw [ answer isNil ifTrue: [answer := #cancel. sem signal] ]
+  "(the job's worker only) waits for the answer"
+  waitAnswer [ sem wait. ^answer ]
+  printOn: aStream [ aStream nextPutAll: 'an IoQuestion('; print: kind; space; print: subject; nextPut: $) ]
+]
+
+"How events reach one observer. With a poster (an Application, or anything that answers post:),
+ events are run later in the poster's process, never in the job's: the job never waits for them.
+ Progress and item events are coalesced: at most one is waiting in the poster at a time (it reads
+ the latest progress when it runs) and at most one is posted per 100 ms of virtual time; the other
+ events (#started #paused #resumed #question #finished) are always delivered. Without a poster the
+ observer runs in the job's process. An observer's error never reaches the job."
+Object subclass: IoObserverLink [
+  | observer poster pending lastPost |
+  IoObserverLink class >> observer: anObserver poster: aPoster [ ^self new setObserver: anObserver poster: aPoster ]
+  "shortest interval between two progress deliveries (µs of virtual time)"
+  IoObserverLink class >> progressInterval [ ^100000 ]
+  setObserver: anObserver poster: aPoster [ observer := anObserver. poster := aPoster. pending := false ]
+  observer [ ^observer ]
+  poster [ ^poster ]
+  answersQuestions [ ^[observer answersIoQuestions == true] on: Error do: [:e | e return: false] ]
+  event: anEvent job: aJob [
+    | now |
+    (anEvent == #progress or: [anEvent == #item]) ifTrue: [
+      pending ifTrue: [^self].
+      now := Delay clock.
+      (lastPost notNil and: [now - lastPost < IoObserverLink progressInterval]) ifTrue: [^self].
+      lastPost := now.
+      poster isNil ifTrue: [^self run: anEvent job: aJob].
+      pending := true.
+      ^poster post: [pending := false. self run: anEvent job: aJob]].
+    poster isNil ifTrue: [^self run: anEvent job: aJob].
+    poster post: [self run: anEvent job: aJob]
+  ]
+  run: anEvent job: aJob [
+    [anEvent == #progress ifTrue: [^observer jobProgress: aJob].
+     anEvent == #item ifTrue: [^observer jobItem: aJob].
+     anEvent == #started ifTrue: [^observer jobStarted: aJob].
+     anEvent == #question ifTrue: [^observer jobQuestion: aJob].
+     anEvent == #finished ifTrue: [^observer jobFinished: aJob].
+     observer jobState: aJob]
+      on: Error do: [:e | e return: nil]
+  ]
+]
+
+"Protocol of observers (a subclass is convenient, not required): every event of the jobs it
+ observes. answersIoQuestions true: it shows questions to someone who answers them (the job then
+ waits for an answer instead of applying its #ask policy)."
+Object subclass: IoJobObserver [
+  answersIoQuestions [ ^false ]
+  jobStarted: aJob [ ]
+  jobProgress: aJob [ ]
+  jobItem: aJob [ ]
+  "paused or resumed"
+  jobState: aJob [ ]
+  "aJob question is waiting for an answer"
+  jobQuestion: aJob [ ]
+  jobFinished: aJob [ ]
+]
+
+"An observer made of a block [:event :job] (scripts, tests)"
+IoJobObserver subclass: IoBlockObserver [
+  | block answers |
+  IoBlockObserver class >> on: aBlock [ ^self new setBlock: aBlock answers: false ]
+  IoBlockObserver class >> answering: aBlock [ ^self new setBlock: aBlock answers: true ]
+  setBlock: aBlock answers: aBoolean [ block := aBlock. answers := aBoolean ]
+  answersIoQuestions [ ^answers ]
+  jobStarted: aJob [ block value: #started value: aJob ]
+  jobProgress: aJob [ block value: #progress value: aJob ]
+  jobItem: aJob [ block value: #item value: aJob ]
+  jobState: aJob [ block value: aJob state value: aJob ]
+  jobQuestion: aJob [ block value: #question value: aJob ]
+  jobFinished: aJob [ block value: #finished value: aJob ]
+]
+
+"The I/O manager of a domain (IoManager default). submit: queues a job and returns it; at most
+ `concurrency` jobs run at once (2 by default), each in its own worker process at priority 4. The
+ worker is created by the submitter's process (newProcess): it inherits its vat and environment
+ (#fileAccess, #capability, #cwd), so a job never has more authority than whoever submitted it.
+ Queued jobs can be reordered (moveToFront:), paused (they wait in the queue), cancelled (they end
+ at once). Finished jobs go to a bounded history, most recent first."
+Object subclass: IoManager [
+  | queue running concurrency mutex history historyLimit observers nextId |
+  Default := DomainLocal new.
+  IoManager class >> default [ ^Default ifAbsentPut: [self new] ]
+  IoManager class >> new [ ^self basicNew initManager ]
+  "priority of the workers: computations (below the applications and the compositor)"
+  IoManager class >> workerPriority [ ^4 ]
+  initManager [
+    queue := OrderedCollection new. running := OrderedCollection new. concurrency := 2.
+    mutex := Semaphore forMutualExclusion. history := OrderedCollection new. historyLimit := 50.
+    observers := OrderedCollection new. nextId := 0
+  ]
+  concurrency [ ^concurrency ]
+  concurrency: n [
+    (n isInteger and: [n >= 1]) ifFalse: [^IoError new signal: 'concurrency must be at least 1'].
+    concurrency := n.
+    self schedule
+  ]
+  historyLimit: n [ historyLimit := n max: 0. mutex critical: [self trimHistory] ]
+  "running jobs, then queued ones, in order"
+  jobs [ ^mutex critical: [(running , queue) asArray] ]
+  running [ ^mutex critical: [running asArray] ]
+  queued [ ^mutex critical: [queue asArray] ]
+  history [ ^mutex critical: [history asArray] ]
+  isIdle [ ^mutex critical: [running isEmpty and: [queue isEmpty]] ]
+
+  "--- observers of every job of this manager"
+  observe: anObserver [ ^self observe: anObserver in: nil ]
+  "events delivered through aPoster's post: (an Application): never in the job's process"
+  observe: anObserver in: aPoster [ | l | l := IoObserverLink observer: anObserver poster: aPoster. mutex critical: [observers add: l]. ^l ]
+  unobserve: anObserver [ mutex critical: [observers := observers reject: [:l | l observer == anObserver]] ]
+  links [ ^mutex critical: [observers asArray] ]
+  job: aJob event: anEvent [ self links do: [:l | l event: anEvent job: aJob] ]
+  "true if an observer of aJob (its own or the manager's) answers questions"
+  hasAnswererFor: aJob [ ^(aJob links , self links) anySatisfy: [:l | l answersQuestions] ]
+
+  "--- submitting and controlling"
+  submit: aJob [
+    | worker |
+    aJob state == #queued ifFalse: [^IoError new signal: 'this job was already submitted or run'].
+    aJob manager isNil ifFalse: [^IoError new signal: 'this job was already submitted'].
+    "made here, by the submitter's process: the worker has its vat and environment"
+    worker := [self runWorker: aJob] newProcess.
+    worker priority: IoManager workerPriority.
+    worker name: 'io job'.
+    mutex critical: [
+      nextId := nextId + 1.
+      aJob id: nextId; manager: self; worker: worker.
+      queue addLast: aJob].
+    self schedule.
+    ^aJob
+  ]
+  runWorker: aJob [ [aJob runHere] ensure: [self ended: aJob] ]
+  ended: aJob [
+    mutex critical: [
+      running remove: aJob ifAbsent: [nil].
+      queue remove: aJob ifAbsent: [nil].
+      (history includes: aJob) ifFalse: [history addFirst: aJob].
+      self trimHistory].
+    self schedule
+  ]
+  trimHistory [ [history size > historyLimit] whileTrue: [history removeLast] ]
+  "starts queued jobs (not paused ones) while there is room"
+  schedule [
+    | start |
+    start := OrderedCollection new.
+    mutex critical: [| i j |
+      i := 1.
+      [running size < concurrency and: [i <= queue size]] whileTrue: [
+        j := queue at: i.
+        j isPauseRequested
+          ifTrue: [i := i + 1]
+          ifFalse: [queue removeIndex: i. running addLast: j. start add: j]]].
+    start do: [:j | j worker resume]
+  ]
+  isQueued: aJob [ ^mutex critical: [queue includes: aJob] ]
+  "a queued job ends at once; a running one at its next checkpoint"
+  cancel: aJob [
+    | wasQueued |
+    aJob cancel.
+    wasQueued := mutex critical: [(queue includes: aJob) and: [queue remove: aJob. true]].
+    "its worker runs outside the concurrency bound: it only records the cancellation"
+    wasQueued == true ifTrue: [aJob worker resume]
+  ]
+  pause: aJob [ aJob pause ]
+  resume: aJob [ aJob resume. self schedule ]
+  moveToFront: aJob [
+    mutex critical: [(queue includes: aJob) ifTrue: [queue remove: aJob. queue addFirst: aJob]].
+    self schedule
+  ]
+  pauseAll [ self jobs do: [:j | j pause] ]
+  resumeAll [ self jobs do: [:j | j resume]. self schedule ]
+  cancelAll [ self jobs do: [:j | self cancel: j] ]
+  "waits (on a semaphore) until aJob has finished; not in a vat's turn nor in an application's process"
+  waitFor: aJob [
+    | s l |
+    aJob isFinished ifTrue: [^aJob].
+    s := Semaphore new.
+    l := aJob observe: (IoBlockObserver on: [:ev :j | ev == #finished ifTrue: [s signal]]).
+    aJob isFinished ifFalse: [s wait].
+    aJob unobserveLink: l.
+    ^aJob
+  ]
+  "submit, then wait for the end (shell, scripts): the job, finished"
+  run: aJob [ self submit: aJob. ^self waitFor: aJob ]
+  printOn: aStream [ aStream nextPutAll: 'an IoManager('; print: running size; nextPutAll: ' running, '; print: queue size; nextPutAll: ' queued)' ]
+]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Delay DomainLocal Error IoError Object OrderedCollection Semaphore"

@@ -115,7 +115,7 @@ TestCase subclass: InventoryTest [
    #522, étape 6)"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 843) #(#stateMethods 18)
-       #(#writtenClassVariables 210) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
+       #(#writtenClassVariables 210) #(#stateClassVariables 23) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
     | s |
