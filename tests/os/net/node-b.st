@@ -6,6 +6,7 @@ Eval [
   Transcript showCr: 'remote ', p remoteName printString.
   Transcript showCr: 'size ', (p root size) wait printString.
   Transcript showCr: 'sum ', (p root inject: 0 into: [:a :b | a + b]) wait printString.
+  (p root add: 6) wait.
   p close.
   alpha close
 ]
