@@ -2,6 +2,28 @@
 
 A window manager written in Smalltalk, for native X applications (epic #560). It speaks the X11 protocol from Smalltalk over a plain socket: no primitive, no `Sys` op. Decisions, measurements and the work log are in [journal/wm.md](journal/wm.md).
 
+What it gives:
+- a session of native X applications (xterm, GTK, Qt, Firefox…) framed like the Smalltalk desktop's windows: Monolithe title tabs, resize bars, themes;
+- ICCCM and EWMH;
+- moves, resizes and keyboard shortcuts;
+- workspaces and the desktop's tiling;
+- the Smalltalk desktop itself as an X client, whose menu bar and Dock serve as the panel for the native windows;
+- bounds against hostile clients.
+
+It runs wherever `st` reaches an X server: `st wm` for a session, Xephyr or Xvfb for development. On the web page and on bare metal there is no X server ([Elsewhere](#elsewhere-wayland-bare-metal-the-web)).
+
+| File | What |
+|---|---|
+| `st/kernel/88-x11.st` | X11 client library: connection, requests, events, properties, keyboard, images |
+| `st/kernel/88-x11server.st` | simulated X server, scriptable test client, transcripts |
+| `st/kernel/95-wm.st` | the manager: ICCCM, frames, focus, limits against hostile clients |
+| `st/kernel/95-wmframe.st` | frame styles and frames (the desktop's `PixelLook` decorations) |
+| `st/kernel/95-wmmove.st`, `95-wmpopup.st` | moving, resizing, shortcuts, switcher and window menu |
+| `st/kernel/95-wmnet.st` | EWMH |
+| `st/kernel/95-wmtile.st` | workspaces and tiling |
+| `st/kernel/95-wmdisplay.st`, `95-wmpanel.st` | the desktop as an X client (`X11Display`), the panel (`X11Panel`) |
+| `tests/sunit/x11*.st`, `wm*.st`, `tests/x11/` | tests on the simulator, and on a real Xvfb |
+
 ## Running it
 
 ```sh
@@ -41,7 +63,7 @@ wm stop.                     "every client back on the root where it asked to be
 
 What it follows (ICCCM): the manager selection `WM_S<n>` and `MANAGER`; `WM_NAME`/`_NET_WM_NAME`, `WM_CLASS`, `WM_HINTS` (input, initial state), `WM_NORMAL_HINTS` (minimum, maximum, increments, base, aspect, gravity), `WM_TRANSIENT_FOR`, `WM_PROTOCOLS` (`WM_DELETE_WINDOW`, `WM_TAKE_FOCUS`), `WM_STATE`, `WM_CHANGE_STATE`, withdrawal by unmap or synthetic `UnmapNotify`, the synthetic `ConfigureNotify`. Click to focus; a click on an unfocused window focuses and raises it and still reaches the application.
 
-Frames (`st/kernel/95-wmframe.st`) are the desktop's window frames: the title tab of the Monolithe theme with its close, minimize and zoom boxes on the active window, 1-pixel sides, NeXT's resize bar, painted by the same `PixelLook` decorations as the desktop into a `Form` (`WmFrame`) and sent with `PutImage`; only what changed is sent, and an `Expose` is answered from the `Form`. `wm style: (WmFrameStyle theme: (MonolitheTheme settings: (UiSettings new variant: #nuit; yourself)))` changes the theme or scale of every frame.
+Frames (`st/kernel/95-wmframe.st`) are the desktop's window frames: the title tab of the Monolithe theme with its close, minimize and zoom boxes on the active window, 1-pixel sides, NeXT's resize bar, painted by the same `PixelLook` decorations as the desktop into the frame's bands (`WmFrame`: the title band, the resize bar and a side strip; the interior is the frame window's background) and sent with `PutImage`; only what changed is sent, and an `Expose` is answered from the bands. `wm style: (WmFrameStyle theme: (MonolitheTheme settings: (UiSettings new variant: #nuit; yourself)))` changes the theme or scale of every frame.
 
 Trying it without touching your session: start an Xvfb (`Xvfb :9 -screen 0 800x600x24`, here in a container whose socket directory is mounted), run `xterm` and `xeyes` on it, then from `st`:
 
@@ -90,7 +112,7 @@ Desktop openX11: ':1' panel: false.      "in an ordinary window"
 | `_NET_WM_STATE` | fullscreen, maximized (the zoom box), hidden, above/below (layers), demands attention, modal, skip taskbar/pager, sticky |
 | `_NET_FRAME_EXTENTS`, `_NET_REQUEST_FRAME_EXTENTS` | yes |
 | `_NET_WM_NAME`, `_NET_WM_VISIBLE_NAME` | UTF-8 titles; the visible name while not responding |
-| `_NET_WM_PID`, `WM_CLIENT_MACHINE`, `_NET_WM_PING` | a client silent for `Desktop unresponsiveMicros` is "not responding"; closing it kills it once confirmed (`confirmKill:`), by pid on this host only |
+| `_NET_WM_PID`, `WM_CLIENT_MACHINE`, `_NET_WM_PING` | a client silent for `Desktop unresponsiveMicros` is "not responding"; closing it kills it once confirmed (`confirmKill:`): `KillClient`, and the pid under the conditions of [the threat model](#hostile-clients-threat-model) |
 | `_NET_WM_USER_TIME` | focus stealing prevention: a late or 0-time window demands attention instead |
 | `_NET_WM_ICON` | bounded (256 KB, 1024 px), scaled to the title height |
 | `_MOTIF_WM_HINTS` | no decorations (GTK header bars) |
@@ -154,6 +176,22 @@ A client could still name a process of the same user that has no windows. The co
 - every mapped window of its own is a client's frame or its popup;
 - every client sits in its frame;
 - the log holds only expected notes. Its guard keeps any error to the event, so a `doesNotUnderstand` would show only there.
+
+## Elsewhere: Wayland, bare metal, the web
+
+- **Wayland**: not supported. Native applications that only speak Wayland run on an X session through XWayland, or not at all. A Smalltalk compositor would need, at least: passing file descriptors over a Unix socket (`SCM_RIGHTS`) and mapping shared memory, both absent from the VM; DRM/KMS and libinput, or running nested; and compositing clients' buffers in Smalltalk at every frame. The study, with measurements, is in [journal/wm.md](journal/wm.md#step-11-559-the-guide-and-two-studies-2026-12-30).
+- **Bare metal** (`docs/os.md`): there are no native applications, so the desktop itself manages the Smalltalk windows. The X11 library works over TCP: from a bare-metal machine with a network card, `X11Connection openDisplay: 'host:0'` reaches the X server of another machine, so `Desktop openX11: 'host:0' panel: false` shows the desktop there, and `WindowManager on: …` could manage that display. `Platform current x11DisplayName` is nil there, so nothing starts by itself.
+- **The web page**: no X server and no sockets to one; `X11Connection open` answers that there is none.
+
+## Limitations
+
+- One screen: no RandR or Xinerama (a multi-monitor setup is one large screen, struts included); no XRandR events.
+- No clipboard or drag and drop between native windows and the Smalltalk desktop (X selections, XDND).
+- No `_NET_WM_SYNC_REQUEST`: a resize can show a frame ahead of its client.
+- Native window icons are scaled into the title, not shown in the Dock.
+- Smalltalk system windows (tool windows of the desktop) stay inside the desktop window; `X11Display` speaks protocol version 1.
+- The pid of a client is its own word (no XRes), hence the conservative kill policy.
+- Only MIT-MAGIC-COOKIE-1 authentication; TrueColor depth 24 screens.
 
 ## The X11 protocol from Smalltalk
 

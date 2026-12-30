@@ -2,6 +2,8 @@
 
 Le bureau est un environnement plein écran dans le terminal, écrit entièrement en Smalltalk (`st/kernel/9*.st`). On s'en sert au clavier et à la souris. Ce guide présente chaque outil : à quoi il sert, comment l'ouvrir et l'utiliser, et ses limites.
 
+The same desktop can run as an X client (`st --gui=x11`), and serve as the panel of a session of native X applications managed by the Smalltalk window manager (`st wm --desktop`): see [wm.md](wm.md).
+
 Sommaire :
 
 - [Démarrer et se déplacer](#démarrer-et-se-déplacer)

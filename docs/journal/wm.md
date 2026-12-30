@@ -310,3 +310,93 @@ Not done:
 - a per-connection limit on root messages that are not about a window (a pager switching workspaces in a loop costs a remap each time);
 - XRes (`XResQueryClientIds`), which would give the real pid of a client and make the kill policy exact;
 - X Security (untrusted clients).
+
+## Step 11 (#559): the guide and two studies (2026-12-30)
+
+The guide `docs/wm.md` is now complete. It has:
+- what the manager gives;
+- a file map;
+- running it (`st wm`, Xephyr, `tests/x11/run.sh`);
+- the manager, shortcuts, workspaces and tiling;
+- the desktop as an X client and panel, and the EWMH table;
+- the threat model with its limits;
+- "Elsewhere" (Wayland, bare metal, the web), and the limitations;
+- the X11 library, the simulator, and the tests.
+
+`docs/bureau.md` and `docs/ihm-native.md` point to it, and AGENTS.md has one row for it in the repository map.
+
+### Measurements used by both studies
+
+Taken with `st` (JIT on, release build, this machine, wall clock, `Delay millisecondClock`; one run each, so orders of magnitude):
+
+| Operation | Cost |
+|---|---|
+| `Form draw:atX:y:` of 1920 × 1080 (a full-screen copy, primitive) | 25 ms |
+| `Form copyRect:` of 1920 × 1080 | 16 ms |
+| `Form bits` into a `String` for `PutImage`, 1920 × 1080 | 8 ms |
+| `DisplaySimulator checksumOf:` 1920 × 1080 (Smalltalk loop) | 3.5 s |
+| one 32-byte X request encoded by `X11Writer` (first 1000, JIT warming) | 0.7 ms |
+| one X event decoded by `X11Event decode:` | 0.1 ms |
+| a WmFrame 800 × 600, first paint (title text rendered) | 279 ms |
+| the same, a title change | 44 ms |
+| the same, a resize (bar images cached by size) | 2 ms |
+| pixels kept by a frame, 800 × 600 | 87 KB (was 1.9 MB with a whole-frame `Form`) |
+| pixels kept by a frame, 16384 × 16384 | 1.8 MB (was 1 GB) |
+| `tests/x11/run.sh` on Xvfb in a container (17 checks, the manager's first frames included) | 40 s |
+
+The fuzz VM, which runs neither JIT, takes about 3.4 s per input of the `wm` target and 86 s to load the driver, take the screen and paint the first frames.
+
+### Study: Wayland
+
+**What a Wayland window manager is.** On Wayland the window manager is the compositor. Clients draw into buffers they share with it: `wl_shm` memory passed as file descriptors, or `dmabuf` GPU buffers. The compositor composites them into the screen at every frame, and owns input: libinput over evdev, then routes keyboard and pointer to clients. Window management (xdg-shell: toplevel, popups, move, resize, maximize) is a protocol of its own. Server-side decorations are optional (`xdg-decoration`), and GTK and other toolkits draw their own.
+
+**What the system lacks.**
+
+1. **File descriptors over a Unix socket** (`sendmsg`/`recvmsg` with `SCM_RIGHTS`). Every buffer, keymap and clipboard transfer goes through them. The VM has no such `Sys` op (`src/fs.rs`: sockets carry bytes only). Adding one is a new op for `RealFs`, with a refusal on `MemFs` and the web. It is generic, not an acceleration primitive.
+2. **Mapping shared memory** (`mmap` of a client's fd) and reading it as a `Form` without a copy. The VM's memory is its own address space. A client buffer would have to be copied into the heap at every damage: 16 ms for a full 1920 × 1080 `copyRect:`-sized copy (above), 25 ms to composite it. One full-screen client at 60 Hz needs 16.7 ms per frame for everything. So compositing in Smalltalk reaches about 20 to 40 full-screen frames a second, and less with several windows. Damage tracking (most frames change little) makes typical use workable but not smooth scrolling or video.
+3. **Output and input**: DRM/KMS (mode setting, page flips, vblank) and libinput, as FFI through the remote helper (`ffi/`), or running nested in an X or Wayland session as a client. The display helper `st-display` already gives a window and input. A nested compositor could be a Smalltalk program that composites into that window: it works, but it is only a development tool.
+4. **The protocol itself** is simpler than X11: 32-bit words, objects, XML-described interfaces that could be compiled into Smalltalk classes like the grammars tool does. It needs `wl_display`, `wl_registry`, `wl_compositor`, `wl_shm`, `wl_seat` (keyboard with an xkb keymap passed as an fd, pointer), `xdg_wm_base`, `wl_output`, and `wl_data_device` for the clipboard.
+
+**Cost.** It is an epic of about the same size as this one:
+- the protocol and an object generator;
+- fd passing and shm (one `Sys` op, Linux only);
+- a nested compositor on `st-display`;
+- xdg-shell window management reusing `WmFrame`, `Tile` and the shortcuts;
+- XWayland for X clients, which then needs this X11 manager to manage them (as other compositors do: an X window manager inside the compositor).
+
+The hard limits are compositing speed in Smalltalk (point 2) and the lack of GPU buffers (dmabuf needs EGL/GBM, out of reach without FFI). **Conclusion**: not now. Wayland sessions run X applications through XWayland, but that cannot host this manager, which needs a real X server. The cheapest Wayland path for the desktop is the display helper (GTK 4 runs on Wayland natively), which already works. A Smalltalk compositor is worth it only with zero-copy buffers and a faster blit than the `Form` primitives give today.
+
+### Study: bare metal
+
+**What exists** (`docs/os.md`):
+- the Monolithe desktop full screen on the frame buffer (`FramebufferDisplay`, a `DisplaySimulator` in the VM);
+- PS/2 keyboard and mouse decoded in Smalltalk;
+- an e1000 card with TCP/IP;
+- no Unix process, hence no native application to manage.
+
+**What applies.**
+
+1. **There is nothing to manage locally.** Every window is a Smalltalk view, and the desktop is already their window manager. The manager's ideas run there already, because they come from the desktop: `Tile`, the frames' `PixelLook` decorations, the shortcuts. What the manager adds (ICCCM, EWMH, reparenting) only makes sense with foreign applications.
+2. **X over the network works.** The library speaks TCP (`host:N`, port 6000 + N) with MIT-MAGIC-COOKIE-1, and nothing in it is host-specific. A bare-metal machine can therefore:
+   - show its desktop on another machine's X server (`Desktop openX11: 'host:0' panel: false`), a "Smalltalk terminal" with no local screen;
+   - manage another machine's X display (`WindowManager on: (X11Connection openDisplay: 'host:0')`), which turns that machine into an X terminal whose windows are managed by the bare-metal Smalltalk.
+
+   Neither was run here: bare metal needs QEMU, and the kernel's TCP stack has not been tried with an X server. The cost is the X traffic. A full-screen `PutImage` of 1920 × 1080 is 8 MB, at least 0.7 s on a 100 Mbit/s link and about 70 ms on 1 Gbit/s, so a remote desktop must send damage only, which `X11Display` does.
+3. **An X server written in Smalltalk on bare metal**, so that foreign X applications run against it, makes no sense without the applications. Bare metal runs no foreign code. The simulated server (`88-x11server.st`) is in fact a small X server, enough for this manager and its tests. Pointed at the frame buffer, it would be one, but no client could connect except over TCP from another machine.
+4. `BareMetalPlatform x11DisplayName` is nil, so `st wm` and `--gui=x11` say there is no display. Using a remote display takes an explicit `--display host:0`.
+
+**Conclusion**: on bare metal the desktop stays the window manager. The useful reach of this epic there is the X11 library over TCP, which is the remote display and the remote management of an X terminal, and it needs no new code. The follow-up is to try it under QEMU with an X server on the host (`-netdev user` with a forward to the host's X port), with xauth.
+
+### Proposed follow-ups
+
+See the final list in the epic's report:
+- multi-monitor (RandR);
+- clipboard and drag and drop with X selections and XDND;
+- `_NET_WM_SYNC_REQUEST`;
+- native icons in the Dock;
+- Smalltalk system windows as X windows (`X11Display` protocol version 7);
+- launching native programs from the launcher;
+- `NativePlatform` choosing `X11Display` when `st-display` is absent;
+- the kill policy through XRes;
+- the `x11` and `wm` fuzz targets in the weekly campaign;
+- X over TCP from bare metal under QEMU.
