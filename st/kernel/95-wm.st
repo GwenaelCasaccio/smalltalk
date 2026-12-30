@@ -73,7 +73,7 @@ Object subclass: WmClient [
 
 Object subclass: WindowManager [
   | conn screen root clients frames focused process running atoms owner selection log cascade
-    lastTime style gc cursors confirmKill replaced deferred pressedBox |
+    lastTime style gc cursors confirmKill replaced deferred pressedBox drag keyBindings stacking |
   WindowManager class >> on: aConnection [ ^self basicNew setConnection: aConnection ]
   "atoms the manager uses, interned at start in one pipelined round trip"
   WindowManager class >> atomNames [
@@ -85,7 +85,7 @@ Object subclass: WindowManager [
     conn := c. screen := c screen. root := c root.
     clients := Dictionary new. frames := Dictionary new.
     running := false. log := OrderedCollection new. cascade := 0. lastTime := 0.
-    style := WmFrameStyle default. cursors := Dictionary new.
+    style := WmFrameStyle default. cursors := Dictionary new. stacking := OrderedCollection new.
     confirmKill := [:client | false]. replaced := false
   ]
   connection [ ^conn ]
@@ -156,6 +156,7 @@ Object subclass: WindowManager [
       ^WmError new signal: 'wm: another window manager is running (SubstructureRedirect is taken)'].
     gc := conn createGC: root values: #().
     running := true.
+    self grabKeys.
     self adoptExisting
   ]
   "a server timestamp: a zero-length append on our window comes back as PropertyNotify (ICCCM 2.1)"
@@ -228,6 +229,8 @@ Object subclass: WindowManager [
   guard: aBlock about: anObject [
     ^aBlock on: Error do: [:e |
       self note: (e class name , ': ' , (e messageText ifNil: ['']) , ' (' , anObject printString , ')').
+      "a grab never outlives an error"
+      self releaseDrag.
       e return: nil]
   ]
   handle: ev [
@@ -241,12 +244,13 @@ Object subclass: WindowManager [
     t == #PropertyNotify ifTrue: [^self propertyNotify: ev].
     t == #ClientMessage ifTrue: [^self clientMessage: ev].
     t == #ButtonPress ifTrue: [^self buttonPress: ev].
-    t == #ButtonRelease ifTrue: [^self buttonRelease: ev].
-    t == #MotionNotify ifTrue: [^self pointerMotion: ev].
+    t == #ButtonRelease ifTrue: [^drag notNil ifTrue: [self endDrag] ifFalse: [self buttonRelease: ev]].
+    t == #MotionNotify ifTrue: [^drag notNil ifTrue: [self dragMotion: ev] ifFalse: [self pointerMotion: ev]].
+    t == #KeyPress ifTrue: [^self keyPress: ev].
     t == #LeaveNotify ifTrue: [^self pointerLeft: ev].
     t == #Expose ifTrue: [^self expose: ev].
     t == #SelectionClear ifTrue: [^(ev at: #selection) = selection ifTrue: [replaced := true. self stop]].
-    t == #MappingNotify ifTrue: [^conn refreshKeyboard].
+    t == #MappingNotify ifTrue: [^self mappingChanged].
     t == #Error ifTrue: [^self asyncError: (X11ProtocolError fromEvent: ev)].
     ^self
   ]
@@ -317,6 +321,7 @@ Object subclass: WindowManager [
     c decor width: fw height: fh.
     clients at: w put: c.
     frames at: c frame put: c.
+    stacking add: c.
     "its structure changes come through the frame (SubstructureNotify), once"
     conn changeWindow: w attributes: {#eventMask -> (X11Values eventMask: #(#propertyChange))}.
     conn changeSaveSet: w mode: 0.
@@ -408,6 +413,8 @@ Object subclass: WindowManager [
   ]
   "forget a client whose window is gone or withdrawn; reparent: put it back on the root"
   unmanage: c reparent: aBool [
+    (drag notNil and: [drag client == c]) ifTrue: [self releaseDrag].
+    stacking remove: c ifAbsent: [nil].
     clients removeKey: c window ifAbsent: [nil].
     frames removeKey: c frame ifAbsent: [nil].
     focused == c ifTrue: [focused := nil].
@@ -439,7 +446,7 @@ Object subclass: WindowManager [
     self show: c rect: (c decor width: fw height: fh).
     (mask bitAnd: 64) ~= 0 ifTrue: [
       (ev at: #stackMode) = 0 ifTrue: [self raise: c].
-      (ev at: #stackMode) = 1 ifTrue: [conn lower: c frame]].
+      (ev at: #stackMode) = 1 ifTrue: [conn lower: c frame. stacking remove: c ifAbsent: [nil]. stacking addFirst: c]].
     self sendConfigureNotify: c
   ]
   "frame and client windows at the client's geometry"
@@ -476,6 +483,8 @@ Object subclass: WindowManager [
     | c |
     c := clients at: w ifAbsent: [nil].
     c isNil ifTrue: [^self].
+    (drag notNil and: [drag client == c]) ifTrue: [self releaseDrag].
+    stacking remove: c ifAbsent: [nil].
     clients removeKey: w.
     frames removeKey: c frame ifAbsent: [nil].
     focused == c ifTrue: [focused := nil. self focusNext].
@@ -516,7 +525,8 @@ Object subclass: WindowManager [
       box notNil ifTrue: [pressedBox := {c. box}. ^self show: c rect: (c decor pressed: box)]].
     self focus: c.
     self raise: c.
-    c window = ev event ifTrue: [conn allowEvents: 2 time: (ev time)]
+    c window = ev event ifTrue: [^conn allowEvents: 2 time: (ev time)].
+    (ev at: #detail) = 1 ifTrue: [self startDragFor: c event: ev]
   ]
   "a box acts when the button comes up over the box it went down on"
   buttonRelease: ev [
@@ -608,9 +618,14 @@ Object subclass: WindowManager [
   ]
   "on top, with its transients above it"
   raise: c [
+    | above |
     conn raise: c frame.
-    clients do: [:k | k transientFor = c window ifTrue: [conn raise: k frame]]
+    stacking remove: c ifAbsent: [nil]. stacking addLast: c.
+    above := stacking select: [:k | k transientFor = c window].
+    above do: [:k | conn raise: k frame. stacking remove: k. stacking addLast: k]
   ]
+  "stacking order, the top last"
+  stacking [ ^stacking ]
   iconify: c [
     c isIconic ifTrue: [^self].
     c expectUnmap.

@@ -1,0 +1,231 @@
+"Moving, resizing and the keyboard in the window manager (epic #560, step 5; docs/wm.md): the title
+ drags the frame (opaque move, late motion events merged, snapping to the screen edges and to the other
+ frames), the resize bar resizes through the size hints with the size shown in the title, shortcuts
+ are passive key grabs on the root (with the Num Lock and Caps Lock variants, grabbed again after a
+ MappingNotify). Grabs are always released: on Escape, when the client goes, on any error."
+
+"One drag in progress: what, from where, the starting geometry"
+Object subclass: WmDrag [
+  | client kind edge startX startY geometry title |
+  WmDrag class >> client: c kind: k edge: e x: rx y: ry [ ^self basicNew setClient: c kind: k edge: e x: rx y: ry ]
+  setClient: c kind: k edge: e x: rx y: ry [
+    client := c. kind := k. edge := e. startX := rx. startY := ry.
+    geometry := {c x. c y. c width. c height}. title := c title
+  ]
+  client [ ^client ]
+  "#move or #resize"
+  kind [ ^kind ]
+  "for a resize: #left (bottom-left corner), #bottom (the bar), #right (bottom-right corner)"
+  edge [ ^edge ]
+  startX [ ^startX ]
+  startY [ ^startY ]
+  geometry [ ^geometry ]
+  title [ ^title ]
+]
+
+WindowManager extend [
+  "distance under which a moved frame sticks to an edge"
+  snapDistance [ ^8 ]
+  "shortcuts, as the desktop declares them: {keys. action}"
+  WindowManager class >> shortcuts [
+    ^#(#('Alt-Tab' #cycleNext) #('Alt-Shift-Tab' #cyclePrevious) #('Alt-F4' #closeFocused) #('Alt-F9' #minimizeFocused)
+       #('Alt-F10' #zoomFocused))
+  ]
+  "{modifier mask. keysym} of 'Alt-Shift-Tab' (nil: a key the manager does not know)"
+  WindowManager class >> chordOf: aString [
+    | parts mods ks |
+    parts := (aString splitOn: $-) asArray.
+    mods := 0.
+    (parts copyFrom: 1 to: parts size - 1) do: [:m |
+      m = 'Shift' ifTrue: [mods := mods bitOr: 1].
+      m = 'Ctrl' ifTrue: [mods := mods bitOr: 4].
+      m = 'Alt' ifTrue: [mods := mods bitOr: 8].
+      m = 'Super' ifTrue: [mods := mods bitOr: 64]].
+    ks := self keysymNamed: parts last.
+    ^ks isNil ifTrue: [nil] ifFalse: [{mods. ks}]
+  ]
+  WindowManager class >> keysymNamed: aName [
+    aName = 'Tab' ifTrue: [^16rFF09].
+    aName = 'Escape' ifTrue: [^16rFF1B].
+    aName = 'Return' ifTrue: [^16rFF0D].
+    (aName size between: 2 and: 3) & (aName first = $F) ifTrue: [ | n |
+      n := [(aName copyFrom: 2 to: aName size) asInteger] on: Error do: [:e | e return: nil].
+      (n notNil and: [n between: 1 and: 12]) ifTrue: [^16rFFBE + n - 1]].
+    (aName size = 1 and: [aName first isLetter]) ifTrue: [^aName first asLowercase value].
+    ^nil
+  ]
+  "modifiers that do not change a shortcut: Caps Lock and Num Lock"
+  lockMasks [
+    | num |
+    num := conn modifierOf: 16rFF7F.
+    ^{0. 2. num. num bitOr: 2} asSet asArray
+  ]
+  "grab every shortcut on the root, once per keycode and lock variant"
+  grabKeys [
+    | locks |
+    conn ungrabKey: 0 modifiers: 16r8000 window: root.
+    keyBindings := Dictionary new.
+    locks := self lockMasks.
+    WindowManager shortcuts do: [:s | | chord |
+      chord := WindowManager chordOf: s first.
+      chord notNil ifTrue: [
+        keyBindings at: chord put: (s at: 2).
+        (conn keycodesOf: (chord at: 2)) do: [:kc |
+          locks do: [:l | conn grabKey: kc modifiers: (chord first bitOr: l) window: root]]]]
+  ]
+  keyPress: ev [
+    | ks mods action |
+    ks := conn keysymOf: (ev at: #detail).
+    (drag notNil and: [ks = 16rFF1B]) ifTrue: [^self cancelDrag].
+    mods := (ev at: #state) bitAnd: 1 + 4 + 8 + 64.
+    "Shift-Tab may come as ISO_Left_Tab"
+    ks = 16rFE20 ifTrue: [ks := 16rFF09].
+    action := (keyBindings ifNil: [Dictionary new]) at: {mods. ks} ifAbsent: [nil].
+    action isNil ifFalse: [self perform: action]
+  ]
+  mappingChanged [ conn refreshKeyboard. running ifTrue: [self grabKeys] ]
+
+  "--- keyboard actions"
+  "clients in stacking order, the top last (only the shown ones)"
+  shownClients [ ^stacking select: [:c | (clients includesKey: c window) and: [c isIconic not]] ]
+  "those that take the focus (input hint or WM_TAKE_FOCUS)"
+  focusableClients [ ^self shownClients select: [:c | c acceptsInput or: [c protocols includes: (self atom: 'WM_TAKE_FOCUS')]] ]
+  cycleNext [ self cycle: 1 ]
+  cyclePrevious [ self cycle: -1 ]
+  "focus and raise the next window: from the top, down the stack (Alt-Tab), or the bottom one up"
+  cycle: step [
+    | list c |
+    list := self focusableClients.
+    list size < 2 ifTrue: [^self].
+    c := step > 0 ifTrue: [list at: list size - 1] ifFalse: [list first].
+    self raise: c.
+    self focus: c
+  ]
+  closeFocused [ focused isNil ifFalse: [self close: focused] ]
+  minimizeFocused [ focused isNil ifFalse: [self iconify: focused] ]
+  zoomFocused [ focused isNil ifFalse: [self zoom: focused] ]
+
+  "--- dragging"
+  "a press on the title or the resize bar starts a drag"
+  startDragFor: c event: ev [
+    | part x edge corner |
+    part := c decor partAtX: (ev at: #eventX) y: (ev at: #eventY).
+    part == #title ifTrue: [^self startDrag: (WmDrag client: c kind: #move edge: nil x: (ev at: #rootX) y: (ev at: #rootY))].
+    part == #resize ifFalse: [^false].
+    x := ev at: #eventX.
+    corner := style theme px: 24.
+    edge := x < corner ifTrue: [#left] ifFalse: [x >= (c decor width - corner) ifTrue: [#right] ifFalse: [#bottom]].
+    ^self startDrag: (WmDrag client: c kind: #resize edge: edge x: (ev at: #rootX) y: (ev at: #rootY))
+  ]
+  startDrag: aDrag [
+    | status |
+    status := (conn grabPointerAsync: aDrag client frame ownerEvents: false
+      mask: (X11Values eventMask: #(#buttonRelease #pointerMotion #buttonPress))
+      cursor: (self cursor: (aDrag kind == #move ifTrue: [#move] ifFalse: [#resize])) time: 0) value.
+    status = 0 ifFalse: [^false].
+    drag := aDrag.
+    "Escape cancels: grabbed on the root while the drag lasts"
+    (conn keycodesOf: 16rFF1B) do: [:kc | conn grabKey: kc modifiers: 16r8000 window: root].
+    ^true
+  ]
+  "motion during a drag: only the last of the queued motion events counts"
+  dragMotion: ev [
+    | last e |
+    last := ev.
+    [(deferred isNil or: [deferred isEmpty]) and: [(e := conn pollEvent) notNil]] whileTrue: [
+      e type == #MotionNotify ifTrue: [last := e] ifFalse: [self defer: e]].
+    drag kind == #move
+      ifTrue: [self dragMoveTo: (last at: #rootX) y: (last at: #rootY)]
+      ifFalse: [self dragResizeTo: (last at: #rootX) y: (last at: #rootY)]
+  ]
+  dragMoveTo: rx y: ry [
+    | c g p |
+    c := drag client. g := drag geometry.
+    p := self snap: {(g at: 1) + rx - drag startX. (g at: 2) + ry - drag startY} client: c.
+    c x: p first y: (p at: 2).
+    conn configure: c frame values: {#x -> (c x bitAnd: 16rFFFFFFFF). #y -> (c y bitAnd: 16rFFFFFFFF)}
+  ]
+  "a frame origin stuck to the screen edges and the other frames' edges within snapDistance"
+  snap: p client: c [
+    | fw fh xs ys x y |
+    fw := style frameWidthFor: c width. fh := style frameHeightFor: c height.
+    xs := OrderedCollection with: 0 with: screen width.
+    ys := OrderedCollection with: 0 with: screen height.
+    self shownClients do: [:k | k == c ifFalse: [
+      xs add: k x; add: k x + (style frameWidthFor: k width).
+      ys add: k y; add: k y + (style frameHeightFor: k height)]].
+    x := self snapValue: p first size: fw to: xs.
+    y := self snapValue: (p at: 2) size: fh to: ys.
+    ^{x. y}
+  ]
+  snapValue: v size: n to: edges [
+    | best d |
+    best := v. d := self snapDistance + 1.
+    edges do: [:e |
+      (v - e) abs < d ifTrue: [best := e. d := (v - e) abs].
+      (v + n - e) abs < d ifTrue: [best := e - n. d := (v + n - e) abs]].
+    ^best
+  ]
+  dragResizeTo: rx y: ry [
+    | c g dx dy w h size |
+    c := drag client. g := drag geometry.
+    dx := rx - drag startX. dy := ry - drag startY.
+    w := drag edge == #bottom ifTrue: [g at: 3] ifFalse: [drag edge == #left ifTrue: [(g at: 3) - dx] ifFalse: [(g at: 3) + dx]].
+    h := (g at: 4) + dy.
+    size := c sizeHints constrainWidth: (w max: 1) height: (h max: 1).
+    c width: size first height: (size at: 2).
+    drag edge == #left ifTrue: [c x: (g at: 1) + (g at: 3) - c width y: c y].
+    self layout: c.
+    c decor title: (self sizeLabelOf: c).
+    self show: c rect: (c decor width: (style frameWidthFor: c width) height: (style frameHeightFor: c height))
+  ]
+  "the size shown while resizing: in the client's increments when it has some (a terminal's columns
+   and rows), else in pixels"
+  sizeLabelOf: c [
+    | h bw bh iw ih |
+    h := c sizeHints.
+    iw := h increments first. ih := h increments at: 2.
+    bw := h baseSize first. bh := h baseSize at: 2.
+    ^((c width - bw) // iw) printString , ' × ' , ((c height - bh) // ih) printString
+  ]
+  "the button came up: the drag is over"
+  endDrag [
+    | c |
+    drag isNil ifTrue: [^self].
+    c := drag client.
+    self releaseDrag.
+    (clients includesKey: c window) ifFalse: [^self].
+    self show: c rect: (c decor title: c title).
+    self sendConfigureNotify: c
+  ]
+  "Escape: back where it started"
+  cancelDrag [
+    | c g |
+    drag isNil ifTrue: [^self].
+    c := drag client. g := drag geometry.
+    self releaseDrag.
+    (clients includesKey: c window) ifFalse: [^self].
+    c x: (g at: 1) y: (g at: 2).
+    c width: (g at: 3) height: (g at: 4).
+    self layout: c.
+    c decor title: c title.
+    self show: c rect: (c decor width: (style frameWidthFor: c width) height: (style frameHeightFor: c height)).
+    self sendConfigureNotify: c
+  ]
+  "the grabs of a drag, always given back"
+  releaseDrag [
+    drag isNil ifTrue: [^self].
+    drag := nil.
+    [conn ungrabPointer: 0.
+     (conn keycodesOf: 16rFF1B) do: [:kc | conn ungrabKey: kc modifiers: 16r8000 window: root].
+     keyBindings isNil ifFalse: [self regrabEscapeShortcuts]] on: X11Error do: [:e | e return: nil]
+  ]
+  "Escape may also be a shortcut: grabbed again after a drag"
+  regrabEscapeShortcuts [
+    keyBindings keysDo: [:chord | (chord at: 2) = 16rFF1B ifTrue: [
+      (conn keycodesOf: 16rFF1B) do: [:kc | self lockMasks do: [:l | conn grabKey: kc modifiers: (chord first bitOr: l) window: root]]]]
+  ]
+]
+
+"unit of the kernel: free names (82-units.st, checked by tests/sunit/kernelunits.st)"
+"requires: Array Dictionary Error Object OrderedCollection WindowManager X11Error X11Values"

@@ -26,6 +26,8 @@ Trying it without touching your session: start an Xvfb (`Xvfb :9 -screen 0 800x6
 wm := WindowManager on: (X11Connection openUnix: 'DIR/X9'). wm start.
 ```
 
+Moving and resizing: drag the title tab to move a window (it snaps to the screen edges and to the other windows), drag the resize bar to resize it (its corners resize the width too; the title shows the size while resizing, in characters for a terminal); Escape cancels. Shortcuts (`WindowManager class >> shortcuts`): Alt-Tab and Alt-Shift-Tab cycle the windows, Alt-F4 closes, Alt-F9 minimizes, Alt-F10 zooms; Caps Lock and Num Lock do not matter.
+
 ## The X11 protocol from Smalltalk
 
 `st/kernel/88-x11.st` is an X client library:
