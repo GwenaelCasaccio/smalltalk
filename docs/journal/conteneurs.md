@@ -63,3 +63,31 @@ Une évaluation dans un conteneur scellé pouvait encore modifier une globale ex
 - Les variables de classe ne sont pas gelées : leurs initialisations paresseuses (`Cache ifNil: [Cache := …]`) doivent continuer de marcher dans un conteneur scellé.
 
 Test : `tests/stl/99-vmworld-limits.st` (affectation, boucle traduite, `value:`, lecture), aussi sous `ST_JIT_THRESHOLD=1`.
+
+## An idle raw child spun until its next request (2026-12-30)
+
+Under `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `stl/54-outline-sandbox` failed with "outline not loaded:
+too long (more than 1000 ms)" and `date testDueDatesInTheDsl` passed its 5 s.
+
+- **Cause**: the service loop of a child started from files (`vmw-serve-raw!`, also its copies: the
+  outline sandbox) waits with `idleQuiet` and installs a handler for the message vector (19) so that
+  a message ends the wait. The loop runs with interrupts off, so the vector, raised by a request,
+  was never delivered and stayed pending: every later wait returned at once (`idle_at` answers 2,
+  "deliverable", for a pending handled vector), and the child spun on `VM_RECV` until the next
+  request. A request served by the loop alone (seal, quota: no Smalltalk code, no interrupt window)
+  left it so; an evaluation delivered it in the interpreter's windows.
+- **Why only under the variant**: the spin only costs while the parent does something else before
+  its next request. In the deterministic queue the child gets a slice per slice of the root; under
+  `ST_GC_VERIFY` the root's verification walks (hidden from the clock) take many slices, and the
+  spinning child turned each into 100,000 instructions of virtual time. Measured on an outline load
+  (`OutlineSandbox run:then:prefix:`): `resetFrom:` took 815 ms instead of 6-10 ms on one load out
+  of two (810 slices of 100,000 instructions in `vmw-serve-raw!` between the quota and seal
+  requests), so a load took 1,125 ms instead of 315 ms. Outside the harness the same spin burnt a
+  core while a raw child waited.
+- **Fix**: after the wait, the loop opens an interrupt window (`Sys enableInterrupts. Sys
+  disableInterrupts`), which delivers the vector to its empty handler. Loads now take 314-315 ms
+  under the variant, and `resetFrom:` 6 ms.
+- **Date test**: its first outline load builds the sandbox template (about 4.4 s virtual, 4.7 s for
+  the whole test, with or without the variant): `<timeout: 15000>` on that test.
+- **Test**: `tests/stl/99-vmworld-boot.st` seals a raw child, waits 200 ms and checks that it did
+  fewer than 100,000 instructions (about 20 M before the fix).

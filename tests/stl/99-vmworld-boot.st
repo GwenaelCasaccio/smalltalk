@@ -1,7 +1,7 @@
 "VmWorld démarré depuis des fichiers (plan des conteneurs en VM, étape 6a) : l'enfant refait son
  système Smalltalk à vide (noyau réduit du bac à sable des plans) et sert les demandes par une boucle
  écrite en Lisp ; green et natif"
-Eval [ | w r |
+Eval [ | w r k |
   #('' 'native') do: [:opts |
     w := VmWorld bootFrom: OutlineSandbox kernelFiles size: 8388608 options: opts.
     Transcript showCr: '--- ' , w placement.
@@ -44,6 +44,16 @@ Eval [ | w r |
   r := VmWorld cloneOf: w.
   {r isRaw. r evaluate: 'VmwTpl * 6'} printNl.
   r kill. w kill.
+  "an idle raw child does no work: a request served by its loop alone (seal, quota) left the
+   message vector pending (interrupts are off there), so each later wait returned at once and the
+   child spun until the next request (800 ms of virtual time per outline load under ST_GC_VERIFY)"
+  w := VmWorld bootFrom: OutlineSandbox kernelFiles size: 8388608.
+  w sealed: true.
+  k := PoolMonitor sample.
+  (Delay forMilliseconds: 200) wait.
+  ((PoolMonitor sample instructionsOf: w id) - (k instructionsOf: w id) < 100000) printNl.
+  (w evaluate: '6 * 7') printNl.
+  w kill.
   "fichier absent"
   ([VmWorld bootFrom: #('99-absent.st') size: 8388608] on: WorldError do: [:e | 'absent']) printNl
 ]

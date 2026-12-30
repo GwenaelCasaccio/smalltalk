@@ -79753,7 +79753,7 @@ locals lim
  ret 1
 end
 module SysRtWorld
-source 46148
+source 46468
 SysModule subclass: SysRtWorld [
   SysRtWorld class >> stPutc: c [
     <lisp: 'st-putc'>
@@ -80427,7 +80427,10 @@ SysModule subclass: SysRtWorld [
     | n req k text |
     Sys op: self vmwOpWatch p1: 0 l1: 0 p2: 0 l2: 0.
     Sys handler: #vmwOnMsg: at: 19.
-    [1] whileTrue: [n := self vmwSysId: (Lisp at: 'vmw-op-recv') id: 0 p: 0 l: 0. n < 0 ifTrue: [Sys idleQuiet: -1] ifFalse: [req := SysRtBase xmalloc: n + 1. Sys op: (Lisp at: 'vmw-op-fetch') p1: req l1: n p2: 0 l2: 0. Memory u8At: req + n put: 0. Memory at: (Lisp at: 'vmw-out') + 8 put: 0. k := Memory u8At: req + 0. text := req + 1. k = 101 ifTrue: [self vmwEval: text] ifFalse: [k = 111 ifTrue: [self vmwEvalObject: text] ifFalse: [k = 108 ifTrue: [(Lisp at: 'vmw-sealed') ifTrue: [self vmwSendError: 'conteneur scellé : chargement refusé'] ifFalse: [self vmwLoad: text]] ifFalse: [k = 115 ifTrue: [Lisp at: 'vmw-sealed' put: 1. self vmwSendOk: (Lisp at: 'st-true') ps: (Lisp at: 'st-nil')] ifFalse: [k = 113 ifTrue: [Lisp at: 'vmw-lisp-mark' put: (Lisp at: 'heap-ptr') - (Lisp at: 'mfree-bytes'). Lisp at: 'vmw-lisp-quota' put: (self atoiDec: text). self vmwSendOk: (Lisp at: 'st-true') ps: (Lisp at: 'st-nil')] ifFalse: [self vmwSendError: 'demande invalide']]]]]. 0]]
+    "the wait ends on the message vector (19), which stays pending until delivered: interrupts are
+     off here, so a short window delivers it (empty handler); otherwise every later wait returned at
+     once and the child spun until the next request, burning time and CPU"
+    [1] whileTrue: [n := self vmwSysId: (Lisp at: 'vmw-op-recv') id: 0 p: 0 l: 0. n < 0 ifTrue: [Sys idleQuiet: -1. Sys enableInterrupts. Sys disableInterrupts] ifFalse: [req := SysRtBase xmalloc: n + 1. Sys op: (Lisp at: 'vmw-op-fetch') p1: req l1: n p2: 0 l2: 0. Memory u8At: req + n put: 0. Memory at: (Lisp at: 'vmw-out') + 8 put: 0. k := Memory u8At: req + 0. text := req + 1. k = 101 ifTrue: [self vmwEval: text] ifFalse: [k = 111 ifTrue: [self vmwEvalObject: text] ifFalse: [k = 108 ifTrue: [(Lisp at: 'vmw-sealed') ifTrue: [self vmwSendError: 'conteneur scellé : chargement refusé'] ifFalse: [self vmwLoad: text]] ifFalse: [k = 115 ifTrue: [Lisp at: 'vmw-sealed' put: 1. self vmwSendOk: (Lisp at: 'st-true') ps: (Lisp at: 'st-nil')] ifFalse: [k = 113 ifTrue: [Lisp at: 'vmw-lisp-mark' put: (Lisp at: 'heap-ptr') - (Lisp at: 'mfree-bytes'). Lisp at: 'vmw-lisp-quota' put: (self atoiDec: text). self vmwSendOk: (Lisp at: 'st-true') ps: (Lisp at: 'st-nil')] ifFalse: [self vmwSendError: 'demande invalide']]]]]. 0]]
   ]
   SysRtWorld class >> vmwOpWatch [ <constant> ^82 ]
 
@@ -88597,7 +88600,7 @@ locals
  push 1
  ret 1
 end
-function vmw-serve-raw! 0 669 675
+function vmw-serve-raw! 0 669 678
 params
 locals n req k text
  alloc 4
@@ -88613,9 +88616,9 @@ locals n req k text
  push 19
  pushFn vmw-on-msg
  setHandler
- line 674
+ line 677
  label 1
- line 674
+ line 677
  pushGlobal vmw-op-recv
  load
  push 0
@@ -88623,24 +88626,28 @@ locals n req k text
  push 0
  call vmw-sys-id 4
  storeLocal 0
- line 674
+ line 677
  loadLocal 0
  push 0
  lt
  jf 3
- line 674
+ line 677
  push -1
  idleQuiet
  pop
+ line 677
+ sti
+ line 677
+ cli
  jump 4
  label 3
- line 674
+ line 677
  loadLocal 0
  push 1
  add
  call xmalloc 1
  storeLocal 1
- line 674
+ line 677
  loadLocal 1
  loadLocal 0
  push 0
@@ -88649,82 +88656,82 @@ locals n req k text
  load
  sys
  pop
- line 674
+ line 677
  loadLocal 1
  loadLocal 0
  add
  push 0
  store8
- line 674
+ line 677
  pushGlobal vmw-out
  load
  push 8
  add
  push 0
  store
- line 674
+ line 677
  loadLocal 1
  load8
  storeLocal 2
- line 674
+ line 677
  loadLocal 1
  push 1
  add
  storeLocal 3
- line 674
+ line 677
  loadLocal 2
  push 101
  eq
  jf 5
- line 674
+ line 677
  loadLocal 3
  call vmw-eval! 1
  pop
  jump 6
  label 5
- line 674
+ line 677
  loadLocal 2
  push 111
  eq
  jf 7
- line 674
+ line 677
  loadLocal 3
  call vmw-eval-object! 1
  pop
  jump 8
  label 7
- line 674
+ line 677
  loadLocal 2
  push 108
  eq
  jf 9
- line 674
+ line 677
  pushGlobal vmw-sealed
  load
  jf 11
- line 674
+ line 677
  pushStr 636f6e74656e657572207363656c6cc3a9203a206368617267656d656e74207265667573c3a9
  call vmw-send-error! 1
  pop
  jump 12
  label 11
- line 674
+ line 677
  loadLocal 3
  call vmw-load! 1
  pop
  label 12
  jump 10
  label 9
- line 674
+ line 677
  loadLocal 2
  push 115
  eq
  jf 13
- line 674
+ line 677
  pushGlobal vmw-sealed
  push 1
  store
- line 674
+ line 677
  pushGlobal st-true
  load
  pushGlobal st-nil
@@ -88733,12 +88740,12 @@ locals n req k text
  pop
  jump 14
  label 13
- line 674
+ line 677
  loadLocal 2
  push 113
  eq
  jf 15
- line 674
+ line 677
  pushGlobal vmw-lisp-mark
  pushGlobal heap-ptr
  load
@@ -88746,12 +88753,12 @@ locals n req k text
  load
  sub
  store
- line 674
+ line 677
  pushGlobal vmw-lisp-quota
  loadLocal 3
  call atoi-dec 1
  store
- line 674
+ line 677
  pushGlobal st-true
  load
  pushGlobal st-nil
@@ -88760,7 +88767,7 @@ locals n req k text
  pop
  jump 16
  label 15
- line 674
+ line 677
  pushStr 64656d616e646520696e76616c696465
  call vmw-send-error! 1
  pop
@@ -88769,39 +88776,39 @@ locals n req k text
  label 10
  label 8
  label 6
- line 674
+ line 677
  label 4
  jump 1
  label 2
  push 0
  ret 1
 end
-function boot-int 2 678 691
+function boot-int 2 681 694
 params s k
 locals i n v neg in r done c
  alloc 8
- line 681
- push 0
- storeLocal 0
- line 682
- push 0
- storeLocal 1
- line 683
- push 0
- storeLocal 2
  line 684
  push 0
- storeLocal 3
+ storeLocal 0
  line 685
  push 0
- storeLocal 4
+ storeLocal 1
  line 686
  push 0
- storeLocal 5
+ storeLocal 2
  line 687
  push 0
- storeLocal 6
+ storeLocal 3
  line 688
+ push 0
+ storeLocal 4
+ line 689
+ push 0
+ storeLocal 5
+ line 690
+ push 0
+ storeLocal 6
+ line 691
  label 1
  loadLocal 6
  jt 2
@@ -88812,13 +88819,13 @@ locals i n v neg in r done c
  push 0
  neq
  jf 2
- line 688
+ line 691
  loadLocal -2
  loadLocal 0
  add
  load8
  storeLocal 7
- line 688
+ line 691
  loadLocal 7
  push 32
  eq
@@ -88833,64 +88840,64 @@ locals i n v neg in r done c
  jf 3
  label 6
  label 5
- line 688
+ line 691
  loadLocal 4
  jf 7
- line 688
+ line 691
  loadLocal 1
  loadLocal -1
  eq
  jf 9
- line 688
+ line 691
  loadLocal 3
  jf 11
- line 688
+ line 691
  push 0
  loadLocal 2
  sub
  jump 12
  label 11
- line 688
+ line 691
  loadLocal 2
  label 12
  storeLocal 5
- line 688
+ line 691
  push 1
  storeLocal 6
  label 9
  label 10
- line 688
+ line 691
  loadLocal 1
  push 1
  add
  storeLocal 1
- line 688
+ line 691
  push 0
  storeLocal 4
- line 688
+ line 691
  push 0
  storeLocal 2
- line 688
+ line 691
  push 0
  storeLocal 3
  label 7
  label 8
  jump 4
  label 3
- line 688
+ line 691
  push 1
  storeLocal 4
- line 688
+ line 691
  loadLocal 7
  push 45
  eq
  jf 13
- line 688
+ line 691
  push 1
  storeLocal 3
  jump 14
  label 13
- line 688
+ line 691
  loadLocal 2
  push 10
  mul
@@ -88901,14 +88908,14 @@ locals i n v neg in r done c
  storeLocal 2
  label 14
  label 4
- line 688
+ line 691
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 689
+ line 692
  loadLocal 6
  jt 15
  loadLocal 4
@@ -88917,40 +88924,40 @@ locals i n v neg in r done c
  loadLocal -1
  eq
  jf 15
- line 689
+ line 692
  loadLocal 3
  jf 17
- line 689
+ line 692
  push 0
  loadLocal 2
  sub
  jump 18
  label 17
- line 689
+ line 692
  loadLocal 2
  label 18
  storeLocal 5
  label 15
  label 16
- line 690
+ line 693
  loadLocal 5
  ret 1
 end
-function boot-item 1 692 704
+function boot-item 1 695 707
 params n
 locals b len buf
  alloc 3
- line 695
+ line 698
  pushGlobal vmw-fresh-checked
  load
  push 0
  eq
  jf 1
- line 695
+ line 698
  pushGlobal vmw-fresh-checked
  push 1
  store
- line 695
+ line 698
  push 0
  push 0
  push 0
@@ -88960,22 +88967,22 @@ locals b len buf
  push 1
  eq
  jf 3
- line 695
+ line 698
  call vmw-fresh-main! 0
  pop
  label 3
  label 4
  label 1
  label 2
- line 696
+ line 699
  call sb-new 0
  storeLocal 0
- line 697
+ line 700
  loadLocal 0
  loadLocal -1
  call sb-int! 2
  pop
- line 698
+ line 701
  loadLocal 0
  load
  loadLocal 0
@@ -88987,23 +88994,23 @@ locals b len buf
  push 60
  sys
  storeLocal 1
- line 699
+ line 702
  loadLocal 1
  push 0
  lt
  jf 5
- line 699
+ line 702
  push 0
  ret 1
  label 5
  label 6
- line 700
+ line 703
  loadLocal 1
  push 1
  add
  call xmalloc 1
  storeLocal 2
- line 701
+ line 704
  loadLocal 2
  loadLocal 1
  push 0
@@ -89011,37 +89018,37 @@ locals b len buf
  push 21
  sys
  pop
- line 702
+ line 705
  loadLocal 2
  loadLocal 1
  add
  push 0
  store8
- line 703
+ line 706
  loadLocal 2
  ret 1
 end
-function st-load-by-smalltalk! 1 707 714
+function st-load-by-smalltalk! 1 710 717
 params src
 locals r oopAt:i:/o
  alloc 2
- line 710
+ line 713
  pushStr 53744c6f61646572
  call global-find 1
  push 0
  eq
  jf 1
- line 710
+ line 713
  push 0
  pushStr 6e6f20536d616c6c74616c6b20636f6d70696c657220696e2074686973206b65726e656c3a207468652066696c652063616e6e6f7420626520636f6d70696c6564
  call load-error! 2
  pop
- line 710
+ line 713
  push 0
  ret 1
  label 1
  label 2
- line 711
+ line 714
  pushStr 53744c6f61646572
  call global-find 1
  storeLocal 1
@@ -89055,7 +89062,7 @@ locals r oopAt:i:/o
  call st-string 1
  call st-send1 3
  storeLocal 0
- line 712
+ line 715
  pushGlobal st-quit
  load
  jt 5
@@ -89070,19 +89077,19 @@ locals r oopAt:i:/o
  eq
  jf 3
  label 5
- line 712
+ line 715
  push 1
  ret 1
  label 3
  label 4
- line 713
+ line 716
  push 0
  ret 1
 end
-function st-load! 1 718 721
+function st-load! 1 721 724
 params src
 locals
- line 720
+ line 723
  loadLocal -1
  call st-load-by-smalltalk! 1
  ret 1

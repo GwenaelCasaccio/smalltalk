@@ -39,4 +39,6 @@ true
 false
 'conteneur scellé : chargement refusé'
 (true 42 )
+true
+42
 'absent'
