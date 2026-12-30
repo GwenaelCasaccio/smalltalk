@@ -175,8 +175,10 @@ TestCase subclass: ProposalTest [
     (self expect: (PcAccount includesSelector: #balanceInCents)) to beFalse
   ]
   testEachCandidateConfined [
+    "(the trial child is a copy of the host and keeps its JIT and optimizer thresholds: at threshold 1 a
+      candidate that fails its checks through three refused file writes needs more than 5 M instructions)"
     self candidates do: [:c | | t |
-      t := (ProposalTrial source: (c at: 2) in: PcAccount checks: PcAccountChecks) budget: 5000000; yourself.
+      t := (ProposalTrial source: (c at: 2) in: PcAccount checks: PcAccountChecks) budget: 20000000; yourself.
       t run.
       (self expect: c first -> t outcome) to equal: c first -> (c at: 3).
       self hostUntouched].
