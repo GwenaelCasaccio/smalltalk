@@ -450,3 +450,48 @@ Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VE
   `ST_GC_YOUNG=65536`. `date testDueDatesInTheDsl` still exceeds its 5 s under
   `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, as on master: the first outline load makes the sandbox template
   (4.6 s virtual).
+
+## Promotion into a fragmented old space during a marking (2026-12-30, PR #580)
+- **Finding**: `glitches` stopped on trap 2 once PR #580 changed the rhythm of idle child VMs (it
+  was already a known flaky failure on master under `ST_GC_STEP=200 ST_GC_YOUNG=65536`). In CI:
+  `GC : tas plein (phase 1, listes 10475944, plus grand bloc 64432, zone 0, tas 67108864)` (suites
+  job) and `(phase 1, listes 10265608, plus grand bloc 65360, …)` (optimizer at threshold 1), from
+  `gc-check-slow-run-eden!` → `gc-minor!` → `mn-copy` → `gc-heap-full!`. The heap was at the 64 MB
+  maximum of the harness with about 10 MB free, but in blocks of at most 64 KB, while the harness
+  eden (1 MB) lets young objects reach `young-max` = 128 KB. The run is very sensitive to timing:
+  the same branch with a few more instructions in `mn-copy` (diagnostic prints) passed, so the size
+  of the promoted object was not measured; it lies between 64 KB and 128 KB.
+- **Cause**: a minor collection promotes survivors (and eden objects that no longer fit in
+  to-space, which is `young-max` bytes); `mn-copy` only falls back to to-space, otherwise it traps.
+  Fragmentation was handled only at rest: `gc-fragmented?` (no block of `young-max` bytes) is tested
+  by `gc-check-slow!` in phase 0 only, and its compaction (`gc-compact-inner! 0`) started with a
+  minor collection, the very operation that cannot promote. During a marking (phase 1) the free
+  lists of the last sweep stay as they are, and the remark itself makes a minor collection.
+- **Change** (`99-xsystemzruntime.st`):
+  - `gc-promote-blocked?`: the heap cannot grow by `young-max` bytes, no old block (allocation
+    region, free lists) has that size, and the largest young object (`young-largest`: walk of the
+    eden and survivors, done only in that state) is larger than the largest block;
+  - `gc-promote-guard!`, at the start of every minor collection (`gc-minor-inner!`) and of the
+    remark: when blocked, it finishes a sweep in progress (no minor collection), and if that is not
+    enough compacts the old space **without a minor collection** (`gc-compact-inner! -1`);
+  - `gc-compact-inner! -1`: the cycle in progress ends without its remark (`gc-abort-cycle!`: a
+    sweep is finished; a marking is dropped, its marks cleared, written only where set), no minor
+    collection (`gc-moves` bumped, recycled contexts dropped), the eden objects, dead ones included,
+    are roots of the marking like the survivors (`gc-mark-all!`) and their fields are relocated.
+    Dead eden objects only point to objects no sweep has freed: a sweep always follows the remark,
+    whose minor collection empties the eden;
+  - `gc-compact-old!` (fragmentation at rest, large object without a block) uses it, then makes its
+    minor collection: compaction first, promotion after;
+  - `gc-promote-room!` also says no during a marking when the promotion is blocked, so that
+    `gc-ensure-bounded!` fails (the primitive's fallback) instead of compacting.
+- **Test**: `tests/st/50-gc.st testPromotionIntoFragmentedOldSpace`: old space at its maximum,
+  filled with 1 KB byte objects of which one in two dies, a marking started, then an eden array
+  that points to an old object, a small string and a byte object of `young-max` bytes; `gc-minor!`
+  must compact (one compaction, cycle dropped), keep every object and reference (old objects moved,
+  eden fields relocated), and a later `gc!` runs to its end; `heap-verify`. With the runtime of
+  `HEAD` (before the change) it stops on trap 2 in `mn-copy`.
+- **Validation**: `glitches` (both suites) passes, also under `ST_GC_STEP=200 ST_GC_YOUNG=65536`,
+  `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` and `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`; `monolithe`,
+  `lispmemory`, `runtimemalloc`, `symboltable`, `sysruntime`; programs `15-gc*`, `47-become*`,
+  `81-lowspace*`, `31-process-gc`, `66-db-gc`; all runtime tests. Benches (instructions per unit):
+  `gc` 1,622, `gcpause` 4,273, `desktop` 1,759,741 (baseline 1,911, 4,664, 1,804,575).

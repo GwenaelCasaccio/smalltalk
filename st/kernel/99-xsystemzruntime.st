@@ -13244,6 +13244,59 @@ Object subclass: SysRuntime [
     Sys putChar: 10.
     Sys trap: 2
   ]
+  SysRtGc class >> youngLargest [
+    <lisp: ''young-largest''>
+    "size in bytes of the largest object of the eden and of the survivors, dead ones included"
+    | o nx r |
+    r := 0.
+    o := (Lisp at: ''eden-base'').
+    [o < (Lisp at: ''om-free'')] whileTrue: [nx := self heapNext: o. r := self max: r b: nx - o. o := nx].
+    o := (Lisp at: ''surv-from'').
+    [o < (Lisp at: ''surv-free'')] whileTrue: [nx := self heapNext: o. r := self max: r b: nx - o. o := nx].
+    ^r
+  ]
+  SysRtGc class >> isGcPromoteBlocked [
+    <lisp: ''gc-promote-blocked?''>
+    "a minor collection could not promote one of the young objects: no old block takes it (allocation
+     region, free lists) and the heap cannot grow by young-max bytes. The young generation is walked
+     only when no block of young-max bytes is left"
+    | n l |
+    n := (Lisp at: ''young-max'') + 24.
+    ((Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'')) >= n ifTrue: [^0].
+    ((Lisp at: ''sth-max'') - (Lisp at: ''sth-end'')) >= n ifTrue: [^0].
+    l := self flLargest.
+    l >= n ifTrue: [^0].
+    ^(self youngLargest) > l
+  ]
+  SysRtGc class >> gcPromoteGuard [
+    <lisp: ''gc-promote-guard!''>
+    "before a minor collection: it promotes young objects of up to young-max bytes, and when to-space
+     already holds survivors it has no other place for them. With the heap at its maximum and its free
+     space in pieces smaller than a young object (the free lists of the last sweep, even during a
+     marking), its promotion would be fatal (gc-heap-full! in mn-copy). The old space is then compacted first,
+     without a minor collection (a marking in progress is dropped). Answers 1 when it compacted"
+    (self isGcPromoteBlocked) ifFalse: [^0].
+    (Lisp at: ''gc-phase'') = 2 ifTrue: [self gcSweepStep: (Lisp at: ''sth-end''). (self isGcPromoteBlocked) ifFalse: [^0]].
+    (self oldFreeBytes) < (self youngLargest) ifTrue: [^0].
+    self gcCompactInner: -1.
+    ^1
+  ]
+  SysRtGc class >> gcAbortCycle [
+    <lisp: ''gc-abort-cycle!''>
+    "ends the cycle in progress without a minor collection: a sweep is finished; a marking is dropped,
+     its marks cleared (written only where set: the shared segment stays untouched)"
+    | o m |
+    (Lisp at: ''gc-phase'') = 2 ifTrue: [^self gcSweepStep: (Lisp at: ''sth-end'')].
+    (Lisp at: ''gc-phase'') = 1 ifTrue: [
+      o := self oldSkip: (Lisp at: ''sth-base'').
+      [o] whileTrue: [m := Memory at: o + 16. (m bitAnd: self metaMark) ifTrue: [Memory at: o + 16 put: (m bitAnd: (-1 bitXor: self metaMark))]. o := self oldSkip: (self heapNext: o)].
+      Memory at: (Lisp at: ''gc-stack'') + 8 put: 0.
+      Lisp at: ''gc-marking'' put: 0.
+      Lisp at: ''gc-perm-pos'' put: -1.
+      Lisp at: ''gc-marked-cycle'' put: 0.
+      Lisp at: ''gc-phase'' put: 0].
+    ^0
+  ]
   SysRtGc class >> mnScan: o [
     <lisp: ''mn-scan!''>
     | c c2 i n v v2 |
@@ -13318,6 +13371,7 @@ Object subclass: SysRuntime [
   SysRtGc class >> gcMinorInner: tenure [
     <lisp: ''gc-minor-inner!''>
     | n0 over o i e scan p i2 j n e2 bc |
+    self gcPromoteGuard.
     Lisp at: ''gc-pt-minor'' put: (Lisp call: ''instr-count'').
     Lisp at: ''ctx-touched'' put: 0.
     (Lisp at: ''rs-len'') > (Lisp at: ''gc-rs-max'') ifTrue: [Lisp at: ''gc-rs-max'' put: (Lisp at: ''rs-len'')].
@@ -13428,6 +13482,9 @@ Object subclass: SysRuntime [
     self gcMapRoots: #gcMarkVal:.
     o := self survFirst.
     [o] whileTrue: [self gcMarkFields: o. n := self heapNext: o. o := n < (Lisp at: ''surv-free'') ifTrue: [n] ifFalse: [0]].
+    "eden objects too (an empty eden after a minor collection; all of them, the dead ones included, for gc-compact-inner! -1)"
+    o := (Lisp at: ''eden-base'').
+    [o < (Lisp at: ''om-free'')] whileTrue: [self gcMarkFields: o. o := self heapNext: o].
     [(Memory at: (Lisp at: ''gc-stack'') + 8) > 0] whileTrue: [self gcMarkPop]
   ]
   SysRtGc class >> rsKeepMarked [
@@ -13477,6 +13534,8 @@ Object subclass: SysRuntime [
   SysRtGc class >> gcRemark [
     <lisp: ''gc-remark!''>
     | t i e o o2 n d |
+    "the compaction made for the minor collection of the remark drops the marking: nothing left to remark"
+    (self gcPromoteGuard) ifTrue: [^0].
     Lisp at: ''gc-pt-remark'' put: (Lisp call: ''instr-count'').
     t := self gcClock.
     self gcMinorInner: 0.
@@ -13692,7 +13751,9 @@ Object subclass: SysRuntime [
   ]
   SysRtGc class >> gcCompactOld [
     <lisp: ''gc-compact-old!''>
-    ^self gcCompactInner: 0
+    "the old space is fragmented: its minor collection comes after the compaction, which gives it room to promote"
+    self gcCompactInner: -1.
+    ^self gcMinorInner: 0
   ]
   SysRtGc class >> cgRelocFields: o [
     <lisp: ''cg-reloc-fields!''>
@@ -13708,9 +13769,12 @@ Object subclass: SysRuntime [
     Lisp at: ''ctx-touched'' put: 0.
     Lisp at: ''gc-pt-compact'' put: (Lisp call: ''instr-count'').
     Lisp at: ''gc-t0'' put: (self gcClock).
-    self gcFinishCycle.
+    "tenure -1: no minor collection, which may be what cannot promote (gc-promote-guard!); the cycle in
+     progress ends without its remark (which makes one), and the young objects, eden included, stay
+     where they are: roots of the marking, their fields relocated"
+    tenure < 0 ifTrue: [self gcAbortCycle] ifFalse: [self gcFinishCycle].
     self permOff.
-    self gcMinorInner: tenure.
+    tenure < 0 ifTrue: [Lisp at: ''gc-moves'' put: (Lisp at: ''gc-moves'') + 1. Lisp call: ''ctx-free-clear!''] ifFalse: [self gcMinorInner: tenure].
     self gcMarkAll.
     self weakOld.
     self rsKeepMarked.
@@ -13727,6 +13791,8 @@ Object subclass: SysRuntime [
     self weakReloc.
     y := self survFirst.
     [y] whileTrue: [self cgRelocFields: y. n := self heapNext: y. y := n < (Lisp at: ''surv-free'') ifTrue: [n] ifFalse: [0]].
+    y := (Lisp at: ''eden-base'').
+    [y < (Lisp at: ''om-free'')] whileTrue: [self cgRelocFields: y. y := self heapNext: y].
     i := 0.
     [i < (Lisp at: ''rs-len'')] whileTrue: [Memory at: (Lisp at: ''rs-data'') + (8 * i) put: (self cgNew: (self rsAt: i)). i := i + 1].
     o := (Lisp at: ''sth-base'').
@@ -13738,7 +13804,7 @@ Object subclass: SysRuntime [
     Lisp at: ''ol-limit'' put: (Lisp at: ''sth-end'').
     self rsClearBits.
     self ctxOldRebuild.
-    (Lisp at: ''rs-overflow'') ifTrue: [tenure ifTrue: [Lisp at: ''rs-len'' put: 0. Lisp at: ''rs-overflow'' put: 0. self rsRememberContexts]] ifFalse: [i2 := 0. n2 := (Lisp at: ''rs-len''). Lisp at: ''rs-len'' put: 0. [i2 < n2] whileTrue: [self remember: (self rsAt: i2). i2 := i2 + 1]].
+    (Lisp at: ''rs-overflow'') ifTrue: [tenure = 1 ifTrue: [Lisp at: ''rs-len'' put: 0. Lisp at: ''rs-overflow'' put: 0. self rsRememberContexts]] ifFalse: [i2 := 0. n2 := (Lisp at: ''rs-len''). Lisp at: ''rs-len'' put: 0. [i2 < n2] whileTrue: [self remember: (self rsAt: i2). i2 := i2 + 1]].
     Lisp at: ''gc-count'' put: (Lisp at: ''gc-count'') + 1.
     Lisp at: ''gc-compactions'' put: (Lisp at: ''gc-compactions'') + 1.
     self gcNoteTime: live.
@@ -13964,7 +14030,8 @@ Object subclass: SysRuntime [
     need := (Lisp at: ''gc-want'') + ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo'')).
     (self oldFreeBytes) < need ifTrue: [self heapGrow: need - (self oldFreeBytes)].
     (self isGcFragmented) ifTrue: [self heapGrow: (Lisp at: ''young-max'') + 24].
-    ^(self oldFreeBytes) >= ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo'')) and: [(self isGcFragmented) not]
+    "during a marking too: there gc-promote-guard! would compact, which is not bounded work"
+    ^(self oldFreeBytes) >= ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo'')) and: [(self isGcFragmented) not and: [(Lisp at: ''gc-phase'') ~= 1 or: [(self isGcPromoteBlocked) not]]]
   ]
   SysRtGc class >> gcBigRoom: bytes [
     <lisp: ''gc-big-room!''>
