@@ -62,6 +62,9 @@
   #('Réseau' 'sockets et TLS'
     #('Noyau')
     #('88-net'))
+  #('X11' 'X11 client protocol, simulated X server and transcripts'
+    #('Bureau' 'Noyau' 'Réseau' 'Système')
+    #('88-x11'))
   #('Base objet' 'base objet transactionnelle et serveur'
     #('Noyau' 'Réseau' 'Système')
     #('89-db' '89-dbbase' '89-dbcode' '89-dbconcur' '89-dbgc' '89-dbgem' '89-dbindex' '89-dblog' '89-dbquery'

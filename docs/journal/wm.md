@@ -89,11 +89,11 @@ The development machine has no Xvfb; a container gives one, its socket directory
 
 | File | Contents | Category | Package |
 |---|---|---|---|
-| `st/kernel/88-x11.st` | protocol: `X11Connection`, `X11Reader`/`X11Writer`, `X11Event`, `X11Setup`, `X11Auth`, `X11Address`, property decoders | `X11` | `X11` (requires `Noyau`) |
+| `st/kernel/88-x11.st` | protocol: `X11Connection`, `X11Reader`/`X11Writer`, `X11Event`, `X11Setup`, `X11Auth`, `X11Address`, property decoders | `X11` | `X11` (requires `Bureau`, `Noyau`, `Réseau`, `Système`) |
 | `st/kernel/88-x11server.st` | `X11ServerSimulator`, `X11TestClient`, `X11ReplayServer`, `X11Demo` | `X11` | `X11` |
 | `st/kernel/95-wm.st` (step 3) and `95-wm*.st` | `WindowManager`, `WmClient`, frames (`WmFrame`, step 4) | `Window manager` | `Window manager` (requires `Bureau`, `X11`) |
 
-The `X11` package needs no desktop: a recipe without the desktop can still speak X (step 7's display transport). The manager's package requires the desktop (it reuses `PixelLook`, themes, fonts, `Application`). Class prefixes `X11…` and `Wm…`.
+The `X11` package requires `Bureau` only for `Form` and `Rect` (images, the simulated screen and its checksum) and `Réseau`, `Système` for sockets and `Platform`. The manager's package requires the desktop (it reuses `PixelLook`, themes, fonts, `Application`). Class prefixes `X11…` and `Wm…`.
 
 Command-line names, used from step 7 and 9: `st --gui=x11` (the desktop as an X client, no `st-display`), `st wm [--replace] [--display=:N]` (the manager).
 
@@ -118,3 +118,18 @@ The first decoding design was dropped on these numbers. A round trip costs littl
 ### Changes to the following steps
 
 None to the order. Decided here: no BIG-REQUESTS (bands), transcripts recorded on a containerised Xvfb, test fixtures (`tests/x11/*.xrec`) visible to the `x11*` and `wm*` suites under `/x11/` of their `MemFs` (the harness copies them; other suites see nothing new), command names `st --gui=x11` and `st wm`.
+
+## Step 1 (#549): the X11 client protocol (2026-12-30)
+
+`st/kernel/88-x11.st`, package `X11`: `X11Connection` and its helpers, described in [`docs/wm.md`](../wm.md). Everything is Smalltalk over a `Socket`; the only socket use is `X11Connection class >> connect:timeoutMs:`, and the host lookups are the four `Platform` methods of step 0.
+
+- **Sequence numbers**: kept as 64-bit counts; a reply's 16-bit sequence is widened against the last one sent (`widen:`). The protocol cannot tell a reply that is 65 536 requests late from a fresh one, so after 65 000 requests without a reply the connection slips a `GetInputFocus` in (`syncEvery`; a test lowers it to 10 and checks the slipped request and that replies still reach their callers across the 16-bit wrap).
+- **Replies** are matched to `X11Pending`s in order; a reply or error with a sequence the connection has not sent, or a missing reply, breaks the connection (`X11Error`, every waiter woken). A reply longer than `maxReplyBytes` (64 MB) breaks it before reading.
+- **XIDs**: `base | n << shift(mask)`; freed ids (`freeGC:`, `freePixmap:`, `freeId:`) are reused; exhaustion raises `X11Error`.
+- **Setup**: refused setups give the server's reason; a setup with a zero resource mask, a maximum request under 4 KB, or lengths that do not add up is an `X11Error`.
+- **Events** decode lazily: the 32 bytes are kept and a field is read on first access (step 0's measurement).
+- **Recording**: `openUnix:recordTo:` writes `X11Transcript` frames (magic `XREC1`, then `C`/`S`, a 32-bit length, the bytes); the setup request is recorded without its authorization.
+
+Tests: `tests/sunit/x11proto.st`, 19 tests against a capture server on a `MemNet` socket (bytes of every request kind, an oversized request, replies, errors and events in order, sequence wrap and slipped sync, XID exhaustion, refused and truncated setups, event decoding, an oversized reply, a server that closes, a reply that never comes, property bounds and decoders, `DISPLAY` forms, Xauthority files with cut entries, no `DISPLAY`, keyboard mapping). Fuzz target `x11` (`tests/fuzz.rs`, `docs/fuzz.md`): setup, Xauthority, transcripts, addresses, a stream of server messages through every event field and reply decoder (the reply decoders are class methods so that the fuzzer reaches them), properties and size constraints; only `X11Error` is allowed. A first campaign of 1294 inputs (600 s) found nothing; the smoke test runs 300.
+
+By hand: `X11Demo reportOn:` (setup, atoms, a property, the tree, a geometry, an atom name) against the session's Xwayland (read only) and the containerised Xvfb, with Xauthority.
