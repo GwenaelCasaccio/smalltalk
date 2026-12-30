@@ -12,6 +12,8 @@ Deux outils, selon l'endroit où les octets non fiables sont lus :
   fichiers de la page, le terminal, le compilateur Lisp et la compression des instantanés des
   répliques (`lz`), l'ouverture des messages scellés des sessions chiffrées (`aead`) et le fichier
   du code machine des régions du JIT (`native` : ce qui se décode se réécrit aux mêmes octets).
+  Target `diskfs`: the disk file system of the bare-metal system (forged metadata behind a valid
+  superblock mounts or fails with `DiskError`; a mounted disk commits and mounts back the same files).
 
 L'historique (ce que chaque cible a trouvé, et les corrections) est dans
 [journal/fuzz.md](journal/fuzz.md).

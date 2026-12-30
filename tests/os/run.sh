@@ -5,7 +5,21 @@
 #   writes it);
 # - each tests/os/input/NAME.st too, the lines of NAME.monitor sent to the QEMU monitor (keys,
 #   mouse) once the script prints "ready";
-# - each SUnit suite named in tests/os/suites.txt runs and must pass;
+# - the scripts of tests/os/disk/N-*.st run in order on one blank disk (AHCI), so each boot finds
+#   what the previous ones left (a first line "os: ARGS" gives more os/qemu.sh arguments: a
+#   simulated power cut); then tests/os/disk/boot.st boots from a disk holding the image only;
+# - network (tests/os/net/, an e1000 card): client.st connects to a server of the host through
+#   QEMU's user network, server.st is reached from the host by port forwarding, wire-a.st and
+#   wire-b.st are two machines on one wire (QEMU socket network, static addresses);
+# - drivers written in Smalltalk (tests/os/drivers/, os/st/hardware.st): against a simulated 16550,
+#   then the PCI walk and the 16550 driver on COM2 (a pipe: the host sends a line, reads the
+#   answer), and what a driver without the capability cannot touch;
+# - tools (tests/os/run.sh tools): the ISO booted by BIOS and by UEFI (OVMF), the REPL answering
+#   through GRUB; the kernel stopped by gdb at kernel_main through QEMU's gdb server; each part
+#   skipped (and said so) when its tools are missing: grub-mkrescue and xorriso, mtools and OVMF,
+#   gdb;
+# - each SUnit suite named in tests/os/suites.txt runs and must pass (with a network card: local
+#   sockets stay in the machine, listeners also listen on the card);
 # - the REPL answers a line typed on the serial port.
 # Build first with os/build.sh. Usage: tests/os/run.sh [NAME-PREFIX]
 cd "$(dirname "$0")/../.."
@@ -52,7 +66,7 @@ done
 # waits until $1 holds a line matching $2 (2 minutes at most)
 waitline() {
   i=0
-  while ! sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$1" | tr -d '\r' | grep -q "$2"; do
+  while ! sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$1" 2>/dev/null | tr -d '\r' | grep -q "$2"; do
     i=$((i + 1))
     [ $i -gt 1200 ] && return 1
     sleep 0.1
@@ -81,6 +95,102 @@ for st in tests/os/input/*.st; do
   check "$name" "${st%.st}" $status
 done
 
+case disk/ in "$only"*)
+  truncate -s 32M "$tmp/disk.raw"
+  for st in tests/os/disk/[0-9]*.st; do
+    name=disk/$(basename "$st" .st)
+    args=$(sed -n '1s/^"os: \(.*\)"$/\1/p' "$st")
+    # shellcheck disable=SC2086
+    run_script "$st" --disk "$tmp/disk.raw" $args
+    check "$name" "${st%.st}" $?
+  done
+  # no image module: the kernel takes the image of the disk (else it would load the sources for
+  # minutes and time out)
+  os/mkimage/target/release/st-os-mkimage "$tmp/boot.img" --disk "$tmp/boot.raw" 64 >/dev/null
+  run_script tests/os/disk/boot.st --no-image --disk "$tmp/boot.raw"
+  status=$?
+  grep -q '^st-os: image from the disk' "$tmp/out" || status=1
+  check disk/boot tests/os/disk/boot $status
+  ;;
+esac
+
+case net/ in "$only"*)
+  # a host server answering one line in capitals
+  python3 - 47311 <<'PY' &
+import socket, sys
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1])))
+s.listen(1)
+s.settimeout(120)
+c, _ = s.accept()
+f = c.makefile("rb")
+c.sendall(f.readline().upper())
+c.close()
+PY
+  server=$!
+  sleep 0.5
+  run_script tests/os/net/client.st --net user
+  check net/client tests/os/net/client $?
+  kill $server 2>/dev/null
+  # the machine serves; the host connects once it prints "ready"
+  rm -f "$tmp/out"
+  OS_TIMEOUT=120 run_script tests/os/net/server.st --net user,hostfwd=tcp:127.0.0.1:47312-:7 &
+  qemu=$!
+  if waitline "$tmp/out" '^ready'; then
+    python3 -c "import socket; s = socket.create_connection(('127.0.0.1', 47312), 10); s.sendall(b'abcdef\n'); s.makefile().readline()" ||
+      echo "host client failed"
+  fi
+  wait $qemu
+  check net/server tests/os/net/server $?
+  # two machines on one wire: A (NAME-a.st) listens and serves, B (NAME-b.st) connects once A
+  # prints "ready"
+  for pair in wire node; do
+    rm -f "$tmp/out"
+    ( OS_TIMEOUT=120 run_script "tests/os/net/$pair-a.st" --net socket,listen=127.0.0.1:47313 \
+        --mac 52:54:00:00:00:01 --append ip=10.0.0.1/24 ) &
+    qemu=$!
+    if waitline "$tmp/out" '^ready'; then
+      tmp_a=$tmp
+      tmp=$tmp/b
+      mkdir -p "$tmp"
+      OS_TIMEOUT=120 run_script "tests/os/net/$pair-b.st" --net socket,connect=127.0.0.1:47313 \
+        --mac 52:54:00:00:00:02 --append ip=10.0.0.2/24
+      check "net/$pair-b" "tests/os/net/$pair-b" $?
+      tmp=$tmp_a
+    fi
+    wait $qemu
+    check "net/$pair-a" "tests/os/net/$pair-a" $?
+  done
+  ;;
+esac
+
+case drivers/ in "$only"*)
+  run_script tests/os/drivers/1-simulated.st -- -serial null
+  check drivers/1-simulated tests/os/drivers/1-simulated $?
+  # COM2 on a pipe: what the machine sends goes to $tmp/com2, a line goes in once it is ready
+  rm -f "$tmp/out" "$tmp/com2" "$tmp/c2.in" "$tmp/c2.out"
+  mkfifo "$tmp/c2.in" "$tmp/c2.out"
+  cat "$tmp/c2.out" >"$tmp/com2" &
+  reader=$!
+  OS_TIMEOUT=120 run_script tests/os/drivers/2-pci-uart.st -- -serial "pipe:$tmp/c2" &
+  qemu=$!
+  if waitline "$tmp/out" '^ready'; then
+    printf 'from the host\n' >"$tmp/c2.in"
+  fi
+  wait $qemu
+  status=$?
+  kill $reader 2>/dev/null
+  if [ "$(cat "$tmp/com2")" != "TO THE HOST" ]; then
+    echo "COM2 received: $(cat "$tmp/com2")" >>"$tmp/out"
+    status=1
+  fi
+  check drivers/2-pci-uart tests/os/drivers/2-pci-uart $status
+  run_script tests/os/drivers/3-refused.st -- -serial null
+  check drivers/3-refused tests/os/drivers/3-refused $?
+  ;;
+esac
+
 if [ -z "$only" ] || [ "$only" = suites ]; then
   grep -v '^#' tests/os/suites.txt | while read -r suite; do
     [ -n "$suite" ] || continue
@@ -90,7 +200,7 @@ if [ -z "$only" ] || [ "$only" = suites ]; then
       echo
       echo 'Eval [ TestRunner cliRun: nil junit: nil features: {} ]'
     } >"$tmp/suite.st"
-    run_script "$tmp/suite.st"
+    run_script "$tmp/suite.st" --net user
     status=$?
     if [ $status -ne 0 ]; then
       echo "FAIL suite $suite (status $status)"
@@ -103,25 +213,69 @@ if [ -z "$only" ] || [ "$only" = suites ]; then
   [ -f "$tmp/failed" ] && fail=1
 fi
 
-if [ -z "$only" ] || [ "$only" = repl ]; then
-  # wait for the prompt, type a line, wait for its answer, then Ctrl-D
+# the REPL of os/qemu.sh ARGS: wait for the prompt, type a line, wait for its answer, then Ctrl-D;
+# $1: the test's name
+repl() {
+  name=$1
+  shift
+  rm -f "$tmp/in" "$tmp/repl"
   mkfifo "$tmp/in"
-  os/qemu.sh <"$tmp/in" >"$tmp/repl" 2>"$tmp/qemu.err" &
+  os/qemu.sh "$@" <"$tmp/in" >"$tmp/repl" 2>"$tmp/qemu.err" &
   qemu=$!
   exec 3>"$tmp/in"
-  waitfor() { waitline "$tmp/repl" "$1"; }
-  if waitfor 'st:/> ' && printf '(3 + 4) * 6\r' >&3 && waitfor '=> 42'; then
+  if waitline "$tmp/repl" 'st:/> ' && printf '(3 + 4) * 6\r' >&3 && waitline "$tmp/repl" '=> 42'; then
     printf '\004' >&3
     exec 3>&-
     wait $qemu
-    echo "ok   repl"
+    echo "ok   $name"
   else
     exec 3>&-
     kill $qemu 2>/dev/null
-    echo "FAIL repl"
+    echo "FAIL $name"
     sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$tmp/repl"
     cat "$tmp/qemu.err"
     fail=1
   fi
+}
+
+if [ -z "$only" ] || [ "$only" = tools ]; then
+  if command -v grub-mkrescue >/dev/null && command -v xorriso >/dev/null; then
+    os/mkiso.sh "$tmp/st-os.iso" >/dev/null 2>"$tmp/mkiso.err" || cat "$tmp/mkiso.err"
+    repl iso/bios --iso "$tmp/st-os.iso"
+    ovmf=
+    for f in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/ovmf/OVMF.fd; do
+      [ -z "$ovmf" ] && [ -e "$f" ] && ovmf=$f
+    done
+    if command -v mformat >/dev/null && [ -n "$ovmf" ]; then
+      repl iso/uefi --iso "$tmp/st-os.iso" --uefi
+    else
+      echo "skip iso/uefi (needs mtools and OVMF)"
+    fi
+  else
+    echo "skip iso (needs grub-mkrescue and xorriso)"
+  fi
+  if command -v gdb >/dev/null; then
+    echo "Eval [ Transcript showCr: 'after gdb' ]" >"$tmp/gdb.st"
+    OS_TIMEOUT=120 run_script "$tmp/gdb.st" --gdb &
+    qemu=$!
+    sleep 1
+    timeout 60 gdb -batch -nx os/out/st-os -ex 'set architecture i386:x86-64' -ex 'target remote 127.0.0.1:1234' \
+      -ex 'hbreak kernel_main' -ex continue -ex 'info symbol $pc' -ex delete -ex detach >"$tmp/gdb.out" 2>&1
+    wait $qemu
+    status=$?
+    if [ $status -eq 0 ] && grep -q '^kernel_main' "$tmp/gdb.out" && grep -q '^after gdb' "$tmp/out"; then
+      echo "ok   gdb"
+    else
+      echo "FAIL gdb (status $status)"
+      cat "$tmp/gdb.out" "$tmp/out"
+      fail=1
+    fi
+  else
+    echo "skip gdb"
+  fi
+fi
+
+if [ -z "$only" ] || [ "$only" = repl ]; then
+  repl repl
 fi
 exit $fail

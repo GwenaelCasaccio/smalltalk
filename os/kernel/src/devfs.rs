@@ -1,4 +1,4 @@
-//! The VM's file system: the in-memory one (`MemFs`) plus device files under `/dev`, the way
+//! The VM's file system: the files (in memory, `MemFs`, or kept on the disk, `disk.rs`) plus device files under `/dev`, the way
 //! Smalltalk reaches the screen and the input devices (no new primitive):
 //! - `/dev/fb0`: the frame buffer, bytes B G R x row after row (`pitch` bytes each): written
 //!   with `WRITE_AT` (`position bytes`), read with `READ_AT`; its size is `pitch × height`;
@@ -9,16 +9,19 @@
 //! - `/dev/checksum`: the same checksum of other pixels (a `Form`'s bits): written, then read
 //!   (tests: the screen against the image the desktop painted);
 //! - `/dev/kbd`, `/dev/mouse`: reading drains the bytes received from the PS/2 keyboard (scan
-//!   codes, set 1) and mouse (3-byte packets) since the last read.
+//!   codes, set 1) and mouse (3-byte packets) since the last read;
+//! - `/dev/port`, `/dev/irqN`: I/O ports and interrupt lines for drivers in Smalltalk (`hw.rs`).
 
 use alloc::vec::Vec;
 
-use vm::fs::{self, Fs, MemFs};
+use alloc::boxed::Box;
+
+use vm::fs::{self, Fs};
 
 use crate::{fb, ps2};
 
 pub struct DevFs {
-    mem: MemFs,
+    files: Box<dyn Fs>,
     /// Checksum of the last pixels written to `/dev/checksum`.
     sum: u32,
 }
@@ -26,8 +29,8 @@ pub struct DevFs {
 const DEV: &str = "/dev";
 
 impl DevFs {
-    pub fn new(mem: MemFs) -> DevFs {
-        DevFs { mem, sum: FNV_START }
+    pub fn new(files: Box<dyn Fs>) -> DevFs {
+        DevFs { files, sum: FNV_START }
     }
 
     fn names() -> Vec<&'static str> {
@@ -38,6 +41,7 @@ impl DevFs {
         if ps2::present() {
             v.extend(["kbd", "mouse"]);
         }
+        v.extend(crate::hw::names());
         v
     }
 
@@ -57,6 +61,9 @@ impl DevFs {
                 }
                 _ => err(fs::EPERM),
             };
+        }
+        if let Some(r) = crate::hw::call(op, name, b) {
+            return r;
         }
         if !Self::names().contains(&name) {
             return err(fs::ENOENT);
@@ -127,7 +134,26 @@ fn checksum(f: fb::Fb) -> u32 {
 }
 
 impl Fs for DevFs {
+    fn set_notifier(&mut self, n: fs::Notifier) {
+        crate::net::set_notifier(n.clone());
+        crate::hw::set_notifier(n.clone());
+        self.files.set_notifier(n);
+    }
+
+    fn busy(&self) -> bool {
+        self.files.busy() || crate::net::busy() || crate::hw::busy()
+    }
+
     fn call(&mut self, op: u64, a: &[u8], b: &[u8]) -> (i64, Vec<u8>) {
+        crate::hw::poll();
+        if let Some(r) = crate::net::call(op, a, b) {
+            return r;
+        }
+        if op == fs::CRYPTO {
+            // random bytes from the processor (`random N`), the rest computed by the core
+            let cmd = core::str::from_utf8(a).unwrap_or("");
+            return vm::net::crypto(cmd, b, &mut crate::cpu::random_fill);
+        }
         if let Ok(path) = core::str::from_utf8(a) {
             if path == DEV {
                 return self.device(op, "", b);
@@ -136,6 +162,6 @@ impl Fs for DevFs {
                 return self.device(op, name, b);
             }
         }
-        self.mem.call(op, a, b)
+        self.files.call(op, a, b)
     }
 }

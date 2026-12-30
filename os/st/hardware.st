@@ -1,0 +1,277 @@
+"Drivers written in Smalltalk on the bare-metal system (epic #81, step 6). The kernel gives the
+ hardware as device files (os/kernel/src/hw.rs):
+   /dev/port     I/O ports: READ_AT 'port width' reads one port (1, 2 or 4 bytes, little-endian),
+                 WRITE_AT 'port bytes' writes one; the kernel's own ports are refused
+   /dev/irqN     an interrupt line: each read claims it and answers the interrupts since the
+                 last read; each interrupt is a VM event tagged iN (Job addWaiter:key:), delivered
+                 outside the handler, never during a primitive; writing 'release' gives it back
+ Here they become capabilities in the object sense: Hardware holds a capability that allows
+ system calls and hands out narrow objects, an IoPorts for a range of ports, an InterruptLine
+ for one line, a PciBus for the configuration ports. A driver receives only those: its own
+ system calls can be refused (Fs useCapability:during: with an attenuated capability, or a light
+ vat, where Capability system is nil), the objects it holds still work, and only within their
+ range. Each driver also runs against simulated devices (SimulatedUart, SimulatedInterruptLine),
+ which answer the same protocol."
+
+Error subclass: HardwareError [ ]
+
+"The root of hardware access: the only holder of a capability allowing system calls"
+Object subclass: Hardware [
+  | cap |
+  "the hardware of the machine, reached under aCapability (it must allow system calls)"
+  Hardware class >> on: aCapability [
+    (aCapability notNil and: [aCapability allows: #system])
+      ifFalse: [^HardwareError signal: 'hardware access needs a capability that allows system calls'].
+    ^self new setCap: aCapability
+  ]
+  Hardware class >> system [ ^self on: Capability system ]
+  setCap: aCapability [ cap := aCapability ]
+  "a system call on a device file (absolute path) under the held capability, whatever the
+   capability of the calling process: the status"
+  sys: op a: a b: b [ ^Fs primSys: op a: a b: b cap: cap ]
+  "the same, answering the bytes; HardwareError if refused"
+  read: op a: a b: b [
+    | st |
+    st := Fs primSys: op a: a b: b cap: cap.
+    st < 0 ifTrue: [^HardwareError signal: a , ': ' , (self errorText: st)].
+    ^Fs primFetch
+  ]
+  "ports base to base + n - 1"
+  ports: base size: n [
+    ((base between: 0 and: 16rFFFF) and: [n between: 1 and: 16r10000 - base])
+      ifFalse: [^HardwareError signal: 'no such ports'].
+    ^IoPorts new setHardware: self base: base size: n
+  ]
+  irq: n [
+    (n between: 0 and: 15) ifFalse: [^HardwareError signal: 'no such interrupt line'].
+    ^InterruptLine new setHardware: self number: n
+  ]
+  "the PCI bus through its configuration ports (mechanism 1, 16rCF8 and 16rCFC)"
+  pci [ ^PciBus on: (self ports: 16rCF8 size: 8) ]
+  "one port of width 1, 2 or 4 bytes"
+  inPort: p width: w [
+    | b v |
+    b := self read: 44 a: '/dev/port' b: p printString , ' ' , w printString.
+    v := 0.
+    b size to: 1 by: -1 do: [:i | v := (v bitShift: 8) + (b at: i) value].
+    ^v
+  ]
+  outPort: p width: w value: v [
+    | s st |
+    s := String new: w.
+    1 to: w do: [:i | s at: i put: (Character value: ((v bitShift: 8 - (8 * i)) bitAnd: 255))].
+    st := self sys: 96 a: '/dev/port' b: p printString , ' ' , s.
+    st < 0 ifTrue: [^HardwareError signal: 'port ' , p printString , ': ' , (self errorText: st)].
+    ^v
+  ]
+  errorText: st [
+    st = -1 ifTrue: [^'refused by the kernel'].
+    st = -22 ifTrue: [^'invalid access'].
+    ^'error ' , st negated printString
+  ]
+  interruptsOf: n [ ^(self read: 11 a: '/dev/irq' , n printString b: '') asInteger ]
+  releaseLine: n [ self sys: 12 a: '/dev/irq' , n printString b: 'release' ]
+  printOn: aStream [ aStream nextPutAll: 'a Hardware' ]
+]
+
+"A range of I/O ports: offsets 0 to size - 1, nothing else"
+Object subclass: IoPorts [
+  | hw base size |
+  setHardware: h base: b size: n [ hw := h. base := b. size := n ]
+  base [ ^base ]
+  size [ ^size ]
+  check: offset width: w [
+    (offset isInteger and: [offset >= 0 and: [offset + w <= size]])
+      ifFalse: [^HardwareError signal: 'port ' , offset printString , ' outside the range ' , self rangeString]
+  ]
+  rangeString [ ^(base printString: 16) , '-' , (base + size - 1 printString: 16) ]
+  at: offset [ self check: offset width: 1. ^hw inPort: base + offset width: 1 ]
+  at: offset put: aByte [ self check: offset width: 1. ^hw outPort: base + offset width: 1 value: aByte ]
+  wordAt: offset [ self check: offset width: 2. ^hw inPort: base + offset width: 2 ]
+  wordAt: offset put: v [ self check: offset width: 2. ^hw outPort: base + offset width: 2 value: v ]
+  longAt: offset [ self check: offset width: 4. ^hw inPort: base + offset width: 4 ]
+  longAt: offset put: v [ self check: offset width: 4. ^hw outPort: base + offset width: 4 value: v ]
+  "a narrower range inside this one"
+  from: offset size: n [
+    self check: offset width: n.
+    ^IoPorts new setHardware: hw base: base + offset size: n
+  ]
+  printOn: aStream [ aStream nextPutAll: 'IoPorts '; nextPutAll: self rangeString ]
+]
+
+"An interrupt line: its interrupts wake the processes that wait for it"
+Object subclass: InterruptLine [
+  | hw number key sem |
+  setHardware: h number: n [ hw := h. number := n. key := 'i' , n printString. sem := Semaphore new ]
+  number [ ^number ]
+  waitKey [ ^key ]
+  wake [ sem signal ]
+  "claims the line; the interrupts since the last call"
+  count [ ^hw interruptsOf: number ]
+  "waits for at least one interrupt (counted since the last count or wait): their number, 0 after
+   ms milliseconds without any"
+  waitTimeoutMs: ms [
+    | end n |
+    end := Delay millisecondClock + ms.
+    [sem setSignals: 0. Job addWaiter: self key: key. (n := self count) > 0 or: [Delay millisecondClock >= end]]
+      whileFalse: [sem waitTimeoutMs: (end - Delay millisecondClock max: 1)].
+    Job removeWaiter: self key: key.
+    ^n
+  ]
+  release [ hw releaseLine: number ]
+  printOn: aStream [ aStream nextPutAll: 'InterruptLine '; print: number ]
+]
+
+"The PCI configuration space, walked from bus 0 through the bridges"
+Object subclass: PciBus [
+  | ports |
+  PciBus class >> on: anIoPorts [ ^self new setPorts: anIoPorts ]
+  setPorts: p [ ports := p ]
+  configAt: bus device: dev function: fn register: reg [
+    ports longAt: 0 put: (((16r80000000 bitOr: (bus bitShift: 16)) bitOr: (dev bitShift: 11)) bitOr: ((fn bitShift: 8) bitOr: (reg bitAnd: 16rFC))).
+    ^ports longAt: 4
+  ]
+  configAt: bus device: dev function: fn register: reg put: v [
+    ports longAt: 0 put: (((16r80000000 bitOr: (bus bitShift: 16)) bitOr: (dev bitShift: 11)) bitOr: ((fn bitShift: 8) bitOr: (reg bitAnd: 16rFC))).
+    ^ports longAt: 4 put: v
+  ]
+  "every function present: PciFunctions"
+  functions [
+    | out buses seen |
+    out := OrderedCollection new.
+    buses := OrderedCollection with: 0.
+    seen := Set new.
+    [buses isEmpty] whileFalse: [ | bus |
+      bus := buses removeFirst.
+      (seen includes: bus) ifFalse: [
+        seen add: bus.
+        0 to: 31 do: [:dev | | id multi |
+          id := self configAt: bus device: dev function: 0 register: 0.
+          (id bitAnd: 16rFFFF) = 16rFFFF ifFalse: [
+            multi := ((self configAt: bus device: dev function: 0 register: 12) bitAnd: 16r800000) ~= 0.
+            0 to: (multi ifTrue: [7] ifFalse: [0]) do: [:fn | | f |
+              id := self configAt: bus device: dev function: fn register: 0.
+              (id bitAnd: 16rFFFF) = 16rFFFF ifFalse: [
+                f := PciFunction new setBus: self bus: bus device: dev function: fn.
+                out add: f.
+                f isBridge ifTrue: [buses add: f secondaryBus]]]]]]].
+    ^out asArray
+  ]
+]
+
+Object subclass: PciFunction [
+  | pci bus device function |
+  setBus: p bus: b device: d function: f [ pci := p. bus := b. device := d. function := f ]
+  bus [ ^bus ]
+  device [ ^device ]
+  function [ ^function ]
+  config: reg [ ^pci configAt: bus device: device function: function register: reg ]
+  vendorId [ ^(self config: 0) bitAnd: 16rFFFF ]
+  deviceId [ ^(self config: 0) bitShift: -16 ]
+  classCode [ ^(self config: 8) bitShift: -24 ]
+  subclassCode [ ^((self config: 8) bitShift: -16) bitAnd: 255 ]
+  progIf [ ^((self config: 8) bitShift: -8) bitAnd: 255 ]
+  isBridge [ ^self classCode = 6 and: [self subclassCode = 4] ]
+  secondaryBus [ ^((self config: 16r18) bitShift: -8) bitAnd: 255 ]
+  bar: i [ ^self config: 16r10 + (4 * i) ]
+  interruptLine [ ^(self config: 16r3C) bitAnd: 255 ]
+  hex: n digits: k [ | s | s := n printString: 16. ^(String new: (k - s size max: 0) withAll: $0) , s ]
+  printOn: aStream [
+    aStream
+      nextPutAll: (self hex: bus digits: 2); nextPut: $:; nextPutAll: (self hex: device digits: 2); nextPut: $.;
+      print: function; space;
+      nextPutAll: (self hex: self vendorId digits: 4); nextPut: $:; nextPutAll: (self hex: self deviceId digits: 4);
+      nextPutAll: ' class '; nextPutAll: (self hex: self classCode digits: 2); nextPutAll: (self hex: self subclassCode digits: 2)
+  ]
+]
+
+"A 16550 serial port (UART), driven from Smalltalk: ports base to base + 7 and its interrupt line
+ (COM2: 16r2F8, line 3). Received bytes are taken at each interrupt (received data available)."
+Object subclass: Uart16550 [
+  | ports line received sent interrupts |
+  Uart16550 class >> ports: anIoPorts irq: anInterruptLine [ ^self new setPorts: anIoPorts line: anInterruptLine ]
+  setPorts: p line: l [ ports := p. line := l. received := WriteStream on: String new. sent := 0. interrupts := 0 ]
+  "8 data bits, no parity, 1 stop bit, FIFOs on, interrupts on received data"
+  open: baud [
+    | div |
+    div := 115200 // baud.
+    ports at: 1 put: 0.
+    ports at: 3 put: 16r80.
+    ports at: 0 put: (div bitAnd: 255).
+    ports at: 1 put: (div bitShift: -8).
+    ports at: 3 put: 3.
+    ports at: 2 put: 16rC7.
+    ports at: 4 put: 16r0B.
+    line count.
+    ports at: 1 put: 1
+  ]
+  "internal loopback (what is sent comes back), for a test without a wire"
+  loopback: aBoolean [ ports at: 4 put: (aBoolean ifTrue: [16r1B] ifFalse: [16r0B]) ]
+  isPresent [ ports at: 7 put: 16r5A. ^(ports at: 7) = 16r5A ]
+  send: aString [ ^self sendBytes: aString ]
+  "byte after byte, taking what arrives meanwhile (the receiver holds only 16 bytes)"
+  sendBytes: aString [
+    aString do: [:c | | lsr |
+      [((lsr := ports at: 5) bitAnd: 16r21) = 16r20] whileFalse: [
+        (lsr bitAnd: 1) = 1 ifTrue: [self drain] ifFalse: [Processor yield]].
+      ports at: 0 put: c value.
+      sent := sent + 1]
+  ]
+  "takes what the receiver holds"
+  drain [ [((ports at: 5) bitAnd: 1) = 0] whileFalse: [received nextPut: (Character value: (ports at: 0))] ]
+  "what came since the last call, after waiting at most ms milliseconds for n bytes"
+  receive: n timeoutMs: ms [
+    | end s |
+    end := Delay millisecondClock + ms.
+    self drain.
+    [received contents size < n and: [Delay millisecondClock < end]] whileTrue: [
+      interrupts := interrupts + (line waitTimeoutMs: (end - Delay millisecondClock max: 1)).
+      self drain].
+    s := received contents.
+    received := WriteStream on: String new.
+    ^s
+  ]
+  interrupts [ ^interrupts ]
+  sent [ ^sent ]
+  close [ ports at: 1 put: 0. line release ]
+]
+
+"A 16550 in Smalltalk, for the driver's tests: the registers it uses, loopback, FIFO, and an
+ interrupt line raised on received data. Answers the protocol of IoPorts."
+Object subclass: SimulatedUart [
+  | regs fifo line output |
+  SimulatedUart class >> new [ ^super new init ]
+  init [ regs := Array new: 8 withAll: 0. fifo := OrderedCollection new. line := SimulatedInterruptLine new. output := WriteStream on: String new ]
+  line [ ^line ]
+  "bytes that left on the wire"
+  output [ ^output contents ]
+  "a byte arriving from the wire"
+  arrive: aString [ aString do: [:c | self receive: c value] ]
+  receive: b [
+    fifo add: b.
+    ((regs at: 2) bitAnd: 1) = 1 ifTrue: [line raise]
+  ]
+  check: offset [ (offset between: 0 and: 7) ifFalse: [^HardwareError signal: 'port ' , offset printString , ' outside the range 0-7'] ]
+  at: offset [
+    self check: offset.
+    offset = 0 ifTrue: [^fifo isEmpty ifTrue: [0] ifFalse: [fifo removeFirst]].
+    offset = 5 ifTrue: [^16r60 + (fifo isEmpty ifTrue: [0] ifFalse: [1])].
+    ^regs at: offset + 1
+  ]
+  at: offset put: b [
+    self check: offset.
+    (offset = 0 and: [((regs at: 4) bitAnd: 16r80) = 0]) ifTrue: [
+      ^((regs at: 5) bitAnd: 16r10) = 0 ifTrue: [output nextPut: (Character value: b)] ifFalse: [self receive: b]].
+    regs at: offset + 1 put: b.
+    ^b
+  ]
+]
+
+"An interrupt line raised by a simulated device"
+Object subclass: SimulatedInterruptLine [
+  | pending claimed |
+  count [ | n | claimed := true. n := pending ifNil: [0]. pending := 0. ^n ]
+  raise [ claimed == true ifTrue: [pending := (pending ifNil: [0]) + 1] ]
+  waitTimeoutMs: ms [ | n | n := self count. n = 0 ifTrue: [(Delay forMilliseconds: ms) wait]. ^n ]
+  release [ claimed := false. pending := 0 ]
+]

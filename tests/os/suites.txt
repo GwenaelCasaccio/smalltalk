@@ -2,3 +2,4 @@
 # they must pass there as on the host (virtual clock, files in memory).
 sorted
 substrings
+rpctransports

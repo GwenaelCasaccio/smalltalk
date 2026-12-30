@@ -71,6 +71,10 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
 - Bare-metal system (`docs/os-x86.md`): `os/build.sh` (kernel and image in `os/out/`), `os/qemu.sh [--script F] [--virtual-clock] [--desktop]`, `os/mkiso.sh`; tests `tests/os/run.sh [NAME]` (`OS_BLESS=1`, `OS_TCG=1`).
   - Devices reach Smalltalk as `/dev` files of the kernel's file system (`os/kernel/src/devfs.rs`), never as primitives; Smalltalk for the bare machine only goes in `os/st/` (compiled into its image, after `st/kernel`).
   - The kernel and `os/mkimage` share `os/recipe.rs`: change the boot items or heap sizes there only, or the kernel ignores the image.
+  - Disk: `os/qemu.sh --disk F` (raw file; a blank one is formatted at the first commit). Its file system (`src/diskfs.rs`) commits at `FSYNC` and at power-off, atomically; a test that needs data on the disk syncs or stops the system, never kills QEMU.
+  - Network: `os/qemu.sh --net user|socket,…` (no card without it). Local addresses stay in the machine (`MemNet`); the stack (`os/kernel/src/net.rs`) is polled at each `NET_*` operation and while the processor waits: kernel code must never sleep while holding its lock.
+  - Distribution and debugging: `os/dist.sh [--archive NAME]` (ISO, data disk, release archive), `os/qemu.sh --iso F [--uefi]`, `os/qemu.sh --gdb` (gdb on :1234, `hbreak`), `os/vbox.sh`; `tests/os/run.sh tools` skips what its host lacks.
+  - Drivers in Smalltalk (`os/st/hardware.st`) reach hardware only through `Hardware` objects (`IoPorts`, `InterruptLine`, `PciBus`) over `/dev/port` and `/dev/irqN`; a port or line the kernel uses goes into `KERNEL_PORTS`/`kernel_line` of `os/kernel/src/hw.rs`. Interrupt handlers only count; events reach the VM outside them (`crate::idle`).
 - Web page:
   - `./wasm/build-web.sh` (`VM_RELAY_URL=wss://…` for a relay on another domain) and `node wasm/relay.mjs` (`--allow-origin`, `--verbose`).
   - It builds `st-64.img` (the page, 64 MB heap that grows up to 8×, 512 MB max, `?heap=32`) and `st.img` (32 MB, Node tests).

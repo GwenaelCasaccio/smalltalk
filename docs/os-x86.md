@@ -2,15 +2,19 @@
 
 The Smalltalk system can boot without an operating system underneath: a small Rust kernel (`os/kernel`) starts the machine and runs the same VM as the host version (`vm` crate, compiled without `std`). This is epic #81; the work log is [`journal/os-x86.md`](journal/os-x86.md).
 
-What works today (step 3 of the epic): the REPL on the serial console, Smalltalk scripts run headless (the tests), the image resumed at boot, the Monolithe desktop full screen on the frame buffer with a PS/2 keyboard and mouse. Not yet: disk (step 4), network (step 5), drivers in Smalltalk (step 6), JIT (step 7), several processors (step 8).
+What works today (step 6 of the epic): the REPL on the serial console, Smalltalk scripts run headless (the tests), the image resumed at boot, the Monolithe desktop full screen on the frame buffer with a PS/2 keyboard and mouse, files kept on a SATA disk (AHCI) and the system booting from an image on that disk, TCP/IP on an e1000 network card (DHCP, DNS, distributed nodes between machines), drivers written in Smalltalk with hardware capabilities (I/O ports, interrupt lines, the PCI bus; a 16550 serial driver). Not yet: TLS, memory-mapped registers and DMA buffers for Smalltalk drivers, JIT (step 7), several processors (step 8).
 
 ## Build
 
-Requirements: the Rust toolchain of the repository with the target `x86_64-unknown-none` (`rustup target add x86_64-unknown-none`), QEMU (`qemu-system-x86_64`); for an ISO, `grub-mkrescue` (packages `grub-pc-bin`, and `grub-efi-amd64-bin` plus `mtools` for UEFI) and `xorriso`.
+Requirements: the Rust toolchain of the repository with the target `x86_64-unknown-none` (`rustup target add x86_64-unknown-none`), QEMU (`qemu-system-x86_64`); for an ISO, `grub-mkrescue` (packages `grub-common`, `grub-pc-bin`, and `grub-efi-amd64-bin` plus `mtools` for UEFI) and `xorriso`; `ovmf` to boot it under UEFI in QEMU; `gdb` to debug the kernel.
 
 ```sh
 os/build.sh          # os/out/st-os (the kernel) and os/out/st-os.img (its image)
+os/dist.sh           # also os/out/st-os.iso (BIOS + UEFI) and os/out/st-os.disk (data disk with the image)
+os/dist.sh --archive NAME   # and os/out/NAME.tar.gz: kernel, image, ISO, disk, qemu.sh, vbox.sh, this guide
 ```
+
+Each release publishes that archive (`vm-vX.Y.Z-os-x86_64.tar.gz`, job `os` of `release.yml`, after checking that the ISO boots by BIOS and UEFI). Unpacked, `./qemu.sh` and `./vbox.sh` use the files next to them.
 
 The kernel is a Multiboot executable (ELF, loaded at 1 MiB). The image is written on the host by `os/mkimage`, which runs the same program as the kernel (`os/recipe.rs`) with the JIT: about 3 s. The kernel has no JIT yet, so loading the Smalltalk kernel from its sources would take minutes; it resumes the image in about a second. The image only fits the kernel built from the same sources: rebuild both together.
 
@@ -23,12 +27,30 @@ os/qemu.sh --script t.st --virtual-clock   # the VM's clock counts instructions 
 os/qemu.sh --desktop                # the desktop full screen in a QEMU window
 os/qemu.sh --gui                    # the REPL, with the screen in a window (empty until used)
 os/qemu.sh --append "fb=800x600 keymap=fr" --desktop   # more kernel command-line words
+os/qemu.sh --disk st.disk           # with a SATA disk backed by the raw file st.disk
+os/qemu.sh --no-image --disk st.disk   # boot from the image kept on the disk
+os/qemu.sh --net user              # an e1000 card on QEMU's user network (NAT, DHCP)
+os/qemu.sh --net user,hostfwd=tcp:127.0.0.1:7000-:7000   # port 7000 of the host reaches the machine
+os/qemu.sh --iso os/out/st-os.iso   # boot the ISO through GRUB (BIOS)
+os/qemu.sh --iso os/out/st-os.iso --uefi   # the same under UEFI (OVMF, q35 machine)
+os/qemu.sh --gdb --script t.st      # stopped before the first instruction, gdb server on :1234
 os/qemu.sh -- -smp 2                # extra QEMU arguments after --
 ```
 
 `os/qemu.sh` exits with the status of the system (0 = success; a failing script or test run gives its status), using QEMU's `isa-debug-exit` device. It uses KVM when it can and falls back to emulation (`--tcg` or `OS_TCG=1` to force it: about 6 times slower). `Ctrl-A X` leaves QEMU at any time.
 
-A script is an ordinary Smalltalk file, like the files given to `st` (`Eval [ ... ]`, class definitions); its `Transcript` output goes to the console. Files live in memory (`MemFs`) and are lost at power-off until the disk driver of step 4.
+A script is an ordinary Smalltalk file, like the files given to `st` (`Eval [ ... ]`, class definitions); its `Transcript` output goes to the console. Without a disk, files live in memory (`MemFs`) and are lost at power-off.
+
+## Disk
+
+With a SATA disk on an AHCI controller (VirtualBox's default controller; QEMU's q35 machine has one built in, `os/qemu.sh --disk FILE` adds one to the pc machine), the system's files are kept on it:
+
+- **Driver** (`os/kernel/src/ahci.rs`): the first port with a disk, DMA through a 1 MiB bounce buffer, the processor halted (`hlt`) until the controller's interrupt (or the next timer tick) ends each command; `FLUSH CACHE` at each commit. 512-byte sectors only.
+- **File system** (`src/diskfs.rs`, in the VM core, tested on the host): the files live in memory as before (`MemFs`) and the disk holds the last *committed* state. A commit happens at each `Fs fsync:` after a change, and when the system stops (power-off, reboot, VM error). A commit is atomic: a power cut during one leaves the state before it. Copy on write (a commit never overwrites a block of the committed state), two superblock slots written in turn, SHA-256 of the metadata and of every extent checked at mount; unchanged, renamed and copied files keep their blocks, an append writes only the new bytes. Details in the module's documentation.
+- Everything goes on the disk: the image store (`~/.st/images`: pages addressed by content and manifests), saved images, object databases, any file. All the files must fit in memory (256 MiB of them at most are read at boot).
+- **Blank disks** (first 8 KiB zero) get a new file system at the first commit. A disk with anything else and no valid superblock is never written: the system runs on memory files and says so (`st-os: disk not mounted`). `nodisk` on the command line leaves any disk alone.
+- **Boot from the disk**: without an image module, the kernel resumes `/boot/st-os.img` of the disk. `os/mkimage/target/release/st-os-mkimage OUT.img --disk OUT.disk [MIB]` writes such a disk (raw, 128 MiB by default).
+- Preserved images and snapshots (`docs/migration-image.md`) work on the disk like any file, but writing one runs in Smalltalk without a JIT: about 5 minutes for the whole system. Usable once the JIT of step 7 runs on bare metal.
 
 ## Screen, keyboard and mouse
 
@@ -39,14 +61,67 @@ The desktop is the native one (`docs/ihm-native.md`): Smalltalk paints the scree
 - Devices are files of the kernel's file system (`os/kernel/src/devfs.rs`), so Smalltalk uses `Fs` and no new primitive: `/dev/fb0` (pixels, written with the system call `WRITE_AT`), `/dev/fbinfo` (`width height pitch`), `/dev/kbd` and `/dev/mouse` (bytes since the last read; read every 10 ms), `/dev/fbsum` and `/dev/checksum` (the helper's pixel checksum, computed by the kernel: Smalltalk takes minutes for it without a JIT).
 - Speed: the first desktop frame takes about 2 s of VM time at 640 x 480 (the native caches are warmed up in the image by `os/mkimage`); later frames repaint what changed. Without a JIT (step 7) the desktop is usable but slow.
 
+## Network
+
+With an Intel PRO/1000 card (`8086:100e`: QEMU's `e1000`, VirtualBox's "Intel PRO/1000 MT Desktop"; `os/qemu.sh --net SPEC`, without it the machine has no card), the sockets of Smalltalk (`Socket`, `ServerSocket`, `88-net.st`) and everything above them (nodes, CapTP, chat, the object database server) reach the network:
+
+- **Driver** (`os/kernel/src/e1000.rs`): two rings of 32 descriptors, 2 KiB buffers, frames by DMA; its interrupt only wakes the processor.
+- **Stack** (`os/kernel/src/net.rs`): `smoltcp` (IPv4, TCP, DHCP, DNS), behind the VM's `NET_*` operations: nothing blocks, the stack is polled at each network operation and while the processor waits, and each socket change raises the VM's job vector tagged with the socket, as on the host.
+- **Local connections** (`127.0.0.1`, `localhost`, `unix:`, `rendezvous:`) stay inside the machine, in the simulated network of the core (`MemNet`, as on the web page); a listener listens on both. So the suites with local sockets pass with or without a card.
+- **Addresses**: DHCP at boot (3 s at most), or `ip=A.B.C.D/N`, `gw=A.B.C.D`, `dns=A.B.C.D` on the command line; `nonet` leaves the card alone.
+- **Random bytes** (`Crypto randomHex:`, keys, the TCP stack's seed): the processor's `RDRAND` (`os/qemu.sh` gives QEMU `-cpu max`); without it, the time-stamp counter mixed by SplitMix64, which is predictable (the console says so at boot).
+- **No TLS yet**: `tls` in the options of a connection or a listener is refused (`NetError`). `rustls` without `std` needs a time source and a crypto provider without `std` (`ring` compiles C and assembly): to do.
+- Two machines on one wire: `os/qemu.sh --net socket,listen=127.0.0.1:P --mac 52:54:00:00:00:01 --append ip=10.0.0.1/24` and `--net socket,connect=127.0.0.1:P --mac 52:54:00:00:00:02 --append ip=10.0.0.2/24`.
+
+## Drivers in Smalltalk
+
+The kernel keeps the devices it needs to boot and to run the VM (console, timer, keyboard and mouse, disk, network card, screen). Other devices can be driven from Smalltalk, changed while the system runs (`compile:`), and tested against devices simulated in Smalltalk (`os/st/hardware.st`):
+
+```smalltalk
+hw := Hardware system.                       "the root: needs a capability allowing system calls"
+hw pci functions.                            "the PCI bus walked from Smalltalk (bridges followed)"
+com2 := hw ports: 16r2F8 size: 8.            "an IoPorts: at:, at:put:, wordAt:, longAt:put:, from:size:"
+uart := Uart16550 ports: com2 irq: (hw irq: 3).
+uart open: 115200.
+uart send: 'hello'.
+uart receive: 5 timeoutMs: 1000.             "woken by interrupt line 3"
+uart close.
+"the same driver against a simulated 16550"
+dev := SimulatedUart new.
+(Uart16550 ports: dev irq: dev line) open: 9600; send: 'x'.
+dev output.
+```
+
+- **Capabilities in the object sense.** `Hardware` is the only holder of a `Capability` that allows system calls; it hands out narrow objects: `IoPorts` (a range of ports; offsets outside it raise `HardwareError`), `InterruptLine` (one line), `PciBus` (the two configuration ports). These make their system calls under the held capability, whatever the capability of the process using them. A driver given only them, running under an attenuated capability (`Fs useCapability: (Capability system attenuateTo: #(#output)) during: […]`) or in a light vat (`Capability system` is nil there), cannot reach any other port: its own calls on `/dev/port` are refused.
+- **Device files** (`os/kernel/src/hw.rs`): `/dev/port` (`READ_AT 'port width'`, `WRITE_AT 'port bytes'`, one access of 1, 2 or 4 bytes) and `/dev/irqN` (a read claims the line and answers the interrupts since the last read; `release` gives it back). The kernel's own ports (interrupt controllers, timer, PS/2, COM1, CMOS clock, QEMU's exit port) and lines (0, 1, 2, 4, 12 and those of its disk and network card) are refused to everyone.
+- **Interrupts as VM events.** The kernel's handler only counts; outside the handler (each wait of the processor, each device call) the count becomes an event of the job vector tagged `iN`, which wakes the processes waiting for that line (`Job addWaiter:key:`, like a socket). Nothing runs during a primitive. Edge-triggered lines (ISA) only: a level-triggered PCI line left asserted would interrupt again at once.
+- **Cost** (QEMU with KVM, interpreter only, no JIT yet on bare metal): a raw call on `/dev/port` about 0.1 ms, a port access through `IoPorts` about 1 ms, so a 16550 at 115 200 baud (87 µs per byte) cannot be kept up with in bursts longer than its 16-byte FIFO. The kernel's drivers stay in Rust until the JIT runs on bare metal (step 7); Smalltalk drivers suit slow or rare devices, and prototypes.
+- Not yet: memory-mapped registers (BARs) and DMA buffers as capabilities, level-triggered and shared lines.
+
+## Debugging
+
+- **Console log**: everything the kernel and the VM print goes to the first serial port (`os/qemu.sh`: the terminal; VirtualBox: the file of `os/vbox.sh`). A CPU exception prints the registers there and powers off (status 3), a kernel panic its message (status 4), a VM error its trap and backtrace (status 2).
+- **gdb**: the kernel ELF (`os/out/st-os`) keeps its symbols and line tables (release profile with debug info).
+
+  ```sh
+  os/qemu.sh --gdb --script t.st &      # or with the REPL in another terminal
+  gdb os/out/st-os -ex 'set architecture i386:x86-64' -ex 'target remote :1234' \
+      -ex 'hbreak kernel_main' -ex continue
+  ```
+
+  Use `hbreak` for a breakpoint set before the kernel runs (the machine starts in 32-bit mode); `set architecture i386:x86-64` avoids gdb's confusion when the mode changes. Smalltalk code is debugged from Smalltalk (backtraces on the console, the REPL).
+- Not yet: fatal errors drawn on the screen (they are on the serial console only).
+
 ## ISO, VirtualBox and real machines
 
 ```sh
 os/mkiso.sh                    # os/out/st-os.iso: GRUB, the kernel and its image
 os/mkiso.sh out/r.iso reboot   # kernel arguments after the file name
+os/vbox.sh                     # a VirtualBox machine st-os from os/dist.sh's ISO and disk
+os/vbox.sh other --recreate    # another name; --recreate replaces an existing machine
 ```
 
-The ISO boots under BIOS and UEFI (GRUB). Its menu has two entries: the REPL on the serial port (the default) and the desktop full screen. The console is the first serial port (COM1, 115200 bits/s); GRUB's menu is on the serial port and the screen. In VirtualBox: a machine of type "Other (64-bit)" with 1 GiB of memory, the graphics controller VBoxVGA or VBoxSVGA, PS/2 mouse and keyboard, the ISO in its optical drive, and its serial port 1 (COM1) set to a raw file or a pipe/socket to talk to the REPL.
+The ISO boots under BIOS and UEFI (GRUB; without `mtools`, `os/mkiso.sh` makes a BIOS-only ISO and says so). Under QEMU with OVMF, use the q35 machine (`os/qemu.sh --uefi` does): OVMF fails to read the pc machine's IDE optical drive under GRUB. The ISO is hybrid: written to a USB key (`dd`), it boots a PC the same way. `os/vbox.sh` makes the machine described below (VBoxManage: ISO on IDE, the data disk converted to VDI on SATA/AHCI, e1000 on NAT, COM1 into `os/out/NAME-serial.log`); start it with `VBoxManage startvm st-os`. Its menu has two entries: the REPL on the serial port (the default) and the desktop full screen. The console is the first serial port (COM1, 115200 bits/s); GRUB's menu is on the serial port and the screen. In VirtualBox: a machine of type "Other (64-bit)" with 1 GiB of memory, the graphics controller VBoxVGA or VBoxSVGA, PS/2 mouse and keyboard, the ISO in its optical drive, the network card "Intel PRO/1000 MT Desktop" (NAT gives DHCP), a SATA (AHCI) hard disk for the files (a new, empty one is formatted at the first commit; `VBoxManage convertfromraw` turns a disk of `os/mkimage --disk` into a VDI), and its serial port 1 (COM1) set to a raw file or a pipe/socket to talk to the REPL.
 
 ## Kernel command line
 
@@ -60,8 +135,12 @@ Words given to the kernel (QEMU `-append`, GRUB `multiboot /boot/st-os WORDS`):
 | `desktop` | the desktop full screen instead of the REPL |
 | `fb=WxH` | size asked from the Bochs adapter when the loader set up no frame buffer (1024x768) |
 | `keymap=NAME` | keyboard layout: `us` (default), `fr` |
+| `nodisk` | do not use the disk (files in memory only) |
+| `nonet` | do not use the network card |
+| `ip=A.B.C.D/N`, `gw=A.B.C.D`, `dns=A.B.C.D` | a static address instead of DHCP |
+| `disk-cut=N` | tests: a simulated power cut, the disk drops the block writes after the first `N` |
 
-Modules (QEMU `-initrd image,script`, GRUB `module`): first the image (an empty module, or none, boots from the Smalltalk sources), then the script.
+Modules (QEMU `-initrd image,script`, GRUB `module`): first the image (an empty module, or none: the image of the disk, else the Smalltalk sources), then the script.
 
 ## Tests
 
@@ -73,6 +152,10 @@ OS_BLESS=1 tests/os/run.sh NAME      # write the expected output of tests/os/NAM
 
 - `tests/os/NAME.st` runs as a script under the virtual clock with a 640 x 480 frame buffer; its output without the kernel's lines (`st-os: ...`) must equal `tests/os/NAME.txt`. `20-screen.st` compares checksums of the screen with those of the images the desktop painted (never screenshots, never printed values).
 - `tests/os/input/NAME.st` likewise, once it prints `ready` the lines of `NAME.monitor` go to the QEMU monitor (`sendkey`, `mouse_move`, `mouse_button`): the decoded keys and mouse events are part of its output.
+- `tests/os/disk/N-*.st` run in order on one blank disk, each boot finding what the previous ones left; a first line `"os: ARGS"` gives more `os/qemu.sh` arguments (`2-change-cut.st`: `--append disk-cut=1`, a power cut in the middle of a commit, after which `3-after-cut.st` finds the state before it). `disk/boot.st` boots from a disk written by `os/mkimage --disk`, without an image module.
+- `tests/os/net/`: `client.st` connects to a server of the host (started by `run.sh`) over QEMU's user network, `server.st` is reached from the host by port forwarding, `wire-*` and `node-*` are pairs of machines on one wire (A prints `ready`, then B starts): plain TCP, then distributed nodes (handshake with a shared secret, remote sends with a block). Ports 47311-47313 of the host's loopback.
+- `tests/os/drivers/`: the 16550 driver against `SimulatedUart`; the PCI walk and the driver on COM2 (QEMU's second serial port on a pipe: loopback, a change of the driver's code while it runs, a line from the host received by interrupts, the answer read by the host); what a driver without the capability cannot do (attenuated capability, light vat, ports and lines of the kernel).
+- tools (`tests/os/run.sh tools`): the ISO booted by BIOS and by UEFI, the REPL answering through GRUB; gdb stopping the kernel at `kernel_main` through QEMU's gdb server. Each part is skipped, and says so, when its tools are missing.
 - `tests/os/suites.txt` lists SUnit suites of `tests/sunit/` that must pass on bare metal.
 - The REPL test types `(3 + 4) * 6` on the serial port and waits for `=> 42`.
 
@@ -81,7 +164,7 @@ The CI job `os` checks that the VM core compiles without `std` (`cargo check --l
 ## How it fits together
 
 - **Core without `std`.** The `vm` crate is `no_std` when the target has no operating system (`target_os = "none"`); what it needed from `std` goes through `src/sys.rs` (locks, clocks, hash maps, environment, threads, logging), which only re-exports `std` on every hosted target. A host without an OS installs its clocks, sleep and log with `vm::sys::set_host_hooks`.
-- **Kernel** (`os/kernel/src`): `boot.rs` (Multiboot entry, long mode), `cpu.rs` (interrupts, PIC, PIT, time-stamp counter), `serial.rs` (16550), `ps2.rs` (keyboard and mouse bytes), `pci.rs`, `fb.rs` (frame buffer), `devfs.rs` (`/dev` files over `MemFs`), `heap.rs` (allocator), `rtc.rs` (wall clock), `console.rs` (the VM's terminal on the serial port), `power.rs` (power off, reboot), `main.rs`.
-- **Smalltalk of the bare machine** (`os/st/*.st`): embedded after the Smalltalk kernel and compiled into the image by `os/mkimage`; not part of the host system.
+- **Kernel** (`os/kernel/src`): `boot.rs` (Multiboot entry, long mode), `cpu.rs` (interrupts, PIC, PIT, time-stamp counter), `serial.rs` (16550), `ps2.rs` (keyboard and mouse bytes), `pci.rs` (bus 0, every function), `fb.rs` (frame buffer), `ahci.rs` (SATA disk), `disk.rs` (the disk's file system), `e1000.rs` (network card), `net.rs` (TCP/IP), `hw.rs` (ports and interrupt lines for Smalltalk drivers), `devfs.rs` (`/dev` files over the files), `heap.rs` (allocator), `rtc.rs` (wall clock), `console.rs` (the VM's terminal on the serial port), `power.rs` (power off, reboot), `main.rs`.
+- **Smalltalk of the bare machine** (`os/st/*.st`: `baremetal.st` platform, screen, input; `hardware.st` drivers): embedded after the Smalltalk kernel and compiled into the image by `os/mkimage`; not part of the host system.
 - **Same program as the image.** `os/recipe.rs` is shared by the kernel and `os/mkimage`: heap sizes, boot items and the image fingerprint must match exactly, or the kernel ignores the image (`st-os: image ignored (...)` on the console) and boots from the sources.
 - A CPU exception prints the registers on the console and powers off (status 3); a kernel panic prints its message (status 4); a VM error (trap) gives status 2.

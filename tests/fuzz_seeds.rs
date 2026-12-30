@@ -60,6 +60,10 @@ fn write_fuzz_seeds() {
         m.call(SYMLINK, b"notes.txt", b"/home/lien");
     }
     put("memfs", "fichiers", &m.save_files());
+    // disk file system of the bare-metal system: the same files committed to a small disk
+    let (mut d, _) = vm::diskfs::DiskFs::mount(vm::diskfs::MemDisk::new(64), m, (1, 2), 1 << 20).unwrap();
+    d.sync().unwrap();
+    put("diskfs", "files", &vm::diskfs::fuzz_input_of(&d.into_device()).unwrap());
     // terminal : touches, séquences, souris, collage, UTF-8
     put(
         "term",

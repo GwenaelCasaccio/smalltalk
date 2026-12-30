@@ -1,0 +1,15 @@
+direct port read: -1
+direct interrupt line: -1
+hardware access needs a capability that allows system calls
+its own ports: true
+port 8 outside the range 2F8-2FF
+port 4 outside the range 2F8-2FF
+in a light vat: nil
+in a light vat: -1
+in a light vat: hardware access needs a capability that allows system calls
+in a light vat: 36
+/dev/port: refused by the kernel
+/dev/port: refused by the kernel
+/dev/irq4: refused by the kernel
+/dev/irq0: refused by the kernel
+no such ports

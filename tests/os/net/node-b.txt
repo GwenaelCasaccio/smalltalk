@@ -1,0 +1,3 @@
+remote 'beta'
+size 3
+sum 12

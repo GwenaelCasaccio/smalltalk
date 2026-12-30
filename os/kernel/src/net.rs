@@ -1,0 +1,612 @@
+//! The network of the VM (`NET_*` operations, `vm::net::NetOps`) on bare metal:
+//! - local connections (`127.0.0.1`, `localhost`, `unix:`, `rendezvous:`) stay inside the machine,
+//!   in the simulated network of the core (`MemNet`), as on the web page;
+//! - the others go through the e1000 card and `smoltcp` (IPv4, TCP, DHCP, DNS); a listener listens
+//!   on both.
+//!
+//! Nothing blocks: the stack is polled at each network operation and whenever the processor
+//! waits (`idle`, from `cpu::sleep` and the console), and every change of a socket raises the
+//! VM's job vector through its notifier, tagged with the socket (`NET_EVENTS`), like the host's
+//! network threads.
+//!
+//! Addresses: DHCP by default; `ip=A.B.C.D/N`, `gw=A.B.C.D`, `dns=A.B.C.D` on the command line
+//! (a static address, no DHCP); `nonet` leaves the card alone. No TLS yet: `tls` is refused.
+
+use alloc::collections::{BTreeMap, VecDeque};
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
+
+use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
+use smoltcp::socket::{dhcpv4, dns, tcp};
+use smoltcp::time::Instant;
+use smoltcp::wire::{DnsQueryType, EthernetAddress, IpAddress, IpCidr, IpEndpoint, Ipv4Address, Ipv4Cidr};
+use vm::fs::{self, Notifier};
+use vm::net::{self as vnet, MemNet, NetOps};
+use vm::sys::Mutex;
+
+use crate::cpu;
+use crate::e1000::E1000;
+
+type R = (i64, Vec<u8>);
+
+fn err(code: i64) -> R {
+    (-code, Vec::new())
+}
+
+fn fail(msg: &str) -> R {
+    (-fs::EINVAL, msg.as_bytes().to_vec())
+}
+
+/// Identifiers of the sockets of the card, above those of `MemNet` (which keeps its own, so that
+/// its notifications name the right sockets).
+const EXTERNAL: u64 = 1 << 32;
+const TCP_BUF: usize = 64 * 1024;
+const EADDRINUSE: i64 = 98;
+
+/// A connection through the card.
+struct Conn {
+    handle: Option<SocketHandle>,
+    /// A name being resolved, and the port to connect to then.
+    resolving: Option<(dns::QueryHandle, u16)>,
+    inbound: Vec<u8>,
+    outbound: VecDeque<u8>,
+    error: Option<String>,
+    connected_once: bool,
+    /// Bits of `NET_STATE` at the last notification.
+    bits: i64,
+}
+
+struct Listener {
+    port: u16,
+    socket: Option<SocketHandle>,
+    /// Accepted connections not yet taken by `NET_ACCEPT`.
+    pending: VecDeque<u64>,
+    bits: i64,
+}
+
+struct Stack {
+    iface: Interface,
+    dev: E1000,
+    sockets: SocketSet<'static>,
+    dhcp: Option<SocketHandle>,
+    dns: SocketHandle,
+    address: Option<Ipv4Cidr>,
+}
+
+pub struct Net {
+    local: MemNet,
+    stack: Option<Stack>,
+    conns: BTreeMap<u64, Conn>,
+    /// Card listeners, by the id of their `MemNet` listener.
+    listeners: BTreeMap<u64, Listener>,
+    /// Sockets closed by the VM, still finishing (FIN) in the stack.
+    closing: Vec<SocketHandle>,
+    next: u64,
+    notifier: Notifier,
+    port_seed: u16,
+}
+
+static NET: Mutex<Option<Net>> = Mutex::new(None);
+
+fn now() -> Instant {
+    Instant::from_micros((cpu::monotonic_ns() / 1000) as i64)
+}
+
+fn parse_ip(s: &str) -> Option<Ipv4Address> {
+    s.parse().ok()
+}
+
+fn is_local(addr: &str) -> bool {
+    addr.starts_with("unix:")
+        || addr.starts_with("rendezvous:")
+        || addr
+            .rsplit_once(':')
+            .is_some_and(|(h, _)| matches!(h.trim_matches(['[', ']']), "127.0.0.1" | "localhost" | "::1"))
+}
+
+fn option<'a>(opts: &'a str, key: &str) -> Option<&'a str> {
+    opts.split_whitespace().find_map(|w| match w.split_once('=') {
+        Some((k, v)) if k == key => Some(v),
+        None if w == key => Some(""),
+        _ => None,
+    })
+}
+
+/// Sets up the card and its addresses (DHCP: waits for a lease at most 3 s); `None` without a
+/// card or with `nonet`. Gives the address it got.
+pub fn init(has_word: impl Fn(&str) -> bool, word: impl Fn(&str) -> Option<String>, seed: u64) -> Option<String> {
+    let stack = if has_word("nonet") { None } else { E1000::init() };
+    let mut net = Net {
+        local: MemNet::default(),
+        stack: None,
+        conns: BTreeMap::new(),
+        listeners: BTreeMap::new(),
+        closing: Vec::new(),
+        next: EXTERNAL,
+        notifier: Notifier::default(),
+        port_seed: 49152 + (seed % 8192) as u16,
+    };
+    let Some(mut dev) = stack else {
+        *NET.lock().unwrap() = Some(net);
+        return None;
+    };
+    let mut cfg = Config::new(EthernetAddress(dev.mac).into());
+    cfg.random_seed = seed;
+    let iface = Interface::new(cfg, &mut dev, now());
+    let mut sockets = SocketSet::new(Vec::new());
+    let dns_servers: Vec<IpAddress> = word("dns").and_then(|d| parse_ip(&d)).map(IpAddress::Ipv4).into_iter().collect();
+    let dns = sockets.add(dns::Socket::new(&dns_servers, Vec::new()));
+    let mut stack = Stack {
+        iface,
+        dev,
+        sockets,
+        dhcp: None,
+        dns,
+        address: None,
+    };
+    let fixed = word("ip").and_then(|ip| {
+        let (a, n) = ip.split_once('/').unwrap_or((&ip, "24"));
+        Some(Ipv4Cidr::new(parse_ip(a)?, n.parse().ok().filter(|&n: &u8| n <= 32)?))
+    });
+    match fixed {
+        Some(cidr) => {
+            stack.set_address(cidr);
+            if let Some(gw) = word("gw").and_then(|g| parse_ip(&g)) {
+                let _ = stack.iface.routes_mut().add_default_ipv4_route(gw);
+            }
+        }
+        None => {
+            stack.dhcp = Some(stack.sockets.add(dhcpv4::Socket::new()));
+            let end = cpu::monotonic_ns() + 3_000_000_000;
+            while stack.address.is_none() && cpu::monotonic_ns() < end {
+                stack.poll();
+                cpu::wait_interrupt();
+            }
+        }
+    }
+    let mac = stack.dev.mac;
+    let addr = stack.address.map_or_else(|| "no address yet".to_string(), |a| a.to_string());
+    let link = if stack.dev.link_up() { "up" } else { "down" };
+    net.stack = Some(stack);
+    *NET.lock().unwrap() = Some(net);
+    Some(format!(
+        "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}, link {link}, {addr}",
+        mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]
+    ))
+}
+
+impl Stack {
+    fn set_address(&mut self, cidr: Ipv4Cidr) {
+        self.iface.update_ip_addrs(|a| {
+            a.clear();
+            let _ = a.push(IpCidr::Ipv4(cidr));
+        });
+        self.address = Some(cidr);
+    }
+
+    /// Moves frames; follows DHCP.
+    fn poll(&mut self) {
+        self.iface.poll(now(), &mut self.dev, &mut self.sockets);
+        let Some(h) = self.dhcp else { return };
+        match self.sockets.get_mut::<dhcpv4::Socket>(h).poll() {
+            Some(dhcpv4::Event::Configured(c)) => {
+                let (address, router) = (c.address, c.router);
+                let servers: Vec<IpAddress> = c.dns_servers.iter().map(|&s| IpAddress::Ipv4(s)).collect();
+                self.set_address(address);
+                match router {
+                    Some(r) => {
+                        let _ = self.iface.routes_mut().add_default_ipv4_route(r);
+                    }
+                    None => {
+                        self.iface.routes_mut().remove_default_ipv4_route();
+                    }
+                }
+                self.sockets.get_mut::<dns::Socket>(self.dns).update_servers(&servers);
+            }
+            Some(dhcpv4::Event::Deconfigured) => {
+                self.iface.update_ip_addrs(|a| a.clear());
+                self.iface.routes_mut().remove_default_ipv4_route();
+                self.address = None;
+            }
+            None => {}
+        }
+    }
+
+    fn new_tcp(&mut self) -> SocketHandle {
+        let s = tcp::Socket::new(tcp::SocketBuffer::new(vec![0; TCP_BUF]), tcp::SocketBuffer::new(vec![0; TCP_BUF]));
+        self.sockets.add(s)
+    }
+}
+
+impl Conn {
+    fn new(handle: Option<SocketHandle>) -> Conn {
+        Conn {
+            handle,
+            resolving: None,
+            inbound: Vec::new(),
+            outbound: VecDeque::new(),
+            error: None,
+            connected_once: false,
+            bits: 0,
+        }
+    }
+}
+
+impl Net {
+    /// Polls the stack, moves the bytes between the sockets and their buffers, accepts, and
+    /// notifies every socket whose state changed. True if it notified something.
+    fn pump(&mut self) -> bool {
+        let Some(st) = self.stack.as_mut() else { return false };
+        st.poll();
+        let mut changed = Vec::new();
+        // listeners: a socket that left `Listen` has a connection; a new one listens
+        for (&id, l) in self.listeners.iter_mut() {
+            if let Some(h) = l.socket {
+                let state = st.sockets.get::<tcp::Socket>(h).state();
+                if state != tcp::State::Listen && state != tcp::State::Closed {
+                    let cid = self.next;
+                    self.next += 1;
+                    let mut c = Conn::new(Some(h));
+                    c.connected_once = state == tcp::State::Established;
+                    self.conns.insert(cid, c);
+                    l.pending.push_back(cid);
+                    let n = st.new_tcp();
+                    l.socket = st.sockets.get_mut::<tcp::Socket>(n).listen(l.port).is_ok().then_some(n);
+                } else if state == tcp::State::Closed {
+                    let _ = st.sockets.get_mut::<tcp::Socket>(h).listen(l.port);
+                }
+            }
+            let bits = if l.pending.is_empty() { 0 } else { vnet::PENDING };
+            if bits != l.bits {
+                l.bits = bits;
+                changed.push(id);
+            }
+        }
+        for (&id, c) in self.conns.iter_mut() {
+            if let Some((q, port)) = c.resolving {
+                match st.sockets.get_mut::<dns::Socket>(st.dns).get_query_result(q) {
+                    Ok(addrs) => {
+                        c.resolving = None;
+                        match addrs.first() {
+                            Some(&a) => {
+                                let h = st.new_tcp();
+                                self.port_seed = if self.port_seed >= 65000 { 49152 } else { self.port_seed + 1 };
+                                let cx = st.iface.context();
+                                if let Err(e) = st
+                                    .sockets
+                                    .get_mut::<tcp::Socket>(h)
+                                    .connect(cx, IpEndpoint::new(a, port), self.port_seed)
+                                {
+                                    c.error = Some(format!("cannot connect: {e:?}"));
+                                }
+                                c.handle = Some(h);
+                            }
+                            None => c.error = Some("name not found".into()),
+                        }
+                    }
+                    Err(dns::GetQueryResultError::Pending) => {}
+                    Err(dns::GetQueryResultError::Failed) => {
+                        c.resolving = None;
+                        c.error = Some("name not found".into());
+                    }
+                }
+            }
+            if let Some(h) = c.handle {
+                let s = st.sockets.get_mut::<tcp::Socket>(h);
+                if s.state() == tcp::State::Established {
+                    c.connected_once = true;
+                }
+                while !c.outbound.is_empty() && s.can_send() {
+                    let (a, _) = c.outbound.as_slices();
+                    match s.send_slice(a) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            c.outbound.drain(..n);
+                        }
+                    }
+                }
+                while s.can_recv() && c.inbound.len() < vnet::READ_LIMIT {
+                    let at = c.inbound.len();
+                    c.inbound.resize(at + 16384, 0);
+                    let n = s.recv_slice(&mut c.inbound[at..]).unwrap_or(0);
+                    c.inbound.truncate(at + n);
+                    if n == 0 {
+                        break;
+                    }
+                }
+                if s.state() == tcp::State::Closed && !c.connected_once && c.error.is_none() {
+                    c.error = Some("connection refused".into());
+                }
+            }
+            let bits = Self::bits_of(st, c);
+            if bits != c.bits {
+                c.bits = bits;
+                changed.push(id);
+            }
+        }
+        // sockets closed by the VM: dropped once the stack is done with them
+        let sockets = &mut st.sockets;
+        self.closing.retain(|&h| {
+            let done = matches!(sockets.get::<tcp::Socket>(h).state(), tcp::State::Closed | tcp::State::TimeWait);
+            if done {
+                sockets.remove(h);
+            }
+            !done
+        });
+        if changed.is_empty() {
+            return false;
+        }
+        let tags: Vec<u64> = changed.into_iter().map(fs::sock_tag).collect();
+        self.notifier.notify_tags(&tags);
+        true
+    }
+
+    fn bits_of(st: &Stack, c: &Conn) -> i64 {
+        let mut bits = 0;
+        if !c.inbound.is_empty() {
+            bits |= vnet::DATA;
+        }
+        if c.error.is_some() {
+            return bits | vnet::ERROR;
+        }
+        if c.resolving.is_some() {
+            return bits | vnet::CONNECTING;
+        }
+        let Some(h) = c.handle else { return bits };
+        let s = st.sockets.get::<tcp::Socket>(h);
+        match s.state() {
+            tcp::State::SynSent | tcp::State::SynReceived => bits |= vnet::CONNECTING,
+            tcp::State::Established => bits |= vnet::CONNECTED,
+            _ if c.connected_once => {
+                bits |= vnet::CONNECTED;
+                if !s.may_recv() && c.inbound.is_empty() {
+                    bits |= vnet::EOF;
+                }
+            }
+            _ => {}
+        }
+        bits
+    }
+
+    fn listen(&mut self, addr: &str, opts: &str) -> R {
+        if option(opts, "tls").is_some() {
+            return fail("TLS is not available on bare metal yet");
+        }
+        let r = self.local.listen(addr, opts);
+        if r.0 < 0 || is_local(addr) {
+            return r;
+        }
+        let Some(st) = self.stack.as_mut() else { return r };
+        let Some(port) = addr.rsplit_once(':').and_then(|(_, p)| p.parse::<u16>().ok()).filter(|&p| p != 0) else {
+            return r;
+        };
+        if self.listeners.values().any(|l| l.port == port) {
+            self.local.close(r.0 as u64);
+            return (-EADDRINUSE, b"address in use".to_vec());
+        }
+        let h = st.new_tcp();
+        let socket = st.sockets.get_mut::<tcp::Socket>(h).listen(port).is_ok().then_some(h);
+        self.listeners.insert(
+            r.0 as u64,
+            Listener {
+                port,
+                socket,
+                pending: VecDeque::new(),
+                bits: 0,
+            },
+        );
+        r
+    }
+
+    fn connect(&mut self, addr: &str, opts: &str) -> R {
+        if option(opts, "tls").is_some() {
+            return fail("TLS is not available on bare metal yet");
+        }
+        if is_local(addr) {
+            return self.local.connect(addr, opts);
+        }
+        let Some((host, port)) = addr
+            .rsplit_once(':')
+            .and_then(|(h, p)| Some((h.trim_matches(['[', ']']), p.parse::<u16>().ok()?)))
+        else {
+            return fail("address must be host:port or unix:PATH");
+        };
+        let Some(st) = self.stack.as_mut() else {
+            return fail("no network card");
+        };
+        let id = self.next;
+        self.next += 1;
+        let mut c = Conn::new(None);
+        match parse_ip(host) {
+            Some(ip) => {
+                let h = st.new_tcp();
+                self.port_seed = if self.port_seed >= 65000 { 49152 } else { self.port_seed + 1 };
+                let cx = st.iface.context();
+                if let Err(e) = st
+                    .sockets
+                    .get_mut::<tcp::Socket>(h)
+                    .connect(cx, IpEndpoint::new(IpAddress::Ipv4(ip), port), self.port_seed)
+                {
+                    c.error = Some(format!("cannot connect: {e:?}"));
+                }
+                c.handle = Some(h);
+            }
+            None => {
+                let cx = st.iface.context();
+                match st.sockets.get_mut::<dns::Socket>(st.dns).start_query(cx, host, DnsQueryType::A) {
+                    Ok(q) => c.resolving = Some((q, port)),
+                    Err(e) => c.error = Some(format!("cannot resolve {host}: {e:?}")),
+                }
+            }
+        }
+        self.conns.insert(id, c);
+        self.pump();
+        (id as i64, Vec::new())
+    }
+
+    fn accept(&mut self, id: u64) -> R {
+        let r = self.local.accept(id);
+        if r.0 >= 0 {
+            return r;
+        }
+        match self.listeners.get_mut(&id).and_then(|l| l.pending.pop_front()) {
+            Some(c) => (c as i64, Vec::new()),
+            None => r,
+        }
+    }
+
+    fn state(&self, id: u64) -> R {
+        if let Some(c) = self.conns.get(&id) {
+            return (c.bits, Vec::new());
+        }
+        let r = self.local.state(id);
+        match self.listeners.get(&id) {
+            Some(l) if r.0 >= 0 && !l.pending.is_empty() => (r.0 | vnet::PENDING, Vec::new()),
+            _ => r,
+        }
+    }
+
+    fn write(&mut self, id: u64, b: &[u8]) -> R {
+        let Some(c) = self.conns.get_mut(&id) else {
+            return self.local.write(id, b);
+        };
+        if c.error.is_some() || (c.connected_once && c.bits & vnet::CONNECTED == 0) {
+            return err(fs::EPIPE);
+        }
+        c.outbound.extend(b);
+        self.pump();
+        (b.len() as i64, Vec::new())
+    }
+
+    fn read(&mut self, id: u64, max: usize) -> R {
+        let Some(c) = self.conns.get_mut(&id) else {
+            return self.local.read(id, max);
+        };
+        let k = max.min(c.inbound.len());
+        let out: Vec<u8> = c.inbound.drain(..k).collect();
+        // the state changes (data read): recomputed and notified by the pump
+        self.pump();
+        (out.len() as i64, out)
+    }
+
+    fn close(&mut self, id: u64) -> R {
+        if let Some(l) = self.listeners.remove(&id) {
+            if let Some(st) = self.stack.as_mut()
+                && let Some(h) = l.socket
+            {
+                st.sockets.get_mut::<tcp::Socket>(h).abort();
+                self.closing.push(h);
+            }
+            for c in l.pending {
+                self.close(c);
+            }
+            return self.local.close(id);
+        }
+        let Some(c) = self.conns.remove(&id) else {
+            return self.local.close(id);
+        };
+        if let (Some(st), Some(h)) = (self.stack.as_mut(), c.handle) {
+            st.sockets.get_mut::<tcp::Socket>(h).close();
+            self.closing.push(h);
+        }
+        self.pump();
+        (0, Vec::new())
+    }
+
+    fn info(&self, id: u64, key: &str) -> R {
+        let Some(c) = self.conns.get(&id) else {
+            if let (Some(l), "local") = (self.listeners.get(&id), key) {
+                let a = self
+                    .stack
+                    .as_ref()
+                    .and_then(|s| s.address)
+                    .map_or_else(|| "0.0.0.0".to_string(), |a| a.address().to_string());
+                let s = format!("{a}:{}", l.port);
+                return (s.len() as i64, s.into_bytes());
+            }
+            return self.local.info(id, key);
+        };
+        let s = c.handle.zip(self.stack.as_ref()).map(|(h, st)| st.sockets.get::<tcp::Socket>(h));
+        let v = match key {
+            "peer" => s.and_then(|s| s.remote_endpoint()).map(|e| e.to_string()),
+            "local" => s.and_then(|s| s.local_endpoint()).map(|e| e.to_string()),
+            "error" => c.error.clone(),
+            "fingerprint" => None,
+            _ => return err(fs::EINVAL),
+        };
+        v.map_or_else(|| err(fs::ENOENT), |s| (s.len() as i64, s.into_bytes()))
+    }
+}
+
+/// A network operation of the VM (`NET_*`), or `None` for any other.
+pub fn call(op: u64, a: &[u8], b: &[u8]) -> Option<R> {
+    if !matches!(op, fs::NET_LISTEN..=fs::NET_INFO) {
+        return None;
+    }
+    let mut g = NET.lock().unwrap();
+    let net = g.as_mut()?;
+    net.pump();
+    let pa = core::str::from_utf8(a).unwrap_or("");
+    fs::net_call(net, op, pa, b)
+}
+
+impl NetOps for Net {
+    fn listen(&mut self, addr: &str, opts: &str) -> R {
+        Net::listen(self, addr, opts)
+    }
+    fn accept(&mut self, id: u64) -> R {
+        Net::accept(self, id)
+    }
+    fn connect(&mut self, addr: &str, opts: &str) -> R {
+        Net::connect(self, addr, opts)
+    }
+    fn write(&mut self, id: u64, b: &[u8]) -> R {
+        Net::write(self, id, b)
+    }
+    fn read(&mut self, id: u64, max: usize) -> R {
+        Net::read(self, id, max)
+    }
+    fn state(&self, id: u64) -> R {
+        Net::state(self, id)
+    }
+    fn close(&mut self, id: u64) -> R {
+        Net::close(self, id)
+    }
+    fn info(&self, id: u64, key: &str) -> R {
+        Net::info(self, id, key)
+    }
+}
+
+pub fn set_notifier(n: Notifier) {
+    if let Some(net) = NET.lock().unwrap().as_mut() {
+        net.local.set_notifier(n.clone());
+        net.notifier = n;
+    }
+}
+
+/// Sockets or listeners open on the card: an event may still come.
+pub fn busy() -> bool {
+    NET.lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|n| !n.conns.is_empty() || !n.listeners.is_empty())
+}
+
+/// The processor waits: the stack is polled; true if a socket changed (the VM has an event).
+pub fn idle() -> bool {
+    NET.lock().unwrap().as_mut().is_some_and(Net::pump)
+}
+
+/// Frames moved and interrupts, for the console at power-off.
+pub fn stats() -> Option<String> {
+    let g = NET.lock().unwrap();
+    let st = g.as_ref()?.stack.as_ref()?;
+    Some(format!(
+        "{} frames received, {} sent, {} interrupts",
+        st.dev.received,
+        st.dev.sent,
+        crate::e1000::INTERRUPTS.load(core::sync::atomic::Ordering::Relaxed)
+    ))
+}

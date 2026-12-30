@@ -31,13 +31,18 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
+mod ahci;
 mod boot;
 mod console;
 mod cpu;
 mod devfs;
+mod disk;
+mod e1000;
 mod fb;
 mod heap;
+mod hw;
 mod multiboot;
+mod net;
 mod pci;
 mod power;
 mod ps2;
@@ -49,6 +54,9 @@ include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
 
 #[path = "../../recipe.rs"]
 mod recipe;
+
+/// Where the image is kept on the disk (`os/mkimage --disk`), when no module gives one.
+const BOOT_IMAGE: &str = "/boot/st-os.img";
 
 unsafe extern "C" {
     static __kernel_end: u8;
@@ -129,7 +137,47 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
         // SAFETY: a module loaded by the loader, below the free memory
         Some(unsafe { core::slice::from_raw_parts(m.start as *const u8, m.end - m.start) }.to_vec())
     };
-    let image = module_bytes(0).filter(|b| !b.is_empty());
+    // the files: on the disk when there is one (the image too, when no module gives it)
+    let virtual_clock = has_word("virtual-clock");
+    let keymap = cmdline.split_whitespace().find_map(|w| w.strip_prefix("keymap="));
+    let mem = || {
+        let mut fs = vm::fs::MemFs::new().with_env("ST_PLATFORM", recipe::PLATFORM);
+        if let Some(k) = keymap {
+            fs = fs.with_env("ST_KEYMAP", k);
+        }
+        if !virtual_clock {
+            // with the virtual clock, the fixed time of the test harness (deterministic screens)
+            fs.set_time(wall_ns() as i64 / 1_000_000_000, 0);
+        }
+        fs
+    };
+    let cut = cmdline
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("disk-cut="))
+        .and_then(|n| n.parse().ok());
+    let files = disk::files(mem, has_word, cut);
+    let word = |k: &str| {
+        cmdline
+            .split_whitespace()
+            .find_map(|w| w.strip_prefix(k).and_then(|v| v.strip_prefix('=')))
+            .map(String::from)
+    };
+    let mut seed = [0u8; 8];
+    cpu::random_fill(&mut seed);
+    match net::init(has_word, word, u64::from_le_bytes(seed)) {
+        Some(card) => println!("st-os: network: e1000 {card}"),
+        None => println!("st-os: no network card"),
+    }
+    if cpu::rdrand().is_none() {
+        println!("st-os: no RDRAND: random bytes from the time-stamp counter (predictable)");
+    }
+    let mut image = module_bytes(0).filter(|b| !b.is_empty());
+    if image.is_none()
+        && let Some(img) = disk::read(BOOT_IMAGE)
+    {
+        println!("st-os: image from the disk ({BOOT_IMAGE})");
+        image = Some(img);
+    }
     let script_mode = has_word("script");
     let mode = if has_word("desktop") && !script_mode {
         recipe::Mode::Script("Desktop openNative.\n".into())
@@ -165,17 +213,9 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
             power::shutdown(2);
         }
     };
-    let mut fs = vm::fs::MemFs::new().with_env("ST_PLATFORM", recipe::PLATFORM);
-    if let Some(k) = cmdline.split_whitespace().find_map(|w| w.strip_prefix("keymap=")) {
-        fs = fs.with_env("ST_KEYMAP", k);
-    }
-    if !has_word("virtual-clock") {
-        // with the virtual clock, the fixed time of the test harness (deterministic screens)
-        fs.set_time(wall_ns() as i64 / 1_000_000_000, 0);
-    }
-    vm.set_fs(Box::new(devfs::DevFs::new(fs)));
+    vm.set_fs(Box::new(devfs::DevFs::new(files)));
     vm.set_io(Box::new(console::SerialIo::default()));
-    if has_word("virtual-clock") {
+    if virtual_clock {
         vm.set_virtual_clock();
     }
     let result = vm.run();
@@ -188,6 +228,10 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     }
     for n in vm.image_notes() {
         println!("st-os: {n}");
+    }
+    disk::sync();
+    if let Some(s) = net::stats() {
+        println!("st-os: network: {s}");
     }
     let secs = Duration::from_nanos(cpu::monotonic_ns() - t0).as_secs_f64();
     let (used, managed) = heap::ALLOCATOR.stats();
@@ -214,4 +258,11 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
     cpu::cli();
     println!("\nst-os: kernel panic: {info}");
     power::shutdown(4)
+}
+
+/// Work left for outside the interrupt handlers, after each wait of the processor: the network
+/// stack and the interrupt lines of Smalltalk drivers. True if an event reached the VM.
+pub fn idle() -> bool {
+    let net = net::idle();
+    hw::poll() || net
 }

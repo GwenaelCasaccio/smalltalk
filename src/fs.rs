@@ -533,6 +533,7 @@ pub const EPIPE: i64 = 32;
 pub const ENOSYS: i64 = 38;
 pub const ENOTEMPTY: i64 = 39;
 pub const EFBIG: i64 = 27;
+pub const ENOSPC: i64 = 28;
 /// message illisible (étiquette d'un chiffré qui ne correspond pas : `CRYPTO open`)
 pub const EBADMSG: i64 = 74;
 
@@ -586,6 +587,12 @@ pub fn sock_tag(id: u64) -> u64 {
     (id << 2) | 1
 }
 
+/// Tag of an interrupt line given to a driver in Smalltalk (bare-metal system): `i<line>` in the
+/// ready list.
+pub fn irq_tag(line: u64) -> u64 {
+    (line << 2) | 2
+}
+
 #[derive(Default)]
 struct Waker {
     woken: Mutex<bool>,
@@ -637,7 +644,7 @@ impl Notifier {
         crate::signal::wake();
     }
     /// Ce qui est prêt depuis le dernier appel, en texte : `s<n>` par socket ou serveur (numéro de
-    /// `NET_*`), `*` si n'importe quoi a pu arriver (tout réveiller).
+    /// `NET_*`), `i<n>` per interrupt line (`irq_tag`), `*` si n'importe quoi a pu arriver (tout réveiller).
     pub(crate) fn take_ready(&self) -> Vec<u8> {
         let mut r = self.ready.lock().unwrap_or_else(|e| e.into_inner());
         let mut out = String::new();
@@ -648,8 +655,10 @@ impl Notifier {
             if !out.is_empty() {
                 out.push(' ');
             }
-            if t & 3 == 1 {
-                out.push('s');
+            match t & 3 {
+                1 => out.push('s'),
+                2 => out.push('i'),
+                _ => {}
             }
             out.push_str(&(t >> 2).to_string());
         }
@@ -693,8 +702,28 @@ impl Notifier {
     /// dernière attente) : vrai si réveillé.
     pub(crate) fn wait(&self, timeout: Option<Duration>) -> bool {
         let mut g = self.waker.woken.lock().unwrap_or_else(|e| e.into_inner());
+        // without an operating system (the bare-metal kernel, epic #81): the host's devices (the
+        // network) notify from its sleep hook, so the wait goes in short sleeps until woken
+        #[cfg(target_os = "none")]
+        if !*g {
+            drop(g);
+            let end = timeout.map(|t| crate::sys::Instant::now() + t);
+            loop {
+                if core::mem::take(&mut *self.waker.woken.lock().unwrap_or_else(|e| e.into_inner())) {
+                    return true;
+                }
+                let left = match end {
+                    Some(e) => match e.checked_duration_since(crate::sys::Instant::now()) {
+                        Some(l) if !l.is_zero() => l,
+                        _ => return false,
+                    },
+                    None => Duration::from_millis(1),
+                };
+                crate::sys::sleep(left.min(Duration::from_millis(1)));
+            }
+        }
         // sans fils (wasm32) personne d'autre ne peut réveiller : le délai s'écoule, ou rien
-        #[cfg(not(feature = "native"))]
+        #[cfg(all(not(feature = "native"), not(target_os = "none")))]
         if !*g {
             drop(g);
             if let Some(t) = timeout {
@@ -1930,6 +1959,76 @@ impl MemFs {
         }
     }
 
+    /// Directories (but `/`) with their mode (`None`: never set) and date, in path order: what a
+    /// disk file system keeps (`diskfs`).
+    pub fn disk_dirs(&self) -> Vec<(&str, Option<u32>, u64)> {
+        self.dirs
+            .iter()
+            .filter(|d| d.as_str() != "/")
+            .map(|d| (d.as_str(), self.modes.get(d).copied(), self.mtimes.get(d).copied().unwrap_or(0)))
+            .collect()
+    }
+
+    /// Files with their content, mode and date, in path order (`diskfs`).
+    pub fn disk_files(&self) -> Vec<(&str, &[u8], Option<u32>, u64)> {
+        self.files
+            .iter()
+            .map(|(p, c)| {
+                (
+                    p.as_str(),
+                    c.as_slice(),
+                    self.modes.get(p).copied(),
+                    self.mtimes.get(p).copied().unwrap_or(0),
+                )
+            })
+            .collect()
+    }
+
+    /// Symbolic links and their targets, in path order (`diskfs`).
+    pub fn disk_links(&self) -> Vec<(&str, &str)> {
+        self.links.iter().map(|(l, t)| (l.as_str(), t.as_str())).collect()
+    }
+
+    fn restore_meta(&mut self, p: &str, mode: Option<u32>, mtime: u64) {
+        if let Some(m) = mode {
+            self.modes.insert(p.to_string(), m & 0o7777);
+        }
+        self.mtimes.insert(p.to_string(), mtime);
+        self.clock = self.clock.max(mtime);
+    }
+
+    /// A directory read back from a disk (`diskfs`): false when the path is not normalized and
+    /// absolute, exists already, or its parent is not a directory, or the date is out of range
+    /// (above `i64::MAX`: the dates go on from it).
+    pub fn restore_dir(&mut self, p: &str, mode: Option<u32>, mtime: u64) -> bool {
+        if p == "/" || mtime > i64::MAX as u64 || self.resolve(p) != p || self.exists(p) || !self.parent_is_dir(p) {
+            return false;
+        }
+        self.dirs.insert(p.to_string());
+        self.restore_meta(p, mode, mtime);
+        true
+    }
+
+    /// A file read back from a disk (`diskfs`), its content moved in; same refusals as
+    /// `restore_dir`.
+    pub fn restore_file(&mut self, p: &str, content: Vec<u8>, mode: Option<u32>, mtime: u64) -> bool {
+        if p == "/" || mtime > i64::MAX as u64 || self.resolve(p) != p || self.exists(p) || !self.parent_is_dir(p) {
+            return false;
+        }
+        self.files.insert(p.to_string(), content);
+        self.restore_meta(p, mode, mtime);
+        true
+    }
+
+    /// A symbolic link read back from a disk (`diskfs`); same refusals as `restore_dir`.
+    pub fn restore_link(&mut self, link: &str, target: &str) -> bool {
+        if link == "/" || self.resolve(link) != link || self.exists(link) || !self.parent_is_dir(link) {
+            return false;
+        }
+        self.links.insert(link.to_string(), target.to_string());
+        true
+    }
+
     /// Heure murale rendue par `TIME` (secondes UTC, décalage local en secondes).
     /// Fichiers, répertoires, liens, droits et dates, en octets : persistance de la page web
     /// (OPFS, plan WASM) ; relus par `load_files`. Ni jobs, ni verrous, ni réseau.
@@ -2670,6 +2769,16 @@ impl Fs for MemFs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ready_list_names_sockets_and_interrupt_lines() {
+        let n = Notifier::default();
+        n.notify_tags(&[sock_tag(12), irq_tag(3), irq_tag(15)]);
+        assert_eq!(n.take_ready(), b"s12 i3 i15");
+        assert_eq!(n.take_ready(), b"");
+        n.tagged(irq_tag(3)).notify(JOBS_VECTOR);
+        assert_eq!(n.take_ready(), b"i3");
+    }
 
     #[test]
     fn path_parent_without_std_matches_path() {
