@@ -245,7 +245,7 @@ WindowManager extend [
     a = (self atom: '_NET_WM_USER_TIME') ifTrue: [ | v |
       v := (conn getProperty: c window atom: a type: 6 maxBytes: 4) cardinals.
       ^c userTime: (v isEmpty ifTrue: [nil] ifFalse: [v first])].
-    a = (self atom: '_NET_WM_ICON') ifTrue: [^self readIcon: (conn getProperty: c window atom: a type: 6 maxBytes: WindowManager maxIconBytes) of: c].
+    a = (self atom: '_NET_WM_ICON') ifTrue: [^self repaint: #icon of: c].
     a = (self atom: '_MOTIF_WM_HINTS') ifTrue: [ | was |
       was := c isUndecorated. c undecorated: false.
       self readMotif: (conn getProperty: c window atom: a type: a maxBytes: 20) of: c.
@@ -254,6 +254,7 @@ WindowManager extend [
 
   "--- docks and desktop windows: not framed, their struts shrink the work area"
   manageDock: c [
+    docks size >= self class maxDocks ifTrue: [self note: 'too many docks: ' , c window printString , ' not mapped'. ^nil].
     docks at: c window put: c.
     conn changeWindow: c window attributes: {#eventMask -> (X11Values eventMask: #(#propertyChange #structureNotify))}.
     conn mapWindow: c window.
@@ -357,7 +358,7 @@ WindowManager extend [
             x := g first. y := g at: 2. w := g at: 3. h := g at: 4.
             (s includes: #maximizedHorz) ifTrue: [x := workarea left. w := workarea width - st left - st right].
             (s includes: #maximizedVert) ifTrue: [y := workarea top. h := workarea height - st top - st bottom].
-            size := c sizeHints constrainWidth: (w max: 1) height: (h max: 1).
+            size := self constrain: c width: w height: h.
             c x: x y: y. c width: size first height: (size at: 2)]].
     self layout: c.
     self show: c rect: (c decor width: ((self styleOf: c) frameWidthFor: c width) height: ((self styleOf: c) frameHeightFor: c height)).
@@ -427,7 +428,7 @@ WindowManager extend [
     size := c sizeHints constrainWidth: ((w min: self maxClientWidth) max: 1) height: ((h min: self maxClientHeight) max: 1).
     ^{size first min: self maxClientWidth. (size at: 2) min: self maxClientHeight}
   ]
-  "no client is made larger than four screens (its frame is painted in a Form of that size)"
+  "no client is made larger than four screens (its frame keeps bands as wide as the frame)"
   maxClientWidth [ ^screen width * 4 min: 16384 ]
   maxClientHeight [ ^screen height * 4 min: 16384 ]
   signed: v [ ^v >= 16r80000000 ifTrue: [v - 16r100000000] ifFalse: [v] ]
@@ -480,7 +481,19 @@ WindowManager extend [
   ]
   "is the client on this host (WM_CLIENT_MACHINE): only then is its _NET_WM_PID worth anything"
   isLocal: c [ ^c machine notNil and: [c machine = Platform current hostName] ]
-  killProcessOf: c [ (c pid notNil and: [self isLocal: c]) ifTrue: [Platform current killProcess: c pid] ]
+  "the process to kill with a client that is closed by force, or nil. _NET_WM_PID is written by the
+   client, so it is believed only for what EWMH gives it for: a local client that does not answer
+   pings; never pid 0 or 1, nor a pid that a window of another X client claims too"
+  pidToKill: c [
+    | pid |
+    pid := c pid.
+    (pid isNil or: [pid <= 1 or: [(self isLocal: c) not or: [c isUnresponsive not]]]) ifTrue: [^nil].
+    (clients anySatisfy: [:o | o pid = pid and: [(self ownerOf: o window) ~= (self ownerOf: c window)]]) ifTrue: [
+      self note: 'pid ' , pid printString , ' claimed by windows of two clients: not killed'.
+      ^nil].
+    ^pid
+  ]
+  killProcessOf: c [ (self pidToKill: c) ifNotNil: [:pid | Platform current killProcess: pid] ]
 ]
 
 "unit of the kernel: free names (82-units.st, checked by tests/sunit/kernelunits.st)"

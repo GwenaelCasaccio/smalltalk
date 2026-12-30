@@ -100,6 +100,61 @@ Malformed properties are ignored for that window and logged once (`wm log`).
 
 Caps Lock and Num Lock do not matter. Settings: `wm raiseOnClick: false` (a click in a window focuses it without raising it; its title still raises), `wm setLayer: #above of: client` (`#above`, `#normal`, `#below`: a window never goes above one of a higher layer).
 
+## Hostile clients: threat model
+
+**What X11 gives the manager.** Any X client can read and change any window: map, unmap, move, restack or destroy another client's windows, read its properties, send it synthetic events, grab the keyboard. The core protocol has no isolation between clients, and the manager cannot add any (that needs the server's X Security extension or Wayland). So the manager does not try to protect one client from another. It protects **itself and the user's control of the screen**:
+
+- its state stays consistent;
+- its memory and work per request stay bounded;
+- it never treats its own windows as clients;
+- an error is kept to the event that caused it;
+- a client cannot use the manager to reach further than the client could reach by itself (for example, have the manager kill a process).
+
+**Inputs it does not trust**: every property a client writes (titles, hints, types, states, struts, icons, Motif hints, pids, machine names, the layout on the root), every client message (to the root, about any window), every configure and map request, the order and timing of all of these, and the client's connection going away at any point. The server's own messages are bounded by the X11 library (`X11Connection maxReplyBytes`; fuzz target `x11`).
+
+**Limits** (class methods of `WindowManager`, so a subclass can lower them, as `tests/sunit/wmhostile.st` does):
+
+| Limit | Default | Beyond it |
+|---|---|---|
+| `maxPropertyBytes` | 4096 | a title or hint is read up to there |
+| `maxIconBytes`, `maxIconSide` | 256 KB, 1024 | the icon is ignored, noted once |
+| `WmFrameStyle maxTitleBytes` | 400 | the title is cut with an ellipsis |
+| `maxClientWidth`, `maxClientHeight` | 4 screens, at most 16384 | the window is made smaller (`constrain:width:height:`, for every size request, hints included) |
+| `maxPosition` | ±16000 | the frame is kept there (X coordinates are 16-bit) |
+| `maxClients` | 512 managed windows | a new one is not mapped (noted once per client) |
+| `maxWindowsPerOwner` | 64 per X client (resource-id base) | the same |
+| `maxDocks` | 16 | the dock is not mapped |
+| `messageBudget` | 200 client messages and configure requests per window per second | the rest of that second is ignored, noted once |
+| `repaintEvery` | 64 events | title and icon changes are read when the queue is empty, or after that many events: a thousand title changes cost one read |
+| `maxWorkspaces`, `WmLayout` bounds | 16; 4096 cardinals, depth 16, 64 children | as asked, within the bounds; a malformed layout is ignored |
+| log | 200 lines | the oldest go; a malformed property is noted once per window |
+
+**Memory.** A frame keeps only the pixels that can be seen around its client: the title band, the resize bar, and an ink strip of 64 rows reused for the sides (`WmFrame>>pixelBytes`). So its cost is proportional to the frame's width, never to its area: a 16384 × 16384 window costs about 2 MB instead of 1 GB. The interior is the frame window's background, under the client.
+
+**The manager's own windows** (frames, popups, the selection owner) are recognised by their resource-id base. A `MapWindow` or `ConfigureWindow` that another client sends for one of them is ignored. Without this, the manager would frame its own frame, or let a client resize it.
+
+**Races.** A client may destroy its window at any moment, including before its `MapRequest` is handled. The manager then manages nothing and notes nothing. Errors about windows that are gone are dropped. A real `UnmapNotify` counts only when the client's current frame reports it. An earlier frame's report (the manager giving the window back while the client maps it again) is stale and is ignored.
+
+**Killing.** Closing a client that does not offer `WM_DELETE_WINDOW`, or that does not answer pings, asks before `KillClient` (`confirmKill:`). `_NET_WM_PID` is written by the client, so the process is also killed (`kill -KILL`) only when all of these hold (`pidToKill:`):
+- the client is on this host (`WM_CLIENT_MACHINE`);
+- it does not answer pings, which is what EWMH gives the pid for;
+- the pid is above 1;
+- no window of another X client claims the same pid.
+
+A client could still name a process of the same user that has no windows. The confirmation names the window, so killing stays the user's decision.
+
+**Residual risks**, outside what a window manager can fix on X11:
+- the clients' direct access to each other (keyloggers, synthetic input, screen reading);
+- a client that floods the server itself;
+- root messages that are not about a window (a pager switching workspaces in a loop);
+- a client that keeps its own window off-screen. Alt-Tab and Alt-F7 still reach it.
+
+**Tests and fuzzing.** `tests/sunit/wmhostile.st` checks each limit, the bounded geometry and frame memory, the manager's own windows, messages about windows that are not clients, the races above and the kill policy. The fuzz target `wm` (`./fuzz/run.sh wm`, `cargo test --release --features fuzz --test fuzz wm_smoke`) plays a stream of client actions from three connections on the simulated server. It covers windows of any size, every property with arbitrary values, configure requests, root messages about any window, connections closed and reopened, shortcuts, held keys and clicks. After each input it checks that:
+- the manager still runs;
+- every mapped window of its own is a client's frame or its popup;
+- every client sits in its frame;
+- the log holds only expected notes. Its guard keeps any error to the event, so a `doesNotUnderstand` would show only there.
+
 ## The X11 protocol from Smalltalk
 
 `st/kernel/88-x11.st` is an X client library:
@@ -158,4 +213,6 @@ The `x11*` and `wm*` suites see `tests/x11/*.xrec` under `/x11/` in their `MemFs
 SUNIT_VERBOSE=1 SUNIT_ONLY=x11 cargo test --release --test smalltalk smalltalk_suites -- --nocapture
 SUNIT_VERBOSE=1 SUNIT_ONLY=wm cargo test --release --test smalltalk smalltalk_suites -- --nocapture
 cargo test --release --features fuzz --test fuzz x11_smoke
+cargo test --release --features fuzz --test fuzz wm_smoke
+tests/x11/run.sh                                   # a real Xvfb, xterm and xeyes (see Running it)
 ```

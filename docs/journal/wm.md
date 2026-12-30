@@ -259,3 +259,54 @@ Tests: `tests/sunit/wmtile.st` (9): switching maps and unmaps the right frames, 
 - **CI**: one more step in the existing `ffi` job (which already builds `st` and has Xvfb): `x11-utils x11-apps xterm` added to its packages, then `tests/x11/run.sh`. No new machine.
 - Run locally in a container (Alpine with Xvfb, xterm, xeyes, xprop) through `X11_DOCKER_IMAGE`: 17 checks pass in about 40 s (wall clock, most of it the first frames being painted without the JIT's warm code).
 - Not done: a GTK 4 client with a header bar (the `ffi` job has GTK 4 but no demo program; the client-side-decoration path is covered by `_NET_WM_MOVERESIZE` and Motif tests on the simulator), macOS (XQuartz).
+
+## Step 10 (#558): hostile clients (2026-12-30)
+
+The threat model is in the guide (`docs/wm.md`, "Hostile clients"). X11 gives every client full access to every other client's windows, so the manager protects only itself and the user's control of the screen: consistent state, bounded memory and work, its own windows never managed, errors kept to their event, no amplification (no kill of a process named by a client's property without the conditions below).
+
+What changed:
+- **Frame memory**: `WmFrame` kept a `Form` of the whole frame, interior included, so one client asking for a 16384 × 16384 window cost the manager 1 GB. It now keeps the title band, the resize bar and a 64-row ink strip reused for the sides (`piecesIn:do:` sends them; the interior is the frame window's background). `form` still composes the whole frame for tests and tools. A 16384-wide frame now costs about 2 MB (`pixelBytes`). The incremental-equals-full-repaint checks of `wmframe.st` pass unchanged, both on the `Form` and on the simulated screen.
+- **Sizes**: `manage:`, `configureRequest:`, `_NET_MOVERESIZE_WINDOW`, `_NET_WM_STATE` (restore) and the keyboard and pointer resizes applied the client's size hints alone and bypassed `constrain:width:height:` (4 screens, at most 16384). All of them now go through it. Positions are kept within ±16000 (`maxPosition`) in `layout:`.
+- **Admission**: at most `maxClients` (512) managed windows, `maxWindowsPerOwner` (64) per X client by resource-id base, and `maxDocks` (16). A refused window stays unmapped and is noted once per client.
+- **Budget**: `messageBudget` (200) client messages and configure requests per window per second; beyond it the rest of the second is ignored and noted once. The clock is `Delay millisecondClock`, virtual in the tests.
+- **Coalescing**: a title or `_NET_WM_ICON` change is queued (`repaint:of:`) and read when the queue is empty, or after `repaintEvery` (64) events in a flood. 300 title changes cost at most 6 reads (`testTitleFloodIsCoalesced`). Size hints, protocols and the other properties stay synchronous, because a following request must see them.
+- **The manager's own windows**: X lets any client map or configure any window. A `MapRequest` or `ConfigureRequest` for a window of the manager's resource-id base (a frame, a popup, the owner window) is ignored. Before, a client that unmapped and mapped a frame made the manager frame its own frame, and a `ConfigureWindow` on a frame was passed through as for an unmanaged window.
+- **Races** (found by `testRacesLeaveNoOrphans`, which failed before the fix): a client that maps, unmaps and maps again in one burst. The manager framed it, withdrew it on the synthetic `UnmapNotify`, and framed it again on the second `MapRequest`. Then the real `UnmapNotify` arrived, caused by giving the window back while it was mapped, and withdrew the new client. A real `UnmapNotify` now counts only when the client's current frame reports it. A window destroyed before its `MapRequest` is handled (`BadWindow`/`BadDrawable` on the first replies) is no longer noted: `wm.st testVanishingClientIsContained` now expects an empty log.
+- **Kill by pid**: `_NET_WM_PID` is the client's word. `pidToKill:` gives a pid only when all of these hold: the client is local; it is unresponsive (it ignored a ping, which is what EWMH gives the pid for); the pid is above 1; and no window of another X client claims the same pid (noted when one does). Before, any local client whose close box was confirmed could name any pid.
+- Limits are class methods (`self class maxClients`…), so `tests/sunit/wmhostile.st` lowers them in a subclass (`WmTightManager`).
+
+Tests: `tests/sunit/wmhostile.st`, 10 tests:
+- the default limits;
+- windows per client and in all, with room again after one goes;
+- docks;
+- the budget and its next second;
+- a title flood;
+- sizes, positions and `_NET_MOVERESIZE_WINDOW` with extreme values;
+- frame memory at 16384 × 16384;
+- the frame configured, unmapped and mapped by another client;
+- messages of every kind about ids 0, the root, a frame, `0xFFFFFFFF` and an unknown id;
+- a burst of races, then the connection closed;
+- the kill policy.
+
+Fuzzing: a new target `wm` in `tests/fuzz.rs` (smoke test `wm_smoke`, 12 executions, about 130 s, nearly all of it loading the driver and painting the first frames without any JIT). An input is a stream of up to 60 actions from three connections:
+- windows of any size created, mapped, unmapped and destroyed;
+- 18 properties with arbitrary formats, types and values (atoms of states and types, extreme cardinals, other windows' ids);
+- configure requests with any value;
+- 12 kinds of client messages about any window;
+- a connection closed and opened again;
+- shortcuts, Alt held and let go, pointer moves and clicks;
+- synthetic `UnmapNotify`, and settling at any point.
+
+After each input it checks that:
+- the manager runs;
+- every mapped window of its own is a client's frame or its popup;
+- every client sits in its frame;
+- the log holds only expected notes (an error caught by the guard would show only there);
+- once the input's connections are closed, no client is left.
+
+The server and the manager are made once per VM and reused, because taking the screen costs more than an input (560 M instructions per input before, mostly grabbing the shortcuts). A finding makes them again. The fuzz harness's VM loop now waits on a parked VM (`wait_parked`), as the executor does: this target is the first whose processes all wait on each other. Nothing was found in the smoke campaign. The weekly `fuzz.yml` matrix does not list `x11` or `wm` (it predates them), and no longer campaign was run locally.
+
+Not done:
+- a per-connection limit on root messages that are not about a window (a pager switching workspaces in a loop costs a remap each time);
+- XRes (`XResQueryClientIds`), which would give the real pid of a client and make the kill policy exact;
+- X Security (untrusted clients).

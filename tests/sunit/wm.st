@@ -236,7 +236,8 @@ TestCase subclass: WmTest [
     b destroyWindow: w.
     a map.
     self settle.
-    (self expect: wm log size) to beAtLeast: 1.
+    "gone before its MapRequest was handled: expected, not noted (step 10)"
+    (self expect: wm log asArray) to equal: #().
     (self expect: (wm clientOf: w)) to beNil.
     (self expect: (wm clientOf: a window) notNil) to beTrue
   ]

@@ -20,7 +20,7 @@ X11Error subclass: WmError [ ]
 Object subclass: WmClient [
   | window frame x y width height borderWidth title wmClass hints sizeHints transientFor protocols state ignoreUnmaps grabbed
     decor restore pointerPart layer windowType netStates strut pid machine userTime icon undecorated pingTime unresponsive
-    desk floatGeometry tileRect |
+    desk floatGeometry tileRect budgetStart budgetUsed overBudget |
   WmClient class >> window: w [ ^self basicNew setWindow: w ]
   setWindow: w [ window := w. ignoreUnmaps := 0. state := 0. protocols := #(). title := ''. wmClass := #(). grabbed := false. layer := #normal.
     windowType := #normal. netStates := Set new. undecorated := false. unresponsive := false ]
@@ -75,13 +75,20 @@ Object subclass: WmClient [
   layerRank [ (netStates includes: #fullscreen) ifTrue: [^3]. layer == #below ifTrue: [^0]. layer == #above ifTrue: [^2]. ^1 ]
   "the input hint (ICCCM 4.1.7; absent: true)"
   acceptsInput [ ^hints isNil or: [hints input] ]
+  "requests counted against the window's budget (WindowManager>>spend:)"
+  budgetStart [ ^budgetStart ]
+  budgetUsed [ ^budgetUsed ifNil: [0] ]
+  budgetStart: ms used: n [ budgetStart := ms. budgetUsed := n ]
+  isOverBudget [ ^overBudget == true ]
+  overBudget: aBool [ overBudget := aBool ]
   printOn: aStream [ aStream nextPutAll: 'WmClient('; print: window; space; print: title; nextPut: $) ]
 ]
 
 Object subclass: WindowManager [
   | conn screen root clients frames focused process running atoms owner selection log cascade
     lastTime style gc cursors confirmKill replaced deferred pressedBox drag keyBindings stacking
-    popup raiseOnClick lastClick focusOrder bareStyle docks workarea clientsInOrder workspaces currentDesk |
+    popup raiseOnClick lastClick focusOrder bareStyle docks workarea clientsInOrder workspaces currentDesk
+    pendingRepaints sinceFlush refusedOwners |
   WindowManager class >> on: aConnection [ ^self basicNew setConnection: aConnection ]
   "atoms the manager uses, interned at start in one pipelined round trip"
   WindowManager class >> atomNames [
@@ -89,6 +96,17 @@ Object subclass: WindowManager [
   ]
   "longest property value read (titles, hints): a client cannot make the manager read more"
   WindowManager class >> maxPropertyBytes [ ^4096 ]
+  "--- limits against hostile clients (docs/wm.md, threat model)"
+  "managed windows in all, and per X client (windows sharing a resource-id base)"
+  WindowManager class >> maxClients [ ^512 ]
+  WindowManager class >> maxWindowsPerOwner [ ^64 ]
+  WindowManager class >> maxDocks [ ^16 ]
+  "client messages and configure requests a window may send in a second; beyond, ignored"
+  WindowManager class >> messageBudget [ ^200 ]
+  "a frame is never placed further than this from the origin (X coordinates are 16-bit)"
+  WindowManager class >> maxPosition [ ^16000 ]
+  "events handled before pending title and icon changes are read anyway (a flood of them)"
+  WindowManager class >> repaintEvery [ ^64 ]
   setConnection: c [
     conn := c. screen := c screen. root := c root.
     clients := Dictionary new. frames := Dictionary new.
@@ -98,7 +116,8 @@ Object subclass: WindowManager [
     raiseOnClick := true. focusOrder := OrderedCollection new.
     bareStyle := WmBareStyle theme: style theme. docks := Dictionary new. clientsInOrder := OrderedCollection new.
     workarea := Rect x: 0 y: 0 width: screen width height: screen height.
-    workspaces := WmWorkspace defaults. currentDesk := 0
+    workspaces := WmWorkspace defaults. currentDesk := 0.
+    pendingRepaints := OrderedCollection new. sinceFlush := 0. refusedOwners := Set new
   ]
   connection [ ^conn ]
   root [ ^root ]
@@ -228,8 +247,8 @@ Object subclass: WindowManager [
   loop [
     | ev |
     [running and: [conn isClosed not]] whileTrue: [
-      ev := self nextEventTimeoutMs: 1000.
-      ev isNil ifTrue: [self guard: [self checkPings] about: self] ifFalse: [self dispatch: ev]].
+      ev := self nextEventTimeoutMs: (pendingRepaints isEmpty ifTrue: [1000] ifFalse: [0]).
+      ev isNil ifTrue: [self flushRepaints. self guard: [self checkPings] about: self] ifFalse: [self dispatch: ev]].
     running := false
   ]
   nextEventTimeoutMs: ms [
@@ -242,11 +261,73 @@ Object subclass: WindowManager [
     n := 0.
     [conn isClosed not and: [conn sync. (deferred notNil and: [deferred notEmpty]) or: [conn pendingEvents > 0]]] whileTrue: [
       [(ev := (deferred notNil and: [deferred notEmpty]) ifTrue: [deferred removeFirst] ifFalse: [conn pollEvent]) notNil]
-        whileTrue: [self dispatch: ev. n := n + 1]].
+        whileTrue: [self dispatch: ev. n := n + 1].
+      self flushRepaints].
     ^n
   ]
   "one event, errors kept to the event"
-  dispatch: ev [ self guard: [self handle: ev] about: ev ]
+  dispatch: ev [
+    self guard: [self handle: ev] about: ev.
+    pendingRepaints isEmpty ifFalse: [
+      sinceFlush := sinceFlush + 1.
+      sinceFlush >= self class repaintEvery ifTrue: [self flushRepaints]]
+  ]
+  "--- hostile clients: coalesced repaints, budgets, admission"
+  "a title or icon change is read when the queue is empty (or every repaintEvery events): a client
+   that changes its title a thousand times costs one read and one paint"
+  repaint: what of: c [
+    (pendingRepaints anySatisfy: [:p | p first == c and: [(p at: 2) == what]]) ifTrue: [^self].
+    pendingRepaints add: {c. what}
+  ]
+  flushRepaints [
+    | l |
+    sinceFlush := 0.
+    pendingRepaints isEmpty ifTrue: [^self].
+    l := pendingRepaints. pendingRepaints := OrderedCollection new.
+    l do: [:p | | c |
+      c := p first.
+      (clients at: c window ifAbsent: [nil]) == c ifTrue: [
+        self guard: [(p at: 2) == #title
+          ifTrue: [self readTitle: c]
+          ifFalse: [self readIcon: (conn getProperty: c window atom: (self atom: '_NET_WM_ICON') type: 6 maxBytes: WindowManager maxIconBytes) of: c]]
+          about: c]]
+  ]
+  "one more request of c in this second: false when it is over its budget (noted once a second)"
+  spend: c [
+    | now |
+    now := self clockMs.
+    (c budgetStart isNil or: [now - c budgetStart >= 1000 or: [now < c budgetStart]]) ifTrue: [c budgetStart: now used: 0. c overBudget: false].
+    c budgetStart: c budgetStart used: c budgetUsed + 1.
+    c budgetUsed <= self class messageBudget ifTrue: [^true].
+    c isOverBudget ifFalse: [
+      c overBudget: true.
+      self note: 'over budget: requests of ' , c window printString , ' ignored for a second'].
+    ^false
+  ]
+  "the clock of the budgets (ms)"
+  clockMs [ ^Delay millisecondClock ]
+  "the X client of a resource (its resource-id base)"
+  ownerOf: anId [ ^anId - (anId bitAnd: conn setup resourceMask) ]
+  "a window the manager created"
+  isOwn: w [ ^(self ownerOf: w) = conn setup resourceBase ]
+  "may w be managed? not beyond maxClients in all nor maxWindowsPerOwner for its X client; a
+   refused window stays unmapped (noted once per X client)"
+  admits: w [
+    | owner n why |
+    owner := self ownerOf: w.
+    clients size >= self class maxClients
+      ifTrue: [why := 'too many windows']
+      ifFalse: [
+        n := 0.
+        clients keysDo: [:k | (self ownerOf: k) = owner ifTrue: [n := n + 1]].
+        n >= self class maxWindowsPerOwner ifTrue: [why := 'too many windows of one client']].
+    why isNil ifTrue: [^true].
+    (refusedOwners includes: owner) ifFalse: [
+      refusedOwners size >= 256 ifTrue: [refusedOwners := Set new].
+      refusedOwners add: owner.
+      self note: why , ': ' , w printString , ' not mapped'].
+    ^false
+  ]
   guard: aBlock about: anObject [
     ^aBlock on: Error do: [:e |
       self note: (e class name , ': ' , (e messageText ifNil: ['']) , ' (' , anObject printString , ')').
@@ -292,6 +373,9 @@ Object subclass: WindowManager [
   "--- managing"
   mapRequest: w [
     | c |
+    "the manager's own windows (frames, popups, the selection owner): another client asked to map
+     one, which X allows; never managed"
+    (self isOwn: w) ifTrue: [^self].
     c := clients at: w ifAbsent: [nil].
     c isNil ifTrue: [^self manage: w].
     c isIconic ifTrue: [self deiconify: c]
@@ -310,8 +394,9 @@ Object subclass: WindowManager [
     tr := conn getPropertyAsync: w atom: 68 type: 33 maxBytes: 4.
     pr := conn getPropertyAsync: w atom: (self atom: 'WM_PROTOCOLS') type: 4 maxBytes: 256.
     c := WmClient window: w.
-    g := g value.
-    a := a value.
+    "a window destroyed before its MapRequest is handled: nothing to manage, nothing to note"
+    g := [g value] on: X11ProtocolError do: [:e | (#(3 9) includes: e code) ifTrue: [^nil]. e pass].
+    a := [a value] on: X11ProtocolError do: [:e | (#(3 9) includes: e code) ifTrue: [^nil]. e pass].
     (a at: 2) ifTrue: [^nil].
     c width: (g at: 4) height: (g at: 5).
     c x: (g at: 2) y: (g at: 3).
@@ -333,11 +418,12 @@ Object subclass: WindowManager [
     | c size fw fh pos initial |
     (clients includesKey: w) ifTrue: [^clients at: w].
     (docks includesKey: w) ifTrue: [^conn mapWindow: w].
+    (self admits: w) ifFalse: [^nil].
     c := self readClient: w.
     c isNil ifTrue: [^nil].
     self readNetProperties: c.
     c isDock ifTrue: [^self manageDock: c].
-    size := c sizeHints constrainWidth: c width height: c height.
+    size := self constrain: c width: c width height: c height.
     c width: size first height: (size at: 2).
     fw := (self styleOf: c) frameWidthFor: c width. fh := (self styleOf: c) frameHeightFor: c height.
     pos := self placeFor: c frameWidth: fw height: fh.
@@ -361,7 +447,7 @@ Object subclass: WindowManager [
     (self isMapped: w) ifTrue: [c expectUnmap].
     conn reparent: w to: c frame x: (self styleOf: c) left y: (self styleOf: c) top.
     conn configure: w values: {#width -> c width. #height -> c height}.
-    c decor form isNil ifFalse: [self show: c rect: c decor form bounds].
+    c decor hasPixels ifTrue: [self show: c rect: c decor bounds].
     self grabClick: c.
     initial = 3
       ifTrue: [self setState: 3 of: c]
@@ -474,15 +560,17 @@ Object subclass: WindowManager [
   "--- requests and notifications"
   configureRequest: ev [
     | c mask get w h size fw fh pos |
+    (self isOwn: ev window) ifTrue: [^self].
     c := clients at: ev window ifAbsent: [nil].
     mask := ev at: #valueMask.
     c isNil ifTrue: [^self passConfigure: ev].
     "a tiled window keeps its tile"
     (self isTiled: c) ifTrue: [^self sendConfigureNotify: c].
+    (self spend: c) ifFalse: [^self].
     get := [:bit :v :default | (mask bitAnd: bit) ~= 0 ifTrue: [v] ifFalse: [default]].
     w := get value: 4 value: ev width value: c width.
     h := get value: 8 value: ev height value: c height.
-    size := c sizeHints constrainWidth: w height: h.
+    size := self constrain: c width: w height: h.
     c width: size first height: (size at: 2).
     fw := (self styleOf: c) frameWidthFor: c width. fh := (self styleOf: c) frameHeightFor: c height.
     (mask bitAnd: 3) ~= 0 ifTrue: [
@@ -498,6 +586,9 @@ Object subclass: WindowManager [
   ]
   "frame and client windows at the client's geometry"
   layout: c [
+    | lim |
+    lim := self class maxPosition.
+    c x: ((c x max: lim negated) min: lim) y: ((c y max: lim negated) min: lim).
     conn configure: c frame values: {#x -> (c x bitAnd: 16rFFFFFFFF). #y -> (c y bitAnd: 16rFFFFFFFF).
       #width -> ((self styleOf: c) frameWidthFor: c width). #height -> ((self styleOf: c) frameHeightFor: c height)}.
     conn configure: c window values: {#x -> (self styleOf: c) left. #y -> (self styleOf: c) top. #width -> c width. #height -> c height}
@@ -523,6 +614,9 @@ Object subclass: WindowManager [
     c isNil ifTrue: [^self].
     "unmaps the manager caused (reparenting from the root, iconifying) are not a withdrawal"
     (ev isSent not and: [c takeUnmap]) ifTrue: [^self].
+    "a real unmap is reported by the client's parent, its frame: one from another window comes from
+     an earlier frame (giving the window back unmapped it after the client had mapped it again)"
+    (ev isSent not and: [(ev at: #event) ~= c frame]) ifTrue: [^self].
     "the client withdraws its window (ICCCM 4.1.4): a real unmap, or a synthetic UnmapNotify for an
      iconic window"
     self unmanage: c reparent: true
@@ -544,7 +638,7 @@ Object subclass: WindowManager [
     c := clients at: ev window ifAbsent: [nil].
     c isNil ifTrue: [^(docks at: ev window ifAbsent: [nil]) ifNotNil: [:d | self dockPropertyChanged: ev atom of: d]].
     a := ev atom.
-    (a = 39 or: [a = (self atom: '_NET_WM_NAME')]) ifTrue: [^self readTitle: c].
+    (a = 39 or: [a = (self atom: '_NET_WM_NAME')]) ifTrue: [^self repaint: #title of: c].
     a = 40 ifTrue: [^c sizeHints: (X11SizeHints fromProperty: (conn getProperty: c window atom: 40 type: 41 maxBytes: 128))].
     a = 35 ifTrue: [^c hints: (X11WmHints fromProperty: (conn getProperty: c window atom: 35 type: 35 maxBytes: 64))].
     a = 68 ifTrue: [^c transientFor: ((conn getProperty: c window atom: 68 type: 33 maxBytes: 4) cardinals ifEmpty: [nil] ifNotEmpty: [:l | l first])].
@@ -563,6 +657,7 @@ Object subclass: WindowManager [
     (self netRootMessage: ev) ifTrue: [^self].
     c := clients at: ev window ifAbsent: [nil].
     c isNil ifTrue: [^self].
+    (self spend: c) ifFalse: [^self].
     ((ev at: #messageType) = (self atom: 'WM_CHANGE_STATE') and: [ev data32 first = 3]) ifTrue: [^self iconify: c].
     self netMessage: ev client: c
   ]
@@ -641,10 +736,10 @@ Object subclass: WindowManager [
     c isNil ifTrue: [^self].
     self show: c rect: (Rect x: ev x y: (ev at: #y) width: ev width height: (ev at: #height))
   ]
-  "send a rectangle of a frame's Form (nil: nothing changed)"
+  "send a rectangle of a frame from its bands (nil: nothing changed)"
   show: c rect: r [
-    (r isNil or: [c decor form isNil]) ifTrue: [^self].
-    conn putForm: c decor form rect: r gc: gc on: c frame x: r x y: r y
+    r isNil ifTrue: [^self].
+    c decor piecesIn: r do: [:f :src :x :y | conn putForm: f rect: src gc: gc on: c frame x: x y: y]
   ]
   "zoom box: maximized in the work area (both _NET_WM_STATE_MAXIMIZED states), and back"
   zoom: c [

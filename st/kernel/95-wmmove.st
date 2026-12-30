@@ -165,7 +165,7 @@ WindowManager extend [
   "the client at a new size through its hints, the size shown in the title"
   resize: c width: w height: h [
     | size |
-    size := c sizeHints constrainWidth: (w max: 1) height: (h max: 1).
+    size := self constrain: c width: w height: h.
     c width: size first height: (size at: 2).
     self layout: c.
     c decor title: (self sizeLabelOf: c).
@@ -242,7 +242,7 @@ WindowManager extend [
     dx := rx - drag startX. dy := ry - drag startY.
     w := (g at: 3) + ((sides at: 2) ifTrue: [dx] ifFalse: [0]) - (sides first ifTrue: [dx] ifFalse: [0]).
     h := (g at: 4) + ((sides at: 4) ifTrue: [dy] ifFalse: [0]) - ((sides at: 3) ifTrue: [dy] ifFalse: [0]).
-    size := c sizeHints constrainWidth: (w max: 1) height: (h max: 1).
+    size := self constrain: c width: w height: h.
     c width: size first height: (size at: 2).
     sides first ifTrue: [c x: (g at: 1) + (g at: 3) - c width y: c y].
     (sides at: 3) ifTrue: [c x: c x y: (g at: 2) + (g at: 4) - c height].

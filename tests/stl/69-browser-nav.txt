@@ -114,7 +114,7 @@ true
 'Résultats : Pt3 (1)'
 'Pt3'
 'Pt3'
-'Implementors de x (7)'
+'Implementors de x (8)'
 true
 'Senders de half (0)'
 true
