@@ -42,6 +42,71 @@ Une instance qui démarre et reçoit d'un pair non fiable des versions optimisé
 - Temps de chauffe de la seconde instance mesuré, avec et sans partage.
 - Tests de refus : IR forgée, certificat faux, version d'un autre contrat.
 
+## Measurement 1: what receiving versions would save (2026-12-30)
+
+Before building the two-node exchange, the upper bound: with #98's certificate abandoned, a received
+version rests on the judge alone (`SsaVerifier`, as for the image). The question here is only whether
+an instance that links versions it did not make reaches its steady state sooner and cheaper than one
+that makes them, and than one without the optimizer.
+
+### Protocol
+
+`bench/realtime/sharedversions.st` (the four loops of `bench/realtime/optimizer.st`), `st --st-jit 1`,
+default optimizer sampling (1 activation in 10 000). In one VM, per workload: VM instructions of each of
+400 rounds (cold: method JIT, profiles, optimizer); then `Optimizer rememberForImage`, every version
+unlinked, and `reoptimizeRemembered`, the path of a version received in an image (judge, then link; a
+version not lowered by the IR yet is optimized again from its profiles); 400 more rounds; then the same
+remember, unlink, relink a second time, when every version is lowered, and one round. Same script with
+`--st-opt 0`. The "receiving" instance is simulated in the same VM: its method-JIT translations and
+send profiles are already warm (the JIT's own warm-up is small here: with the optimizer off, the first
+400 rounds of `points` cost 438.8 M instructions against 438.5 M for 400 steady rounds).
+
+### Measurements
+
+Instructions per round at steady state (last 50 of 400), and cost of linking received versions; two
+runs with the optimizer, one without (the optimizer pauses on the real clock, so its runs vary by up to
+3 %):
+
+| workload | optimizer off | optimizer, cold (rounds 351-400) | after versions linked again | versions | judge + link, lowered versions | making them from profiles |
+|---|---|---|---|---|---|---|
+| collections | 5.72 M | 5.93 M | 5.93 M | none made | — | — |
+| points | 1.096 M | 1.01–1.02 M | **0.676 M** | 2 | 14.75 M (2 of 2) | 246.7–247.0 M |
+| parser | 1.187 M | 1.25–1.26 M | 1.25 M | 2 | 14.6–14.7 M (2 of 2) | — |
+| strings | 1.290 M | 1.80 M | 1.07 M | 4 | 2 of 4 linked; the 2 others optimized again (527–720 M in all) | — |
+
+For `points`, an instance that receives the two lowered versions pays about 15 M instructions and then
+0.68 M per round: about 285 M for 400 rounds, against 441–453 M for the instance that makes them (which
+has not reached the lowered state after 400 rounds: the IR lowering waits for 8 more sampled
+activations, #440) and 439 M without the optimizer, so **−35 %**. Linking a received version costs about
+7.4 M instructions, making it about 123 M: **17 times less** (H1).
+
+### Results
+
+- **Criterion** (warm-up of a new instance reduced, measured): met on 1 workload of 4 (`points`, −35 %
+  over 400 rounds), mixed on 1 (`strings`: the versions that link pay, −17 % per round against the
+  optimizer off, but half of them are not lowered and cost an optimization again), not met on 2
+  (`collections`: no version; `parser`: its versions are 5 % slower than the method JIT alone, so
+  sharing them would spread a loss). The gain of sharing is bounded by the optimizer's own
+  profitability (epic #69, #493 still open).
+- **H1** (share the IR, not native code: lowering and local JIT cheap next to optimizing): supported,
+  7.4 M against 123 M per version.
+- **H2** (forged IR always refused): not re-tested here; the image path that a peer would use is covered
+  by `testForgedImageIrIsRefusedAndReoptimized` (`tests/sunit/optimizerssa.st`) and the `irlink` fuzz
+  target.
+- **H3** (the image contract and the fingerprints of inlined methods suffice to apply a received
+  version): **not true as written**. `relinkRemembered:` checks that the version's `SsaMethod` and its
+  inlined methods are the installed `CompiledMethod`s by identity (`==`, `isCurrent:`); a version from
+  another instance names that instance's methods. Matching needs the class hashes (`behaviorHash`, `st/kernel/82-classhash.st`)
+  of the method and of every inlined one, and the received IR rebuilt against local methods before the
+  judge sees it.
+
+### Decision: continue, after the optimizer pays more often
+
+The criterion holds where the optimizer pays, and the main gain is skipping the producer's slow road
+to lowered versions, not only the optimization. Next, when it is worth it: match versions by class
+hashes (H3), then the two-node exchange over CapTP with refusal tests (forged IR, other contract,
+stale hash). Not built now: on 3 of the 4 loops the versions to share do not beat the method JIT.
+
 ## Briques du projet
 
 - Versions liées gardées avec leurs profils (`Optimizer rememberForImage`, `reoptimizeRemembered`, `relinkRemembered:`) : `st/kernel/85-optimizer.st`, `docs/jit.md`.
