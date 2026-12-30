@@ -2,7 +2,7 @@
 
 The Smalltalk system can boot without an operating system underneath: a small Rust kernel (`os/kernel`) starts the machine and runs the same VM as the host version (`vm` crate, compiled without `std`). This is epic #81; the work log is [`journal/os-x86.md`](journal/os-x86.md).
 
-What works today (step 6 of the epic): the REPL on the serial console, Smalltalk scripts run headless (the tests), the image resumed at boot, the Monolithe desktop full screen on the frame buffer with a PS/2 keyboard and mouse, files kept on a SATA disk (AHCI) and the system booting from an image on that disk, TCP/IP on an e1000 network card (DHCP, DNS, distributed nodes between machines), drivers written in Smalltalk with hardware capabilities (I/O ports, interrupt lines, the PCI bus; a 16550 serial driver). Not yet: TLS, memory-mapped registers and DMA buffers for Smalltalk drivers, JIT (step 7), several processors (step 8).
+What works today (step 7 of the epic): the REPL on the serial console, Smalltalk scripts run headless (the tests), the image resumed at boot, the Monolithe desktop full screen on the frame buffer with a PS/2 keyboard and mouse, files kept on a SATA disk (AHCI) and the system booting from an image on that disk, TCP/IP on an e1000 network card (DHCP, DNS, distributed nodes between machines), drivers written in Smalltalk with hardware capabilities (I/O ports, interrupt lines, the PCI bus; a 16550 serial driver), the VM's JIT (Cranelift) with executable memory managed by the kernel. Not yet: TLS, memory-mapped registers and DMA buffers for Smalltalk drivers, the method JIT of Smalltalk and its optimizer, several processors (step 8).
 
 ## Build
 
@@ -16,7 +16,7 @@ os/dist.sh --archive NAME   # and os/out/NAME.tar.gz: kernel, image, ISO, disk, 
 
 Each release publishes that archive (`vm-vX.Y.Z-os-x86_64.tar.gz`, job `os` of `release.yml`, after checking that the ISO boots by BIOS and UEFI). Unpacked, `./qemu.sh` and `./vbox.sh` use the files next to them.
 
-The kernel is a Multiboot executable (ELF, loaded at 1 MiB). The image is written on the host by `os/mkimage`, which runs the same program as the kernel (`os/recipe.rs`) with the JIT: about 3 s. The kernel has no JIT yet, so loading the Smalltalk kernel from its sources would take minutes; it resumes the image in about a second. The image only fits the kernel built from the same sources: rebuild both together.
+The kernel is a Multiboot executable (ELF, loaded at 1 MiB). The image is written on the host by `os/mkimage`, which runs the same program as the kernel (`os/recipe.rs`) with the JIT: about 3 s. Loading the Smalltalk kernel from its sources takes about 35 s even with the JIT; the kernel resumes the image in about a second. The image only fits the kernel built from the same sources: rebuild both together.
 
 ## Run
 
@@ -50,7 +50,7 @@ With a SATA disk on an AHCI controller (VirtualBox's default controller; QEMU's 
 - Everything goes on the disk: the image store (`~/.st/images`: pages addressed by content and manifests), saved images, object databases, any file. All the files must fit in memory (256 MiB of them at most are read at boot).
 - **Blank disks** (first 8 KiB zero) get a new file system at the first commit. A disk with anything else and no valid superblock is never written: the system runs on memory files and says so (`st-os: disk not mounted`). `nodisk` on the command line leaves any disk alone.
 - **Boot from the disk**: without an image module, the kernel resumes `/boot/st-os.img` of the disk. `os/mkimage/target/release/st-os-mkimage OUT.img --disk OUT.disk [MIB]` writes such a disk (raw, 128 MiB by default).
-- Preserved images and snapshots (`docs/migration-image.md`) work on the disk like any file, but writing one runs in Smalltalk without a JIT: about 5 minutes for the whole system. Usable once the JIT of step 7 runs on bare metal.
+- Preserved images and snapshots (`docs/migration-image.md`) work on the disk like any file, but writing one is slow: about 3 minutes for the whole system with the VM's JIT (5 without), as the method JIT is off on bare metal.
 
 ## Screen, keyboard and mouse
 
@@ -58,8 +58,8 @@ The desktop is the native one (`docs/ihm-native.md`): Smalltalk paints the scree
 
 - Frame buffer: the one GRUB set up (VBE under BIOS, GOP under UEFI; the kernel asks for 1024 x 768 x 32 in its Multiboot header), else the Bochs display adapter of QEMU (`-vga std`) and VirtualBox (VBoxVGA, VBoxSVGA), programmed by the kernel (`fb=WxH`, 1024 x 768 by default). 32 bits per pixel only.
 - Keyboard and mouse: PS/2 (i8042). The kernel only queues the bytes; Smalltalk decodes the scan codes (set 1) with a layout (`us` by default, `keymap=fr` for AZERTY with AltGr) and the 3-byte mouse packets, and sends the helper's `key` and `mouse` events. The keyboard repeats keys itself (500 ms, 30 per second). No wheel (plain PS/2 mouse).
-- Devices are files of the kernel's file system (`os/kernel/src/devfs.rs`), so Smalltalk uses `Fs` and no new primitive: `/dev/fb0` (pixels, written with the system call `WRITE_AT`), `/dev/fbinfo` (`width height pitch`), `/dev/kbd` and `/dev/mouse` (bytes since the last read; read every 10 ms), `/dev/fbsum` and `/dev/checksum` (the helper's pixel checksum, computed by the kernel: Smalltalk takes minutes for it without a JIT).
-- Speed: the first desktop frame takes about 2 s of VM time at 640 x 480 (the native caches are warmed up in the image by `os/mkimage`); later frames repaint what changed. Without a JIT (step 7) the desktop is usable but slow.
+- Devices are files of the kernel's file system (`os/kernel/src/devfs.rs`), so Smalltalk uses `Fs` and no new primitive: `/dev/fb0` (pixels, written with the system call `WRITE_AT`), `/dev/fbinfo` (`width height pitch`), `/dev/kbd` and `/dev/mouse` (bytes since the last read; read every 10 ms), `/dev/fbsum` and `/dev/checksum` (the helper's pixel checksum, computed by the kernel: Smalltalk took minutes for it without a JIT).
+- Speed (QEMU with KVM, 640 x 480; the native caches are warmed up in the image by `os/mkimage`): the first desktop frame about 1.4 s with the JIT (13 s without), a window opened 0.8 s, a full repaint 0.1 s; later frames repaint what changed.
 
 ## Network
 
@@ -72,6 +72,17 @@ With an Intel PRO/1000 card (`8086:100e`: QEMU's `e1000`, VirtualBox's "Intel PR
 - **Random bytes** (`Crypto randomHex:`, keys, the TCP stack's seed): the processor's `RDRAND` (`os/qemu.sh` gives QEMU `-cpu max`); without it, the time-stamp counter mixed by SplitMix64, which is predictable (the console says so at boot).
 - **No TLS yet**: `tls` in the options of a connection or a listener is refused (`NetError`). `rustls` without `std` needs a time source and a crypto provider without `std` (`ring` compiles C and assembly): to do.
 - Two machines on one wire: `os/qemu.sh --net socket,listen=127.0.0.1:P --mac 52:54:00:00:00:01 --append ip=10.0.0.1/24` and `--net socket,connect=127.0.0.1:P --mac 52:54:00:00:00:02 --append ip=10.0.0.2/24`.
+
+## JIT
+
+The VM's JIT (`src/vm/jit.rs`, `docs/jit.md`: regions of VM instructions compiled by Cranelift, the interpreter as oracle) runs on bare metal as on a host, without `cranelift-jit` and without `std`:
+
+- **Its own module**: Cranelift's `Context::compile` makes the machine code of a region, which has no relocation (helpers are called through `JitCtx`, other regions through the entry table); the code is copied into executable memory that the kernel gives (`vm::vm::jit::set_exec_memory`). On a host the same module runs with `VM_JIT_MODULE=own` (tests).
+- **Executable memory** (`os/kernel/src/exec.rs`): pages of a region of their own (64 GiB of addresses at 256 GiB, never reused), mapped writable and not executable, then read-only and executable once the code is in (W^X, `CR0.WP` so the kernel respects it too). With NX, the identity map above the kernel (heap, VM memory, devices) is not executable.
+- **Processor**: the ISA is x86-64 with the extensions `cpuid` reports (no AVX: the kernel does not enable its state); SSE is enabled for the code; the kernel stays soft-float. NaN results of float operations go back to the interpreter, whose software floats make other NaN bits.
+- **Kernel words**: on by default; `nojit` turns it off, `jit-threshold=N` compiles a region at its N-th entry (1 for the oracle tests: `OS_APPEND=jit-threshold=1 tests/os/run.sh`). The console reports the regions, the compile time and the pages of code at the end.
+- **Speed** (QEMU with KVM): a loop of 300 000 additions 0.2-0.4 s (3.2 s without), the first desktop frame 1.4 s (13 s), `Object compile:` of a short method 7 ms (121 ms). Compiling costs 6-25 ms per region, paid at each boot: there is no native code cache on bare metal.
+- Not yet: the method JIT of Smalltalk (`SysRtJit`) and the adaptive optimizer are off in `os/recipe.rs` (on, short runs were slower, see the journal), the native code cache.
 
 ## Drivers in Smalltalk
 
@@ -95,7 +106,7 @@ dev output.
 - **Capabilities in the object sense.** `Hardware` is the only holder of a `Capability` that allows system calls; it hands out narrow objects: `IoPorts` (a range of ports; offsets outside it raise `HardwareError`), `InterruptLine` (one line), `PciBus` (the two configuration ports). These make their system calls under the held capability, whatever the capability of the process using them. A driver given only them, running under an attenuated capability (`Fs useCapability: (Capability system attenuateTo: #(#output)) during: […]`) or in a light vat (`Capability system` is nil there), cannot reach any other port: its own calls on `/dev/port` are refused.
 - **Device files** (`os/kernel/src/hw.rs`): `/dev/port` (`READ_AT 'port width'`, `WRITE_AT 'port bytes'`, one access of 1, 2 or 4 bytes) and `/dev/irqN` (a read claims the line and answers the interrupts since the last read; `release` gives it back). The kernel's own ports (interrupt controllers, timer, PS/2, COM1, CMOS clock, QEMU's exit port) and lines (0, 1, 2, 4, 12 and those of its disk and network card) are refused to everyone.
 - **Interrupts as VM events.** The kernel's handler only counts; outside the handler (each wait of the processor, each device call) the count becomes an event of the job vector tagged `iN`, which wakes the processes waiting for that line (`Job addWaiter:key:`, like a socket). Nothing runs during a primitive. Edge-triggered lines (ISA) only: a level-triggered PCI line left asserted would interrupt again at once.
-- **Cost** (QEMU with KVM, interpreter only, no JIT yet on bare metal): a raw call on `/dev/port` about 0.1 ms, a port access through `IoPorts` about 1 ms, so a 16550 at 115 200 baud (87 µs per byte) cannot be kept up with in bursts longer than its 16-byte FIFO. The kernel's drivers stay in Rust until the JIT runs on bare metal (step 7); Smalltalk drivers suit slow or rare devices, and prototypes.
+- **Cost** (QEMU with KVM): a port access through `IoPorts` about 0.15 ms with the VM's JIT (0.9 ms without), still above the 87 µs per byte of a 16550 at 115 200 baud in bursts longer than its 16-byte FIFO. The kernel's drivers stay in Rust; Smalltalk drivers suit slow or rare devices, and prototypes. The method JIT, once on (see JIT below), is the next step for them.
 - Not yet: memory-mapped registers (BARs) and DMA buffers as capabilities, level-triggered and shared lines.
 
 ## Debugging
@@ -138,6 +149,8 @@ Words given to the kernel (QEMU `-append`, GRUB `multiboot /boot/st-os WORDS`):
 | `nodisk` | do not use the disk (files in memory only) |
 | `nonet` | do not use the network card |
 | `ip=A.B.C.D/N`, `gw=A.B.C.D`, `dns=A.B.C.D` | a static address instead of DHCP |
+| `nojit` | the VM's JIT off (interpreter only) |
+| `jit-threshold=N` | compile a region of VM code at its N-th entry (1000 by default; 1 in the oracle tests) |
 | `disk-cut=N` | tests: a simulated power cut, the disk drops the block writes after the first `N` |
 
 Modules (QEMU `-initrd image,script`, GRUB `module`): first the image (an empty module, or none: the image of the disk, else the Smalltalk sources), then the script.
@@ -148,6 +161,7 @@ Modules (QEMU `-initrd image,script`, GRUB `module`): first the image (an empty 
 os/build.sh && tests/os/run.sh      # all of them (about 35 s with KVM)
 tests/os/run.sh 10-basics            # one script; `input`, `suites`, `repl`
 OS_BLESS=1 tests/os/run.sh NAME      # write the expected output of tests/os/NAME.st
+OS_APPEND=jit-threshold=1 tests/os/run.sh   # every script with more kernel words (the JIT oracle; nojit)
 ```
 
 - `tests/os/NAME.st` runs as a script under the virtual clock with a 640 x 480 frame buffer; its output without the kernel's lines (`st-os: ...`) must equal `tests/os/NAME.txt`. `20-screen.st` compares checksums of the screen with those of the images the desktop painted (never screenshots, never printed values).
@@ -164,7 +178,8 @@ The CI job `os` checks that the VM core compiles without `std` (`cargo check --l
 ## How it fits together
 
 - **Core without `std`.** The `vm` crate is `no_std` when the target has no operating system (`target_os = "none"`); what it needed from `std` goes through `src/sys.rs` (locks, clocks, hash maps, environment, threads, logging), which only re-exports `std` on every hosted target. A host without an OS installs its clocks, sleep and log with `vm::sys::set_host_hooks`.
-- **Kernel** (`os/kernel/src`): `boot.rs` (Multiboot entry, long mode), `cpu.rs` (interrupts, PIC, PIT, time-stamp counter), `serial.rs` (16550), `ps2.rs` (keyboard and mouse bytes), `pci.rs` (bus 0, every function), `fb.rs` (frame buffer), `ahci.rs` (SATA disk), `disk.rs` (the disk's file system), `e1000.rs` (network card), `net.rs` (TCP/IP), `hw.rs` (ports and interrupt lines for Smalltalk drivers), `devfs.rs` (`/dev` files over the files), `heap.rs` (allocator), `rtc.rs` (wall clock), `console.rs` (the VM's terminal on the serial port), `power.rs` (power off, reboot), `main.rs`.
+- **JIT without `std`.** The `jit` feature of `vm` (part of `native`) builds `src/vm/jit.rs` with `cranelift-codegen` and `cranelift-frontend` without `std`. The published `cranelift-frontend` always asks for `std`, so the kernel uses a copy with a corrected manifest (`os/kernel/vendor/cranelift-frontend`, `[patch.crates-io]` of the kernel only).
+- **Kernel** (`os/kernel/src`): `boot.rs` (Multiboot entry, long mode), `cpu.rs` (interrupts, PIC, PIT, time-stamp counter), `serial.rs` (16550), `ps2.rs` (keyboard and mouse bytes), `pci.rs` (bus 0, every function), `fb.rs` (frame buffer), `ahci.rs` (SATA disk), `disk.rs` (the disk's file system), `e1000.rs` (network card), `net.rs` (TCP/IP), `hw.rs` (ports and interrupt lines for Smalltalk drivers), `exec.rs` (executable memory for the JIT), `devfs.rs` (`/dev` files over the files), `heap.rs` (allocator), `rtc.rs` (wall clock), `console.rs` (the VM's terminal on the serial port), `power.rs` (power off, reboot), `main.rs`.
 - **Smalltalk of the bare machine** (`os/st/*.st`: `baremetal.st` platform, screen, input; `hardware.st` drivers): embedded after the Smalltalk kernel and compiled into the image by `os/mkimage`; not part of the host system.
 - **Same program as the image.** `os/recipe.rs` is shared by the kernel and `os/mkimage`: heap sizes, boot items and the image fingerprint must match exactly, or the kernel ignores the image (`st-os: image ignored (...)` on the console) and boots from the sources.
 - A CPU exception prints the registers on the console and powers off (status 3); a kernel panic prints its message (status 4); a VM error (trap) gives status 2.

@@ -68,7 +68,8 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
 - Library without the `native` feature: `cargo check --target wasm32-unknown-unknown --no-default-features` (and clippy); this is CI job `wasm`. Also `cargo deny check`.
 - Library without `std` (bare metal, `target_os = "none"`): `cargo check --lib --target x86_64-unknown-none --no-default-features` (CI job `os`).
   - Code outside `native` uses `core`/`alloc` paths and `crate::sys` (locks, clocks, `HashMap`, environment, threads, `log`), never `std::`; each module starts with `use crate::sys::prelude::*;`.
-- Bare-metal system (`docs/os-x86.md`): `os/build.sh` (kernel and image in `os/out/`), `os/qemu.sh [--script F] [--virtual-clock] [--desktop]`, `os/mkiso.sh`; tests `tests/os/run.sh [NAME]` (`OS_BLESS=1`, `OS_TCG=1`).
+- Bare-metal system (`docs/os-x86.md`): `os/build.sh` (kernel and image in `os/out/`), `os/qemu.sh [--script F] [--virtual-clock] [--desktop]`, `os/mkiso.sh`; tests `tests/os/run.sh [NAME]` (`OS_BLESS=1`, `OS_TCG=1`, `OS_APPEND=jit-threshold=1` for the JIT oracle).
+  - The JIT without `std` (feature `jit`) is checked by building `os/kernel`: from the root, `--features jit` for `x86_64-unknown-none` fails (the kernel patches `cranelift-frontend`). `VM_JIT_MODULE=own` runs the bare-metal JIT module on a host (`tests/jit.rs`).
   - Devices reach Smalltalk as `/dev` files of the kernel's file system (`os/kernel/src/devfs.rs`), never as primitives; Smalltalk for the bare machine only goes in `os/st/` (compiled into its image, after `st/kernel`).
   - The kernel and `os/mkimage` share `os/recipe.rs`: change the boot items or heap sizes there only, or the kernel ignores the image.
   - Disk: `os/qemu.sh --disk F` (raw file; a blank one is formatted at the first commit). Its file system (`src/diskfs.rs`) commits at `FSYNC` and at power-off, atomically; a test that needs data on the disk syncs or stops the system, never kills QEMU.

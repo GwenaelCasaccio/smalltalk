@@ -21,6 +21,8 @@
 # - each SUnit suite named in tests/os/suites.txt runs and must pass (with a network card: local
 #   sockets stay in the machine, listeners also listen on the card);
 # - the REPL answers a line typed on the serial port.
+# OS_APPEND="WORDS" gives every script more kernel words: "jit-threshold=1" (each region of VM code
+# compiled at its first entry: the JIT against the expected outputs, its oracle), "nojit".
 # Build first with os/build.sh. Usage: tests/os/run.sh [NAME-PREFIX]
 cd "$(dirname "$0")/../.."
 fail=0
@@ -35,7 +37,7 @@ run_script() {
   shift
   # stdin closed: QEMU reads its standard input as the serial port
   {
-    timeout "${OS_TIMEOUT:-600}" os/qemu.sh --script "$script" --virtual-clock --append fb=640x480 "$@" </dev/null 2>"$tmp/qemu.err"
+    timeout "${OS_TIMEOUT:-600}" os/qemu.sh --script "$script" --virtual-clock --append "fb=640x480 ${OS_APPEND:-}" "$@" </dev/null 2>"$tmp/qemu.err"
     echo $? >"$tmp/status"
   } | tr -d '\r' >"$tmp/out"
   return "$(cat "$tmp/status")"

@@ -38,6 +38,7 @@ mod cpu;
 mod devfs;
 mod disk;
 mod e1000;
+mod exec;
 mod fb;
 mod heap;
 mod hw;
@@ -102,6 +103,16 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
 
     let ps2 = ps2::init();
     cpu::init();
+    // executable memory for the JIT (step 7), SSE for its code, data not executable
+    let nx = exec::init(core::ptr::addr_of!(__kernel_end) as usize);
+    vm::vm::jit::set_exec_memory(vm::vm::jit::ExecMemory {
+        alloc: exec::alloc,
+        seal: exec::seal,
+        free: exec::free,
+    });
+    if !nx {
+        println!("st-os: no NX bit: data pages stay executable");
+    }
     // SAFETY: before the VM runs, one writer
     unsafe { WALL_BASE_NS = (rtc::unix_seconds().max(0) as u64) * 1_000_000_000 };
     vm::sys::set_host_hooks(vm::sys::HostHooks {
@@ -218,6 +229,14 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     if virtual_clock {
         vm.set_virtual_clock();
     }
+    // the VM's JIT (step 7): on by default; `nojit` turns it off, `jit-threshold=N` compiles a
+    // region after N entries (1: everything at once, the oracle tests)
+    if has_word("nojit") {
+        vm.set_jit(false);
+    } else if let Some(t) = word("jit-threshold").and_then(|v| v.parse::<u32>().ok()) {
+        vm.set_jit_threshold(true, t);
+    }
+    println!("st-os: JIT {}", if vm.jit_enabled() { "on" } else { "off" });
     let result = vm.run();
     let text = vm.text();
     for &b in &text {
@@ -234,6 +253,16 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
         println!("st-os: network: {s}");
     }
     let secs = Duration::from_nanos(cpu::monotonic_ns() - t0).as_secs_f64();
+    if let Some(j) = vm.jit_stats() {
+        println!(
+            "st-os: JIT: {} regions, {} instructions, {} failed, {:.1} s compiling, {} pages of code",
+            j.regions,
+            j.compiled_instructions,
+            j.failed,
+            j.compile_us as f64 / 1e6,
+            exec::mapped_pages()
+        );
+    }
     let (used, managed) = heap::ALLOCATOR.stats();
     let status = match result {
         Ok(()) => {
