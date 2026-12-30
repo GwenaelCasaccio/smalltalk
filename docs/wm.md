@@ -16,7 +16,9 @@ wm log.                      "what went wrong, per event"
 wm stop.                     "every client back on the root where it asked to be"
 ```
 
-What it follows (ICCCM): the manager selection `WM_S<n>` and `MANAGER`; `WM_NAME`/`_NET_WM_NAME`, `WM_CLASS`, `WM_HINTS` (input, initial state), `WM_NORMAL_HINTS` (minimum, maximum, increments, base, aspect, gravity), `WM_TRANSIENT_FOR`, `WM_PROTOCOLS` (`WM_DELETE_WINDOW`, `WM_TAKE_FOCUS`), `WM_STATE`, `WM_CHANGE_STATE`, withdrawal by unmap or synthetic `UnmapNotify`, the synthetic `ConfigureNotify`. Click to focus; a click on an unfocused window focuses and raises it and still reaches the application. Frames are plain coloured windows for now (decorations come with the Monolithe frames).
+What it follows (ICCCM): the manager selection `WM_S<n>` and `MANAGER`; `WM_NAME`/`_NET_WM_NAME`, `WM_CLASS`, `WM_HINTS` (input, initial state), `WM_NORMAL_HINTS` (minimum, maximum, increments, base, aspect, gravity), `WM_TRANSIENT_FOR`, `WM_PROTOCOLS` (`WM_DELETE_WINDOW`, `WM_TAKE_FOCUS`), `WM_STATE`, `WM_CHANGE_STATE`, withdrawal by unmap or synthetic `UnmapNotify`, the synthetic `ConfigureNotify`. Click to focus; a click on an unfocused window focuses and raises it and still reaches the application.
+
+Frames (`st/kernel/95-wmframe.st`) are the desktop's window frames: the title tab of the Monolithe theme with its close, minimize and zoom boxes on the active window, 1-pixel sides, NeXT's resize bar, painted by the same `PixelLook` decorations as the desktop into a `Form` (`WmFrame`) and sent with `PutImage`; only what changed is sent, and an `Expose` is answered from the `Form`. `wm style: (WmFrameStyle theme: (MonolitheTheme settings: (UiSettings new variant: #nuit; yourself)))` changes the theme or scale of every frame.
 
 Trying it without touching your session: start an Xvfb (`Xvfb :9 -screen 0 800x600x24`, here in a container whose socket directory is mounted), run `xterm` and `xeyes` on it, then from `st`:
 
@@ -80,6 +82,6 @@ The `x11*` and `wm*` suites see `tests/x11/*.xrec` under `/x11/` in their `MemFs
 
 ```sh
 SUNIT_VERBOSE=1 SUNIT_ONLY=x11 cargo test --release --test smalltalk smalltalk_suites -- --nocapture
-SUNIT_VERBOSE=1 SUNIT_ONLY=wm.st cargo test --release --test smalltalk smalltalk_suites -- --nocapture
+SUNIT_VERBOSE=1 SUNIT_ONLY=wm cargo test --release --test smalltalk smalltalk_suites -- --nocapture
 cargo test --release --features fuzz --test fuzz x11_smoke
 ```

@@ -19,7 +19,8 @@ TestCase subclass: WmTest [
   "every client's requests processed, then the manager's events handled, until nothing moves"
   settle [
     3 timesRepeat: [
-      conns do: [:c | c isClosed ifFalse: [c sync]].
+      "a client may leave meanwhile (closed by WM_DELETE_WINDOW)"
+      conns do: [:c | c isClosed ifFalse: [[c sync] on: X11ConnectionClosed do: [:e | e return: nil]]].
       wm processEvents]
   ]
   stateOf: aWindow in: c [ ^(c getProperty: aWindow atom: (c internAtom: 'WM_STATE') type: 0 maxBytes: 8) cardinals ]

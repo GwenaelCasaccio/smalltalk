@@ -10,20 +10,30 @@
  One process (priority 5) reads the connection's events; it never waits on a client, only on server
  round trips (with the connection's timeout). An error while handling one event (a window that
  vanished, a malformed property) is caught there and affects only that client. The connection's
- save-set keeps the clients alive if the manager dies. Frames are plain coloured windows in this
- step (decorations: step 4)."
+ save-set keeps the clients alive if the manager dies. Frames are painted by WmFrame
+ (95-wmframe.st) in the Monolithe theme."
 
 "Something the manager cannot do: another manager runs, the screen's visual is not supported"
 X11Error subclass: WmError [ ]
 
 "One managed top-level window: the client window, its frame, geometry and ICCCM hints"
 Object subclass: WmClient [
-  | window frame x y width height borderWidth title wmClass hints sizeHints transientFor protocols state ignoreUnmaps grabbed |
+  | window frame x y width height borderWidth title wmClass hints sizeHints transientFor protocols state ignoreUnmaps grabbed
+    decor restore pointerPart |
   WmClient class >> window: w [ ^self basicNew setWindow: w ]
   setWindow: w [ window := w. ignoreUnmaps := 0. state := 0. protocols := #(). title := ''. wmClass := #(). grabbed := false ]
   window [ ^window ]
   frame [ ^frame ]
   frame: f [ frame := f ]
+  "the WmFrame that paints the frame"
+  decor [ ^decor ]
+  decor: aWmFrame [ decor := aWmFrame ]
+  "frame geometry {x. y. width. height} before zooming (nil: not zoomed)"
+  restore [ ^restore ]
+  restore: anArray [ restore := anArray ]
+  "the part of the frame under the pointer (cursor shape)"
+  pointerPart [ ^pointerPart ]
+  pointerPart: aSymbol [ pointerPart := aSymbol ]
   "frame position on the root and client size"
   x [ ^x ]
   y [ ^y ]
@@ -63,7 +73,7 @@ Object subclass: WmClient [
 
 Object subclass: WindowManager [
   | conn screen root clients frames focused process running atoms owner selection log cascade
-    lastTime frameTop frameBorder activeColor inactiveColor confirmKill replaced deferred |
+    lastTime style gc cursors confirmKill replaced deferred pressedBox |
   WindowManager class >> on: aConnection [ ^self basicNew setConnection: aConnection ]
   "atoms the manager uses, interned at start in one pipelined round trip"
   WindowManager class >> atomNames [
@@ -75,7 +85,7 @@ Object subclass: WindowManager [
     conn := c. screen := c screen. root := c root.
     clients := Dictionary new. frames := Dictionary new.
     running := false. log := OrderedCollection new. cascade := 0. lastTime := 0.
-    frameTop := 18. frameBorder := 3. activeColor := 16r3A6EA5. inactiveColor := 16r9A9A9A.
+    style := WmFrameStyle default. cursors := Dictionary new.
     confirmKill := [:client | false]. replaced := false
   ]
   connection [ ^conn ]
@@ -87,8 +97,20 @@ Object subclass: WindowManager [
   isRunning [ ^running ]
   "what went wrong, per event (texts)"
   log [ ^log ]
-  frameTop [ ^frameTop ]
-  frameBorder [ ^frameBorder ]
+  "client offsets in its frame (from the frame style)"
+  frameTop [ ^style top ]
+  frameBorder [ ^style left ]
+  frameBottom [ ^style bottom ]
+  style [ ^style ]
+  "another theme or scale: every frame is laid out and painted again"
+  style: aWmFrameStyle [
+    style := aWmFrameStyle.
+    clients do: [:c |
+      c decor style: style.
+      self guard: [self layout: c. self show: c rect: (c decor width: (style frameWidthFor: c width) height: (style frameHeightFor: c height))] about: c]
+  ]
+  "a pointer shape of the core cursor font, by the desktop's name (#arrow #move #resize…)"
+  cursor: aName [ ^cursors at: aName ifAbsent: [cursors at: aName put: (conn createGlyphCursor: (WmFrameStyle glyphOf: aName))] ]
   "asked before KillClient of a client without WM_DELETE_WINDOW (a block of the client; false: keep it)"
   confirmKill: aBlock [ confirmKill := aBlock ]
   atom: aName [ ^atoms at: aName ]
@@ -132,6 +154,7 @@ Object subclass: WindowManager [
       conn setSelectionOwner: 0 selection: selection time: lastTime.
       conn destroyWindow: owner.
       ^WmError new signal: 'wm: another window manager is running (SubstructureRedirect is taken)'].
+    gc := conn createGC: root values: #().
     running := true.
     self adoptExisting
   ]
@@ -218,6 +241,10 @@ Object subclass: WindowManager [
     t == #PropertyNotify ifTrue: [^self propertyNotify: ev].
     t == #ClientMessage ifTrue: [^self clientMessage: ev].
     t == #ButtonPress ifTrue: [^self buttonPress: ev].
+    t == #ButtonRelease ifTrue: [^self buttonRelease: ev].
+    t == #MotionNotify ifTrue: [^self pointerMotion: ev].
+    t == #LeaveNotify ifTrue: [^self pointerLeft: ev].
+    t == #Expose ifTrue: [^self expose: ev].
     t == #SelectionClear ifTrue: [^(ev at: #selection) = selection ifTrue: [replaced := true. self stop]].
     t == #MappingNotify ifTrue: [^conn refreshKeyboard].
     t == #Error ifTrue: [^self asyncError: (X11ProtocolError fromEvent: ev)].
@@ -278,12 +305,16 @@ Object subclass: WindowManager [
     c isNil ifTrue: [^nil].
     size := c sizeHints constrainWidth: c width height: c height.
     c width: size first height: (size at: 2).
-    fw := c width + (2 * frameBorder). fh := c height + frameTop + frameBorder.
+    fw := style frameWidthFor: c width. fh := style frameHeightFor: c height.
     pos := self placeFor: c frameWidth: fw height: fh.
     c x: pos first y: (pos at: 2).
     c frame: (conn createWindowIn: root x: c x y: c y width: fw height: fh border: 0
-      attributes: {#backgroundPixel -> inactiveColor.
-        #eventMask -> (X11Values eventMask: #(#substructureRedirect #substructureNotify #buttonPress #buttonRelease #exposure))}).
+      attributes: {#backgroundPixel -> style desk.
+        #eventMask -> (X11Values eventMask: #(#buttonPress #buttonRelease #leaveWindow #pointerMotion #exposure #substructureNotify #substructureRedirect)).
+        #cursor -> (self cursor: #arrow)}).
+    c decor: (WmFrame style: style window: c frame).
+    c decor title: c title.
+    c decor width: fw height: fh.
     clients at: w put: c.
     frames at: c frame put: c.
     "its structure changes come through the frame (SubstructureNotify), once"
@@ -293,8 +324,9 @@ Object subclass: WindowManager [
     initial := c hints isNil ifTrue: [1] ifFalse: [c hints initialState].
     "a mapped window is unmapped by the reparenting: that UnmapNotify is ours"
     (self isMapped: w) ifTrue: [c expectUnmap].
-    conn reparent: w to: c frame x: frameBorder y: frameTop.
+    conn reparent: w to: c frame x: style left y: style top.
     conn configure: w values: {#width -> c width. #height -> c height}.
+    self show: c rect: c decor form bounds.
     self grabClick: c.
     initial = 3
       ifTrue: [self setState: 3 of: c]
@@ -312,7 +344,7 @@ Object subclass: WindowManager [
     | p flags |
     c transientFor notNil ifTrue: [
       p := clients at: c transientFor ifAbsent: [nil].
-      p notNil ifTrue: [^self keepOnScreen: {p x + ((p width + (2 * frameBorder) - fw) // 2). p y + ((p height + frameTop + frameBorder - fh) // 2)} width: fw height: fh]].
+      p notNil ifTrue: [^self keepOnScreen: {p x + (((style frameWidthFor: p width) - fw) // 2). p y + (((style frameHeightFor: p height) - fh) // 2)} width: fw height: fh]].
     "USPosition or PPosition"
     flags := c sizeHints has: 5.
     (flags or: [c x ~= 0 or: [c y ~= 0]]) ifTrue: [^self frameAt: c x y: c y client: c frameWidth: fw height: fh].
@@ -324,7 +356,7 @@ Object subclass: WindowManager [
     | g outerW outerH col row fx fy |
     g := c sizeHints gravity.
     outerW := c width + (2 * c borderWidth). outerH := c height + (2 * c borderWidth).
-    g = 10 ifTrue: [^{ax + c borderWidth - frameBorder. ay + c borderWidth - frameTop}].
+    g = 10 ifTrue: [^{ax + c borderWidth - style left. ay + c borderWidth - style top}].
     col := g - 1 \\ 3. row := g - 1 // 3.
     fx := col = 0 ifTrue: [ax] ifFalse: [col = 1 ifTrue: [ax + ((outerW - fw) // 2)] ifFalse: [ax + outerW - fw]].
     fy := row = 0 ifTrue: [ay] ifFalse: [row = 1 ifTrue: [ay + ((outerH - fh) // 2)] ifFalse: [ay + outerH - fh]].
@@ -335,8 +367,8 @@ Object subclass: WindowManager [
   clientOriginOf: c [
     | g fw fh outerW outerH col row |
     g := c sizeHints gravity.
-    g = 10 ifTrue: [^{c x + frameBorder - c borderWidth. c y + frameTop - c borderWidth}].
-    fw := c width + (2 * frameBorder). fh := c height + frameTop + frameBorder.
+    g = 10 ifTrue: [^{c x + style left - c borderWidth. c y + style top - c borderWidth}].
+    fw := style frameWidthFor: c width. fh := style frameHeightFor: c height.
     outerW := c width + (2 * c borderWidth). outerH := c height + (2 * c borderWidth).
     col := g - 1 \\ 3. row := g - 1 // 3.
     ^{col = 0 ifTrue: [c x] ifFalse: [col = 1 ifTrue: [c x - ((outerW - fw) // 2)] ifFalse: [c x - outerW + fw]].
@@ -351,7 +383,7 @@ Object subclass: WindowManager [
     conn changeSaveSet: c window mode: 1
   ]
   keepOnScreen: p width: fw height: fh [
-    ^{(p first min: screen width - 40) max: 40 - fw. ((p at: 2) min: screen height - frameTop) max: 0}
+    ^{(p first min: screen width - 40) max: 40 - fw. ((p at: 2) min: screen height - style top) max: 0}
   ]
   setState: n of: c [
     c state: n.
@@ -360,7 +392,7 @@ Object subclass: WindowManager [
   "ICCCM 4.1.5: the client learns its position on the root"
   sendConfigureNotify: c [
     conn sendEvent: (X11Event type: #ConfigureNotify fields: {#event -> c window. #window -> c window. #aboveSibling -> 0.
-      #x -> (c x + frameBorder). #y -> (c y + frameTop). #width -> c width. #height -> c height. #borderWidth -> 0. #overrideRedirect -> false})
+      #x -> (c x + style left). #y -> (c y + style top). #width -> c width. #height -> c height. #borderWidth -> 0. #overrideRedirect -> false})
       to: c window mask: (X11Values eventMask: #(#structureNotify)) propagate: false
   ]
   "click to focus: a synchronous passive grab of button 1 on unfocused clients, replayed"
@@ -398,17 +430,23 @@ Object subclass: WindowManager [
     h := get value: 8 value: ev height value: c height.
     size := c sizeHints constrainWidth: w height: h.
     c width: size first height: (size at: 2).
-    fw := c width + (2 * frameBorder). fh := c height + frameTop + frameBorder.
+    fw := style frameWidthFor: c width. fh := style frameHeightFor: c height.
     (mask bitAnd: 3) ~= 0 ifTrue: [
-      pos := self frameAt: (get value: 1 value: ev x value: c x + frameBorder) y: (get value: 2 value: ev y value: c y + frameTop)
+      pos := self frameAt: (get value: 1 value: ev x value: c x + style left) y: (get value: 2 value: ev y value: c y + style top)
         client: c frameWidth: fw height: fh.
       c x: pos first y: (pos at: 2)].
-    conn configure: c frame values: {#x -> (c x bitAnd: 16rFFFFFFFF). #y -> (c y bitAnd: 16rFFFFFFFF). #width -> fw. #height -> fh}.
-    conn configure: c window values: {#x -> frameBorder. #y -> frameTop. #width -> c width. #height -> c height}.
+    self layout: c.
+    self show: c rect: (c decor width: fw height: fh).
     (mask bitAnd: 64) ~= 0 ifTrue: [
       (ev at: #stackMode) = 0 ifTrue: [self raise: c].
       (ev at: #stackMode) = 1 ifTrue: [conn lower: c frame]].
     self sendConfigureNotify: c
+  ]
+  "frame and client windows at the client's geometry"
+  layout: c [
+    conn configure: c frame values: {#x -> (c x bitAnd: 16rFFFFFFFF). #y -> (c y bitAnd: 16rFFFFFFFF).
+      #width -> (style frameWidthFor: c width). #height -> (style frameHeightFor: c height)}.
+    conn configure: c window values: {#x -> style left. #y -> style top. #width -> c width. #height -> c height}
   ]
   "an unmanaged window (not mapped yet): as asked"
   passConfigure: ev [
@@ -459,7 +497,8 @@ Object subclass: WindowManager [
     | name net |
     name := conn getPropertyAsync: c window atom: 39 type: 0 maxBytes: WindowManager maxPropertyBytes.
     net := conn getPropertyAsync: c window atom: (self atom: '_NET_WM_NAME') type: (self atom: 'UTF8_STRING') maxBytes: WindowManager maxPropertyBytes.
-    c title: (self titleFrom: net value or: name value)
+    c title: (self titleFrom: net value or: name value).
+    self show: c rect: (c decor title: c title)
   ]
   clientMessage: ev [
     | c |
@@ -469,12 +508,77 @@ Object subclass: WindowManager [
   ]
   "a click on a frame, or on a client through the passive grab: focus, raise, then the click goes on"
   buttonPress: ev [
-    | c |
+    | c box |
     c := self clientOf: ev event.
     c isNil ifTrue: [^self].
+    c frame = ev event ifTrue: [
+      box := c decor boxAtX: (ev at: #eventX) y: (ev at: #eventY).
+      box notNil ifTrue: [pressedBox := {c. box}. ^self show: c rect: (c decor pressed: box)]].
     self focus: c.
     self raise: c.
     c window = ev event ifTrue: [conn allowEvents: 2 time: (ev time)]
+  ]
+  "a box acts when the button comes up over the box it went down on"
+  buttonRelease: ev [
+    | p c box |
+    pressedBox isNil ifTrue: [^self].
+    p := pressedBox. pressedBox := nil.
+    c := p first.
+    (clients includesKey: c window) ifFalse: [^self].
+    self show: c rect: (c decor pressed: nil).
+    box := c frame = ev event ifTrue: [c decor boxAtX: (ev at: #eventX) y: (ev at: #eventY)] ifFalse: [nil].
+    box = (p at: 2) ifFalse: [^self].
+    box == #close ifTrue: [^self close: c].
+    box == #minimize ifTrue: [^self iconify: c].
+    box == #zoom ifTrue: [^self zoom: c]
+  ]
+  "hover on the boxes, pointer shape over the parts of the frame"
+  pointerMotion: ev [
+    | c part |
+    c := frames at: ev event ifAbsent: [nil].
+    c isNil ifTrue: [^self].
+    self show: c rect: (c decor hover: (c decor boxAtX: (ev at: #eventX) y: (ev at: #eventY))).
+    part := (c decor partAtX: (ev at: #eventX) y: (ev at: #eventY)) == #resize ifTrue: [#resize] ifFalse: [#arrow].
+    part == c pointerPart ifFalse: [
+      c pointerPart: part.
+      conn changeWindow: c frame attributes: {#cursor -> (self cursor: part)}]
+  ]
+  pointerLeft: ev [
+    | c |
+    c := frames at: ev event ifAbsent: [nil].
+    c isNil ifTrue: [^self].
+    self show: c rect: (c decor hover: nil)
+  ]
+  "an exposed part of a frame, from its Form (nothing painted again)"
+  expose: ev [
+    | c |
+    c := frames at: ev window ifAbsent: [nil].
+    c isNil ifTrue: [^self].
+    self show: c rect: (Rect x: ev x y: (ev at: #y) width: ev width height: (ev at: #height))
+  ]
+  "send a rectangle of a frame's Form (nil: nothing changed)"
+  show: c rect: r [
+    (r isNil or: [c decor form isNil]) ifTrue: [^self].
+    conn putForm: c decor form rect: r gc: gc on: c frame x: r x y: r y
+  ]
+  "zoom box: the whole screen, and back"
+  zoom: c [
+    | r |
+    c restore isNil
+      ifTrue: [
+        c restore: {c x. c y. c width. c height}.
+        r := c sizeHints constrainWidth: screen width - style left - style right height: screen height - style top - style bottom.
+        c x: 0 y: 0.
+        c width: r first height: (r at: 2)]
+      ifFalse: [
+        r := c restore.
+        c restore: nil.
+        c x: r first y: (r at: 2).
+        c width: (r at: 3) height: (r at: 4)].
+    self layout: c.
+    self show: c rect: (c decor width: (style frameWidthFor: c width) height: (style frameHeightFor: c height)).
+    self raise: c.
+    self sendConfigureNotify: c
   ]
 
   "--- focus, stacking, states"
@@ -487,15 +591,13 @@ Object subclass: WindowManager [
     (focused notNil and: [focused ~~ c]) ifTrue: [self unfocus: focused].
     focused := c.
     self ungrabClick: c.
-    conn changeWindow: c frame attributes: {#backgroundPixel -> activeColor}.
-    conn clearArea: c frame x: 0 y: 0 width: 0 height: 0 exposures: false.
+    self show: c rect: (c decor active: true).
     c acceptsInput ifTrue: [conn setInputFocus: c window revertTo: 1 time: lastTime].
     takes ifTrue: [conn sendClientMessage: (self atom: 'WM_PROTOCOLS') to: c window data: {self atom: 'WM_TAKE_FOCUS'. lastTime}]
   ]
   unfocus: c [
     (clients includesKey: c window) ifFalse: [^self].
-    conn changeWindow: c frame attributes: {#backgroundPixel -> inactiveColor}.
-    conn clearArea: c frame x: 0 y: 0 width: 0 height: 0 exposures: false.
+    self show: c rect: (c decor active: false).
     self grabClick: c
   ]
   focusNext [
@@ -558,5 +660,5 @@ Object subclass: WindowManager [
 ]
 
 "unit of the kernel: free names (82-units.st, checked by tests/sunit/kernelunits.st)"
-"requires: Array Delay Dictionary Error Object OrderedCollection X11Connection X11Error X11Event X11ProtocolError X11SizeHints
-  X11Values X11WmHints"
+"requires: Array Delay Dictionary Error Object OrderedCollection Rect WmFrame WmFrameStyle X11Connection X11Error X11Event
+  X11ProtocolError X11SizeHints X11Values X11WmHints"
