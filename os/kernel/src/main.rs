@@ -39,7 +39,9 @@ mod devfs;
 mod disk;
 mod e1000;
 mod exec;
+mod fatal;
 mod fb;
+mod font;
 mod heap;
 mod hw;
 mod multiboot;
@@ -126,6 +128,7 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     let cmdline = mb.cmdline();
     let has_word = |w: &str| cmdline.split_whitespace().any(|x| x == w);
     println!("st-os: command line: {cmdline}");
+    fatal::STOP_ON_ERROR.store(has_word("stop-on-error"), core::sync::atomic::Ordering::Relaxed);
     // the other processors (step 8): the VM's thread pool runs child VMs on them
     // (the trampoline of the other processors goes to a page below the loader's information)
     if !has_word("nosmp") && mb.start() >= smp::TRAMPOLINE + 0x1000 && smp::init(nx) {
@@ -285,7 +288,9 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
         }
         Err(e) => {
             println!("st-os: VM error: {e}");
-            2
+            fatal::show(format_args!("st-os: VM error: {e}"));
+            println!("st-os: memory: {} of {} MiB in large blocks", used >> 20, managed >> 20);
+            fatal::stop(2)
         }
     };
     println!("st-os: memory: {} of {} MiB in large blocks", used >> 20, managed >> 20);
@@ -305,7 +310,8 @@ fn sleep(d: core::time::Duration) {
 fn panic(info: &core::panic::PanicInfo) -> ! {
     cpu::cli();
     println!("\nst-os: kernel panic: {info}");
-    power::shutdown(4)
+    fatal::show(format_args!("st-os: kernel panic: {info}"));
+    fatal::stop(4)
 }
 
 /// Work left for outside the interrupt handlers, after each wait of the processor: the network

@@ -24,6 +24,7 @@
 #   named below run on 4 processors and 3 GiB without the virtual clock (child VMs on the thread
 #   pool, run by the other processors), compared with their expected output; the kernel's report
 #   must show threads run on two other processors at least;
+# - a fatal error drawn on the screen (stop-on-error, a QEMU screen dump through the monitor);
 # - the REPL answers a line typed on the serial port.
 # OS_APPEND="WORDS" gives every script more kernel words: "jit-threshold=1" (each region of VM code
 # compiled at its first entry: the JIT against the expected outputs, its oracle), "nojit".
@@ -222,6 +223,34 @@ case smp/ in "$only"*)
   for p in 88-parallel 88-vat 99-world 99-vmworld-codesync 99-vmworld-quota; do
     smp_run "tests/stl/$p.st" "tests/stl/$p"
   done
+  ;;
+esac
+
+# a fatal error on the screen: a VM error (a message not understood at the top), the machine left
+# stopped (stop-on-error), the screen dumped by QEMU's monitor: its top-left pixel is the red paper
+case fatal in "$only"*)
+  rm -f "$tmp/mon.in" "$tmp/mon.out" "$tmp/screen.ppm"
+  mkfifo "$tmp/mon.in" "$tmp/mon.out"
+  exec 4<>"$tmp/mon.in" 5<>"$tmp/mon.out"
+  printf 'Eval [ Transcript showCr: 1 printString. nil zzNotUnderstood ]\n' >"$tmp/fatal.st"
+  { timeout 120 os/qemu.sh --script "$tmp/fatal.st" --append "fb=640x480 stop-on-error" -- -monitor "pipe:$tmp/mon" </dev/null 2>"$tmp/qemu.err"; } | tr -d '\r' >"$tmp/out" &
+  qemu=$!
+  if waitline "$tmp/out" 'stopped (stop-on-error)'; then
+    printf 'screendump %s\n' "$tmp/screen.ppm" >&4
+    sleep 1
+    printf 'quit\n' >&4
+  fi
+  wait $qemu
+  exec 4>&- 5>&-
+  # P6 header "P6\n640 480\n255\n" (15 bytes), then the pixels: row 2, column 2
+  pixel=$(od -An -tu1 -j $((15 + (2 * 640 + 2) * 3)) -N3 "$tmp/screen.ppm" 2>/dev/null | tr -s ' ')
+  if grep -q '^st-os: VM error: trap 3' "$tmp/out" && [ "$pixel" = " 160 16 16" ]; then
+    echo "ok   fatal"
+  else
+    echo "FAIL fatal (pixel '$pixel')"
+    cat "$tmp/out" "$tmp/qemu.err"
+    fail=1
+  fi
   ;;
 esac
 

@@ -23,7 +23,7 @@ ls -l out/st-os out/st-os.img out/st-os.iso out/st-os.disk | awk '{print $5, $9}
 if [ -n "$archive" ]; then
   rm -rf "out/$archive"
   mkdir -p "out/$archive"
-  cp out/st-os out/st-os.img out/st-os.iso out/st-os.disk qemu.sh vbox.sh ../docs/os-x86.md ../LICENSE "out/$archive/"
+  cp out/st-os out/st-os.img out/st-os.iso out/st-os.disk qemu.sh vbox.sh ../docs/os.md ../LICENSE "out/$archive/"
   tar -C out -czf "out/$archive.tar.gz" "$archive"
   rm -rf "out/$archive"
   echo "out/$archive.tar.gz"

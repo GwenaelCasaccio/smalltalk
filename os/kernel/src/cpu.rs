@@ -271,7 +271,16 @@ extern "C" fn isr_dispatch(f: &mut Frame) {
             f.rdi,
             f.rbp
         );
-        crate::power::shutdown(3);
+        crate::fatal::show(format_args!(
+            "st-os: CPU exception: {} (vector {v}, error {:#x}, processor {})\nrip {:#x} rsp {:#x} cr2 {:#x}",
+            EXCEPTIONS[v as usize],
+            f.error,
+            crate::smp::cpu_index(),
+            f.rip,
+            f.rsp,
+            cr2()
+        ));
+        crate::fatal::stop(3);
     }
     let irq = v - IRQ_BASE;
     match irq {
