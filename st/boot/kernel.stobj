@@ -5266,7 +5266,7 @@ str 6261642063686172616374657220636f6465
 sym error:
 end
 endclass
-file 40-collection.st 25635 416746504
+file 40-collection.st 25759 681160725
 class extend Collection - 3 -
 method i
 cm 1 0 3 0 do: Collection 0 1
@@ -7675,8 +7675,15 @@ endclass
 class define SymbolTable Set 608 -
 ivars tally slots
 method c
+cm 0 0 2 -1 classTypes SymbolTable 1 0
+src at 24034 24086
+lines
+temps
+code 12
+end
+method c
 cm 0 0 3 0 new SymbolTable 1 1
-src at 23986 24018
+src at 24110 24142
 lines 0 1
 temps
 code 000f00001112
@@ -7684,14 +7691,14 @@ sym shouldNotImplement
 end
 method i
 cm 0 0 3 -3 size SymbolTable 0 0
-src at 24021 24036
+src at 24145 24160
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 0 capacity SymbolTable 0 1
-src at 24039 24063
+src at 24163 24187
 lines 0 1
 temps
 code 06021c00001112
@@ -7699,7 +7706,7 @@ sym size
 end
 method i
 cm 1 0 4 0 do: SymbolTable 0 2
-src at 24066 24141
+src at 24190 24265
 lines 0 1
 temps aBlock
 code 060217000f01010d12
@@ -7716,7 +7723,7 @@ sym do:
 end
 method i
 cm 1 0 4 0 includes: SymbolTable 0 3
-src at 24144 24226
+src at 24268 24350
 lines 0 1
 temps anObject
 code 05000f00001516000005000f010105001a0209141700031112
@@ -7726,7 +7733,7 @@ sym ==
 end
 method i
 cm 1 3 5 0 like: SymbolTable 0 11
-src at 24286 24557
+src at 24410 24681
 lines 0 3 8 4 31 5 46 6 91 7 111 8
 temps aString n i each
 code 06021c000009010d05000f0100050104021a03011c040104021a050009020d060205021c060109030f0700166d0005031c000005001c00001a0806154e0005030f090005000f09001a0806144f000315590005031101145a00010d050205011c0a0104021a050009020d141f00010d011112
@@ -7744,7 +7751,7 @@ sym \\
 end
 method i
 cm 1 0 4 0 add: SymbolTable 0 2
-src at 24560 24621
+src at 24684 24745
 lines 0 1
 temps anObject
 code 0004000f01011112
@@ -7753,7 +7760,7 @@ sym error:
 end
 method i
 cm 1 0 4 0 remove: SymbolTable 0 2
-src at 24624 24685
+src at 24748 24809
 lines 0 1
 temps anObject
 code 0004000f01011112
@@ -7762,17 +7769,17 @@ sym error:
 end
 method i
 cm 2 0 4 0 remove:ifAbsent: SymbolTable 0 1
-src at 24688 24748
+src at 24812 24872
 lines 0 1
 temps anObject aBlock
 code 0005000f00011112
 sym remove:
 end
 endclass
-class define IdentityDictionary Dictionary 633 -
+class define IdentityDictionary Dictionary 635 -
 method i
 cm 1 0 3 0 hashOf: IdentityDictionary 0 1
-src at 25060 25089
+src at 25184 25213
 lines 0 1
 temps k
 code 05000f00001112
@@ -7780,7 +7787,7 @@ sym identityHash
 end
 method i
 cm 2 0 4 0 key:matches: IdentityDictionary 0 1
-src at 25092 25121
+src at 25216 25245
 lines 0 1
 temps a b
 code 050005011a00091112
@@ -7788,7 +7795,7 @@ sym ==
 end
 method i
 cm 1 3 4 0 slotFor: IdentityDictionary 0 12
-src at 25124 25321
+src at 25248 25445
 lines 0 3 8 4 36 5 87 6
 temps k i e n
 code 06001c000009030d05000f010004021c030104041a050805031c060104071a080009010d060005011c09010902070a1a0b09163f00050205001a0b0914400002165500050105031c060104071a080009010d142400010d05011112
@@ -7806,10 +7813,10 @@ cvar Dictionary Empty
 sym ==
 end
 endclass
-class define IdentitySet Set 646 -
+class define IdentitySet Set 648 -
 method i
 cm 0 0 3 0 dictionaryClass IdentitySet 0 1
-src at 25385 25424
+src at 25509 25548
 lines 0 1
 temps
 code 07001112

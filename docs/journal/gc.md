@@ -416,6 +416,8 @@ Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VE
   - contract 7 (root `sym-table`).
 - **Smalltalk side**: `SymbolTable current` (read only: `like:`, `includes:`, `do:`, `size`,
   `capacity`); `add:` and `remove:` are refused.
+  Its two variables are `<lateInit:>`: the runtime fills them, no constructor does (otherwise the
+  type checker reports `maybeNil` on every read).
 - **Memory**: the table is now in the heap (32,768 slots, 256 KB live). Two tests ran with less
   margin than that and peaks were lowered:
   - `ImageLayout>>buildTable` (`88-imagezsnapshot.st`) sizes its table for a load of at most three
