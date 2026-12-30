@@ -173,6 +173,35 @@ Object subclass: X11Panel [
   X11Panel class >> bytesOf: values [ | w | w := X11Writer new. values do: [:v | w u32: v]. ^w contents ]
 ]
 
+"st wm [--replace] [--display D] [--desktop]: the window manager on the display ($DISPLAY by
+ default), for ~/.xinitrc; --desktop also runs the Smalltalk desktop as the session's panel. The
+ manager's log is printed as it grows."
+WindowManager class extend [
+  cliRun: args [
+    | replace display desktop wm i shown |
+    replace := false. desktop := false. display := Platform current x11DisplayName.
+    i := 1.
+    [i <= args size] whileTrue: [ | a |
+      a := args at: i.
+      a = '--replace' ifTrue: [replace := true] ifFalse: [
+      a = '--desktop' ifTrue: [desktop := true] ifFalse: [
+      (a = '--display' and: [i < args size]) ifTrue: [i := i + 1. display := args at: i] ifFalse: [
+        ^Transcript showCr: 'usage: st wm [--replace] [--display DISPLAY] [--desktop]']]].
+      i := i + 1].
+    display isNil ifTrue: [^Transcript showCr: 'st wm: no display (DISPLAY is not set)'].
+    wm := [WindowManager on: (X11Connection openDisplay: display)] on: X11Error do: [:e | ^Transcript showCr: 'st wm: ' , e messageText].
+    [replace ifTrue: [wm startReplacing] ifFalse: [wm start]] on: X11Error do: [:e | ^Transcript showCr: 'st wm: ' , e messageText].
+    Transcript showCr: 'st wm: managing ' , display.
+    desktop ifTrue: [[Desktop openX11: display panel: true] fork].
+    shown := #().
+    [wm isRunning] whileTrue: [
+      (Delay forSeconds: 1) wait.
+      wm log do: [:l | (shown identityIncludes: l) ifFalse: [Transcript showCr: 'st wm: ' , l]].
+      shown := wm log asArray].
+    Transcript showCr: (wm wasReplaced ifTrue: ['st wm: replaced'] ifFalse: ['st wm: connection closed'])
+  ]
+]
+
 Desktop extend [
   "the X panel changed: the Dock and the menu bar are painted again"
   panelChanged [ self deferUI: [damage := #all] ]
@@ -197,4 +226,4 @@ Desktop class extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Desktop Dictionary DisplaySession I18n NativeCellDevice Object OrderedCollection Platform UiSettings X11Connection X11Display X11Error X11Event X11Values X11Writer"
+"requires: Array Delay Desktop Dictionary DisplaySession I18n NativeCellDevice Object OrderedCollection Platform Transcript UiSettings WindowManager X11Connection X11Display X11Error X11Event X11Values X11Writer"

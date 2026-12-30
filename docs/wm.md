@@ -2,6 +2,29 @@
 
 A window manager written in Smalltalk, for native X applications (epic #560). It speaks the X11 protocol from Smalltalk over a plain socket: no primitive, no `Sys` op. Decisions, measurements and the work log are in [journal/wm.md](journal/wm.md).
 
+## Running it
+
+```sh
+st wm                       # manages $DISPLAY (WmError, printed, if another manager runs)
+st wm --replace             # asks the running manager to leave (ICCCM WM_S0 selection)
+st wm --display :2          # another display
+st wm --desktop             # also the Smalltalk desktop as the session's panel
+```
+
+`st wm` prints the manager's log as it grows (malformed properties, errors per event). In `~/.xinitrc`: `exec st wm --desktop`.
+
+For development, a nested server keeps your session untouched:
+
+```sh
+Xephyr :2 -screen 1280x800 &
+DISPLAY=:2 st wm --desktop &
+DISPLAY=:2 xterm &
+```
+
+Without Xephyr, an Xvfb in a container whose socket directory is mounted works the same (`tests/x11/run.sh` does that with `X11_DOCKER_IMAGE`).
+
+**Tests against a real server**: `tests/x11/run.sh` starts Xvfb on a free display, `st wm`, an xterm and an xeyes, then `tests/x11/check.st` as one more X client checks the client list, frames and extents, focus, the title band's pixels (checksum against the frame the manager paints, so independent of the server's fonts), a dock's strut, workspaces, and a client that never answers pings (shown as not responding when closed). About 40 s; CI runs it in the `ffi` job. `X11_DOCKER_IMAGE=image` runs the server and clients in a container (an image with Xvfb, xterm, xeyes, xprop); `X11_RECORD=1` also re-records `tests/x11/demo.xrec`; on failure it prints the manager's log and `xprop` of the root and the managed windows.
+
 ## The window manager
 
 `st/kernel/95-wm.st`:
@@ -55,7 +78,6 @@ Desktop openX11.                         "the desktop on $DISPLAY, as the panel"
 Desktop openX11: ':1' panel: false.      "in an ordinary window"
 ```
 
-A session with both, for `~/.xinitrc` (step 9 adds `st wm`): start the manager, then `st --gui=x11`.
 
 ### EWMH (`st/kernel/95-wmnet.st`)
 

@@ -121,9 +121,11 @@ TestCase subclass: InventoryTest [
    EWMH): _NET_WM_PING reads the clock (WindowManager>>ping: and checkPings, Delay millisecondClock)
    and NativePlatform>>killProcess: runs kill(1) as a Job, for the confirmed kill of a client that no
    longer answers; 858 -> 859 (2026-12-30, window manager step 7): Desktop class >> openX11 reads the
-   X display of the platform (Platform current x11DisplayName) for st --gui=x11"
+   X display of the platform (Platform current x11DisplayName) for st --gui=x11; 859 -> 860 (step 9):
+   WindowManager class >> cliRun: (st wm) reads the same display and waits on a Delay between log
+   prints"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 859) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 860) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 23) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

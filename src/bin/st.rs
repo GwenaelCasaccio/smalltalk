@@ -54,6 +54,9 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   --gui          bureau plein écran (fenêtres, souris) après le chargement des FILE
   --gui=native   le bureau dans une fenêtre native (IHM native : GTK 4 par l'assistant ffi/st-display, ou
                  ST_DISPLAY) après le chargement des FILE ; réglages dans ~/.st/ui-settings
+  wm [--replace] [--display D] [--desktop]
+                 the window manager for native X applications (docs/wm.md); --desktop also runs the
+                 desktop as the session's panel
   --gui=x11      the desktop as an X client on $DISPLAY, without st-display: it covers the screen and its
                  menu bar and Dock are the panel of the X session (docs/wm.md)
   --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)
@@ -455,6 +458,8 @@ fn run() -> Result<ExitCode, String> {
     let mut image_command: Option<Vec<String>> = None;
     // `st [FICHIERS] typecheck OPTIONS …` : arguments de la vérification des types (TypecheckCommand)
     let mut typecheck_command: Option<Vec<String>> = None;
+    // `st [FICHIERS] wm …`: the window manager (WindowManager class >> cliRun:)
+    let mut wm_command: Option<Vec<String>> = None;
     let mut native_gui = false;
     let mut x11_gui = false;
     let mut test_filter: Option<String> = None;
@@ -559,6 +564,9 @@ fn run() -> Result<ExitCode, String> {
             "typecheck" => {
                 typecheck_command = Some(args.by_ref().collect());
             }
+            "wm" => {
+                wm_command = Some(args.by_ref().collect());
+            }
             f => files.push(f.to_string()),
         }
     }
@@ -607,7 +615,13 @@ fn run() -> Result<ExitCode, String> {
                     }
                 }
                 "entry" => {
-                    if files.is_empty() && !interactive && !test && image_command.is_none() && typecheck_command.is_none() {
+                    if files.is_empty()
+                        && !interactive
+                        && !test
+                        && image_command.is_none()
+                        && typecheck_command.is_none()
+                        && wm_command.is_none()
+                    {
                         match v {
                             "repl" => interactive = true,
                             "desktop" => {
@@ -643,6 +657,7 @@ fn run() -> Result<ExitCode, String> {
         && !x11_gui
         && image_command.is_none()
         && typecheck_command.is_none()
+        && wm_command.is_none()
     {
         return Err(USAGE.to_string());
     }
@@ -778,6 +793,11 @@ fn run() -> Result<ExitCode, String> {
     if let Some(a) = &typecheck_command {
         let list: Vec<String> = a.iter().map(|x| st_string(x)).collect();
         file_texts.push(format!("Eval [ TypecheckCommand cliRun: {{{}}} ]\n", list.join(". ")));
+    }
+    // the window manager: after the files, which can prepare it
+    if let Some(a) = &wm_command {
+        let list: Vec<String> = a.iter().map(|x| st_string(x)).collect();
+        file_texts.push(format!("Eval [ WindowManager cliRun: {{{}}} ]\n", list.join(". ")));
     }
     let late = sources.len() - kernel.len() + file_texts.len();
     // taille maximale de l'ancien tas : 1 Gio ou quatre fois sa taille de départ, au moins celle-ci.
