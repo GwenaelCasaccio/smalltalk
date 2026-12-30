@@ -58,6 +58,65 @@ Peut-on répondre à une requête objet sur le passé du système hôte entier (
 - Le multicœur (groupe de fils) : rr laisse l'enregistrement parallèle ouvert. Il faut rester dans la file déterministe pendant l'enregistrement, ou enregistrer l'ordre des échanges.
 - Le coût se déplace vers la réponse : un rejeu depuis le dernier snapshot. À mesurer, pas seulement le surcoût d'enregistrement.
 
+## Step 1: inventory of the host's inputs (2026-12-30)
+
+The review made this the first task: list what makes the host non-deterministic, and see whether
+each source comes down to an input. The question, hypotheses and criteria above were written before.
+
+### What was built
+
+- `Vm::trace_inputs` (`src/vm.rs`, opt-in): a journal of every value that enters the VM from outside,
+  one line per event with the instruction count at which it enters (the instruction that reads it
+  included). Points instrumented:
+  - `Sys`: op, status and a digest of the result left for `FETCH` (files, environment, time, network,
+    jobs, child VMs, images, code service: 96 ops, all through one instruction);
+  - the instructions that read the host directly: `Clock`, `Idle` (what woke it), `ReadKey`;
+  - interrupts raised from outside (signals, job and child notifications), noted when the slow path
+    merges them into `pending`, and every delivery (`irq N`).
+  Child VMs are not journaled: what reaches the root from them goes through `VM_RECV` and `pending`.
+- In `st`: `VM_TRACE_INPUTS=FILE` writes the journal of the root VM; `VM_VIRTUAL_CLOCK=1` runs it on the
+  harness clock (research knobs).
+- `bench/realtime/hostinputs.st`: a loop, Delays, a forked process, a child VM in the deterministic
+  queue and one in the thread pool, dictionaries; about 900 million instructions.
+- Tests (`src/vm/tests.rs`): `the_input_journal_notes_sys_results_and_clock_reads_with_the_instruction_count`,
+  `the_input_journal_tells_two_sys_results_apart`.
+
+### Measurements
+
+| runs compared | events | result |
+|---|---|---|
+| virtual clock, JIT on, twice | 1296 each, 900 129 138 instructions | journals byte for byte identical |
+| virtual clock, JIT on vs `--no-jit` | 1296 each | 6 events differ, all the status of `JIT_HINT` (1 or 0); every instruction count and the final count are equal |
+| real clock, warm image, three runs | 1341–1348 | first divergence at event 230, the first `Clock` read (70 M instructions in): a different value at the same count; the instruction counts stay equal up to event 534 (285 M instructions), where a Delay's wake-up time changes the path |
+| real clock, first run after a rebuild of `st` | 8527 vs 1348 | first divergence at event 78, `STAT_KIND` on the cached image (rebuilt and written in the first run) |
+
+Journal rate: 1.4–1.5 events per million instructions; 32 KB of text for 900 million instructions. The
+time overhead could not be measured on this shared machine (run-to-run noise above 50 %); by
+construction it is one test per input event.
+
+### Results
+
+- **Abandonment criterion** (non-determinism that does not come down to inputs: thread pool,
+  background JIT): not met in this scenario. The background JIT changes no instruction count (only
+  `JIT_HINT`'s answer, itself an input); the pooled child reaches the root only through journaled ops
+  and `pending` bits; on the virtual clock two runs are identical.
+- **H1** (all inputs at a few points): supported for a CLI run: `Sys`, `Clock`, `Idle`, `ReadKey`, and
+  the slow-path merge of external interrupts. The file system (here the image cache) shows up at the
+  `Sys` op that reads it. Not yet covered: a desktop session (terminal or native display helper, whose
+  messages also go through `Sys` and `pending`), the network, the inputs of child VMs themselves, and the interrupt key (Ctrl-C) polled from the terminal (`poll_irq_key`), which raises `SIGINT` without going through the merge. The end-of-slice `TICK` needs no journal: it follows the instruction count.
+- **H2, H3, H4**: not started. A journal only says where two runs part; replay needs a mode that feeds it
+  back (the `Sys` results, clock values and `pending` bits at their instruction counts).
+
+### Decision: continue
+
+Next steps:
+1. A replay mode: the root VM reads its journal instead of the host (results of `Sys`, `Clock`,
+   `Idle`, keys, `pending` at the same instruction count), and checks that each op asked for is the one
+   recorded. Criterion: the final memory digest (`MEM_DIGEST`) of a real-clock run equals that of its
+   replay, for `hostinputs.st`, then for a scripted desktop session.
+2. Replay from a snapshot (#80): a journal position per snapshot, and H2 on a session of a few minutes.
+3. Then the queries (H3) and object naming (H4).
+
 ## Briques du projet
 
 - VM déterministe : instructions comptées, horloge virtuelle (1 µs pour 100 instructions), interruptions livrées au début d'une instruction (`AGENTS.md`, [vm](../vm.md)).

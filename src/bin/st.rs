@@ -861,6 +861,23 @@ fn run() -> Result<ExitCode, String> {
         vm.set_fs(Box::new(RealFs::default()));
     }
     vm.attach_signals();
+    // research track #97 (opt-in): VM_TRACE_INPUTS=FILE writes the journal of the values that enter
+    // the VM (`Vm::trace_inputs`); VM_VIRTUAL_CLOCK=1 runs it on the virtual clock of the harnesses
+    if let Some(path) = std::env::var_os("VM_TRACE_INPUTS") {
+        match fs::File::create(&path) {
+            Ok(f) => {
+                // (the writer is flushed when the VM drops the closure)
+                let mut w = std::io::BufWriter::new(f);
+                vm.trace_inputs(Box::new(move |line: &str| {
+                    let _ = std::io::Write::write_all(&mut w, line.as_bytes());
+                }))
+            }
+            Err(e) => eprintln!("st: {}: {e}", path.to_string_lossy()),
+        }
+    }
+    if std::env::var("VM_VIRTUAL_CLOCK").is_ok_and(|v| v == "1") {
+        vm.set_virtual_clock();
+    }
     if interactive {
         let io = StdIo::new(kitty);
         if !io.is_tty() {

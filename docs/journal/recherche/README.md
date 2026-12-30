@@ -55,6 +55,7 @@ Each track's file holds its prototypes and measurements after its review.
 |---|---|---|
 | [#96](piste-96-execution-speculative.md) | prototype 1, continue | Throwaway copy of the running host in copy-on-write (in-place base refresh, written pages found by `PAGEMAP_SCAN`): 2–11 ms instead of 0.4–3 s, independent of the live heap and, within the noise, of the reservation (H1); a full GC in the copy writes the whole live heap (H2 false); H3, H4 and capabilities not started. |
 | [#104](piste-104-contrats-performance.md) | prototype 1, continue | `<expect: #noAllocation>` / `#noSend` checked in one pass on the IR of the linked version, under its guards, re-checked when the version changes (`#suspended` after a deoptimization); witnesses with line, inlining chain and reason; mutations detected; on 29 kernel methods the main witness is SmallInteger arithmetic left as a send, and the profile records no class on special selectors' fast paths. |
+| [#97](piste-97-debogage-omniscient.md) | step 1 (inventory), continue | A journal of the values entering the VM (`Sys` results, `Clock`, `Idle`, keys, external interrupts) with instruction counts: on the virtual clock two runs (JIT, thread-pool child) are identical; JIT on vs off differ only by `JIT_HINT`'s answer; real-clock runs part at the first clock read. 1.5 events per million instructions. Replay not started. |
 
 ## Liens
 
