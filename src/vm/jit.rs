@@ -40,24 +40,17 @@ use cranelift_module::{Linkage, Module, default_libcall_names};
 #[cfg(feature = "native")]
 use std::sync::mpsc;
 
-// the machine code kept on disk (`st`): files, so only with an operating system
+// the machine code kept from one run to the next: entries and lookup without `std` (bytes in
+// memory, the bare-metal kernel's), files with an operating system (`st`)
+#[path = "nativecache.rs"]
+mod cache;
+use cache::{disk_add, disk_lookup, disk_open};
+pub use cache::{native_memory_key, native_memory_open, native_memory_take};
 #[cfg(feature = "native")]
 #[path = "jitdisk.rs"]
 mod disk;
 #[cfg(feature = "native")]
 pub use disk::{cache_dir_prepare, cache_file_trusted, cache_file_write, native_cache_open, native_cache_save, native_shipped_open};
-#[cfg(feature = "native")]
-use disk::{disk_add, disk_lookup, disk_open};
-#[cfg(not(feature = "native"))]
-fn disk_open() -> bool {
-    false
-}
-#[cfg(not(feature = "native"))]
-fn disk_lookup(_key: (u64, u64), _sig: &[u64]) -> Option<(Vec<u8>, u64)> {
-    None
-}
-#[cfg(not(feature = "native"))]
-fn disk_add(_key: (u64, u64), _sig: &[u64], _code: Vec<u8>, _align: u64) {}
 
 /// Debugging line on standard error (the host's log without an operating system).
 macro_rules! jit_log {
@@ -611,9 +604,12 @@ fn region_sig(code: &CodeView, region: &Region, unit: (u64, u64)) -> Vec<u64> {
     v
 }
 
+/// Hash of a region's instructions, part of its key: the same on every target (`core`'s SipHash
+/// with fixed keys), so that a cache made on a host serves the bare-metal system (#585).
 fn sig_hash(sig: &[u64]) -> u64 {
     use core::hash::{Hash, Hasher};
-    let mut h = new_hasher();
+    #[allow(deprecated)]
+    let mut h = core::hash::SipHasher::new();
     sig.hash(&mut h);
     h.finish()
 }
@@ -1607,6 +1603,9 @@ pub fn cpu_levels() -> Vec<&'static str> {
 /// (le JIT est alors coupé : jamais de code qui ne tournerait pas).
 #[cfg(feature = "native")]
 fn host_isa_builder() -> Result<cranelift_codegen::isa::Builder, String> {
+    if bare_metal() {
+        return bare_isa_builder();
+    }
     let level = crate::sys::env_var("VM_JIT_CPU").unwrap_or_default();
     if level.is_empty() || level == "native" {
         return cranelift_native::builder().map_err(|e| e.to_string());
@@ -1627,19 +1626,77 @@ fn host_isa_builder() -> Result<cranelift_codegen::isa::Builder, String> {
     r
 }
 
-/// Without an operating system: the ISA of the target with every extension of `CPU_LEVELS` that the
-/// processor has (`cpu_has`: no AVX), like `cranelift_native` with one.
+/// Without an operating system: the ISA of the bare-metal system (`bare_isa_builder`).
 #[cfg(not(feature = "native"))]
 fn host_isa_builder() -> Result<cranelift_codegen::isa::Builder, String> {
-    let mut b = cranelift_codegen::isa::lookup_by_name(if cfg!(target_arch = "x86_64") { "x86_64" } else { "unknown" })
-        .map_err(|e| e.to_string())?;
-    let mut seen = BTreeSet::new();
-    for (_, need) in CPU_LEVELS {
-        for f in need.iter() {
-            if seen.insert(*f) && cpu_has(f) {
-                b.enable(&cranelift_flag(f)).map_err(|e| format!("{f}: {e}"))?;
-            }
+    bare_isa_builder()
+}
+
+/// Processor levels the bare-metal system compiles for (#585): those of `CPU_LEVELS` without the
+/// AVX registers (AVX, AVX2, FMA: their state needs `XSAVE`, which the kernel does not enable).
+const BARE_LEVELS: &[&str] = &["x86-64", "x86-64-v2"];
+
+/// Level of the bare-metal code when nothing names one on a host.
+pub const BARE_DEFAULT_LEVEL: &str = "x86-64-v2";
+
+/// Code for the bare-metal system (#585): always without an operating system; on a host, when
+/// `set_bare_metal_target` was called first or `VM_JIT_TARGET=bare-metal` (tests: the interpreter
+/// oracle on that code; `os/mkimage`: the cache shipped in the ISO). That code is exactly the
+/// kernel's: ISA `x86_64` with the extensions of a named level of `BARE_LEVELS` (`bare_level`),
+/// the module of its own (`OwnModule`), float operations giving a NaN leaving native code.
+pub fn bare_metal() -> bool {
+    cfg!(target_os = "none") || *BARE.get_or_init(|| crate::sys::env_var("VM_JIT_TARGET").is_some_and(|v| v == "bare-metal"))
+}
+
+static BARE: OnceLock<bool> = OnceLock::new();
+
+/// Compiles the code of the bare-metal system from now on (before any VM of the process: the
+/// regions already compiled stay as they are). False if it was decided otherwise before.
+pub fn set_bare_metal_target() -> bool {
+    *BARE.get_or_init(|| true)
+}
+
+/// The named level of the bare-metal code: without an operating system the highest of
+/// `BARE_LEVELS` the processor has; on a host `VM_JIT_CPU` if it names one of them (and the
+/// processor has it: the code runs here), else `BARE_DEFAULT_LEVEL`. Part of the cache's key, so a
+/// cache made for one level never serves another.
+pub fn bare_level() -> Result<&'static str, String> {
+    let need = |l: &str| CPU_LEVELS.iter().find(|(n, _)| *n == l).map(|(_, need)| *need);
+    #[cfg(not(feature = "native"))]
+    {
+        BARE_LEVELS
+            .iter()
+            .rev()
+            .copied()
+            .find(|l| need(l).is_some_and(|n| n.iter().all(|f| cpu_has(f))))
+            .ok_or_else(|| "no processor level for the bare-metal code".into())
+    }
+    #[cfg(feature = "native")]
+    {
+        let wanted = crate::sys::env_var("VM_JIT_CPU")
+            .filter(|l| !l.is_empty() && l != "native")
+            .unwrap_or_else(|| BARE_DEFAULT_LEVEL.into());
+        let level = BARE_LEVELS.iter().copied().find(|l| *l == wanted).ok_or_else(|| {
+            format!(
+                "VM_JIT_CPU={wanted}: not a level of the bare-metal code ({})",
+                BARE_LEVELS.join(", ")
+            )
+        })?;
+        match need(level) {
+            Some(n) if n.iter().all(|f| cpu_has(f)) => Ok(level),
+            _ => Err(format!("{level}: not supported by this processor")),
         }
+    }
+}
+
+/// The ISA of the bare-metal code: `x86_64` (not the host's triple) with the extensions of
+/// `bare_level`.
+fn bare_isa_builder() -> Result<cranelift_codegen::isa::Builder, String> {
+    let level = bare_level()?;
+    let mut b = cranelift_codegen::isa::lookup_by_name("x86_64").map_err(|e| e.to_string())?;
+    let need = CPU_LEVELS.iter().find(|(n, _)| *n == level).map_or(&[][..], |(_, need)| *need);
+    for f in need.iter() {
+        b.enable(&cranelift_flag(f)).map_err(|e| format!("{f}: {e}"))?;
     }
     Ok(b)
 }
@@ -1654,7 +1711,8 @@ fn level_isa_builder(need: &[&str]) -> Result<cranelift_codegen::isa::Builder, S
     Ok(b)
 }
 
-fn new_module() -> Option<CodeModule> {
+/// The ISA and options regions are compiled with.
+fn module_isa() -> Option<cranelift_codegen::isa::OwnedTargetIsa> {
     let mut flags = settings::builder();
     flags.set("use_colocated_libcalls", "false").ok()?;
     flags.set("is_pic", "false").ok()?;
@@ -1669,9 +1727,27 @@ fn new_module() -> Option<CodeModule> {
             if crate::sys::env_set("VM_JIT_VERIFY") { "true" } else { "false" },
         )
         .ok()?;
-    let isa = host_isa_builder().ok()?.finish(settings::Flags::new(flags)).ok()?;
+    host_isa_builder().ok()?.finish(settings::Flags::new(flags)).ok()
+}
+
+/// What the machine code of a region depends on besides its instructions (key of a cache in
+/// memory, `native_memory_key`): the ISA, its options and extensions, the target (bare metal: its
+/// level and the NaN exits of float operations).
+fn code_desc() -> Option<String> {
+    let isa = module_isa()?;
+    let isa_flags: Vec<String> = isa.isa_flags().iter().map(|f| f.to_string()).collect();
+    let target = if bare_metal() {
+        format!("bare-metal {} nan-exits", bare_level().ok()?)
+    } else {
+        "host".into()
+    };
+    Some(format!("{} | {} | {} | {target}", isa.triple(), isa.flags(), isa_flags.join(" ")))
+}
+
+fn new_module() -> Option<CodeModule> {
+    let isa = module_isa()?;
     #[cfg(feature = "native")]
-    if !own_module() {
+    if !own_module() && !bare_metal() {
         return Some(CodeModule::Jit(JITModule::new(JITBuilder::with_isa(isa, default_libcall_names()))));
     }
     OwnModule::new(isa).map(CodeModule::Own)
@@ -1943,6 +2019,9 @@ struct Gen<'a, 'b> {
     /// Fin (compilée) du bloc en cours : pour rendre au compte à rebours les instructions non faites.
     block_end: u64,
     flags: MemFlags,
+    /// Code of the bare-metal system (`bare_metal`): a float operation whose result is a NaN
+    /// leaves native code before the instruction.
+    nan_exit: bool,
 }
 
 impl<'a, 'b> Gen<'a, 'b> {
@@ -1957,6 +2036,7 @@ impl<'a, 'b> Gen<'a, 'b> {
             code,
             region,
             unit,
+            nan_exit: bare_metal(),
             basev: dummy,
             ctxp: dummy,
             mem: dummy,
@@ -2555,9 +2635,9 @@ impl<'a, 'b> Gen<'a, 'b> {
             // Without an operating system the interpreter computes floats in software (the kernel
             // is built without SSE): a NaN it makes is 0x7ff8..., the processor's is 0xfff8...,
             // and `x - NaN` flips the sign of the NaN in software. Native code computes, and a
-            // NaN result goes back to the interpreter before the instruction: same bits.
-            #[cfg(target_os = "none")]
-            FAdd | FSub | FMul | FDiv => {
+            // NaN result goes back to the interpreter before the instruction: same bits. The host
+            // makes the same code in its bare-metal mode (`bare_metal`: the shipped cache, #585).
+            FAdd | FSub | FMul | FDiv if self.nan_exit => {
                 self.need(2, ip);
                 let bv = self.peek(0);
                 let av = self.peek(1);
@@ -2576,8 +2656,7 @@ impl<'a, 'b> Gen<'a, 'b> {
                 self.pop();
                 self.push(r);
             }
-            // (the arithmetic of a system without an operating system is the arm above)
-            #[allow(unreachable_patterns)]
+            // (the arithmetic of the bare-metal system is the arm above)
             FAdd | FSub | FMul | FDiv | FLt | FLte | FEq => {
                 self.need(2, ip);
                 let bv = self.pop();

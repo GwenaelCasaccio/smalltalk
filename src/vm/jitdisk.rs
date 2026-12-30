@@ -1,8 +1,8 @@
 //! Machine code of the regions kept on disk from one run to the next (`st`: `native_cache_open`,
 //! `native_cache_save`): part of the JIT that needs files, so only with the `native` feature.
 
+use super::cache::{Mapped, encode, open, set_shipped};
 use super::*;
-use crate::vm::nativefile::{DISK_MAX_AGE, Out, Slot, disk_encode, disk_index, sig_bytes, sig_eq};
 
 // --- code machine des régions gardé sur disque d'un lancement à l'autre (CLI `st` : cache ouvert par
 // `native_cache_open`, écrit par `native_cache_save`). Une région déjà compilée par un lancement
@@ -20,135 +20,14 @@ use crate::vm::nativefile::{DISK_MAX_AGE, Out, Slot, disk_encode, disk_index, si
 // ensemble : chacun relit le fichier avant d'écrire et garde les régions de l'autre (fusion). Une
 // région qui n'a servi à aucun des `DISK_MAX_AGE` derniers lancements est retirée.
 
-/// Un fichier lu : ses octets projetés en mémoire et son index.
-struct Mapped {
-    map: memmap2::Mmap,
-    slots: Vec<Slot>,
-}
-
-enum Src {
-    /// compilée pendant ce lancement
-    Own { sig: Vec<u64>, code: Vec<u8> },
-    /// région `n` du fichier ouvert
-    File(usize),
-}
-
-struct DiskEntry {
-    key: (u64, u64),
-    align: u64,
-    age: u64,
-    /// reprise ou compilée pendant ce lancement (gardée en premier à l'écriture)
-    used: bool,
-    /// données qui ne correspondent pas à leur somme : jamais servie ni réécrite
-    bad: bool,
-    src: Src,
-}
-
-/// Fichier livré à côté du programme (#135), en lecture seule : jamais réécrit ; ses régions servent
-/// quand le cache de l'utilisateur ne les a pas.
-struct Shipped {
-    file: Mapped,
-    index: HashMap<(u64, u64), Vec<usize>>,
-    /// régions aux données abîmées
-    bad: std::collections::HashSet<usize>,
-}
-
-struct Disk {
-    path: std::path::PathBuf,
-    file: Option<Mapped>,
-    shipped: Option<Shipped>,
-    entries: Vec<DiskEntry>,
-    index: HashMap<(u64, u64), Vec<usize>>,
-}
-
-impl Disk {
-    /// L'entrée `i` a ces instructions.
-    fn same(&self, i: usize, sig: &[u64]) -> bool {
-        match &self.entries[i].src {
-            Src::Own { sig: s, .. } => s == sig,
-            Src::File(n) => self.file.as_ref().is_some_and(|f| sig_eq(f.slots[*n].sig(&f.map), sig)),
-        }
-    }
-    /// L'entrée `i` a ces instructions (octets).
-    fn same_bytes(&self, i: usize, b: &[u8]) -> bool {
-        match &self.entries[i].src {
-            Src::Own { sig, .. } => sig_eq(b, sig),
-            Src::File(n) => self.file.as_ref().is_some_and(|f| f.slots[*n].sig(&f.map) == b),
-        }
-    }
-}
-
 /// Taille du fichier au plus (octets de code) : les régions de ce lancement d'abord, puis les plus
 /// récemment utilisées. Ouvrir le fichier ne coûte que son index (quelques dizaines de Ko).
 const DISK_MAX: usize = 64 << 20;
-fn disk() -> &'static Mutex<Option<Disk>> {
-    static D: OnceLock<Mutex<Option<Disk>>> = OnceLock::new();
-    D.get_or_init(|| Mutex::new(None))
-}
 
-pub(super) fn disk_open() -> bool {
-    disk().lock().map(|d| d.is_some()).unwrap_or(false)
-}
-
-pub(super) fn disk_lookup(key: (u64, u64), sig: &[u64]) -> Option<(Vec<u8>, u64)> {
-    let mut d = disk().lock().ok()?;
-    let d = d.as_mut()?;
-    let Some(found) = d
-        .index
-        .get(&key)
-        .and_then(|v| v.iter().copied().find(|&i| !d.entries[i].bad && d.same(i, sig)))
-    else {
-        return shipped_lookup(d.shipped.as_mut()?, key, sig);
-    };
-    let code = match &d.entries[found].src {
-        Src::Own { code, .. } => code.clone(),
-        Src::File(n) => {
-            let f = d.file.as_ref()?;
-            let slot = &f.slots[*n];
-            // données vérifiées au moment de servir : une région abîmée n'est jamais installée
-            if !slot.verify(&f.map) {
-                d.entries[found].bad = true;
-                return None;
-            }
-            slot.code(&f.map).to_vec()
-        }
-    };
-    let e = &mut d.entries[found];
-    e.used = true;
-    Some((code, e.align))
-}
-
-/// Une région du fichier livré (données vérifiées au moment de servir).
-fn shipped_lookup(s: &mut Shipped, key: (u64, u64), sig: &[u64]) -> Option<(Vec<u8>, u64)> {
-    let f = &s.file;
-    let n = *s
-        .index
-        .get(&key)?
-        .iter()
-        .find(|&&n| !s.bad.contains(&n) && sig_eq(f.slots[n].sig(&f.map), sig))?;
-    let slot = &f.slots[n];
-    if !slot.verify(&f.map) {
-        s.bad.insert(n);
-        return None;
-    }
-    Some((slot.code(&f.map).to_vec(), slot.align))
-}
-
-pub(super) fn disk_add(key: (u64, u64), sig: &[u64], code: Vec<u8>, align: u64) {
-    let Ok(mut d) = disk().lock() else { return };
-    let Some(d) = d.as_mut() else { return };
-    if d.index.get(&key).is_some_and(|v| v.iter().any(|&i| d.same(i, sig))) {
-        return;
-    }
-    d.index.entry(key).or_default().push(d.entries.len());
-    d.entries.push(DiskEntry {
-        key,
-        align,
-        age: 0,
-        used: true,
-        bad: false,
-        src: Src::Own { sig: sig.to_vec(), code },
-    });
+/// The path of the open cache file (`native_cache_open`); its entries are in `nativecache.rs`.
+fn disk_path() -> &'static Mutex<Option<std::path::PathBuf>> {
+    static P: OnceLock<Mutex<Option<std::path::PathBuf>>> = OnceLock::new();
+    P.get_or_init(|| Mutex::new(None))
 }
 
 /// Utilisateur effectif du processus.
@@ -246,19 +125,21 @@ fn disk_read_with(path: &std::path::Path, trusted: impl Fn(&std::path::Path) -> 
         Err(e) => return (None, format!("native code ignored ({}): {e}", path.display())),
     };
     match map {
-        Ok(map) => match disk_index(&map) {
-            Some(slots) => {
-                let note = format!(
-                    "native code loaded: {} ({} regions, {} bytes, {} µs)",
-                    path.display(),
-                    slots.len(),
-                    map.len(),
-                    t0.elapsed().as_micros()
-                );
-                (Some(Mapped { map, slots }), note)
+        Ok(map) => {
+            let len = map.len();
+            match Mapped::new(Box::new(map)) {
+                Some(m) => {
+                    let note = format!(
+                        "native code loaded: {} ({} regions, {len} bytes, {} µs)",
+                        path.display(),
+                        m.slots.len(),
+                        t0.elapsed().as_micros()
+                    );
+                    (Some(m), note)
+                }
+                None => (None, format!("native code ignored ({}): invalid", path.display())),
             }
-            None => (None, format!("native code ignored ({}): invalid", path.display())),
-        },
+        }
         Err(e) => (None, format!("native code ignored ({}): {e}", path.display())),
     }
 }
@@ -300,8 +181,7 @@ fn native_file_name(salt: &[u8], level: Option<&str>) -> Option<String> {
 /// compilées sur place vont dans le cache de l'utilisateur). Un fichier digne de confiance appartient
 /// à l'utilisateur ou à root, et personne d'autre ne peut l'écrire. Après `native_cache_open`.
 pub fn native_shipped_open(dir: &std::path::Path, salt: &[u8]) -> Option<String> {
-    let mut d = disk().lock().ok()?;
-    let d = d.as_mut()?;
+    disk_path().lock().ok()?.as_ref()?;
     let wanted: Vec<String> = match std::env::var("VM_JIT_CPU").ok().filter(|l| !l.is_empty() && l != "native") {
         Some(l) => vec![l],
         None => cpu_levels().into_iter().rev().map(str::to_string).collect(),
@@ -315,16 +195,7 @@ pub fn native_shipped_open(dir: &std::path::Path, salt: &[u8]) -> Option<String>
             return Some(format!("shipped native code ignored ({}): not trusted", path.display()));
         }
         let (file, note) = disk_read_with(&path, |_| true);
-        let file = file?;
-        let mut index: HashMap<(u64, u64), Vec<usize>> = HashMap::new();
-        for (n, s) in file.slots.iter().enumerate() {
-            index.entry(s.key).or_default().push(n);
-        }
-        d.shipped = Some(Shipped {
-            file,
-            index,
-            bad: Default::default(),
-        });
+        set_shipped(file?);
         return Some(format!("shipped {note} [{level}]"));
     }
     None
@@ -349,29 +220,8 @@ fn shipped_file_trusted(path: &std::path::Path) -> bool {
 pub fn native_cache_open(dir: &std::path::Path, salt: &[u8]) -> Option<String> {
     let path = dir.join(native_file_name(salt, None)?);
     let (file, note) = disk_read(&path);
-    let entries: Vec<DiskEntry> = file
-        .iter()
-        .flat_map(|f| f.slots.iter().enumerate())
-        .map(|(n, s)| DiskEntry {
-            key: s.key,
-            align: s.align,
-            age: s.age,
-            used: false,
-            bad: false,
-            src: Src::File(n),
-        })
-        .collect();
-    let mut index: HashMap<(u64, u64), Vec<usize>> = HashMap::new();
-    for (i, e) in entries.iter().enumerate() {
-        index.entry(e.key).or_default().push(i);
-    }
-    *disk().lock().ok()? = Some(Disk {
-        path,
-        file,
-        shipped: None,
-        entries,
-        index,
-    });
+    open(file, true, None);
+    *disk_path().lock().ok()? = Some(path);
     Some(note)
 }
 
@@ -381,95 +231,18 @@ pub fn native_cache_open(dir: &std::path::Path, salt: &[u8]) -> Option<String> {
 /// que le total reste sous `DISK_MAX` ; une région sans usage depuis `DISK_MAX_AGE` lancements est
 /// retirée. Les compilations encore en cours ne sont pas attendues.
 pub fn native_cache_save() -> Option<String> {
-    let d = disk().lock().ok()?;
-    let d = d.as_ref()?;
-    if !d.entries.iter().any(|e| e.used) {
-        return None;
-    }
-    let (other, _) = disk_read(&d.path);
-    // instructions des régions compilées ici, en octets (le format les garde ainsi)
-    let own: Vec<Vec<u8>> = d
-        .entries
-        .iter()
-        .map(|e| match &e.src {
-            Src::Own { sig, .. } => sig_bytes(sig),
-            Src::File(_) => Vec::new(),
-        })
-        .collect();
-    // une région reprise garde sa somme (vérifiée seulement quand elle sert) : rien d'abîmé n'est
-    // jamais « béni » par une réécriture
-    let out_of = |i: usize, age: u64| -> Out {
-        let e = &d.entries[i];
-        match &e.src {
-            Src::Own { code, .. } => Out {
-                key: e.key,
-                align: e.align,
-                age,
-                sig: &own[i],
-                code,
-                hash: None,
-            },
-            Src::File(n) => {
-                let f = d.file.as_ref().expect("région d'un fichier ouvert");
-                let s = &f.slots[*n];
-                Out {
-                    key: e.key,
-                    align: e.align,
-                    age,
-                    sig: s.sig(&f.map),
-                    code: s.code(&f.map),
-                    hash: Some(s.hash),
-                }
-            }
-        }
-    };
-    let mut order: Vec<Out> = (0..d.entries.len())
-        .filter(|&i| d.entries[i].used && !d.entries[i].bad)
-        .map(|i| out_of(i, 0))
-        .collect();
-    let mut rest: Vec<Out> = (0..d.entries.len())
-        .filter(|&i| !d.entries[i].used && !d.entries[i].bad && d.entries[i].age + 1 < DISK_MAX_AGE)
-        .map(|i| out_of(i, d.entries[i].age + 1))
-        .collect();
-    // régions écrites par un autre lancement depuis l'ouverture
-    let mut merged = 0;
-    if let Some(f) = &other {
-        for s in &f.slots {
-            let sig = s.sig(&f.map);
-            if s.age < DISK_MAX_AGE && !d.index.get(&s.key).is_some_and(|v| v.iter().any(|&i| d.same_bytes(i, sig))) {
-                merged += 1;
-                rest.push(Out {
-                    key: s.key,
-                    align: s.align,
-                    age: s.age,
-                    sig,
-                    code: s.code(&f.map),
-                    hash: Some(s.hash),
-                });
-            }
-        }
-    }
-    rest.sort_by_key(|o| o.age);
-    order.extend(rest);
-    let mut kept = Vec::new();
-    let mut size = 0;
-    for o in order {
-        if size + o.code.len() > DISK_MAX {
-            break;
-        }
-        size += o.code.len();
-        kept.push(o);
-    }
-    let data = disk_encode(&kept);
-    let n = kept.len();
-    cache_file_write(&d.path, &data)
+    let path = disk_path().lock().ok()?.clone()?;
+    let (other, _) = disk_read(&path);
+    let e = encode(other.as_ref(), DISK_MAX, false)?;
+    cache_file_write(&path, &e.data)
         .ok()
-        .map(|_| format!("native code saved: {} ({n} regions, {merged} merged)", d.path.display()))
+        .map(|_| format!("native code saved: {} ({} regions, {} merged)", path.display(), e.regions, e.merged))
 }
 
 #[cfg(test)]
 mod disk_tests {
     use super::*;
+    use crate::vm::nativefile::{DISK_MAX_AGE, Out, disk_encode, disk_index, sig_bytes};
 
     fn keys(path: &std::path::Path) -> Vec<(u64, u64)> {
         let data = std::fs::read(path).unwrap();
@@ -485,7 +258,7 @@ mod disk_tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(cache_dir_prepare(&dir), Ok(None));
         native_cache_open(&dir, b"test").unwrap();
-        let path = disk().lock().unwrap().as_ref().unwrap().path.clone();
+        let path = disk_path().lock().unwrap().clone().unwrap();
         disk_add((1, 1), &[1, 2], vec![1; 40], 16);
         assert!(native_cache_save().unwrap().contains("0 merged"));
         assert_eq!(keys(&path), vec![(1, 0)]);
@@ -572,7 +345,8 @@ mod disk_tests {
             assert!(cache_file_write(&path, b"x").is_err());
             assert!(!dir.join("ailleurs").exists());
         }
-        *disk().lock().unwrap() = None;
+        super::super::cache::close();
+        *disk_path().lock().unwrap() = None;
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
