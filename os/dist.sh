@@ -2,7 +2,7 @@
 # The bare-metal system ready to use (epic #81, step 9): builds the kernel and its image
 # (os/build.sh), then in os/out/:
 #   st-os.iso   bootable CD or USB image (GRUB, BIOS; UEFI too when GRUB's x86_64-efi files and
-#               mtools are installed): the kernel and the image, console on the first serial port
+#               mtools are installed): the kernel, the image and its native code cache, console on the first serial port
 #               and the screen
 #   st-os.disk  a SATA data disk (raw, 128 MiB) holding the image (/boot/st-os.img); the system
 #               keeps its files there (os/qemu.sh --disk, VirtualBox: os/vbox.sh)
@@ -24,6 +24,7 @@ if [ -n "$archive" ]; then
   rm -rf "out/$archive"
   mkdir -p "out/$archive"
   cp out/st-os out/st-os.img out/st-os.iso out/st-os.disk qemu.sh vbox.sh ../docs/os.md ../LICENSE "out/$archive/"
+  [ -e out/st-os.native ] && cp out/st-os.native "out/$archive/"
   tar -C out -czf "out/$archive.tar.gz" "$archive"
   rm -rf "out/$archive"
   echo "out/$archive.tar.gz"

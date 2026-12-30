@@ -17,9 +17,14 @@
 //! Devices reach Smalltalk as files under `/dev` (`devfs.rs`); the environment variable
 //! `ST_PLATFORM` is `bare-metal` (`BareMetalPlatform`, `os/st/`).
 //!
+//! - `nocache`: no native code cache (every region of VM code compiled); `cache-check`: each
+//!   region served from a cache is also compiled and the two codes compared (the shipped cache
+//!   must hold exactly this kernel's code; the count is reported at the end).
+//!
 //! Modules: the image written by `os/mkimage` (resumed in well under a second; without it the
 //! system loads the Smalltalk kernel from its sources, which takes minutes without a JIT), then
-//! the script.
+//! the script. A module whose name ends in `.native`, wherever it is, is the native code cache
+//! shipped with the system (`st-os-mkimage --native`, #585): read-only, trusted like the kernel.
 
 #![no_std]
 #![no_main]
@@ -166,15 +171,19 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     if !ps2 {
         println!("st-os: no PS/2 controller");
     }
-    let mods: Vec<multiboot::Mod> = mb.modules().collect();
-    for m in &mods {
+    let all: Vec<multiboot::Mod> = mb.modules().collect();
+    for m in &all {
         println!("st-os: module {} ({} KiB)", m.name, (m.end - m.start) >> 10);
     }
-    let module_bytes = |i: usize| -> Option<Vec<u8>> {
-        let m = mods.get(i)?;
+    // the shipped native code cache, by its name; the others by their place
+    let is_cache = |m: &multiboot::Mod| m.name.split_whitespace().next().is_some_and(|n| n.ends_with(".native"));
+    let bytes_of = |m: &multiboot::Mod| -> Vec<u8> {
         // SAFETY: a module loaded by the loader, below the free memory
-        Some(unsafe { core::slice::from_raw_parts(m.start as *const u8, m.end - m.start) }.to_vec())
+        unsafe { core::slice::from_raw_parts(m.start as *const u8, m.end - m.start) }.to_vec()
     };
+    let shipped_cache = all.iter().find(|m| is_cache(m)).map(bytes_of);
+    let mods: Vec<&multiboot::Mod> = all.iter().filter(|m| !is_cache(m)).collect();
+    let module_bytes = |i: usize| -> Option<Vec<u8>> { Some(bytes_of(mods.get(i)?)) };
     // the files: on the disk when there is one (the image too, when no module gives it)
     let virtual_clock = has_word("virtual-clock");
     let keymap = cmdline.split_whitespace().find_map(|w| w.strip_prefix("keymap="));
@@ -252,8 +261,8 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     );
 
     let t0 = cpu::monotonic_ns();
-    let mut vm = match recipe::make_vm(image, &mode) {
-        Ok(vm) => vm,
+    let (mut vm, program) = match recipe::make_vm(image, &mode) {
+        Ok(v) => v,
         Err(e) => {
             println!("st-os: cannot build the VM: {e}");
             power::shutdown(2);
@@ -272,6 +281,13 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
         vm.set_jit_threshold(true, t);
     }
     println!("st-os: JIT {}", if vm.jit_enabled() { "on" } else { "off" });
+    // the native code cache (#585): regions compiled at an earlier boot or shipped with the system
+    if vm.jit_enabled() && !has_word("nocache") {
+        for n in vm::vm::jit::native_memory_open(&program, shipped_cache, None, false) {
+            println!("st-os: {n}");
+        }
+        vm::vm::jit::set_cache_check(has_word("cache-check"));
+    }
     let result = vm.run();
     let text = vm.text();
     for &b in &text {
@@ -290,13 +306,18 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     let secs = Duration::from_nanos(cpu::monotonic_ns() - t0).as_secs_f64();
     if let Some(j) = vm.jit_stats() {
         println!(
-            "st-os: JIT: {} regions, {} instructions, {} failed, {:.1} s compiling, {} pages of code",
+            "st-os: JIT: {} regions ({} from the cache), {} instructions, {} failed, {:.1} s compiling, {} pages of code",
             j.regions,
+            j.disk,
             j.compiled_instructions,
             j.failed,
             j.compile_us as f64 / 1e6,
             exec::mapped_pages()
         );
+        let (compared, different) = vm::vm::jit::cache_check_stats();
+        if compared > 0 {
+            println!("st-os: native code cache checked: {compared} regions compiled again, {different} different");
+        }
     }
     let (dma, dma_bytes) = hw::dma_stats();
     if dma > 0 {

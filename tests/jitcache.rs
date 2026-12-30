@@ -80,7 +80,12 @@ fn code_served_from_a_cache_in_memory_runs_like_the_interpreter() {
     // 2. the same bytes as the shipped, read-only cache: regions served without compiling
     let notes = jit::native_memory_open(salt, Some(bytes.clone()), None, false);
     assert!(notes[0].starts_with("shipped native code:"), "{notes:?}");
+    // each served region also compiled again and compared: the cache holds this compiler's code
+    jit::set_cache_check(true);
     let (regions2, disk2) = check_all(&progs, "shipped");
+    jit::set_cache_check(false);
+    let (compared, different) = jit::cache_check_stats();
+    assert!(compared == disk2 && different == 0, "{compared} compared, {different} different");
     assert_eq!(regions2, regions);
     assert!(disk2 * 10 >= regions2 * 9, "{disk2} of {regions2} from the cache");
     // nothing collected: nothing to take

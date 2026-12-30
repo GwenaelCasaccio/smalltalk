@@ -125,12 +125,14 @@ pub fn boot_items(mode: &Mode) -> Vec<Vec<u8>> {
 
 /// The VM of the system: program, boot items, kernel object, image (in memory: `image` is the
 /// one to resume, `None` to start from the sources; the image written at the fixed point is then
-/// given by `Vm::take_saved_image`). The caller gives it a terminal and a file system.
-pub fn make_vm(image: Option<Vec<u8>>, mode: &Mode) -> Result<Vm, String> {
+/// given by `Vm::take_saved_image`). The caller gives it a terminal and a file system. Also the
+/// program's fingerprint (the key of its native code cache, `vm::vm::jit::native_memory_open`).
+pub fn make_vm(image: Option<Vec<u8>>, mode: &Mode) -> Result<(Vm, [u8; 32]), String> {
     let compiled = compile()?;
     let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
-    vm.set_image_memory(fingerprint(&compiled), image);
+    let fp = fingerprint(&compiled);
+    vm.set_image_memory(fp, image);
     vm.set_boot_items(boot_items(mode));
     vm.set_kernel_object(vm::lang::bootobj::kernel_object());
-    Ok(vm)
+    Ok((vm, fp))
 }

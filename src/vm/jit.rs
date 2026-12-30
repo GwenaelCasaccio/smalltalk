@@ -671,6 +671,9 @@ fn compile_region(
     if let Some((bytes, align)) = disk_lookup(key, &sig)
         && let Some(mut module) = new_module()
     {
+        if CACHE_CHECK.load(Ordering::Relaxed) {
+            cache_check(fctx, &code, &region, unit, &bytes, align);
+        }
         if let Some(f) = emit_bytes(&mut module, region.root, &bytes, align) {
             let id = install(module, sig, key, f);
             done.id = Some(id);
@@ -693,7 +696,7 @@ fn compile_region(
         }
     }
     if let Some(mut module) = new_module() {
-        if let Some((f, machine)) = emit(&mut module, fctx, &code, &region, unit) {
+        if let Some((f, machine)) = emit(&mut module, fctx, &code, &region, unit, disk_open()) {
             if let Some((bytes, align)) = machine {
                 disk_add(key, &sig, bytes, align);
             }
@@ -707,6 +710,38 @@ fn compile_region(
     }
     done.compile_us = t0.elapsed().as_micros() as u64;
     done
+}
+
+/// `set_cache_check`: each region served from a cache is also compiled, and its bytes compared.
+static CACHE_CHECK: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static CACHE_COMPARED: AtomicU64 = AtomicU64::new(0);
+static CACHE_DIFFERENT: AtomicU64 = AtomicU64::new(0);
+
+/// Checks a cache against this compiler (#585: the code shipped with the bare-metal system, made
+/// on a host, must be the code the kernel would compile): from now on each region served from a
+/// cache is also compiled, the two codes compared (`cache_check_stats`); the cached one is used.
+pub fn set_cache_check(on: bool) {
+    CACHE_CHECK.store(on, Ordering::Relaxed);
+}
+
+/// Regions compared by `set_cache_check`, and those whose code differed.
+pub fn cache_check_stats() -> (u64, u64) {
+    (CACHE_COMPARED.load(Ordering::Relaxed), CACHE_DIFFERENT.load(Ordering::Relaxed))
+}
+
+/// Compiles the region in a module of its own (dropped) and compares its code with `bytes`.
+fn cache_check(fctx: &mut FunctionBuilderContext, code: &CodeView, region: &Region, unit: (u64, u64), bytes: &[u8], align: u64) {
+    let Some(mut module) = new_module() else { return };
+    let same = matches!(emit(&mut module, fctx, code, region, unit, true), Some((_, Some((b, a)))) if b == bytes && a == align);
+    // SAFETY: a new module, none of its code ran
+    unsafe { module.free_memory() };
+    CACHE_COMPARED.fetch_add(1, Ordering::Relaxed);
+    if !same {
+        CACHE_DIFFERENT.fetch_add(1, Ordering::Relaxed);
+        if crate::sys::env_set("VM_JIT_SHOWREGION") {
+            jit_log!("jit: cached code of region {} differs from its compilation", region.root);
+        }
+    }
 }
 
 /// Module d'une région (compilée ou reprise du disque) mis dans le cache du processus, une
@@ -778,6 +813,7 @@ fn emit(
     code: &CodeView,
     region: &Region,
     unit: (u64, u64),
+    want_bytes: bool,
 ) -> Option<(usize, Machine)> {
     let ptr = module.pointer_type();
     let mut ctx = module.make_context();
@@ -795,8 +831,8 @@ fn emit(
             return None;
         }
     };
-    // gardé seulement sans relocation (toujours le cas : voir emit_bytes) et si le cache est ouvert
-    let machine = if disk_open() {
+    // gardé seulement sans relocation (toujours le cas : voir emit_bytes) et si on le demande
+    let machine = if want_bytes {
         ctx.compiled_code()
             .filter(|cc| cc.buffer.relocs().is_empty())
             .map(|cc| (cc.code_buffer().to_vec(), cc.buffer.alignment as u64))

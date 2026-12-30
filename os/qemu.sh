@@ -2,7 +2,7 @@
 # Runs the bare-metal system in QEMU, the console on the terminal (serial port on stdio, no
 # screen). Build it first with os/build.sh.
 # Usage: os/qemu.sh [--script FILE.st] [--virtual-clock] [--gui] [--desktop] [--append WORDS]
-#                   [--tcg] [--no-image] [--disk FILE] [--net SPEC] [--mac MAC] [--iso FILE]
+#                   [--tcg] [--no-image] [--native FILE | --no-native] [--disk FILE] [--net SPEC] [--mac MAC] [--iso FILE]
 #                   [--uefi] [--gdb] [-- QEMU ARGS...]
 #   --script F       run the Smalltalk file F, then power off (exit status: the script's)
 #   --virtual-clock  the VM's clock counts instructions (deterministic tests)
@@ -12,6 +12,8 @@
 #   --tcg            without KVM (slower; the default tries KVM first)
 #   --no-image       no image module: the image of the disk (/boot/st-os.img), else the
 #                    Smalltalk kernel from its sources (minutes without a JIT)
+#   --native FILE    the shipped native code cache given to the kernel (default
+#                    out/st-os.native when it exists, made by os/build.sh); --no-native: none
 #   --disk FILE      a SATA disk (AHCI controller) backed by FILE (raw): the file system of the
 #                    system (os/mkimage --disk makes one with the image; a blank file is formatted
 #                    at the first commit)
@@ -39,6 +41,7 @@ accel="-accel kvm -accel tcg"
 # OS_TCG=1: never KVM (as --tcg)
 [ "${OS_TCG:-0}" = 1 ] && accel="-accel tcg"
 image=$out/st-os.img
+native=$out/st-os.native
 disk=
 net=
 mac=
@@ -54,6 +57,8 @@ while [ $# -gt 0 ]; do
     --append) append="$append $2"; shift 2 ;;
     --tcg) accel="-accel tcg"; shift ;;
     --no-image) image=; shift ;;
+    --native) native="$2"; shift 2 ;;
+    --no-native) native=; shift ;;
     --disk) disk="$2"; shift 2 ;;
     --net) net="$2"; shift 2 ;;
     --mac) mac=",mac=$2"; shift 2 ;;
@@ -76,11 +81,21 @@ case "$iso" in
   ""|/*) ;;
   *) iso="$OLDPWD/$iso" ;;
 esac
+case "$native" in
+  ""|/*|out/*|./*) ;;
+  *) native="$OLDPWD/$native" ;;
+esac
+[ -n "$native" ] && [ ! -e "$native" ] && native=
 modules="$image"
 if [ -n "$script" ]; then
   # the script is the second module: an empty first module when there is no image
   [ -z "$image" ] && { : > $out/empty.img; modules=$out/empty.img; }
   modules="$modules,$script"
+fi
+# the shipped native code cache: a module found by its name (.native), after the others
+if [ -n "$native" ]; then
+  [ -z "$modules" ] && { : > $out/empty.img; modules=$out/empty.img; }
+  modules="$modules,$native"
 fi
 # no network card unless asked (QEMU's pc machine has one by default)
 nic="-nic none"
