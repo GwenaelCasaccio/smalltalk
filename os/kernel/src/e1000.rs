@@ -172,7 +172,7 @@ impl E1000 {
         let line = d.irq_line();
         if line < 16 {
             IRQ.store(usize::from(line), Ordering::Relaxed);
-            cpu::unmask_irq(line);
+            cpu::unmask_device_irq(line);
             // received frame (timer), link status change
             wr(base, IMS, (1 << 7) | (1 << 2));
         }

@@ -1,0 +1,25 @@
+edu region: 1048576 bytes
+identification: 10000ED
+alive: true
+10 factorial by the device: 3628800
+DmaBuffer of 4096 bytes, page-aligned: true
+back from the device: bytes moved by DMA from Smalltalk
+seen in the whole buffer: bytes
+read-only DMA buffer
+bytes 2040+16 outside the buffer of 2048
+read-only device memory
+register 32 outside the region of 16 bytes
+register 2 outside the region of 1048576 bytes (unaligned)
+no such device memory
+frame buffer: -1
+unaligned register: -1
+/dev/dma: no room for more DMA buffers
+buffers given before the refusal: 15
+a DMA buffer holds 1 byte to 1 MiB
+direct /dev/mem: -1
+direct /dev/dma: -1
+its own region: 10000ED
+in a light vat: -1
+in a light vat: 120
+in a light vat: bytes
+released: /dev/dma0: no such buffer

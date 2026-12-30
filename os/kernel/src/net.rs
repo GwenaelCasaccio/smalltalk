@@ -594,6 +594,37 @@ pub fn busy() -> bool {
         .is_some_and(|n| !n.conns.is_empty() || !n.listeners.is_empty())
 }
 
+/// The card interrupted (its handler, on the device processor with the I/O APIC): `serve` polls.
+static KICKED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+pub fn kick() {
+    KICKED.store(true, core::sync::atomic::Ordering::Release);
+}
+
+/// The network stack served on processor `k` (the device processor, which takes the card's
+/// interrupts with the I/O APIC): a kernel thread polls it after each interrupt of the card, and
+/// every 10 ms for its timers; the first processor still polls it while the VM waits.
+pub fn serve(k: usize) -> bool {
+    crate::smp::spawn_on(
+        k,
+        alloc::boxed::Box::new(|| {
+            let mut next = 0;
+            loop {
+                let now = crate::cpu::monotonic_ns();
+                if KICKED.swap(false, core::sync::atomic::Ordering::AcqRel) || now >= next {
+                    POLLS_AWAY.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                    idle();
+                    next = now + 10_000_000;
+                }
+                crate::smp::sleep(core::time::Duration::from_millis(1));
+            }
+        }),
+    )
+}
+
+/// Polls of the stack by `serve`'s thread (statistics).
+static POLLS_AWAY: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
 /// The processor waits: the stack is polled; true if a socket changed (the VM has an event).
 pub fn idle() -> bool {
     NET.lock().unwrap().as_mut().is_some_and(Net::pump)
@@ -604,9 +635,10 @@ pub fn stats() -> Option<String> {
     let g = NET.lock().unwrap();
     let st = g.as_ref()?.stack.as_ref()?;
     Some(format!(
-        "{} frames received, {} sent, {} interrupts",
+        "{} frames received, {} sent, {} interrupts, {} polls on the device processor",
         st.dev.received,
         st.dev.sent,
-        crate::e1000::INTERRUPTS.load(core::sync::atomic::Ordering::Relaxed)
+        crate::e1000::INTERRUPTS.load(core::sync::atomic::Ordering::Relaxed),
+        POLLS_AWAY.load(core::sync::atomic::Ordering::Relaxed)
     ))
 }

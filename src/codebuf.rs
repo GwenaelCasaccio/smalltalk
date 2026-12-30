@@ -139,11 +139,180 @@ mod imp {
     }
 }
 
-#[cfg(not(all(feature = "native", target_os = "linux")))]
+/// Without an operating system (epic #81): in the host's demand-paged memory
+/// (`sys::MemoryHooks`), shared in copy on write with the VM's copies like on Linux (each child
+/// VM copied the runtime's 8 MB of code, and 86 children of `99-vmworld-nested` filled 1 GiB);
+/// without the hooks, an ordinary heap block.
+#[cfg(target_os = "none")]
+pub struct CodeBuf {
+    ptr: *mut Instr,
+    len: usize,
+    cap: usize,
+    /// From the host's hooks (else from the heap, or nothing while `cap` is 0).
+    hosted: bool,
+}
+
+// SAFETY: the buffer belongs to this value only (like a Vec); the host's copies share pages only
+// in copy on write
+#[cfg(target_os = "none")]
+unsafe impl Send for CodeBuf {}
+// SAFETY: shared reads of instructions, as for a Vec
+#[cfg(target_os = "none")]
+unsafe impl Sync for CodeBuf {}
+
+#[cfg(target_os = "none")]
+mod hosted {
+    use super::*;
+
+    const SIZE: usize = core::mem::size_of::<Instr>();
+    /// Smallest buffer (instructions): the runtime's code fits, its added code then grows it.
+    const FIRST: usize = 1 << 20;
+
+    fn layout(cap: usize) -> core::alloc::Layout {
+        core::alloc::Layout::from_size_align(cap * SIZE, 4096).expect("VM code too large")
+    }
+
+    impl CodeBuf {
+        pub fn new() -> CodeBuf {
+            CodeBuf {
+                ptr: core::ptr::NonNull::dangling().as_ptr(),
+                len: 0,
+                cap: 0,
+                hosted: false,
+            }
+        }
+
+        fn with_capacity(cap: usize) -> CodeBuf {
+            if let Some(h) = crate::sys::memory_hooks() {
+                let p = (h.reserve)(cap * SIZE);
+                assert!(!p.is_null(), "no memory for the VM's code");
+                return CodeBuf {
+                    ptr: p.cast(),
+                    len: 0,
+                    cap,
+                    hosted: true,
+                };
+            }
+            // SAFETY: a non-zero size
+            let p = unsafe { alloc::alloc::alloc(layout(cap)) };
+            assert!(!p.is_null(), "no memory for the VM's code");
+            CodeBuf {
+                ptr: p.cast(),
+                len: 0,
+                cap,
+                hosted: false,
+            }
+        }
+
+        pub fn len(&self) -> usize {
+            self.len
+        }
+
+        pub fn is_empty(&self) -> bool {
+            self.len == 0
+        }
+
+        /// Room for `n` more instructions: past the buffer, one twice as large.
+        fn reserve(&mut self, n: usize) {
+            let need = self.len.checked_add(n).expect("VM code too large");
+            if need <= self.cap {
+                return;
+            }
+            let mut b = Self::with_capacity(need.max(self.cap * 2).max(FIRST));
+            // SAFETY: len valid instructions, distinct buffers
+            unsafe { core::ptr::copy_nonoverlapping(self.ptr, b.ptr, self.len) };
+            b.len = self.len;
+            *self = b;
+        }
+
+        pub fn push(&mut self, i: Instr) {
+            self.reserve(1);
+            // SAFETY: len < cap after reserve
+            unsafe { self.ptr.add(self.len).write(i) };
+            self.len += 1;
+        }
+
+        pub fn extend<I: IntoIterator<Item = Instr>>(&mut self, it: I) {
+            let it = it.into_iter();
+            self.reserve(it.size_hint().0);
+            for i in it {
+                self.push(i);
+            }
+        }
+
+        /// Copy for a copied VM: in copy on write in the host's memory, else a whole copy.
+        pub fn fork(&mut self) -> CodeBuf {
+            if self.hosted
+                && self.len > 0
+                && let Some(h) = crate::sys::memory_hooks()
+            {
+                let p = (h.copy)(self.ptr.cast(), self.cap * SIZE, self.len * SIZE);
+                if !p.is_null() {
+                    return CodeBuf {
+                        ptr: p.cast(),
+                        len: self.len,
+                        cap: self.cap,
+                        hosted: true,
+                    };
+                }
+            }
+            self.clone()
+        }
+    }
+
+    impl Clone for CodeBuf {
+        fn clone(&self) -> CodeBuf {
+            if self.cap == 0 {
+                return CodeBuf::new();
+            }
+            let mut b = Self::with_capacity(self.cap);
+            // SAFETY: as in reserve
+            unsafe { core::ptr::copy_nonoverlapping(self.ptr, b.ptr, self.len) };
+            b.len = self.len;
+            b
+        }
+    }
+
+    impl Drop for CodeBuf {
+        fn drop(&mut self) {
+            if self.cap == 0 {
+                return;
+            }
+            if self.hosted {
+                if let Some(h) = crate::sys::memory_hooks() {
+                    (h.release)(self.ptr.cast(), self.cap * SIZE);
+                }
+            } else {
+                // SAFETY: allocated by with_capacity with this layout
+                unsafe { alloc::alloc::dealloc(self.ptr.cast(), layout(self.cap)) };
+            }
+        }
+    }
+
+    impl Deref for CodeBuf {
+        type Target = [Instr];
+        #[inline]
+        fn deref(&self) -> &[Instr] {
+            // SAFETY: the first len instructions were written by push (or copied from a buffer
+            // that held them)
+            unsafe { core::slice::from_raw_parts(self.ptr, self.len) }
+        }
+    }
+
+    impl DerefMut for CodeBuf {
+        #[inline]
+        fn deref_mut(&mut self) -> &mut [Instr] {
+            // SAFETY: as deref, exclusive access
+            unsafe { core::slice::from_raw_parts_mut(self.ptr, self.len) }
+        }
+    }
+}
+
+#[cfg(not(any(all(feature = "native", target_os = "linux"), target_os = "none")))]
 #[derive(Clone)]
 pub struct CodeBuf(Vec<Instr>);
 
-#[cfg(not(all(feature = "native", target_os = "linux")))]
+#[cfg(not(any(all(feature = "native", target_os = "linux"), target_os = "none")))]
 impl CodeBuf {
     pub fn new() -> CodeBuf {
         CodeBuf(Vec::new())
@@ -165,7 +334,7 @@ impl CodeBuf {
     }
 }
 
-#[cfg(not(all(feature = "native", target_os = "linux")))]
+#[cfg(not(any(all(feature = "native", target_os = "linux"), target_os = "none")))]
 impl Deref for CodeBuf {
     type Target = [Instr];
     #[inline]
@@ -174,7 +343,7 @@ impl Deref for CodeBuf {
     }
 }
 
-#[cfg(not(all(feature = "native", target_os = "linux")))]
+#[cfg(not(any(all(feature = "native", target_os = "linux"), target_os = "none")))]
 impl DerefMut for CodeBuf {
     #[inline]
     fn deref_mut(&mut self) -> &mut [Instr] {

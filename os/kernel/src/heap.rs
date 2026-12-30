@@ -50,6 +50,8 @@ pub static ALLOCATOR: Allocator = Allocator {
 
 impl Allocator {
     fn with<R>(&self, f: impl FnOnce(&mut Heap) -> R) -> R {
+        // not preempted while it holds the lock (smp.rs)
+        crate::smp::hold(true);
         while self
             .lock
             .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
@@ -60,6 +62,7 @@ impl Allocator {
         // SAFETY: under the lock
         let r = f(unsafe { &mut *self.heap.get() });
         self.lock.store(false, Ordering::Release);
+        crate::smp::hold(false);
         r
     }
 

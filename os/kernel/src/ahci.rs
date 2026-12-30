@@ -172,7 +172,7 @@ impl Ahci {
         if line < 16 {
             IRQ.store(usize::from(line), Ordering::Relaxed);
             wr(hba, GHC, rd(hba, GHC) | 2);
-            cpu::unmask_irq(line);
+            cpu::unmask_device_irq(line);
         }
         let mut disk = Ahci {
             port,

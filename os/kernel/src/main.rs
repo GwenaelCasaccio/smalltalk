@@ -44,6 +44,7 @@ mod fb;
 mod font;
 mod heap;
 mod hw;
+mod ioapic;
 mod multiboot;
 mod net;
 mod pci;
@@ -53,6 +54,7 @@ mod ring;
 mod rtc;
 mod serial;
 mod smp;
+mod vmem;
 
 include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
 
@@ -94,9 +96,11 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     // free memory: RAM above everything the loader placed (kernel, modules, information)
     let low = (core::ptr::addr_of!(__kernel_end) as usize).max(mb.end());
     let mut total = 0;
+    let mut ram_end = 0;
     mb.ram(|start, end| {
         let start = start.max(low);
         if end > start {
+            ram_end = ram_end.max(end);
             // SAFETY: RAM of the memory map, above the kernel and the modules, identity-mapped
             unsafe { heap::ALLOCATOR.add_region(start, end) };
             total += end - start;
@@ -116,6 +120,15 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     if !nx {
         println!("st-os: no NX bit: data pages stay executable");
     }
+    // the VMs' memory, demand-paged: a VM pays for the pages it writes, not for its reservation
+    vmem::init(nx, ram_end);
+    vm::sys::set_memory_hooks(vm::sys::MemoryHooks {
+        reserve: vmem::reserve,
+        release: vmem::release,
+        copy: vmem::copy,
+        zero: vmem::zero,
+        enter: vmem::enter,
+    });
     // SAFETY: before the VM runs, one writer
     unsafe { WALL_BASE_NS = (rtc::unix_seconds().max(0) as u64) * 1_000_000_000 };
     vm::sys::set_host_hooks(vm::sys::HostHooks {
@@ -131,11 +144,12 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     fatal::STOP_ON_ERROR.store(has_word("stop-on-error"), core::sync::atomic::Ordering::Relaxed);
     // the other processors (step 8): the VM's thread pool runs child VMs on them
     // (the trampoline of the other processors goes to a page below the loader's information)
-    if !has_word("nosmp") && mb.start() >= smp::TRAMPOLINE + 0x1000 && smp::init(nx) {
+    if !has_word("nosmp") && mb.start() >= smp::TRAMPOLINE + 0x1000 && smp::init(nx, !has_word("noioapic")) {
         vm::sys::set_thread_hooks(vm::sys::ThreadHooks {
             spawn: smp::spawn,
             current: smp::current_thread,
             parallelism: smp::parallelism,
+            hold: smp::hold,
         });
     }
     let size = cmdline
@@ -189,9 +203,17 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     let mut seed = [0u8; 8];
     cpu::random_fill(&mut seed);
     match net::init(has_word, word, u64::from_le_bytes(seed)) {
-        Some(card) => println!("st-os: network: e1000 {card}"),
+        Some(card) => {
+            println!("st-os: network: e1000 {card}");
+            // with the I/O APIC, the card's interrupts and the stack's polls on the device processor
+            if ioapic::active() && e1000::irq().is_some() {
+                net::serve(smp::device_cpu().0);
+            }
+        }
         None => println!("st-os: no network card"),
     }
+    // the memory windows of the devices left to drivers in Smalltalk
+    hw::init();
     if cpu::rdrand().is_none() {
         println!("st-os: no RDRAND: random bytes from the time-stamp counter (predictable)");
     }
@@ -276,8 +298,15 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
             exec::mapped_pages()
         );
     }
+    let (dma, dma_bytes) = hw::dma_stats();
+    if dma > 0 {
+        println!("st-os: DMA buffers: {dma} still held ({} KiB)", dma_bytes >> 10);
+    }
     if smp::online() > 1 {
         println!("st-os: processors:{}", smp::stats());
+        println!("st-os: device interrupts:{}", cpu::irq_stats());
+        let (live, dropped) = vm::sys::thread_values();
+        println!("st-os: per-thread values: {live} kept, {dropped} dropped at their thread's end");
     }
     let (used, managed) = heap::ALLOCATOR.stats();
     let status = match result {
@@ -294,6 +323,10 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
         }
     };
     println!("st-os: memory: {} of {} MiB in large blocks", used >> 20, managed >> 20);
+    let (written, peak, reserved, shared, copied, faults) = vmem::stats();
+    println!(
+        "st-os: VM memory: {written} MiB written ({peak} MiB at most), {reserved} MiB reserved, {faults} page faults, {shared} pages shared by copies, {copied} copied at a write"
+    );
     if has_word("reboot") {
         power::reboot()
     }
@@ -310,6 +343,13 @@ fn sleep(d: core::time::Duration) {
 fn panic(info: &core::panic::PanicInfo) -> ! {
     cpu::cli();
     println!("\nst-os: kernel panic: {info}");
+    let (used, managed) = heap::ALLOCATOR.stats();
+    let (written, peak, reserved, ..) = vmem::stats();
+    println!(
+        "st-os: memory: {} of {} MiB in large blocks; VM memory {written} MiB written ({peak} at most), {reserved} MiB reserved",
+        used >> 20,
+        managed >> 20
+    );
     fatal::show(format_args!("st-os: kernel panic: {info}"));
     fatal::stop(4)
 }
@@ -317,6 +357,7 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 /// Work left for outside the interrupt handlers, after each wait of the processor: the network
 /// stack and the interrupt lines of Smalltalk drivers. True if an event reached the VM.
 pub fn idle() -> bool {
+    vmem::flush_point();
     let net = net::idle();
     hw::poll() || net
 }

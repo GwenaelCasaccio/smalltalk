@@ -23,7 +23,8 @@ mod pages {
 
     pub enum Pages {
         Vec(Vec<u8>),
-        /// zone `[ptr, ptr + len)` prise par `memory.grow` (`cap` octets en tout)
+        /// `[ptr, ptr + len)` taken by `memory.grow` (wasm32) or from the host's `MemoryHooks` (no
+        /// operating system); `cap` bytes in all
         #[allow(dead_code)]
         Grown {
             ptr: *mut u8,
@@ -36,6 +37,11 @@ mod pages {
     unsafe impl Send for Pages {}
     // SAFETY: lecture partagée d'octets, comme pour un Vec.
     unsafe impl Sync for Pages {}
+
+    /// Size from which the memory comes from the host's [`crate::sys::MemoryHooks`] (without an
+    /// operating system).
+    #[cfg(target_os = "none")]
+    const HOST_MIN: usize = 1 << 20;
 
     #[cfg(target_arch = "wasm32")]
     static FREE: crate::sys::Mutex<Vec<(usize, usize)>> = crate::sys::Mutex::new(Vec::new());
@@ -65,6 +71,19 @@ mod pages {
                     cap: pages * 65536,
                 });
             }
+            // without an operating system: the host's demand-paged memory (epic #81), so that
+            // the reservation of a VM (288 MiB on bare metal) costs only the pages it writes
+            #[cfg(target_os = "none")]
+            if n >= HOST_MIN
+                && let Some(h) = crate::sys::memory_hooks()
+            {
+                let cap = n.next_multiple_of(4096);
+                let ptr = (h.reserve)(cap);
+                if ptr.is_null() {
+                    return None;
+                }
+                return Some(Pages::Grown { ptr, len: n, cap });
+            }
             Some(Pages::Vec(vec![0u8; n]))
         }
     }
@@ -74,6 +93,12 @@ mod pages {
             #[cfg(target_arch = "wasm32")]
             if let Pages::Grown { ptr, cap, .. } = *self {
                 FREE.lock().unwrap().push((ptr as usize, cap));
+            }
+            #[cfg(target_os = "none")]
+            if let Pages::Grown { ptr, cap, .. } = *self
+                && let Some(h) = crate::sys::memory_hooks()
+            {
+                (h.release)(ptr, cap);
             }
         }
     }
@@ -195,7 +220,24 @@ impl Memory {
                 cow_dirty: None,
             })
         }
-        #[cfg(not(all(feature = "native", target_os = "linux")))]
+        // without an operating system: the host's copy on write (epic #81), if the memory is its
+        #[cfg(target_os = "none")]
+        {
+            let _ = (stamp, refresh);
+            if let pages::Pages::Grown { ptr, len: n, cap } = self.map
+                && let Some(h) = crate::sys::memory_hooks()
+            {
+                let p = (h.copy)(ptr, cap, len.min(n));
+                if !p.is_null() {
+                    return Some(Memory {
+                        map: pages::Pages::Grown { ptr: p, len: n, cap },
+                        cells: self.cells,
+                    });
+                }
+            }
+            None
+        }
+        #[cfg(not(any(all(feature = "native", target_os = "linux"), target_os = "none")))]
         {
             let _ = (len, stamp, refresh);
             None
@@ -298,6 +340,15 @@ impl Memory {
         if let Some((pa, pb)) = self.remap_zero(a, b) {
             self.scan_zero(a, pa);
             self.scan_zero(pb, b);
+            return Ok(());
+        }
+        // without an operating system: the host clears what was written, without reading the rest
+        #[cfg(target_os = "none")]
+        if let pages::Pages::Grown { ptr, .. } = self.map
+            && let Some(h) = crate::sys::memory_hooks()
+        {
+            // SAFETY: [a, b) is inside the host's block (b <= cells * 8 <= len)
+            (h.zero)(unsafe { ptr.add(a) }, b - a);
             return Ok(());
         }
         self.scan_zero(a, b);

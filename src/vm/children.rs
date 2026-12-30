@@ -557,8 +557,10 @@ impl Vm {
         // `cow` (research track #96, opt-in): the memory in copy-on-write (`Memory::cow_copy_with`,
         // base refreshed in place between copies) instead of the live zones copied: the cost no
         // longer depends on the reserved heap, only on the address range scanned and on the pages
-        // written since the previous copy
-        let mem = if words.contains(&"cow") {
+        // written since the previous copy. Always without an operating system (epic #81): the
+        // kernel's copy on write shares the pages, where copying the zones took the whole live
+        // heap (about 50 MiB) per child VM
+        let mem = if words.contains(&"cow") || cfg!(target_os = "none") {
             let top = self.sp * 8;
             let stamp = [self.instructions(), self.sp, self.ip];
             usize::try_from(top).ok().and_then(|n| self.mem.cow_copy_with(n, stamp, true))

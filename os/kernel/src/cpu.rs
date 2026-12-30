@@ -244,11 +244,18 @@ const EXCEPTIONS: [&str; 32] = [
 extern "C" fn isr_dispatch(f: &mut Frame) {
     let v = f.vector as u8;
     if v == crate::smp::WAKE {
-        // the local APIC's timer or a wake-up IPI: only ends a `hlt`
+        // the local APIC's timer or a wake-up IPI: ends a `hlt`, and drops the translations of
+        // VM memory that lost rights (vmem.rs)
         crate::smp::eoi();
+        crate::vmem::flush_point();
+        crate::smp::preempt();
         return;
     }
     if v == crate::smp::SPURIOUS {
+        return;
+    }
+    // a page of a VM's memory touched for the first time (vmem.rs)
+    if v == 14 && crate::vmem::fault(cr2(), f.error & 2 != 0) {
         return;
     }
     if v < IRQ_BASE {
@@ -283,9 +290,13 @@ extern "C" fn isr_dispatch(f: &mut Frame) {
         crate::fatal::stop(3);
     }
     let irq = v - IRQ_BASE;
+    if irq < 16 {
+        IRQ_COUNTS[crate::smp::cpu_index()][irq as usize].fetch_add(1, Ordering::Relaxed);
+    }
     match irq {
         0 => {
             TICKS.fetch_add(1, Ordering::Relaxed);
+            crate::vmem::flush_point();
         }
         1 | 12 => crate::ps2::interrupt(),
         4 => serial::interrupt(),
@@ -294,14 +305,24 @@ extern "C" fn isr_dispatch(f: &mut Frame) {
             // a shared line: both handlers only acknowledge their own device
             if Some(n) == crate::ahci::irq() {
                 crate::ahci::interrupt();
+                // served on the device processor: the first one waits for the command (`hlt`)
+                if crate::smp::cpu_index() != 0 {
+                    crate::smp::wake_bsp();
+                }
             }
             if Some(n) == crate::e1000::irq() {
                 crate::e1000::interrupt();
+                crate::net::kick();
             }
         }
         _ => {}
     }
-    // end of interrupt: the slave controller too for IRQ 8..15
+    // end of interrupt: at the local APIC with the I/O APIC, else at the 8259s (the slave
+    // controller too for IRQ 8..15)
+    if crate::ioapic::active() {
+        crate::smp::eoi();
+        return;
+    }
     if irq >= 8 {
         outb(0xA0, 0x20);
     }
@@ -382,9 +403,12 @@ pub fn init() {
     TSC0.store(c0, Ordering::Relaxed);
 }
 
-/// Lets the 8259 deliver interrupt line `irq` (0-15; a slave line also opens the cascade).
+/// Lets interrupt line `irq` through (0-15): the I/O APIC's entry when it is in use, else the
+/// 8259's (a slave line also opens the cascade).
 pub fn unmask_irq(irq: u8) {
-    if irq < 8 {
+    if crate::ioapic::active() {
+        crate::ioapic::set_masked(irq, false);
+    } else if irq < 8 {
         outb(0x21, inb(0x21) & !(1 << irq));
     } else if irq < 16 {
         outb(0xA1, inb(0xA1) & !(1 << (irq - 8)));
@@ -392,9 +416,37 @@ pub fn unmask_irq(irq: u8) {
     }
 }
 
+/// Lets the interrupt line of the disk or the network card through: with the I/O APIC, to the
+/// device processor (`smp::device_cpu`).
+pub fn unmask_device_irq(irq: u8) {
+    if crate::ioapic::active() {
+        crate::ioapic::route(irq, crate::smp::device_cpu().1);
+    }
+    unmask_irq(irq);
+}
+
+/// Device interrupts per processor and line (statistics).
+static IRQ_COUNTS: [[AtomicU64; 16]; crate::smp::MAX_CPUS] = [const { [const { AtomicU64::new(0) }; 16] }; crate::smp::MAX_CPUS];
+
+/// `irqN: cpuK M, ...` of the device interrupts taken so far (not the timer's), for the console.
+pub fn irq_stats() -> alloc::string::String {
+    let mut s = alloc::string::String::new();
+    for irq in 1..16 {
+        for (k, c) in IRQ_COUNTS.iter().enumerate().take(crate::smp::online()) {
+            let n = c[irq].load(Ordering::Relaxed);
+            if n > 0 {
+                s.push_str(&alloc::format!(" irq{irq} cpu{k}: {n};"));
+            }
+        }
+    }
+    s
+}
+
 /// Masks interrupt line `irq` again (0-15).
 pub fn mask_irq(irq: u8) {
-    if irq < 8 {
+    if crate::ioapic::active() {
+        crate::ioapic::set_masked(irq, true);
+    } else if irq < 8 {
         outb(0x21, inb(0x21) | (1 << irq));
     } else if irq < 16 {
         outb(0xA1, inb(0xA1) | (1 << (irq - 8)));
