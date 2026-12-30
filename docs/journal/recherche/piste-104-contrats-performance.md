@@ -82,3 +82,127 @@ Statut : **[notice]** titre, auteurs, lieu et lien vus dans un résultat de rech
 - Wilhelm et al., *The Worst-Case Execution-Time Problem*, ACM TECS 7(3), 2008, doi:10.1145/1347375.1347389 [notice]
 - Hoffmann, Aehlig, Hofmann, *Multivariate Amortized Resource Analysis*, TOPLAS. https://www.cs.yale.edu/homes/hoffmann/papers/HAH12Toplas.pdf [notice ; DOI final non confirmé]
 - Non vérifiés : Julia `@inferred`/`@allocated` (documentation non ouverte), « Performance-Aware Programming », Tjang et al.
+
+## Prototype 1: `<expect: #noAllocation>` and `<expect: #noSend>` on the IR of the version (2026-12-30)
+
+The question, hypotheses and criteria above were written in step 0, before this prototype.
+
+### What was built
+
+`tests/sunit/perfcontracts.st`, outside the kernel (`PerfContract`, `PerfReport`, `PerfWitness`):
+- A method declares `<expect: #noAllocation>`, `<expect: #noSend>` or `<expect: #(#noAllocation #noSend)>`;
+  the pragma is read from the source (`PerfContract propertiesOf:`), like `TestCase` reads `<timeout:>`.
+  The kernel is unchanged: its methods get contracts declared beside them
+  (`PerfContract check: aMethod properties: #(#noAllocation)`).
+- The contract is checked on the IR SSA of the version the optimizer linked, after the passes
+  (`DeoptMap>>ssaMethod`). A version linked without its IR (refused at lowering) is checked on its
+  translation; a method with no version on its own IR after the passes. A primitive method is
+  `#unverified` (only its fallback would be seen).
+- One pass over the IR. Witnesses: `NEW` (an allocation the passes inlined but could not replace by
+  slots: the object escapes), `MAKEBLOCK` (a closure), `SEND`/`SUPERSEND` (a call that stays). `noSend`
+  is stricter than `noAllocation`.
+- Each witness carries its innermost deoptimization frame: method, pc, source line (`lineAt:`), and the
+  method it was inlined from. Its explanation comes from the site's send profile (monomorphic callee
+  not inlined, polymorphic with the classes, megamorphic, no class recorded) or from the operation
+  (arithmetic not turned into an integer operation; an object that escapes).
+- **Under the guards.** Guards (`GUARDCLASS`, `GUARDINT`) are listed: a failing guard leaves the version
+  and the contract says nothing about the original code. A class test (`ISCLASS` then `BRANCH`) is not a
+  guard: its failing side is code of the version. The dominators of the IR tell, for each witness, which
+  class tests failed on the way to it. A contract whose witnesses all lie on such sides is
+  `#holdsOnProfiledPath` (it breaks only for classes the profile never saw); otherwise `#broken`.
+- **Re-checking** (`PerfContract watch:`, `recheck`): a contract is checked on one version. `recheck`
+  compares the version linked now with that one: unlinked (deoptimization, change) is `#suspended`; a
+  new version is checked again. Nothing runs on the hot path: the version is compared when asked.
+
+### Tests (`tests/sunit/perfcontracts.st`, 11)
+
+- Declared properties, unknown property, primitive method.
+- `pts:` (a constructor whose object is replaced by slots, arithmetic promoted) holds `noAllocation` and
+  `noSend` on its linked version.
+- Mutations detected, each with the expected witness, method, line and reason:
+  - the object kept in an instance variable: `allocation #basicNew in PcPoint class>>x:y:`, "a PcPoint
+    that escapes";
+  - `Array new: 2`: `send #basicNew:`, "inlined from Class>>new:";
+  - a callee that uses `thisContext`: `send #probe in PcBench>>probed: line 5`, "monomorphic site
+    (PcBench), callee not inlined".
+- Re-check: holds, then `#suspended` once the version is unlinked, then `#broken` after
+  re-optimization with six receiver classes, the witness naming the polymorphic or megamorphic site.
+- 12 kernel methods checked (`first`, `last`, `isEmpty`, `OrderedCollection>>first`, `notEmpty`,
+  `indexOf:`, `between:and:`, `gcd:`, `factorial`, `Dictionary>>at:`, `OrderedCollection>>do:`, `reverse`),
+  with the expected status asserted when the test made the profile itself. Under
+  `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` the kernel methods are translated before profiling is on, or
+  already optimized: they are checked as they are, and only the validity of the report is asserted.
+  Passes in both modes.
+
+### Measurements: a corpus of 29 kernel methods
+
+CLI, each method warmed up to its profile, then `optimizeAndCheck:`; 90 witnesses in all:
+
+| explanation | witnesses | on the profiled path |
+|---|---|---|
+| arithmetic not turned into an integer operation (an operand not known to be a SmallInteger) | 33 | 33 |
+| no class recorded at the site | 23 | 12 |
+| inlined callee (its own profile not reachable from the frame) | 14 | 8 |
+| monomorphic site, callee not inlined | 12 | 6 |
+| polymorphic or megamorphic site | 6 | 3 |
+| closure created | 2 | 0 |
+
+Statuses: 2 `holds` (`SequenceableCollection>>first`, `isEmpty`), 5 `holdsOnProfiledPath` (`last`,
+`OrderedCollection>>first`, `Collection>>isEmpty`, `notEmpty`, `Number>>abs`), 20 `broken`, 2
+`unverified` (primitives `String>>hash`, `String>>=`). Most methods have no linked version: the
+optimizer refuses a method with nothing to inline, and the contract is then checked on the method's
+own IR.
+
+Cost (real time, CLI): the check of a linked version is one pass over its IR, about 38 ms in
+interpreted Smalltalk for `inject:into:`, against 640 ms to optimize it. Checking a method with no
+version makes its IR (translation and passes), about 440 ms.
+
+### Findings
+
+1. **The dominant witness is SmallInteger arithmetic left as a send** (33 of 90). `promoteInts`
+   converts `+` or `<=` only when an operand is already known to be an integer. Loop counters reached
+   from `size`, values read from instance variables (`OrderedCollection>>size` is `lastIndex - firstIndex
+   + 1`), and elements read with `at:` are not. At run time such a send takes the inline fast path, but
+   it is a real allocation point (overflow to a LargeInteger) and a real send for any other class. The
+   contract makes this visible per line.
+2. **The profile has a blind spot.** At a special selector's site, the inline fast path records no
+   class (23 witnesses: "no class recorded"). The passes then have nothing to promote with. This
+   explains part of finding 1, and is a lead for the optimizer itself (record SmallInteger when the
+   fast path is taken, or promote loop counters by range).
+3. **Contracts depend on the profile, as AllocCheck warned.** `Collection>>notEmpty` is `#broken`
+   when warmed with OrderedCollections (their `size` is inlined with its arithmetic) and holds on the
+   profiled path with Arrays; under the JIT variant the same kernel methods give other statuses. A
+   contract is a statement about one version: re-checking at each re-optimization is required, not
+   optional.
+4. **Explanations.** Line, method and inlining chain are always right in the tests. Two explanations are
+   weak: "inlined callee" frames (the profile of the inlined callee lives with the version, not with
+   the frame's method) and "no class recorded" (it does not say whether the site ran). Both need data
+   the optimizer has at build time (the scopes and the profiles it used): the next prototype should
+   take them from the optimizer's own records.
+
+### Results against the hypotheses
+
+- **H1 (decidable in one pass on the verified IR)**: confirmed for `#noAllocation` and `#noSend`. The
+  only subtlety is the guard/class-test distinction, settled by dominators.
+- **H2 (witness → source line)**: confirmed through the deoptimization states (innermost frame, pc,
+  `lineAt:`), not through the profiler's scope table. `MAKEBLOCK` has no state: its witness names the
+  method only.
+- **H3 (contract suspended after deoptimization, no hot-path cost)**: confirmed by comparing the linked
+  version at re-check time (`#suspended`, then re-checked on the next version).
+
+Criteria: contracts on 12 kernel methods in a CI suite (yes, declared beside them, not by pragma in the
+kernel); report naming the faulty allocation with line, selector and reason (yes); mutations detected
+(three kinds, yes); explanations reviewed on a corpus (29 methods, 90 witnesses; two weak kinds noted).
+
+### Decision: continue
+
+Next steps:
+1. Check the contract where the optimizer links a version (an `OptimizerEvent` with the report),
+   instead of on request, and read `<expect:>` from kernel sources.
+2. Take the explanations from the optimizer's records (profiles of inlined callees, refusal reasons per
+   site) rather than re-deriving them.
+3. Treat the arithmetic case: a range fact (`narrowRanges`) that proves no overflow removes the
+   allocation witness; an empty class list at a special selector's site is the profile's blind spot
+   (finding 2), to raise with epic #69.
+4. A property about the shape of the code (`#noLoopSend`: no send inside a loop) and a measured
+   property (instructions per iteration from the deterministic count, stated as a measurement).

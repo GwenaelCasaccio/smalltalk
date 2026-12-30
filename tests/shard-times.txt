@@ -510,3 +510,4 @@
 0.4 stl/92-lineinput-selectall.st
 0.4 stl/13-err-syntax.st
 8.0 sunit/speculation.st
+11.0 sunit/perfcontracts.st
