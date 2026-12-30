@@ -38,3 +38,29 @@ Plan : la mémoire Lisp (`malloc`, `heap-ptr`) n'est jamais rendue et le code aj
 - Copie d'un conteneur (`VmWorld new`, +23 à 31 Mo) décomposée (mesure temporaire dans `clone_vm`) : 17,6 Mo de mémoire réellement non nulle (objets vivants, mémoire Lisp de l'hôte : c'est l'état copié), 4,7 Mo de code (199 623 instructions), 1 Mo de métadonnées LDBG1. La copie se fait maintenant page par page (`COPY_CHUNK` 64 Ko → 4 Ko, alignée) : une page à zéro dans un morceau non nul n'est plus écrite (−1 Mo seulement). Partager le code entre VM (`Arc`, copie à l'écriture) ne gagnerait rien : un conteneur qui travaille ajoute du code (JIT des méthodes) et le recopierait aussitôt.
 - **Mémoire jamais rendue à la mort d'un conteneur** : 8 copies tuées laissaient +73 Mo, 40 copies créées puis tuées +38 Mo (glibc garde les gros blocs libérés dans ses arènes : son seuil de mmap grandit après chaque gros bloc rendu). `Drop for Vm` d'une grosse VM (plus de 65 536 instructions) libère code, métadonnées, JIT et service de compilation puis appelle `malloc_trim(0)` (Linux, glibc) : 40 copies créées puis tuées −38 Mo, 1,24 s au lieu de 1,40.
 - Mesure en régime établi (plan des primitives distantes, étape 6, détails dans [primitives.md](primitives.md)) : `perRound:do:` de `tests/sunit/lispmemory.st` fait deux tours de mise en route (pair et impair) et rend la plus petite moyenne de deux fenêtres ; un coût ponctuel (traduction du JIT d'une méthode devenue chaude, 2 048 octets) tombait dans la fenêtre selon la taille du noyau, d'où l'échec sous `STL_COMPILER=smalltalk` sur master.
+
+## malloc joins its free blocks (2026-12-30)
+- **Symptom**: `tutorial` under `ST_JIT_THRESHOLD=1` stopped on trap 2 in `xmalloc` (a JIT translation, `SysRtLir>>genPrepare`), while `Smalltalk memoryReport` still counted 120 MB of free runtime memory. Since the tutorial pages of #543, the suite translates thousands of methods; each translation makes a region whose chunks go from 64 KB to a few MB (1.3 MB for `TutorialLinks>>linkWordIn:at:on:`), then frees them. malloc split a large free block for a smaller request and never joined blocks again: the free memory ended up in pieces too small for the next large chunk, and `heap-ptr` reached the end.
+- **Change** (`SysRtBase`): a block is `[header][payload]`, the payload at least 24 bytes. Header bits:
+  - bit 0: a block of a region;
+  - bit 1: a free block;
+  - bit 2: the block before is free.
+  A free block keeps its size in its last word (footer) and sits in a doubly linked list of its size class. `free` joins a block with its free neighbours and gives a free block that reaches `heap-ptr` back to it. `malloc` takes the first block that fits, from its class upward, and splits off the rest when it can make a block. The table of the list heads is now the first block. `free` ignores a pointer outside the blocks or with an impossible size (`SysRtBase.MfreeForeign` counts them). `malloc-verify` walks every block and checks the invariants (sizes, no two free neighbours, footers, bit 2, lists, free bytes).
+- **Zeroing**: a block given back to `heap-ptr` is not zeroed; `mbump` zeroes what it gives below `MallocHigh`, the highest `heap-ptr` so far (past it, the memory has never been used).
+- **Container quota** (`lispQuota:`): it measured the growth of `heap-ptr`, which now stays put while freed blocks are reused (3,000 new globals took 537 KB but did not move `heap-ptr` in a container). It now measures the memory in use, `heap-ptr` less the free bytes, both in the runtime check (`vmw-reply-send!`, mark set by the quota request) and in the primitive `vmWorldLispUsed` (281) behind `VmWorld`.
+- `assistant testHistorySearchAndLanguagePreserveContent` takes 3.5 to 4.5 virtual seconds under `ST_GC_STEP=200 ST_GC_YOUNG=65536`, and went past its default 5 s in CI: it gets `<timeout: 20000>`.
+- `symboltable testGrowsAndKeepsEverySymbol`, same variant: about 4.3 virtual seconds on master; on this branch the image is a little larger, so an incremental cycle is under way at its `gcAtOnce`, which finishes it before its own full cycle (2.9 s instead of 1.5 s, 5.9 s in all): `<timeout: 20000>` too.
+- A first fix kept the chunks of the regions in a pool (best fit, power-of-two sizes). With the joins, the pool is not needed and is gone; the tutorial suite at threshold 1 also runs faster without it (37 s instead of 72–81 s).
+- **Latent bug found on the way**: `global-find` read the table of the globals at address 0 when `om-init!` verified the block primitive methods (it looks for `Process`) before the table existed. The value read from the bottom of the stack depended on the memory layout; with the new one it gave an index out of bounds (`bad address`, with a fixed 32 MB heap). `global-find` now answers none before the table exists.
+- **Measures**:
+  - mixed sizes (one 1.3 MB block per 16), allocated and freed in shuffled order, 60 rounds: `heap-ptr` grows by 70.9 MB with the old malloc, by 0 now;
+  - benches unchanged (per unit): `compile` 4,700,255, `stcompile` 4,771,159, `gc` 1,621, `gcpause` 4,286.
+- **Tests**: `tests/sunit/runtimemalloc.st`. Each scenario runs in one `SysCompiler evaluate:` body (nothing else runs meanwhile) and checks:
+  - joins with the block after, the block before, and both;
+  - a joined block split again;
+  - the last block given back to `heap-ptr`, with a free neighbour too;
+  - zeroed memory;
+  - a second free and foreign pointers ignored;
+  - the minimum block;
+  - the shuffled rounds above.
+  `tutorial` passes under `ST_JIT_THRESHOLD=1`.

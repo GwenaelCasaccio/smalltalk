@@ -262,7 +262,7 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
   - Retiring a primitive: `(prim-retire! n "name")`, only if the fallback gives the same result; its number is never reused, and migration resets the primitive field of the methods that carried it.
   - Importing a saved image (`image-install-prim!`) rebuilds the runtime tables that designate objects: new runtime state pointing to objects outside the roots must be rebuilt or reset there.
 - Class names are symbols created before `Symbol` (`fix-symbol-classes!`).
-- Debugging: `st-disasm`, `st-backtrace`, `heap-verify` (0 = consistent).
+- Debugging: `st-disasm`, `st-backtrace`, `heap-verify` (0 = consistent), `malloc-verify` (runtime malloc blocks, 0 = consistent).
 - Traps: 2 heap full, 3 fatal doesNotUnderstand, 4 quota, 5 time, 9 fatal runtime error.
 
 ## GC and roots (mandatory in runtime code)

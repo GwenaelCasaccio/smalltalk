@@ -153,6 +153,7 @@ Object subclass: VmWorld [
   VmWorld class >> primFailure: n [ <primitive: #vmWorldFailure> ^nil ]
   VmWorld class >> primBudget: n n: k [ <primitive: #vmWorldBudget> ^-22 ]
   VmWorld class >> primSeal [ <primitive: #vmWorldSeal> ^false ]
+  "runtime memory in use: heap-ptr less the free blocks of malloc (they are joined and reused)"
   VmWorld class >> primLispUsed [ <primitive: #vmWorldLispUsed> ^0 ]
   VmWorld class >> primDie: code [ <primitive: #vmWorldDie> ^nil ]
   "lien direct entre deux enfants (vats, étape 9) : 'pa pb' (numéro du canal vers l'autre dans

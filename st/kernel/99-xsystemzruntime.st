@@ -5427,6 +5427,9 @@ Object subclass: SysRuntime [
   SysRtObject class >> globalFind: name [
     <lisp: ''global-find''>
     <returns: ''Oop''>
+    "(none before the table of the globals exists: om-init! verifies the methods of the block primitives,
+     which looks for the class Process, before it makes the table)"
+    (Lisp at: ''glob-index'') = 0 ifTrue: [^(0) as: ''Oop''].
     (SysRtBase hashHas: (Lisp at: ''glob-index'') k: name) ifTrue: [^self oopAt: (Lisp at: ''st-globals'') i: (SysRtBase hashGet: (Lisp at: ''glob-index'') k: name) - 1].
     ^(0) as: ''Oop''
   ]
@@ -7115,7 +7118,9 @@ Object subclass: SysRuntime [
   ]
   SysRtWorld class >> vmwReplySend [
     <lisp: ''vmw-reply-send!''>
-    ((Lisp at: ''vmw-lisp-quota'') > 0 and: [((Lisp at: ''heap-ptr'') - (Lisp at: ''vmw-lisp-mark'')) > (Lisp at: ''vmw-lisp-quota'')]) ifTrue: [Sys trap: 4].
+    "(the memory taken since the quota was set: what malloc gave and did not get back, now that free
+      blocks are joined and reused instead of heap-ptr growing)"
+    ((Lisp at: ''vmw-lisp-quota'') > 0 and: [(((Lisp at: ''heap-ptr'') - (Lisp at: ''mfree-bytes'')) - (Lisp at: ''vmw-lisp-mark'')) > (Lisp at: ''vmw-lisp-quota'')]) ifTrue: [Sys trap: 4].
     ^self vmwSysId: (Lisp at: ''vmw-op-send'') id: 0 p: (SysRtBase sbStr: (Lisp at: ''vmw-reply'')) l: (SysRtBase sbLen: (Lisp at: ''vmw-reply''))
   ]
   SysRtWorld class >> vmwOutCstr [
@@ -7377,7 +7382,7 @@ Object subclass: SysRuntime [
   SysRtWorld class >> runPrim10In: n argc: argc [
     <lisp: ''run-prim10-in!''>
     | a b s k r op t o r2 id m id2 k2 s2 id3 detail id4 id5 bits k3 s3 id6 k4 b2 e m2 c o2 a2 z items args i bad x src r3 rcv m3 i2 k5 ok mx e2 |
-    n caseOf: {[#(286 287 288 289 290)] -> [^self weakPrim: n argc: argc]. [#(292 293 294 295 296)] -> [^Lisp call: ''step-prim!'' with: n with: argc]. [291] -> [a := self arg: argc i: 1. b := self arg: argc i: 2. ((self isInt: a) not or: [(self isInt: b) not]) ifTrue: [^0]. s := SysRtBase sbNew. SysRtBase sbUint: s n: (self intVal: a). SysRtBase sbPutc: s c: 32. SysRtBase sbUint: s n: (self intVal: b). (Sys op: 84 p1: (SysRtBase sbStr: s) l1: (SysRtBase sbLen: s) p2: 0 l2: 0) < 0 ifTrue: [^self primReturn: argc v: (Lisp at: ''st-nil'')]. k := Sys op: 20 p1: 0 l1: 0 p2: 0 l2: 0. Lisp call: ''gc-ensure!'' with: k + 64. r := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: k. Sys op: 21 p1: r + 24 l1: k p2: 0 l2: 0. ^self primReturn: argc v: r]. [#(284 285)] -> [^self wirePrim: n argc: argc]. [300] -> [op := self arg: argc i: 1. t := self arg: argc i: 2. ((self isInt: op) and: [(self intVal: op) = 91]) ifTrue: [^self primReturn: argc v: (self stInt: (self vmwDigest))]. ((self isInt: op) and: [(self intVal: op) = 93]) ifTrue: [^self vmwSnapshotOp: argc]. ((self isInt: op) not or: [(((self intVal: op) = 86 or: [((self intVal: op) = 87) or: [(self intVal: op) = 92]]) not) or: [(self isVmwStr: t) not]]) ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (Sys op: (self intVal: op) p1: t + 24 l1: (self oopSize: t) p2: 0 l2: 0))]. [272] -> [o := self arg: argc i: 1. (self isVmwStr: o) not ifTrue: [^0]. r2 := self vmwSpawn: (self arg: argc i: 1). ^self primReturn: argc v: (r2 < 0 ifTrue: [(Lisp at: ''st-nil'')] ifFalse: [self stInt: r2])]. [273] -> [id := self arg: argc i: 1. m := self arg: argc i: 2. ((self isInt: id) not or: [((self intVal: id) < 0) or: [(self isVmwStr: m) not]]) ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (self vmwSysId: (Lisp at: ''vmw-op-send'') id: (self intVal: id) p: ((m + 24) as: ''Word'') l: (self oopSize: m)))]. [274] -> [id2 := self arg: argc i: 1. ((self isInt: id2) not or: [(self intVal: id2) < 0]) ifTrue: [^0]. k2 := self vmwSysId: (Lisp at: ''vmw-op-recv'') id: (self intVal: id2) p: 0 l: 0. k2 < 0 ifTrue: [^self primReturn: argc v: (self stInt: k2)]. Lisp call: ''gc-ensure!'' with: k2 + 64. s2 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: k2. Sys op: (Lisp at: ''vmw-op-fetch'') p1: s2 + 24 l1: k2 p2: 0 l2: 0. ^self primReturn: argc v: s2]. [275] -> [id3 := self arg: argc i: 1. detail := argc = 2 ifTrue: [(self arg: argc i: 2) = (Lisp at: ''st-true'')] ifFalse: [0]. (self isInt: id3) not ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (self vmwSysId: (Lisp at: ''vmw-op-state'') id: (self intVal: id3) p: (detail ifTrue: [''1''] ifFalse: [0]) l: (detail ifTrue: [1] ifFalse: [0])))]. [276] -> [id4 := self arg: argc i: 1. (self isInt: id4) not ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (self vmwSysId: (Lisp at: ''vmw-op-kill'') id: (self intVal: id4) p: 0 l: 0))]. [277] -> [id5 := self arg: argc i: 1. (self isInt: id5) not ifTrue: [^0]. bits := self vmwSysId: (Lisp at: ''vmw-op-state'') id: (self intVal: id5) p: 0 l: 0. (bits < 0 or: [(bits bitAnd: 8) = 0]) ifTrue: [^self primReturn: argc v: (Lisp at: ''st-nil'')]. k3 := Sys op: (Lisp at: ''vmw-op-len'') p1: 0 l1: 0 p2: 0 l2: 0. Lisp call: ''gc-ensure!'' with: k3 + 64. s3 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: k3. Sys op: (Lisp at: ''vmw-op-fetch'') p1: s3 + 24 l1: k3 p2: 0 l2: 0. ^self primReturn: argc v: s3]. [278] -> [id6 := self arg: argc i: 1. k4 := self arg: argc i: 2. ((self isInt: id6) not or: [k4 ~= (Lisp at: ''st-nil'') and: [((self isInt: k4) and: [(self intVal: k4) >= 0]) not]]) ifTrue: [^0]. b2 := SysRtBase sbNew. SysRtBase sbInt: b2 n: (self intVal: id6). SysRtBase sbPutc: b2 c: 32. k4 = (Lisp at: ''st-nil'') ifTrue: [SysRtBase sbPutc: b2 c: 45] ifFalse: [SysRtBase sbInt: b2 n: (self intVal: k4)]. ^self primReturn: argc v: (self stInt: (Sys op: (Lisp at: ''vmw-op-budget'') p1: (SysRtBase sbStr: b2) l1: (SysRtBase sbLen: b2) p2: 0 l2: 0))]. [279] -> [Lisp at: ''vmw-sealed'' put: 1. self freezeGlobals. ^self primReturn: argc v: (Lisp at: ''st-true'')]. [280] -> [^0]. [281] -> [^self primReturn: argc v: (self stInt: (Lisp at: ''heap-ptr''))]. [282] -> [c := self arg: argc i: 1. c = (self stInt: 5) ifTrue: [Sys trap: 5. ^0]. Sys trap: 4. ^0]. [283] -> [o2 := self arg: argc i: 1. a2 := self arg: argc i: 2. z := self arg: argc i: 3. ((self isVmwStr: o2) not or: [(self isInt: a2) or: [((self oopClass: a2) ~= (Lisp at: ''cls-array'')) or: [(self isInt: z) not]]]) ifTrue: [^0]. items := SysRtBase sbNew. args := SysRtBase sbNew. i := 0. bad := 0. SysRtBase sbInt: items n: (self intVal: z). [i < (self oopSize: a2)] whileTrue: [x := self oopAt: a2 i: i. ((self isVmwStr: x) and: [(self oopClass: x) = (Lisp at: ''cls-symbol'')]) ifTrue: [src := self kernelSource: (Lisp call: ''oop-cstr'' with: x). src ifTrue: [SysRtBase sbPutc: items c: 0. SysRtBase sbPuts: items s: (Lisp call: ''oop-cstr'' with: x). SysRtBase sbPutc: items c: 0. SysRtBase sbPuts: items s: src] ifFalse: [bad := 1]] ifFalse: [(self isVmwStr: x) ifTrue: [SysRtBase sbPutc: items c: 0. SysRtBase sbPutc: items c: 0. SysRtBase sbPutn: items p: x + 24 k: (self oopSize: x)] ifFalse: [bad := 1]]. i := i + 1]. SysRtBase sbPuts: args s: ''fresh ''. SysRtBase sbPutn: args p: o2 + 24 k: (self oopSize: o2). bad ifTrue: [^0]. r3 := Sys op: (Lisp at: ''vmw-op-spawn'') p1: (SysRtBase sbStr: args) l1: (SysRtBase sbLen: args) p2: (SysRtBase sbStr: items) l2: (SysRtBase sbLen: items). ^self primReturn: argc v: (r3 < 0 ifTrue: [(Lisp at: ''st-nil'')] ifFalse: [self stInt: r3])]. [297] -> [rcv := self arg: argc i: 0. m3 := self arg: argc i: 1. ((self isInt: rcv) or: [((self oopClass: rcv) ~= (Lisp at: ''cls-array'')) or: [(self isInt: m3) not]]) ifTrue: [^0]. i2 := 0. k5 := self oopSize: rcv. ok := 1. mx := self intVal: m3. [ok and: [i2 < k5]] whileTrue: [e2 := self oopAt: rcv i: i2. ((self isInt: e2) or: [((self oopClass: e2) ~= (Lisp at: ''cls-string'')) or: [(self oopSize: e2) > mx]]) ifTrue: [ok := 0]. i2 := i2 + 1]. ^self primReturn: argc v: (ok ifTrue: [(Lisp at: ''st-true'')] ifFalse: [(Lisp at: ''st-false'')])]} otherwise: [^(Lisp at: ''prim-unknown'')]
+    n caseOf: {[#(286 287 288 289 290)] -> [^self weakPrim: n argc: argc]. [#(292 293 294 295 296)] -> [^Lisp call: ''step-prim!'' with: n with: argc]. [291] -> [a := self arg: argc i: 1. b := self arg: argc i: 2. ((self isInt: a) not or: [(self isInt: b) not]) ifTrue: [^0]. s := SysRtBase sbNew. SysRtBase sbUint: s n: (self intVal: a). SysRtBase sbPutc: s c: 32. SysRtBase sbUint: s n: (self intVal: b). (Sys op: 84 p1: (SysRtBase sbStr: s) l1: (SysRtBase sbLen: s) p2: 0 l2: 0) < 0 ifTrue: [^self primReturn: argc v: (Lisp at: ''st-nil'')]. k := Sys op: 20 p1: 0 l1: 0 p2: 0 l2: 0. Lisp call: ''gc-ensure!'' with: k + 64. r := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: k. Sys op: 21 p1: r + 24 l1: k p2: 0 l2: 0. ^self primReturn: argc v: r]. [#(284 285)] -> [^self wirePrim: n argc: argc]. [300] -> [op := self arg: argc i: 1. t := self arg: argc i: 2. ((self isInt: op) and: [(self intVal: op) = 91]) ifTrue: [^self primReturn: argc v: (self stInt: (self vmwDigest))]. ((self isInt: op) and: [(self intVal: op) = 93]) ifTrue: [^self vmwSnapshotOp: argc]. ((self isInt: op) not or: [(((self intVal: op) = 86 or: [((self intVal: op) = 87) or: [(self intVal: op) = 92]]) not) or: [(self isVmwStr: t) not]]) ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (Sys op: (self intVal: op) p1: t + 24 l1: (self oopSize: t) p2: 0 l2: 0))]. [272] -> [o := self arg: argc i: 1. (self isVmwStr: o) not ifTrue: [^0]. r2 := self vmwSpawn: (self arg: argc i: 1). ^self primReturn: argc v: (r2 < 0 ifTrue: [(Lisp at: ''st-nil'')] ifFalse: [self stInt: r2])]. [273] -> [id := self arg: argc i: 1. m := self arg: argc i: 2. ((self isInt: id) not or: [((self intVal: id) < 0) or: [(self isVmwStr: m) not]]) ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (self vmwSysId: (Lisp at: ''vmw-op-send'') id: (self intVal: id) p: ((m + 24) as: ''Word'') l: (self oopSize: m)))]. [274] -> [id2 := self arg: argc i: 1. ((self isInt: id2) not or: [(self intVal: id2) < 0]) ifTrue: [^0]. k2 := self vmwSysId: (Lisp at: ''vmw-op-recv'') id: (self intVal: id2) p: 0 l: 0. k2 < 0 ifTrue: [^self primReturn: argc v: (self stInt: k2)]. Lisp call: ''gc-ensure!'' with: k2 + 64. s2 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: k2. Sys op: (Lisp at: ''vmw-op-fetch'') p1: s2 + 24 l1: k2 p2: 0 l2: 0. ^self primReturn: argc v: s2]. [275] -> [id3 := self arg: argc i: 1. detail := argc = 2 ifTrue: [(self arg: argc i: 2) = (Lisp at: ''st-true'')] ifFalse: [0]. (self isInt: id3) not ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (self vmwSysId: (Lisp at: ''vmw-op-state'') id: (self intVal: id3) p: (detail ifTrue: [''1''] ifFalse: [0]) l: (detail ifTrue: [1] ifFalse: [0])))]. [276] -> [id4 := self arg: argc i: 1. (self isInt: id4) not ifTrue: [^0]. ^self primReturn: argc v: (self stInt: (self vmwSysId: (Lisp at: ''vmw-op-kill'') id: (self intVal: id4) p: 0 l: 0))]. [277] -> [id5 := self arg: argc i: 1. (self isInt: id5) not ifTrue: [^0]. bits := self vmwSysId: (Lisp at: ''vmw-op-state'') id: (self intVal: id5) p: 0 l: 0. (bits < 0 or: [(bits bitAnd: 8) = 0]) ifTrue: [^self primReturn: argc v: (Lisp at: ''st-nil'')]. k3 := Sys op: (Lisp at: ''vmw-op-len'') p1: 0 l1: 0 p2: 0 l2: 0. Lisp call: ''gc-ensure!'' with: k3 + 64. s3 := Lisp call: ''oop-alloc'' with: (Lisp at: ''cls-string'') with: self fmtBytes with: k3. Sys op: (Lisp at: ''vmw-op-fetch'') p1: s3 + 24 l1: k3 p2: 0 l2: 0. ^self primReturn: argc v: s3]. [278] -> [id6 := self arg: argc i: 1. k4 := self arg: argc i: 2. ((self isInt: id6) not or: [k4 ~= (Lisp at: ''st-nil'') and: [((self isInt: k4) and: [(self intVal: k4) >= 0]) not]]) ifTrue: [^0]. b2 := SysRtBase sbNew. SysRtBase sbInt: b2 n: (self intVal: id6). SysRtBase sbPutc: b2 c: 32. k4 = (Lisp at: ''st-nil'') ifTrue: [SysRtBase sbPutc: b2 c: 45] ifFalse: [SysRtBase sbInt: b2 n: (self intVal: k4)]. ^self primReturn: argc v: (self stInt: (Sys op: (Lisp at: ''vmw-op-budget'') p1: (SysRtBase sbStr: b2) l1: (SysRtBase sbLen: b2) p2: 0 l2: 0))]. [279] -> [Lisp at: ''vmw-sealed'' put: 1. self freezeGlobals. ^self primReturn: argc v: (Lisp at: ''st-true'')]. [280] -> [^0]. [281] -> [^self primReturn: argc v: (self stInt: (Lisp at: ''heap-ptr'') - (SysRtBase mfreeTotal))]. [282] -> [c := self arg: argc i: 1. c = (self stInt: 5) ifTrue: [Sys trap: 5. ^0]. Sys trap: 4. ^0]. [283] -> [o2 := self arg: argc i: 1. a2 := self arg: argc i: 2. z := self arg: argc i: 3. ((self isVmwStr: o2) not or: [(self isInt: a2) or: [((self oopClass: a2) ~= (Lisp at: ''cls-array'')) or: [(self isInt: z) not]]]) ifTrue: [^0]. items := SysRtBase sbNew. args := SysRtBase sbNew. i := 0. bad := 0. SysRtBase sbInt: items n: (self intVal: z). [i < (self oopSize: a2)] whileTrue: [x := self oopAt: a2 i: i. ((self isVmwStr: x) and: [(self oopClass: x) = (Lisp at: ''cls-symbol'')]) ifTrue: [src := self kernelSource: (Lisp call: ''oop-cstr'' with: x). src ifTrue: [SysRtBase sbPutc: items c: 0. SysRtBase sbPuts: items s: (Lisp call: ''oop-cstr'' with: x). SysRtBase sbPutc: items c: 0. SysRtBase sbPuts: items s: src] ifFalse: [bad := 1]] ifFalse: [(self isVmwStr: x) ifTrue: [SysRtBase sbPutc: items c: 0. SysRtBase sbPutc: items c: 0. SysRtBase sbPutn: items p: x + 24 k: (self oopSize: x)] ifFalse: [bad := 1]]. i := i + 1]. SysRtBase sbPuts: args s: ''fresh ''. SysRtBase sbPutn: args p: o2 + 24 k: (self oopSize: o2). bad ifTrue: [^0]. r3 := Sys op: (Lisp at: ''vmw-op-spawn'') p1: (SysRtBase sbStr: args) l1: (SysRtBase sbLen: args) p2: (SysRtBase sbStr: items) l2: (SysRtBase sbLen: items). ^self primReturn: argc v: (r3 < 0 ifTrue: [(Lisp at: ''st-nil'')] ifFalse: [self stInt: r3])]. [297] -> [rcv := self arg: argc i: 0. m3 := self arg: argc i: 1. ((self isInt: rcv) or: [((self oopClass: rcv) ~= (Lisp at: ''cls-array'')) or: [(self isInt: m3) not]]) ifTrue: [^0]. i2 := 0. k5 := self oopSize: rcv. ok := 1. mx := self intVal: m3. [ok and: [i2 < k5]] whileTrue: [e2 := self oopAt: rcv i: i2. ((self isInt: e2) or: [((self oopClass: e2) ~= (Lisp at: ''cls-string'')) or: [(self oopSize: e2) > mx]]) ifTrue: [ok := 0]. i2 := i2 + 1]. ^self primReturn: argc v: (ok ifTrue: [(Lisp at: ''st-true'')] ifFalse: [(Lisp at: ''st-false'')])]} otherwise: [^(Lisp at: ''prim-unknown'')]
   ]
   SysRtWorld class >> isImm: o [
     <inline>
@@ -7492,7 +7497,7 @@ Object subclass: SysRuntime [
     | n req k text |
     Sys op: self vmwOpWatch p1: 0 l1: 0 p2: 0 l2: 0.
     Sys handler: #vmwOnMsg: at: 19.
-    [1] whileTrue: [n := self vmwSysId: (Lisp at: ''vmw-op-recv'') id: 0 p: 0 l: 0. n < 0 ifTrue: [Sys idleQuiet: -1] ifFalse: [req := SysRtBase xmalloc: n + 1. Sys op: (Lisp at: ''vmw-op-fetch'') p1: req l1: n p2: 0 l2: 0. Memory u8At: req + n put: 0. Memory at: (Lisp at: ''vmw-out'') + 8 put: 0. k := Memory u8At: req + 0. text := req + 1. k = 101 ifTrue: [self vmwEval: text] ifFalse: [k = 111 ifTrue: [self vmwEvalObject: text] ifFalse: [k = 108 ifTrue: [(Lisp at: ''vmw-sealed'') ifTrue: [self vmwSendError: ''conteneur scellé : chargement refusé''] ifFalse: [self vmwLoad: text]] ifFalse: [k = 115 ifTrue: [Lisp at: ''vmw-sealed'' put: 1. self vmwSendOk: (Lisp at: ''st-true'') ps: (Lisp at: ''st-nil'')] ifFalse: [k = 113 ifTrue: [Lisp at: ''vmw-lisp-mark'' put: (Lisp at: ''heap-ptr''). Lisp at: ''vmw-lisp-quota'' put: (self atoiDec: text). self vmwSendOk: (Lisp at: ''st-true'') ps: (Lisp at: ''st-nil'')] ifFalse: [self vmwSendError: ''demande invalide'']]]]]. 0]]
+    [1] whileTrue: [n := self vmwSysId: (Lisp at: ''vmw-op-recv'') id: 0 p: 0 l: 0. n < 0 ifTrue: [Sys idleQuiet: -1] ifFalse: [req := SysRtBase xmalloc: n + 1. Sys op: (Lisp at: ''vmw-op-fetch'') p1: req l1: n p2: 0 l2: 0. Memory u8At: req + n put: 0. Memory at: (Lisp at: ''vmw-out'') + 8 put: 0. k := Memory u8At: req + 0. text := req + 1. k = 101 ifTrue: [self vmwEval: text] ifFalse: [k = 111 ifTrue: [self vmwEvalObject: text] ifFalse: [k = 108 ifTrue: [(Lisp at: ''vmw-sealed'') ifTrue: [self vmwSendError: ''conteneur scellé : chargement refusé''] ifFalse: [self vmwLoad: text]] ifFalse: [k = 115 ifTrue: [Lisp at: ''vmw-sealed'' put: 1. self vmwSendOk: (Lisp at: ''st-true'') ps: (Lisp at: ''st-nil'')] ifFalse: [k = 113 ifTrue: [Lisp at: ''vmw-lisp-mark'' put: (Lisp at: ''heap-ptr'') - (Lisp at: ''mfree-bytes''). Lisp at: ''vmw-lisp-quota'' put: (self atoiDec: text). self vmwSendOk: (Lisp at: ''st-true'') ps: (Lisp at: ''st-nil'')] ifFalse: [self vmwSendError: ''demande invalide'']]]]]. 0]]
   ]
   SysRtWorld class >> vmwOpWatch [ <constant> ^82 ]
 
@@ -15111,6 +15116,10 @@ Object subclass: SysRuntime [
 ]' ]
   "src/lang/stdlib.lisp : prélude du langage Lisp (vecteurs, tampons de chaînes, tables de hachage, allocation) ; étape 10e (#310)"
   SysRuntime class >> baseSource [ ^'SysModule subclass: SysRtBase [
+  "frees refused because the pointer is not a block of malloc (counted, for the tests)"
+  MfreeForeign := 0.
+  "the highest heap-ptr so far: past it, the memory has never been used and is zero"
+  MallocHigh := 0.
   SysRtBase class >> mfreeClass: n [
     <lisp: ''mfree-class''>
     | c s |
@@ -15120,50 +15129,167 @@ Object subclass: SysRuntime [
     [s < n and: [c < 47]] whileTrue: [s := s << 1. c := c + 1].
     ^c
   ]
+  "malloc: blocks [header][payload], the payload a multiple of 8 and at least 24 bytes; header = size
+   of the payload, bit 0: a block of a region (ralloc, never freed alone), bit 1: free block, bit 2:
+   the block before is free. A free block holds its size in its last word (footer), is in the list of
+   its size class (doubly linked: next in its first word, previous in its second) and never has a
+   free neighbour: free joins it with them, and a free block that reaches heap-ptr goes back to it
+   (mbump zeroes what it gives below MallocHigh). The memory malloc gives is always zeroed."
   SysRtBase class >> mfreeInit [
     <lisp: ''mfree-init!''>
-    Lisp at: ''mfree-heads'' put: (Lisp at: ''heap-ptr'').
-    Lisp at: ''heap-ptr'' put: (Lisp at: ''heap-ptr'') + 384.
+    "(the table of the list heads is a block like any other: the first one)"
+    Lisp at: ''mfree-heads'' put: (self mbump: 384).
     ^Memory fill: (Lisp at: ''mfree-heads'') words: 48 with: 0
   ]
   SysRtBase class >> mbump: n [
     <lisp: ''mbump''>
-    | p |
+    | p e |
     p := (Lisp at: ''heap-ptr'').
-    (p + (n + 8)) > (Memory heapEnd) ifTrue: [^0].
+    e := p + (n + 8).
+    e > (Memory heapEnd) ifTrue: [^0].
+    "(below the highest heap-ptr so far, the memory may hold what a block given back left there)"
+    p < MallocHigh ifTrue: [Memory fill: p words: ((e < MallocHigh ifTrue: [e] ifFalse: [MallocHigh]) - p) >> 3 with: 0].
+    e > MallocHigh ifTrue: [MallocHigh := e].
     Memory at: p put: n.
-    Lisp at: ''heap-ptr'' put: p + (n + 8).
+    Lisp at: ''heap-ptr'' put: e.
     ^p + 8
   ]
+  "puts the free block p of size n first in the list of its class"
+  SysRtBase class >> mfreeLink: p n: n [
+    | h next |
+    h := (Lisp at: ''mfree-heads'') + ((self mfreeClass: n) * 8).
+    next := Memory at: h.
+    Memory at: p put: next.
+    Memory at: p + 8 put: 0.
+    next ~= 0 ifTrue: [Memory at: next + 8 put: p].
+    Memory at: h put: p.
+    ^0
+  ]
+  "takes the free block p of size n out of its list and out of the free bytes"
+  SysRtBase class >> mfreeUnlink: p n: n [
+    | next prev |
+    next := Memory at: p.
+    prev := Memory at: p + 8.
+    prev = 0 ifTrue: [Memory at: (Lisp at: ''mfree-heads'') + ((self mfreeClass: n) * 8) put: next] ifFalse: [Memory at: prev put: next].
+    next ~= 0 ifTrue: [Memory at: next + 8 put: prev].
+    Lisp at: ''mfree-bytes'' put: (Lisp at: ''mfree-bytes'') - (n + 8).
+    ^0
+  ]
+  "p, of size n, becomes a free block (the block before it is not free; a block follows it)"
+  SysRtBase class >> mfreePut: p n: n [
+    Memory at: p - 8 put: (n bitOr: 2).
+    Memory at: (p + n) - 8 put: n.
+    Memory at: p + n put: ((Memory at: p + n) bitOr: 4).
+    self mfreeLink: p n: n.
+    Lisp at: ''mfree-bytes'' put: (Lisp at: ''mfree-bytes'') + (n + 8).
+    ^0
+  ]
+  "the free block p of size s given for n bytes (n <= s): the rest, if it can make a block, is free
+   again; the payload given is zeroed"
+  SysRtBase class >> mfreeTake: p size: s n: n [
+    self mfreeUnlink: p n: s.
+    (s - n) >= 32
+      ifTrue: [Memory at: p - 8 put: n. self mfreePut: (p + n) + 8 n: (s - n) - 8]
+      ifFalse: [Memory at: p - 8 put: s. Memory at: p + s put: ((Memory at: p + s) bitAnd: -5)].
+    Memory fill: p words: (Memory at: p - 8) >> 3 with: 0.
+    ^p
+  ]
+  "a free block of at least n bytes, the first that fits in the list of class c or of a larger one; 0
+   if there is none"
   SysRtBase class >> mfreeTakeLarge: n c: c [
     <lisp: ''mfree-take-large!''>
-    | b prev p size |
+    | b p size |
     b := c.
-    prev := 0.
     p := 0.
     size := 0.
-    [b <= 47] whileTrue: [prev := 0. p := Memory at: (Lisp at: ''mfree-heads'') + (b * 8). [p ~= 0] whileTrue: [size := Memory at: p - 8. size >= n ifTrue: [prev = 0 ifTrue: [Memory at: (Lisp at: ''mfree-heads'') + (b * 8) put: (Memory at: p)] ifFalse: [Memory at: prev put: (Memory at: p)]. Lisp at: ''mfree-bytes'' put: (Lisp at: ''mfree-bytes'') - (size + 8). (size - n) >= 64 ifTrue: [Memory at: p - 8 put: n. Memory at: p + n put: (size - n) - 8. self free: p + (n + 8). size := n]. Memory fill: p words: size >> 3 with: 0. ^p]. prev := p. p := Memory at: p]. b := b + 1]
+    [b <= 47] whileTrue: [
+      p := Memory at: (Lisp at: ''mfree-heads'') + (b * 8).
+      [p ~= 0] whileTrue: [
+        size := (Memory at: p - 8) bitAnd: -8.
+        size >= n ifTrue: [^self mfreeTake: p size: size n: n].
+        p := Memory at: p].
+      b := b + 1].
+    ^0
   ]
   SysRtBase class >> malloc: n [
     <lisp: ''malloc''>
-    | n2 c p |
-    n2 := n < 8 ifTrue: [8] ifFalse: [(n + 7) bitAnd: -8].
-    c := 0.
+    | n2 p |
+    n2 := n < 24 ifTrue: [24] ifFalse: [(n + 7) bitAnd: -8].
     p := 0.
     (Lisp at: ''mfree-heads'') = 0 ifTrue: [self mfreeInit].
-    c := self mfreeClass: n2.
-    c < 32 ifTrue: [p := Memory at: (Lisp at: ''mfree-heads'') + (c * 8). p ~= 0 ifTrue: [Memory at: (Lisp at: ''mfree-heads'') + (c * 8) put: (Memory at: p). Lisp at: ''mfree-bytes'' put: (Lisp at: ''mfree-bytes'') - (n2 + 8). Memory fill: p words: n2 >> 3 with: 0. ^p]] ifFalse: [p := self mfreeTakeLarge: n2 c: c. p ~= 0 ifTrue: [^p]].
+    p := self mfreeTakeLarge: n2 c: (self mfreeClass: n2).
+    p ~= 0 ifTrue: [^p].
     ^self mbump: n2
   ]
+  "gives back the block p: joined with its free neighbours, then given back to heap-ptr if it reaches
+   it, otherwise put in its list; a block of a region, a free block or 0 is left alone"
   SysRtBase class >> free: p [
     <lisp: ''free''>
-    | n c |
-    (p ~= 0 and: [((Memory at: p - 8) bitAnd: 1) = 0]) ifTrue: [n := Memory at: p - 8. (Lisp at: ''mfree-heads'') = 0 ifTrue: [self mfreeInit]. c := self mfreeClass: n. Memory at: p put: (Memory at: (Lisp at: ''mfree-heads'') + (c * 8)). Memory at: (Lisp at: ''mfree-heads'') + (c * 8) put: p. Lisp at: ''mfree-bytes'' put: (Lisp at: ''mfree-bytes'') + (n + 8). ^0].
-    ^0
+    | h n start next ps |
+    "(only a block of malloc: between the first block and heap-ptr, with a size that stays there)"
+    ((Lisp at: ''mfree-heads'') = 0 or: [p < (Lisp at: ''mfree-heads'') or: [p >= (Lisp at: ''heap-ptr'')]]) ifTrue: [MfreeForeign := MfreeForeign + 1. ^0].
+    h := Memory at: p - 8.
+    (h bitAnd: 3) ~= 0 ifTrue: [^0].
+    n := h bitAnd: -8.
+    (n < 24 or: [(p + n) > (Lisp at: ''heap-ptr'')]) ifTrue: [MfreeForeign := MfreeForeign + 1. ^0].
+    start := p.
+    next := p + n.
+    (next ~= (Lisp at: ''heap-ptr'') and: [((Memory at: next) bitAnd: 2) ~= 0]) ifTrue: [
+      ps := (Memory at: next) bitAnd: -8.
+      self mfreeUnlink: next + 8 n: ps.
+      n := (n + 8) + ps].
+    (h bitAnd: 4) ~= 0 ifTrue: [
+      ps := Memory at: p - 16.
+      start := (p - 8) - ps.
+      self mfreeUnlink: start n: ps.
+      n := (n + 8) + ps].
+    (start + n) = (Lisp at: ''heap-ptr'') ifTrue: [Lisp at: ''heap-ptr'' put: start - 8. ^0].
+    ^self mfreePut: start n: n
   ]
   SysRtBase class >> mfreeTotal [
     <lisp: ''mfree-total''>
     ^(Lisp at: ''mfree-bytes'')
+  ]
+  "checks the blocks of malloc, from the first one to heap-ptr (tests): 0 when everything holds, or a
+   code (1 size, 2 a free block beside another free block or heap-ptr, 3 footer, 4 bit of the block
+   before, 5 lists, 6 free bytes)"
+  SysRtBase class >> mallocVerify [
+    <lisp: ''malloc-verify''>
+    | p h n prevFree pf frees bytes c b q |
+    (Lisp at: ''mfree-heads'') = 0 ifTrue: [^0].
+    p := Lisp at: ''mfree-heads''.
+    prevFree := 0.
+    frees := 0.
+    bytes := 0.
+    [p < (Lisp at: ''heap-ptr'')] whileTrue: [
+      h := Memory at: p - 8.
+      n := h bitAnd: -8.
+      (n < 8 or: [(p + n) > (Lisp at: ''heap-ptr'')]) ifTrue: [^1].
+      pf := (h bitAnd: 4) ~= 0 ifTrue: [1] ifFalse: [0].
+      pf = prevFree ifFalse: [^4].
+      (h bitAnd: 2) ~= 0
+        ifTrue: [
+          prevFree = 1 ifTrue: [^2].
+          (Memory at: (p + n) - 8) = n ifFalse: [^3].
+          (p + n) = (Lisp at: ''heap-ptr'') ifTrue: [^2].
+          frees := frees + 1.
+          bytes := bytes + (n + 8).
+          prevFree := 1]
+        ifFalse: [prevFree := 0].
+      p := (p + n) + 8].
+    c := 0.
+    b := 0.
+    [b <= 47] whileTrue: [
+      q := Memory at: (Lisp at: ''mfree-heads'') + (b * 8).
+      [q ~= 0] whileTrue: [
+        ((Memory at: q - 8) bitAnd: 2) = 0 ifTrue: [^5].
+        (self mfreeClass: ((Memory at: q - 8) bitAnd: -8)) = b ifFalse: [^5].
+        c := c + 1.
+        q := Memory at: q].
+      b := b + 1].
+    c = frees ifFalse: [^5].
+    bytes = (Lisp at: ''mfree-bytes'') ifFalse: [^6].
+    ^0
   ]
   SysRtBase class >> regionEnter [
     <lisp: ''region-enter!''>
