@@ -1,0 +1,85 @@
+# Window manager (X11)
+
+A window manager written in Smalltalk, for native X applications (epic #560). It speaks the X11 protocol from Smalltalk over a plain socket: no primitive, no `Sys` op. Decisions, measurements and the work log are in [journal/wm.md](journal/wm.md).
+
+## The window manager
+
+`st/kernel/95-wm.st`:
+
+```smalltalk
+wm := WindowManager on: (X11Connection openDisplay: ':1').
+wm start.                    "takes the screen (WmError if another manager has it), adopts the mapped windows"
+wm startReplacing.           "asks the current manager to leave first"
+wm clients.                  "WmClient by client window: title, wmClass, hints, sizeHints, state…"
+wm close: (wm clientOf: w).  "#deleted (WM_DELETE_WINDOW), #killed (KillClient, if confirmKill: agrees), #kept"
+wm log.                      "what went wrong, per event"
+wm stop.                     "every client back on the root where it asked to be"
+```
+
+What it follows (ICCCM): the manager selection `WM_S<n>` and `MANAGER`; `WM_NAME`/`_NET_WM_NAME`, `WM_CLASS`, `WM_HINTS` (input, initial state), `WM_NORMAL_HINTS` (minimum, maximum, increments, base, aspect, gravity), `WM_TRANSIENT_FOR`, `WM_PROTOCOLS` (`WM_DELETE_WINDOW`, `WM_TAKE_FOCUS`), `WM_STATE`, `WM_CHANGE_STATE`, withdrawal by unmap or synthetic `UnmapNotify`, the synthetic `ConfigureNotify`. Click to focus; a click on an unfocused window focuses and raises it and still reaches the application. Frames are plain coloured windows for now (decorations come with the Monolithe frames).
+
+Trying it without touching your session: start an Xvfb (`Xvfb :9 -screen 0 800x600x24`, here in a container whose socket directory is mounted), run `xterm` and `xeyes` on it, then from `st`:
+
+```smalltalk
+wm := WindowManager on: (X11Connection openUnix: 'DIR/X9'). wm start.
+```
+
+## The X11 protocol from Smalltalk
+
+`st/kernel/88-x11.st` is an X client library:
+
+```smalltalk
+c := X11Connection open.                         "DISPLAY and XAUTHORITY of the platform"
+c := X11Connection openDisplay: ':1'.
+c := X11Connection openUnix: '/tmp/.X11-unix/X1'.
+c screen.                                        "root, size, depth, visuals"
+c internAtom: 'WM_PROTOCOLS'.                    "a round trip, cached in c atoms"
+c internAtoms: #('WM_STATE' '_NET_WM_NAME').     "pipelined"
+(c queryTree: c root) children.
+(c getProperty: w atom: 39 type: 0 maxBytes: 4096) textWithUtf8: (c internAtom: 'UTF8_STRING').
+p := c getGeometryAsync: w.  …  p value.         "X11Pending: waits (5 s), raises the server's error"
+c nextEvent.  c nextEventTimeoutMs: 100.  c pollEvent.
+c close.
+```
+
+- Requests without a reply answer their sequence number; requests with a reply have a synchronous form (`queryTree:`) and an `…Async` form answering an `X11Pending`.
+- Events, and errors of requests without a reply (type `#Error`), arrive in order in the connection's queue. Fields are read by name (`e window`, `e at: #valueMask`); `X11Event type: #ClientMessage fields: {…}` builds one (`sendEvent:to:mask:propagate:`, `sendClientMessage:to:data:`).
+- Errors: `X11Error` only; protocol errors are `X11ProtocolError` (`X11BadWindow`, `X11BadAccess`, `X11BadMatch`…), a closed connection `X11ConnectionClosed` (raised in every waiting process), a late reply `X11Timeout`.
+- Images: `putForm:rect:gc:on:x:y:` sends the B G R x bytes of a `Form` as ZPixmap, cut in bands under the server's maximum request (no BIG-REQUESTS). The screen must be TrueColor depth 24, 32 bits per pixel (`c setup supportsFormPixels: c screen`).
+- Keyboard: `keycodesOf: keysym`, `keysymOf: keycode`, `modifierOf: keysym` (from `GetKeyboardMapping` and `GetModifierMapping`, cached until `refreshKeyboard`).
+- Property decoders: `X11Property` (`textWithUtf8:`, `strings`, `cardinals`), `X11WmHints`, `X11SizeHints` (`constrainWidth:height:` applies ICCCM's minimum, maximum, base, increments and aspect).
+- `DISPLAY` forms: `:N`, `unix:N`, `host:N` (TCP 6000 + N), `/path/socket:N`; `XAUTHORITY` or `~/.Xauthority`, `MIT-MAGIC-COOKIE-1` only. On the web page and on bare metal, `X11Connection open` answers that there is no X server.
+
+Everything the server sends is untrusted: every length and count is bounded by what remains and by a limit (`X11Connection maxReplyBytes`, 64 MB), and the only error is `X11Error`. The fuzz target `x11` (`./fuzz/run.sh x11`) drives the setup, message stream, reply and property decoders and the Xauthority and transcript readers.
+
+## Testing without a display
+
+`st/kernel/88-x11server.st` has a simulated X server and a transcript replayer:
+
+```smalltalk
+srv := X11ServerSimulator listenOn: '/tmp/.X11-unix/X5' width: 320 height: 200.
+c := X11Connection openUnix: srv path.
+srv pointerX: 10 y: 20; press: 1; release: 1.    "synthetic input"
+srv key: 16rFF09 mods: 8.                         "Alt-Tab"
+srv checksum.                                     "FNV-1a of the composed screen, as DisplaySimulator checksumOf:"
+srv close.
+```
+
+The simulator keeps the window tree (geometry, borders, map state, override-redirect, stacking, save-sets), properties, selections, per-client event masks, `SubstructureRedirect` (one client: `BadAccess` for a second), `MapRequest`/`ConfigureRequest` redirection, passive and active pointer grabs with `AllowEvents` replay, key grabs, the input focus and a keyboard of keysyms. `PutImage` writes into each window's `Form`; the screen composes mapped windows in stacking order over the root; `GetImage` reads it back. It serves one request at a time, like a real server. `X11TestClient` is a scriptable application (ICCCM properties, answers or ignores `WM_DELETE_WINDOW`).
+
+Recorded sessions: `X11Connection openUnix: path recordTo: aStream` writes what is sent and received (the authorization is never recorded); `X11ReplayServer listenOn: path transcript: (X11Transcript fromBytes: …)` plays it to a client and stops at the first byte that differs. `tests/x11/demo.xrec` is `X11Demo reportOn:` recorded on Xvfb, replayed by `tests/sunit/x11server.st`. To record again (with an Xvfb, here in a container):
+
+```sh
+docker run -d --user $(id -u):$(id -g) -v $PWD/xsock:/tmp/.X11-unix IMAGE Xvfb :9 -screen 0 800x600x24 -nolisten tcp
+X11_SOCKET=$PWD/xsock/X9 X11_RECORD=tests/x11/demo.xrec ./target/release/st tests/x11/record.st
+```
+
+The `x11*` and `wm*` suites see `tests/x11/*.xrec` under `/x11/` in their `MemFs`.
+
+## Tests
+
+```sh
+SUNIT_VERBOSE=1 SUNIT_ONLY=x11 cargo test --release --test smalltalk smalltalk_suites -- --nocapture
+SUNIT_VERBOSE=1 SUNIT_ONLY=wm.st cargo test --release --test smalltalk smalltalk_suites -- --nocapture
+cargo test --release --features fuzz --test fuzz x11_smoke
+```
