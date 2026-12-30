@@ -8,6 +8,11 @@
 # - the scripts of tests/os/disk/N-*.st run in order on one blank disk (AHCI), so each boot finds
 #   what the previous ones left (a first line "os: ARGS" gives more os/qemu.sh arguments: a
 #   simulated power cut); then tests/os/disk/boot.st boots from a disk holding the image only;
+# - the native code cache (tests/os/cache/, #585): on one blank disk without the shipped cache,
+#   regions compiled at a boot are kept in the kernel's area of the disk and served at the next;
+#   files named like a cache and a full file system do not reach it; a damaged area is refused
+#   (regions compiled again); a shipped cache for another processor level is ignored, a damaged
+#   shipped region refused, and every output stays the expected one;
 # - network (tests/os/net/, an e1000 card): client.st connects to a server of the host through
 #   QEMU's user network, server.st is reached from the host by port forwarding, wire-a.st and
 #   wire-b.st are two machines on one wire (QEMU socket network, static addresses);
@@ -116,11 +121,57 @@ case disk/ in "$only"*)
   done
   # no image module: the kernel takes the image of the disk (else it would load the sources for
   # minutes and time out)
-  os/mkimage/target/release/st-os-mkimage "$tmp/boot.img" --disk "$tmp/boot.raw" 64 >/dev/null
+  os/mkimage/target/release/st-os-mkimage "$tmp/boot.img" --disk "$tmp/boot.raw" 128 >/dev/null
   run_script tests/os/disk/boot.st --no-image --disk "$tmp/boot.raw"
   status=$?
   grep -q '^st-os: image from the disk' "$tmp/out" || status=1
   check disk/boot tests/os/disk/boot $status
+  ;;
+esac
+
+# the kernel's lines of the last run must match $2 (grep -E), else the test $1 fails
+kernel_says() {
+  if ! grep -qE "$2" "$tmp/out"; then
+    echo "FAIL $1: the kernel did not say /$2/"
+    grep '^st-os: ' "$tmp/out"
+    fail=1
+  fi
+}
+
+case cache/ in "$only"*)
+  truncate -s 64M "$tmp/cache.raw"
+  run_script tests/os/cache/1-compile.st --disk "$tmp/cache.raw" --no-native
+  check cache/1-compile tests/os/cache/1-compile $?
+  kernel_says cache/1-compile '^st-os: kernel area at the end of the disk \(16 MiB\)'
+  kernel_says cache/1-compile '^st-os: native code to keep: [1-9][0-9]* regions .*: written to the kernel area'
+  run_script tests/os/cache/2-files.st --disk "$tmp/cache.raw" --no-native
+  check cache/2-files tests/os/cache/2-files $?
+  kernel_says cache/2-files '^st-os: saved native code: [1-9][0-9]* regions'
+  kept=$(sed -n 's/^st-os: native code to keep: \([0-9]*\) regions.*/\1/p' "$tmp/out")
+  run_script tests/os/cache/3-again.st --disk "$tmp/cache.raw" --no-native
+  check cache/3-again tests/os/cache/3-again $?
+  # the area survived the full file system: the cache written at the end of the last boot
+  kernel_says cache/3-again "^st-os: saved native code: ${kept:-x} regions"
+  kernel_says cache/3-again '^st-os: JIT: [0-9]* regions \([1-9][0-9]* from the cache\)'
+  # a byte of the area's data changed (64 MiB disk: the area starts at block 12288, its data at
+  # 12289): refused, the regions compiled again, the same output
+  printf '\377' | dd of="$tmp/cache.raw" bs=1 seek=$((12289 * 4096 + 300)) conv=notrunc 2>/dev/null
+  run_script tests/os/cache/3-again.st --disk "$tmp/cache.raw" --no-native
+  check cache/damaged tests/os/cache/3-again $?
+  kernel_says cache/damaged '^st-os: native code on the disk ignored: data checksum'
+  kernel_says cache/damaged '^st-os: native code to keep: [1-9][0-9]* regions'
+  # a shipped cache made for another processor level: ignored whole
+  os/mkimage/target/release/st-os-mkimage --native os/out/st-os.img "$tmp/v1.native" x86-64 >/dev/null
+  run_script tests/os/cache/1-compile.st --native "$tmp/v1.native"
+  check cache/other-level tests/os/cache/1-compile $?
+  kernel_says cache/other-level '^st-os: shipped native code ignored: made for another program or processor'
+  # the shipped cache with its last region damaged: that region refused, the others served
+  cp os/out/st-os.native "$tmp/bad.native"
+  size=$(wc -c <"$tmp/bad.native")
+  printf '\377' | dd of="$tmp/bad.native" bs=1 seek=$((size - 1)) conv=notrunc 2>/dev/null
+  run_script tests/os/cache/1-compile.st --native "$tmp/bad.native"
+  check cache/damaged-shipped tests/os/cache/1-compile $?
+  kernel_says cache/damaged-shipped '^st-os: JIT: [0-9]* regions \([1-9][0-9]* from the cache\)'
   ;;
 esac
 

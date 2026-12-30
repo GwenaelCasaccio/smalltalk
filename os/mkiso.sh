@@ -16,6 +16,12 @@ trap 'rm -rf "$root"' EXIT
 mkdir -p "$root/boot/grub"
 cp out/st-os "$root/boot/st-os"
 cp out/st-os.img "$root/boot/st-os.img"
+# the shipped native code cache (#585), when os/build.sh made it
+native=
+if [ -e out/st-os.native ]; then
+  cp out/st-os.native "$root/boot/st-os.native"
+  native="module /boot/st-os.native st-os.native"
+fi
 cat >"$root/boot/grub/grub.cfg" <<CFG
 insmod all_video
 insmod iso9660
@@ -29,11 +35,13 @@ set timeout=1
 menuentry "Smalltalk (st-os)" {
   multiboot /boot/st-os $args
   module /boot/st-os.img st-os.img
+  $native
   boot
 }
 menuentry "Smalltalk desktop (st-os)" {
   multiboot /boot/st-os desktop stop-on-error $args
   module /boot/st-os.img st-os.img
+  $native
   boot
 }
 CFG

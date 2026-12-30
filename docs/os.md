@@ -2,7 +2,7 @@
 
 The Smalltalk system can boot without an operating system underneath: a small Rust kernel (`os/kernel`) starts the machine and runs the same VM as the host version (`vm` crate, compiled without `std`). This is epic #81; the work log is [`journal/os-x86.md`](journal/os-x86.md).
 
-What works today (step 8 of the epic): the REPL on the serial console, Smalltalk scripts run headless (the tests), the image resumed at boot, the Monolithe desktop full screen on the frame buffer with a PS/2 keyboard and mouse, files kept on a SATA disk (AHCI) and the system booting from an image on that disk, TCP/IP on an e1000 network card (DHCP, DNS, distributed nodes between machines), drivers written in Smalltalk with hardware capabilities (I/O ports, interrupt lines, the PCI bus, device memory, DMA buffers; a 16550 serial driver, QEMU's edu device), the VM's JIT (Cranelift) with executable memory managed by the kernel, several processors running child VMs (the VM's thread pool on the other processors, preempted, the disk's and network card's interrupts on another processor). Not yet: TLS; the method JIT of Smalltalk and its optimizer are there but kept off (see JIT); the root VM stays on the first processor (a VM is single-threaded: parallelism is child VMs, as on a host).
+What works today (step 8 of the epic): the REPL on the serial console, Smalltalk scripts run headless (the tests), the image resumed at boot, the Monolithe desktop full screen on the frame buffer with a PS/2 keyboard and mouse, files kept on a SATA disk (AHCI) and the system booting from an image on that disk, TCP/IP on an e1000 network card (DHCP, DNS, distributed nodes between machines), drivers written in Smalltalk with hardware capabilities (I/O ports, interrupt lines, the PCI bus, device memory, DMA buffers; a 16550 serial driver, QEMU's edu device), the VM's JIT (Cranelift) with executable memory managed by the kernel, a native code cache shipped with the system and kept on the disk, the method JIT of Smalltalk, several processors running child VMs (the VM's thread pool on the other processors, preempted, the disk's and network card's interrupts on another processor). Not yet: TLS; the adaptive optimizer is there but kept off (see JIT); the root VM stays on the first processor (a VM is single-threaded: parallelism is child VMs, as on a host).
 
 ## Build
 
@@ -49,8 +49,8 @@ With a SATA disk on an AHCI controller (VirtualBox's default controller; QEMU's 
 - **File system** (`src/diskfs.rs`, in the VM core, tested on the host): the files live in memory as before (`MemFs`) and the disk holds the last *committed* state. A commit happens at each `Fs fsync:` after a change, and when the system stops (power-off, reboot, VM error). A commit is atomic: a power cut during one leaves the state before it. Copy on write (a commit never overwrites a block of the committed state), two superblock slots written in turn, SHA-256 of the metadata and of every extent checked at mount; unchanged, renamed and copied files keep their blocks, an append writes only the new bytes. Details in the module's documentation.
 - Everything goes on the disk: the image store (`~/.st/images`: pages addressed by content and manifests), saved images, object databases, any file. All the files must fit in memory (256 MiB of them at most are read at boot).
 - **Blank disks** (first 8 KiB zero) get a new file system at the first commit. A disk with anything else and no valid superblock is never written: the system runs on memory files and says so (`st-os: disk not mounted`). `nodisk` on the command line leaves any disk alone.
-- **Boot from the disk**: without an image module, the kernel resumes `/boot/st-os.img` of the disk. `os/mkimage/target/release/st-os-mkimage OUT.img --disk OUT.disk [MIB]` writes such a disk (raw, 128 MiB by default).
-- Preserved images and snapshots (`docs/migration-image.md`) work on the disk like any file, but writing one is slow: about 3 minutes for the whole system with the VM's JIT (5 without), as the method JIT is off on bare metal.
+- **Boot from the disk**: without an image module, the kernel resumes `/boot/st-os.img` of the disk. `os/mkimage/target/release/st-os-mkimage OUT.img --disk OUT.disk [MIB]` writes such a disk (raw, 128 MiB by default, its last quarter left to the kernel's area: the native code cache, see JIT).
+- Preserved images and snapshots (`docs/migration-image.md`) work on the disk like any file, but writing one is slow: about 3 minutes for the whole system with the VM's JIT (5 without), measured before the method JIT was on.
 
 ## Screen, keyboard and mouse
 
@@ -79,11 +79,15 @@ The VM's JIT (`src/vm/jit.rs`, `docs/jit.md`: regions of VM instructions compile
 
 - **Its own module**: Cranelift's `Context::compile` makes the machine code of a region, which has no relocation (helpers are called through `JitCtx`, other regions through the entry table); the code is copied into executable memory that the kernel gives (`vm::vm::jit::set_exec_memory`). On a host the same module runs with `VM_JIT_MODULE=own` (tests).
 - **Executable memory** (`os/kernel/src/exec.rs`): pages of a region of their own (64 GiB of addresses at 256 GiB, never reused), mapped writable and not executable, then read-only and executable once the code is in (W^X, `CR0.WP` so the kernel respects it too). With NX, the identity map above the kernel (heap, VM memory, devices) is not executable.
-- **Processor**: the ISA is x86-64 with the extensions `cpuid` reports (no AVX: the kernel does not enable its state); SSE is enabled for the code; the kernel stays soft-float. NaN results of float operations go back to the interpreter, whose software floats make other NaN bits.
+- **Processor**: the ISA is x86-64 at a named level, the highest of `x86-64` and `x86-64-v2` that `cpuid` reports (no AVX: the kernel does not enable its state); SSE is enabled for the code; the kernel stays soft-float. NaN results of float operations go back to the interpreter, whose software floats make other NaN bits.
 - **Kernel words**: on by default; `nojit` turns it off, `jit-threshold=N` compiles a region at its N-th entry (1 for the oracle tests: `OS_APPEND=jit-threshold=1 tests/os/run.sh`). The console reports the regions, the compile time and the pages of code at the end.
-- **Speed** (QEMU with KVM): a loop of 300 000 additions 0.2-0.4 s (3.2 s without), the first desktop frame 1.4 s (13 s), `Object compile:` of a short method 7 ms (121 ms). Compiling costs 6-25 ms per region, paid at each boot: there is no native code cache on bare metal.
-- The method JIT of Smalltalk (`SysRtJit`) and the adaptive optimizer stay off (`ST_JIT`, `ST_OPT` in `os/recipe.rs`): on, loops and collections run 2 to 6 times faster, but the desktop's first frame takes 1.6-2.8 s instead of 1.0-1.2 s and its repaints get slower, as the VM's JIT compiles every translated method again (measurements in the journal).
-- Not yet: the native code cache.
+- **Speed** (QEMU with KVM): a loop of 300 000 additions 0.2-0.4 s (3.2 s without), the first desktop frame 1.4 s (13 s), `Object compile:` of a short method 7 ms (121 ms). Compiling costs 6-25 ms per region (measured on a loaded host), which the native code cache saves.
+- **Native code cache** (#585): the machine code of regions, taken at a region's second entry instead of compiling it. Two of them, both read by the kernel only:
+  - **shipped**, read-only: `os/build.sh` makes `os/out/st-os.native` with `st-os-mkimage --native` (the image resumed on the host with exactly the kernel's code: `vm::vm::jit::set_bare_metal_target`, then `os/warm.st`, the desktop included); `os/qemu.sh` gives it as a module (`--native F`, `--no-native`), the ISO and the release archive carry it. The kernel finds it by its name (`*.native`); it is trusted like the kernel itself;
+  - **on the disk**: the regions compiled during a session, written at power-off to the **kernel's area**, the last quarter of the disk (128 MiB at most, none under 16 MiB) outside the file system, and read at the next boot. Its content runs in ring 0, so no file operation can reach it: the file system sees the disk without that area, a file named like a cache is only a file, and the area's bytes are checked (SHA-256 of its header and data) when read. A disk formatted before (its file system takes it whole) has no area; `st-os-mkimage --disk` leaves it.
+  - A cache made for another image, kernel or processor level, or damaged, is ignored (the console says why) and its regions compiled; a damaged region alone is refused when it would serve. `nocache` turns both off; `cache-check` compiles each served region again and compares (the console reports how many differed: always 0 so far).
+  - Measured with `os/bench.st`: a whole run 1.5 s with the cache, 3.4 s without; the desktop's first frame 0.2 s against 0.9 s (method JIT on).
+- The method JIT of Smalltalk (`SysRtJit`) is on (`ST_JIT` in `os/recipe.rs`): with the cache, loops run 2.6 times faster and collections 1.3; the desktop's first frame is 70 ms slower than without it (the translations themselves). The adaptive optimizer stays off (`ST_OPT`): no measurable gain on top of it there (measurements in the journal).
 
 ## VM memory
 
@@ -184,13 +188,15 @@ Words given to the kernel (QEMU `-append`, GRUB `multiboot /boot/st-os WORDS`):
 | `nonet` | do not use the network card |
 | `ip=A.B.C.D/N`, `gw=A.B.C.D`, `dns=A.B.C.D` | a static address instead of DHCP |
 | `nojit` | the VM's JIT off (interpreter only) |
+| `nocache` | no native code cache (shipped or on the disk): every region compiled |
+| `cache-check` | each region served from a cache also compiled, the codes compared (count reported at the end) |
 | `nosmp` | one processor even if the machine has more |
 | `noioapic` | with several processors, device interrupts stay on the 8259s and the first processor |
 | `stop-on-error` | after a fatal error, stop with the message on the screen instead of powering off |
 | `jit-threshold=N` | compile a region of VM code at its N-th entry (1000 by default; 1 in the oracle tests) |
 | `disk-cut=N` | tests: a simulated power cut, the disk drops the block writes after the first `N` |
 
-Modules (QEMU `-initrd image,script`, GRUB `module`): first the image (an empty module, or none: the image of the disk, else the Smalltalk sources), then the script.
+Modules (QEMU `-initrd image,script`, GRUB `module`): first the image (an empty module, or none: the image of the disk, else the Smalltalk sources), then the script; a module whose name ends in `.native`, anywhere, is the shipped native code cache.
 
 ## Tests
 
@@ -198,6 +204,7 @@ Modules (QEMU `-initrd image,script`, GRUB `module`): first the image (an empty 
 os/build.sh && tests/os/run.sh      # all of them (about 35 s with KVM)
 tests/os/run.sh 10-basics            # one script; `input`, `suites`, `repl`, `smp/`, `fatal`
 OS_BLESS=1 tests/os/run.sh NAME      # write the expected output of tests/os/NAME.st
+tests/os/run.sh cache/               # the native code cache: kept on the disk, damaged, other level
 OS_APPEND=jit-threshold=1 tests/os/run.sh   # every script with more kernel words (the JIT oracle; nojit)
 ```
 

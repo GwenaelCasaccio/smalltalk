@@ -26,12 +26,14 @@ pub const HEAP_MAX: u64 = 128 << 20;
 pub const RUNTIME: u64 = 512 << 20;
 
 /// Threshold of the method JIT (`st --st-jit`: entries of a method before its translation into VM
-/// code; 0 = off) and sampling of the adaptive optimizer (`st --st-opt`; 0 = off). Both off: on
-/// (10000 and 10000, or 10000 without the optimizer), loops and collections get 2 to 6 times
-/// faster, but the desktop's first frame and its repaints get slower (the VM JIT compiles each
-/// translated method again: 1.6-2.8 s for the first frame against 1.0-1.2 s; see
-/// docs/journal/os-x86.md, "the 302 MB allocation").
-pub const ST_JIT: u64 = 0;
+/// code; 0 = off) and sampling of the adaptive optimizer (`st --st-opt`; 0 = off). The method JIT
+/// is on since the native code cache shipped with the system (#585): its translations are VM code
+/// that the VM's JIT compiled again at each boot (6-25 ms per region); the kernel now takes most
+/// of them from the cache. Measured with the cache (os/bench.st): loops 2.6 times faster, collections 1.3, the
+/// desktop's first frame 70 ms slower (the translations themselves), the whole script as fast;
+/// without the cache the first frame took 0.9 s against 0.13. The optimizer adds nothing measurable
+/// on top of it there and stays off (docs/journal/os-x86.md, #585).
+pub const ST_JIT: u64 = 10000;
 pub const ST_OPT: u64 = 0;
 
 /// `ST_PLATFORM` of the machine (`BareMetalPlatform`, `os/st/baremetal.st`), in the kernel and
@@ -125,12 +127,14 @@ pub fn boot_items(mode: &Mode) -> Vec<Vec<u8>> {
 
 /// The VM of the system: program, boot items, kernel object, image (in memory: `image` is the
 /// one to resume, `None` to start from the sources; the image written at the fixed point is then
-/// given by `Vm::take_saved_image`). The caller gives it a terminal and a file system.
-pub fn make_vm(image: Option<Vec<u8>>, mode: &Mode) -> Result<Vm, String> {
+/// given by `Vm::take_saved_image`). The caller gives it a terminal and a file system. Also the
+/// program's fingerprint (the key of its native code cache, `vm::vm::jit::native_memory_open`).
+pub fn make_vm(image: Option<Vec<u8>>, mode: &Mode) -> Result<(Vm, [u8; 32]), String> {
     let compiled = compile()?;
     let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
-    vm.set_image_memory(fingerprint(&compiled), image);
+    let fp = fingerprint(&compiled);
+    vm.set_image_memory(fp, image);
     vm.set_boot_items(boot_items(mode));
     vm.set_kernel_object(vm::lang::bootobj::kernel_object());
-    Ok(vm)
+    Ok((vm, fp))
 }
