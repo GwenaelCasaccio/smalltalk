@@ -282,8 +282,18 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     }
     println!("st-os: JIT {}", if vm.jit_enabled() { "on" } else { "off" });
     // the native code cache (#585): regions compiled at an earlier boot or shipped with the system
+    // (the shipped one read-only, the disk's kept in the kernel's area and written at power-off)
+    let keep_cache = vm.jit_enabled() && !has_word("nocache") && disk::cache_room() > 0;
     if vm.jit_enabled() && !has_word("nocache") {
-        for n in vm::vm::jit::native_memory_open(&program, shipped_cache, None, false) {
+        let saved = match disk::read_cache() {
+            Some(Ok(b)) => b,
+            Some(Err(e)) => {
+                println!("st-os: native code on the disk ignored: {e}");
+                None
+            }
+            None => None,
+        };
+        for n in vm::vm::jit::native_memory_open(&program, shipped_cache, saved, keep_cache) {
             println!("st-os: {n}");
         }
         vm::vm::jit::set_cache_check(has_word("cache-check"));
@@ -300,6 +310,13 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
         println!("st-os: {n}");
     }
     disk::sync();
+    // the regions compiled during this session, with those kept before, for the next boot
+    if keep_cache && let Some((bytes, note)) = vm::vm::jit::native_memory_take(disk::cache_room()) {
+        match disk::write_cache(&bytes) {
+            Ok(()) => println!("st-os: {note}: written to the kernel area of the disk"),
+            Err(e) => println!("st-os: native code not written to the disk: {e}"),
+        }
+    }
     if let Some(s) = net::stats() {
         println!("st-os: network: {s}");
     }

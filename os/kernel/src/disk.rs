@@ -3,17 +3,26 @@
 //!
 //! Command-line words: `nodisk` (files in memory only, the disk untouched), `disk-cut=N` (tests:
 //! a simulated power cut, block writes after the first N are dropped).
+//!
+//! The end of the disk is the kernel's own area (`vm::diskfs::host_area`, #585), outside the file
+//! system: the file system sees the disk through `Head`, which refuses any block beyond it, so no
+//! file operation of Smalltalk can read or write the area. It keeps the native code cache: regions
+//! compiled at earlier boots, run in ring 0 (a file capability must never become code execution
+//! in the kernel); its bytes are checked (SHA-256 of a header and of the data) when read. A disk
+//! formatted on its whole size before the area existed has none.
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use vm::diskfs::{DiskFs, Mounted};
+use vm::diskfs::{DiskFs, Head, Mounted};
 use vm::fs::{self, Fs, MemFs};
 use vm::sys::Mutex;
 
 use crate::ahci::Ahci;
 
-static DISK: Mutex<Option<DiskFs<Ahci>>> = Mutex::new(None);
+static DISK: Mutex<Option<DiskFs<Head<Ahci>>>> = Mutex::new(None);
+/// The kernel's area of the mounted disk: (first block, blocks).
+static AREA: Mutex<Option<(u64, u64)>> = Mutex::new(None);
 
 /// Most bytes of files read from the disk at boot (they all live in memory).
 const LIMIT: u64 = 256 << 20;
@@ -60,7 +69,16 @@ pub fn files(mem: impl Fn() -> MemFs, has_word: impl Fn(&str) -> bool, cut: Opti
     };
     disk.cut_after = cut;
     crate::println!("st-os: disk {} ({} MiB)", disk.model, disk.sectors() >> 11);
-    match DiskFs::mount(disk, mem(), key(), LIMIT) {
+    use vm::diskfs::BlockDevice;
+    let total = disk.blocks();
+    let area = vm::diskfs::formatted_blocks(&mut disk)
+        .ok()
+        .and_then(|fs| vm::diskfs::host_area(total, fs));
+    let head = Head {
+        dev: disk,
+        blocks: area.map_or(total, |a| a.0),
+    };
+    match DiskFs::mount(head, mem(), key(), LIMIT) {
         Ok((d, how)) => {
             let (total, free) = d.space();
             match how {
@@ -70,6 +88,11 @@ pub fn files(mem: impl Fn() -> MemFs, has_word: impl Fn(&str) -> bool, cut: Opti
                 }
             }
             *DISK.lock().unwrap() = Some(d);
+            match area {
+                Some((_, n)) => crate::println!("st-os: kernel area at the end of the disk ({} MiB)", n >> 8),
+                None => crate::println!("st-os: no kernel area on this disk (its file system takes it whole)"),
+            }
+            *AREA.lock().unwrap() = area;
             Box::new(DiskFiles)
         }
         Err(e) => {
@@ -84,6 +107,28 @@ pub fn read(path: &str) -> Option<Vec<u8>> {
     let mut d = DISK.lock().unwrap();
     let (n, bytes) = d.as_mut()?.mem().call(fs::READ_FILE, path.as_bytes(), b"");
     (n >= 0).then_some(bytes)
+}
+
+/// The native code cache kept in the kernel's area: `None` without an area; inside, `None` if it
+/// holds nothing yet, or why it is refused.
+pub fn read_cache() -> Option<Result<Option<Vec<u8>>, alloc::string::String>> {
+    let area = (*AREA.lock().unwrap())?;
+    let mut d = DISK.lock().unwrap();
+    let d = d.as_mut()?;
+    Some(vm::diskfs::host_area_read(&mut d.device().dev, area).map_err(|e| e.0))
+}
+
+/// Bytes the kernel's area can hold at most (0 without one).
+pub fn cache_room() -> usize {
+    AREA.lock().unwrap().map_or(0, |(_, n)| (n as usize - 1) * vm::diskfs::BLOCK)
+}
+
+/// Keeps the native code cache in the kernel's area.
+pub fn write_cache(data: &[u8]) -> Result<(), alloc::string::String> {
+    let area = (*AREA.lock().unwrap()).ok_or("no kernel area")?;
+    let mut d = DISK.lock().unwrap();
+    let d = d.as_mut().ok_or("no disk")?;
+    vm::diskfs::host_area_write(&mut d.device().dev, area, data).map_err(|e| e.0)
 }
 
 /// Commits the last changes (the system stops).

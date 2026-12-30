@@ -98,18 +98,24 @@ fn main() -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// A disk of `mib` MiB holding the image in its file system.
+/// A disk of `mib` MiB holding the image in its file system, its end left to the kernel's area
+/// (`vm::diskfs::host_area`: the native code cache of the machine, out of the file system's reach).
 fn write_disk(path: &str, mib: u64, img: &[u8]) -> Result<(), String> {
-    use vm::diskfs::{BLOCK, DiskFs, MemDisk};
+    use vm::diskfs::{BLOCK, DiskFs, Head, MemDisk};
     use vm::fs::{Fs, MKDIR, WRITE_FILE};
     let blocks = mib * (1 << 20) / BLOCK as u64;
-    let (mut fs, _) = DiskFs::mount(MemDisk::new(blocks), vm::fs::MemFs::new(), (1, 2), u64::MAX).map_err(|e| e.0)?;
+    let fs_blocks = vm::diskfs::host_area(blocks, None).map_or(blocks, |a| a.0);
+    let head = Head {
+        dev: MemDisk::new(blocks),
+        blocks: fs_blocks,
+    };
+    let (mut fs, _) = DiskFs::mount(head, vm::fs::MemFs::new(), (1, 2), u64::MAX).map_err(|e| e.0)?;
     fs.call(MKDIR, b"/boot", b"");
     if fs.call(WRITE_FILE, b"/boot/st-os.img", img).0 < 0 {
         return Err("cannot write the image".into());
     }
     fs.sync().map_err(|e| e.0)?;
-    std::fs::write(path, &fs.into_device().data).map_err(|e| e.to_string())
+    std::fs::write(path, &fs.into_device().dev.data).map_err(|e| e.to_string())
 }
 
 /// `--native IMG OUT [LEVEL]`: the native code cache of the bare-metal system for the image IMG.

@@ -113,6 +113,19 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
   le premier lancement d'un programme part ensuite déjà en natif, y compris pour les programmes
   qui ne sont pas dans la liste. `ST_WARM_ONLY=a,b` : seulement ces programmes (tests).
 - Le code natif est jeté quand le code de la VM change (redéfinition à chaud, image).
+- **Without files** (#585, the bare-metal system): the entries, lookup, merge and aging are in
+  `src/vm/nativecache.rs`, compiled wherever the JIT is; `jitdisk.rs` keeps the files. A host
+  without files hands the bytes itself: `native_memory_open(salt, shipped, own, collect)` and
+  `native_memory_take(max)`. Those bytes carry a key (`native_memory_key`: the program, the ISA,
+  its flags and extensions, the target): a cache made for anything else is ignored whole; the
+  index and each region are checked as for files. The cache shipped with the bare-metal system is
+  made on a host in the **bare-metal target mode** (`set_bare_metal_target()` or
+  `VM_JIT_TARGET=bare-metal`: ISA `x86_64` at a named level without AVX, `x86-64-v2` by default or
+  `VM_JIT_CPU`; the module of its own; float operations whose result is a NaN leave native code),
+  checked against the interpreter like the default (`VM_JIT_TARGET=bare-metal cargo test --test
+  jit`, `tests/jitcache.rs`) and against the kernel's own compilation (`set_cache_check`, kernel
+  word `cache-check`). The hash in a region's key is `core`'s SipHash on every target. The kernel
+  keeps the regions it compiles in an area of the disk outside the file system (`docs/os.md`).
 
 ## Étage 2 : méthodes Smalltalk
 

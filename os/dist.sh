@@ -4,7 +4,7 @@
 #   st-os.iso   bootable CD or USB image (GRUB, BIOS; UEFI too when GRUB's x86_64-efi files and
 #               mtools are installed): the kernel, the image and its native code cache, console on the first serial port
 #               and the screen
-#   st-os.disk  a SATA data disk (raw, 128 MiB) holding the image (/boot/st-os.img); the system
+#   st-os.disk  a SATA data disk (raw, 256 MiB, its last 64 MiB the kernel area of the native code cache) holding the image (/boot/st-os.img); the system
 #               keeps its files there (os/qemu.sh --disk, VirtualBox: os/vbox.sh)
 # and with --archive NAME, out/NAME.tar.gz with these, the kernel (ELF with symbols, for gdb),
 # the image and the guide.
@@ -17,7 +17,7 @@ if [ "$1" = "--archive" ]; then
   [ -n "$archive" ] || { echo "usage: os/dist.sh [--archive NAME]" >&2; exit 2; }
 fi
 ./build.sh
-mkimage/target/release/st-os-mkimage out/st-os.img --disk out/st-os.disk 128 >/dev/null
+mkimage/target/release/st-os-mkimage out/st-os.img --disk out/st-os.disk 256 >/dev/null
 ./mkiso.sh out/st-os.iso >/dev/null
 ls -l out/st-os out/st-os.img out/st-os.iso out/st-os.disk | awk '{print $5, $9}'
 if [ -n "$archive" ]; then

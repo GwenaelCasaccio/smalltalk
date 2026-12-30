@@ -770,6 +770,125 @@ impl<D: BlockDevice> DiskFs<D> {
     }
 }
 
+// --- the host's area (#585): blocks at the end of the disk, outside the file system ---
+
+/// Blocks kept at the end of a disk of `total` blocks for its host, outside the file system: the
+/// bare-metal kernel keeps its native code cache there, out of reach of every file operation (its
+/// content runs in ring 0, so a file capability must never write it). A quarter of the disk, at
+/// most 128 MiB; none on a disk under 16 MiB.
+pub fn host_area_blocks(total: u64) -> u64 {
+    if total < (16 << 20) / BLOCK as u64 {
+        0
+    } else {
+        (total / 4).min((128 << 20) / BLOCK as u64)
+    }
+}
+
+/// A device seen through its first `blocks` blocks only: the file system's view of a disk whose
+/// end is the host's area. A request beyond them fails.
+pub struct Head<D: BlockDevice> {
+    pub dev: D,
+    pub blocks: u64,
+}
+
+impl<D: BlockDevice> Head<D> {
+    fn inside(&self, block: u64, len: usize) -> Result<(), DiskError> {
+        let n = (len as u64).div_ceil(BLOCK as u64);
+        if block.checked_add(n).is_none_or(|end| end > self.blocks) {
+            return bad("outside the file system's part of the disk");
+        }
+        Ok(())
+    }
+}
+
+impl<D: BlockDevice> BlockDevice for Head<D> {
+    fn blocks(&self) -> u64 {
+        self.blocks.min(self.dev.blocks())
+    }
+    fn read(&mut self, block: u64, buf: &mut [u8]) -> Result<(), DiskError> {
+        self.inside(block, buf.len())?;
+        self.dev.read(block, buf)
+    }
+    fn write(&mut self, block: u64, data: &[u8]) -> Result<(), DiskError> {
+        self.inside(block, data.len())?;
+        self.dev.write(block, data)
+    }
+    fn flush(&mut self) -> Result<(), DiskError> {
+        self.dev.flush()
+    }
+}
+
+/// The size of the file system on `dev` as its valid superblocks say (the largest), `None` if it
+/// has none (blank, or not ours).
+pub fn formatted_blocks<D: BlockDevice>(dev: &mut D) -> Result<Option<u64>, DiskError> {
+    let total = dev.blocks();
+    if total < 2 {
+        return Ok(None);
+    }
+    let mut head = vec![0u8; 2 * BLOCK];
+    dev.read(0, &mut head)?;
+    Ok([&head[..BLOCK], &head[BLOCK..]]
+        .iter()
+        .filter_map(|b| decode_super(b, total).ok())
+        .map(|s| s.blocks)
+        .max())
+}
+
+/// Where a file system of `fs_blocks` (`None`: blank) leaves the host's area on a disk of `total`
+/// blocks: `(first block, blocks)`, or `None` when the file system takes the whole disk (one
+/// formatted before the area existed: no area then).
+pub fn host_area(total: u64, fs_blocks: Option<u64>) -> Option<(u64, u64)> {
+    let area = host_area_blocks(total);
+    let start = total - area;
+    (area >= 2 && fs_blocks.is_none_or(|n| n <= start)).then_some((start, area))
+}
+
+const AREA_MAGIC: &[u8; 8] = b"STHOST01";
+/// Bytes of the area's header before its own checksum: magic, length, checksum of the data.
+const AREA_HEAD: usize = 8 + 8 + 32;
+
+/// The bytes kept in the host's area (`host_area_write`): `Ok(None)` if it holds none (never
+/// written), an error if they do not check (a write cut by a power loss, a damaged disk). Their
+/// length is bounded by the area; both checksums (header, data) are verified.
+pub fn host_area_read<D: BlockDevice>(dev: &mut D, (start, blocks): (u64, u64)) -> Result<Option<Vec<u8>>, DiskError> {
+    let mut head = vec![0u8; BLOCK];
+    dev.read(start, &mut head)?;
+    if head.iter().all(|&b| b == 0) {
+        return Ok(None);
+    }
+    if &head[..8] != AREA_MAGIC || crate::sha256::digest_pure(&head[..AREA_HEAD])[..] != head[AREA_HEAD..AREA_HEAD + 32] {
+        return bad("header checksum");
+    }
+    let len = u64::from_le_bytes(head[8..16].try_into().unwrap());
+    if len > (blocks - 1) * BLOCK as u64 {
+        return bad("length out of bounds");
+    }
+    let mut data = vec![0u8; len as usize];
+    dev.read(start + 1, &mut data)?;
+    if crate::sha256::digest_pure(&data)[..] != head[16..48] {
+        return bad("data checksum");
+    }
+    Ok(Some(data))
+}
+
+/// Keeps `data` in the host's area: the data, a flush, then the header that designates them and a
+/// flush (a power loss before the header leaves a header that no longer matches: refused at the
+/// next read, never half-read). Fails if they do not fit.
+pub fn host_area_write<D: BlockDevice>(dev: &mut D, (start, blocks): (u64, u64), data: &[u8]) -> Result<(), DiskError> {
+    if blocks < 2 || data.len() as u64 > (blocks - 1) * BLOCK as u64 {
+        return bad("does not fit in the area");
+    }
+    dev.write(start + 1, data)?;
+    dev.flush()?;
+    let mut head = AREA_MAGIC.to_vec();
+    head.extend((data.len() as u64).to_le_bytes());
+    head.extend(crate::sha256::digest_pure(data));
+    let sum = crate::sha256::digest_pure(&head);
+    head.extend(sum);
+    dev.write(start, &head)?;
+    dev.flush()
+}
+
 /// A disk for the fuzzer (`fuzz/fuzz_targets/diskfs.rs`): `data` = the length of the metadata
 /// (2 bytes), the metadata, then the bytes of the blocks from 2 on (32 blocks at most); a valid
 /// superblock designates the metadata (its checksum computed here: random bytes would never pass
@@ -1024,6 +1143,50 @@ mod tests {
         assert_eq!(call(&mut fs, fs::FSYNC, "/g", b""), -fs::ENOSPC);
         let (mut again, _) = mount(fs.into_device());
         assert_eq!(state(&mut again), old);
+    }
+
+    /// #585: the file system of a disk with a host area never reaches it, even full; the area's
+    /// bytes are checked when read back.
+    #[test]
+    fn the_host_area_is_out_of_reach_of_the_file_system() {
+        let total = (32 << 20) / BLOCK as u64;
+        assert_eq!(host_area_blocks(total), total / 4);
+        assert_eq!(host_area_blocks(1000), 0);
+        let area = host_area(total, None).unwrap();
+        assert_eq!(area, (total - total / 4, total / 4));
+        // a file system on the whole disk (formatted before the area existed): no area
+        assert_eq!(host_area(total, Some(total)), None);
+        let mut disk = MemDisk::new(total);
+        host_area_write(&mut disk, area, b"cache").unwrap();
+        let (mut fs, _) = DiskFs::mount(Head { dev: disk, blocks: area.0 }, MemFs::new(), KEY, LIMIT).unwrap();
+        // fill the file system until a commit fails
+        let mut full = false;
+        for i in 0..64 {
+            call(&mut fs, fs::WRITE_FILE, &format!("/f{i}"), &vec![i as u8; 1 << 20]);
+            if call(&mut fs, fs::FSYNC, &format!("/f{i}"), b"") == -fs::ENOSPC {
+                full = true;
+                break;
+            }
+        }
+        assert!(full);
+        let mut head = fs.into_device();
+        assert!(head.write(area.0, b"x").is_err() && head.read(total - 1, &mut [0; 8]).is_err());
+        let mut disk = head.dev;
+        assert_eq!(formatted_blocks(&mut disk).unwrap(), Some(area.0));
+        assert_eq!(host_area_read(&mut disk, area).unwrap().as_deref(), Some(&b"cache"[..]));
+        // damaged data, a damaged header, a write cut before its header: refused
+        let at = (area.0 as usize + 1) * BLOCK;
+        disk.data[at] ^= 1;
+        assert_eq!(host_area_read(&mut disk, area).unwrap_err().0, "data checksum");
+        disk.data[at] ^= 1;
+        disk.data[area.0 as usize * BLOCK + 9] ^= 1;
+        assert_eq!(host_area_read(&mut disk, area).unwrap_err().0, "header checksum");
+        disk.data[area.0 as usize * BLOCK + 9] ^= 1;
+        disk.cut_after = Some(disk.writes + 1);
+        host_area_write(&mut disk, area, b"longer cache").unwrap();
+        assert_eq!(host_area_read(&mut disk, area).unwrap_err().0, "data checksum");
+        assert!(host_area_write(&mut MemDisk::new(total), area, &vec![0; area.1 as usize * BLOCK]).is_err());
+        assert_eq!(host_area_read(&mut MemDisk::new(total), area), Ok(None));
     }
 
     #[test]
