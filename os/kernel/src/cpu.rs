@@ -1,0 +1,342 @@
+//! Processor and legacy PC devices: I/O ports, interrupt table, exceptions, the 8259 interrupt
+//! controllers, the 8254 timer (PIT) and the time-stamp counter.
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use crate::serial;
+
+/// Writes a byte to an I/O port.
+pub fn outb(port: u16, v: u8) {
+    // SAFETY: port I/O has no memory effect; the kernel owns every device it touches
+    unsafe { core::arch::asm!("out dx, al", in("dx") port, in("al") v, options(nomem, nostack, preserves_flags)) }
+}
+
+/// Reads a byte from an I/O port.
+pub fn inb(port: u16) -> u8 {
+    let v: u8;
+    // SAFETY: as `outb`
+    unsafe { core::arch::asm!("in al, dx", out("al") v, in("dx") port, options(nomem, nostack, preserves_flags)) }
+    v
+}
+
+/// Writes a 16-bit word to an I/O port.
+pub fn outw(port: u16, v: u16) {
+    // SAFETY: as `outb`
+    unsafe { core::arch::asm!("out dx, ax", in("dx") port, in("ax") v, options(nomem, nostack, preserves_flags)) }
+}
+
+/// Enables interrupts.
+pub fn sti() {
+    // SAFETY: the interrupt table is loaded before the first call (`init`)
+    unsafe { core::arch::asm!("sti", options(nomem, nostack)) }
+}
+
+/// Disables interrupts.
+pub fn cli() {
+    // SAFETY: only masks interrupts
+    unsafe { core::arch::asm!("cli", options(nomem, nostack)) }
+}
+
+/// Waits for the next interrupt (interrupts enabled first, atomically with `hlt`).
+pub fn wait_interrupt() {
+    // SAFETY: `sti; hlt` cannot miss an interrupt between the two instructions
+    unsafe { core::arch::asm!("sti", "hlt", options(nomem, nostack)) }
+}
+
+/// Time-stamp counter.
+pub fn rdtsc() -> u64 {
+    // SAFETY: reads a counter
+    unsafe { core::arch::x86_64::_rdtsc() }
+}
+
+fn cr2() -> u64 {
+    let v: u64;
+    // SAFETY: reads the page-fault address
+    unsafe { core::arch::asm!("mov {}, cr2", out(reg) v, options(nomem, nostack, preserves_flags)) }
+    v
+}
+
+/// Registers saved by `isr_common`, then what the processor pushed.
+#[repr(C)]
+pub struct Frame {
+    r15: u64,
+    r14: u64,
+    r13: u64,
+    r12: u64,
+    r11: u64,
+    r10: u64,
+    r9: u64,
+    r8: u64,
+    rbp: u64,
+    rdi: u64,
+    rsi: u64,
+    rdx: u64,
+    rcx: u64,
+    rbx: u64,
+    rax: u64,
+    vector: u64,
+    error: u64,
+    rip: u64,
+    cs: u64,
+    rflags: u64,
+    rsp: u64,
+    ss: u64,
+}
+
+// One stub per vector 0..48: push a zero error code when the processor does not, push the vector,
+// save the general registers and call `isr_dispatch(frame)`. The stack is 16-byte aligned at the
+// call (the processor aligns it before its 5 words; 2 + 15 more words keep the alignment even).
+core::arch::global_asm!(
+    r#"
+    .macro ISR_NOERR n
+    .global isr\n
+isr\n:
+    push $0
+    push $\n
+    jmp isr_common
+    .endm
+
+    .macro ISR_ERR n
+    .global isr\n
+isr\n:
+    push $\n
+    jmp isr_common
+    .endm
+
+    .text
+    .irp n, 0,1,2,3,4,5,6,7,9,15,16,18,19,20,22,23,24,25,26,27,28,31
+    ISR_NOERR \n
+    .endr
+    .irp n, 8,10,11,12,13,14,17,21,29,30
+    ISR_ERR \n
+    .endr
+    .irp n, 32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47
+    ISR_NOERR \n
+    .endr
+
+isr_common:
+    push %rax
+    push %rbx
+    push %rcx
+    push %rdx
+    push %rsi
+    push %rdi
+    push %rbp
+    push %r8
+    push %r9
+    push %r10
+    push %r11
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    mov %rsp, %rdi
+    cld
+    call isr_dispatch
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %r11
+    pop %r10
+    pop %r9
+    pop %r8
+    pop %rbp
+    pop %rdi
+    pop %rsi
+    pop %rdx
+    pop %rcx
+    pop %rbx
+    pop %rax
+    add $16, %rsp
+    iretq
+
+    .section .rodata
+    .balign 8
+    .global isr_table
+isr_table:
+    .irp n, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47
+    .quad isr\n
+    .endr
+"#,
+    options(att_syntax)
+);
+
+unsafe extern "C" {
+    static isr_table: [u64; 48];
+}
+
+/// First vector of the hardware interrupts (IRQ 0..15 after the PIC remapping).
+pub const IRQ_BASE: u8 = 32;
+/// Timer frequency (Hz).
+pub const TIMER_HZ: u64 = 1000;
+
+#[repr(C, align(16))]
+struct Idt([u64; 512]);
+
+static mut IDT: Idt = Idt([0; 512]);
+
+/// Timer interrupts since the start.
+static TICKS: AtomicU64 = AtomicU64::new(0);
+/// Time-stamp counter ticks per millisecond (calibrated against the PIT at boot; 0 before).
+static TSC_PER_MS: AtomicU64 = AtomicU64::new(0);
+static TSC0: AtomicU64 = AtomicU64::new(0);
+
+const EXCEPTIONS: [&str; 32] = [
+    "divide error",
+    "debug",
+    "non-maskable interrupt",
+    "breakpoint",
+    "overflow",
+    "bound range exceeded",
+    "invalid opcode",
+    "device not available",
+    "double fault",
+    "coprocessor segment overrun",
+    "invalid TSS",
+    "segment not present",
+    "stack-segment fault",
+    "general protection fault",
+    "page fault",
+    "reserved",
+    "x87 floating-point error",
+    "alignment check",
+    "machine check",
+    "SIMD floating-point error",
+    "virtualization error",
+    "control protection error",
+    "reserved",
+    "reserved",
+    "reserved",
+    "reserved",
+    "reserved",
+    "reserved",
+    "hypervisor injection",
+    "VMM communication",
+    "security exception",
+    "reserved",
+];
+
+#[unsafe(no_mangle)]
+extern "C" fn isr_dispatch(f: &mut Frame) {
+    let v = f.vector as u8;
+    if v < IRQ_BASE {
+        // an exception in the kernel: report it on the console and stop the machine
+        serial::write_str("\r\nst-os: CPU exception: ");
+        serial::write_str(EXCEPTIONS[v as usize]);
+        crate::println!(
+            " (vector {v}, error {:#x})\r\nst-os:   rip {:#x} rsp {:#x} rflags {:#x} cr2 {:#x}\r\nst-os:   rax {:#x} rbx {:#x} rcx {:#x} rdx {:#x}\r\nst-os:   rsi {:#x} rdi {:#x} rbp {:#x}",
+            f.error,
+            f.rip,
+            f.rsp,
+            f.rflags,
+            cr2(),
+            f.rax,
+            f.rbx,
+            f.rcx,
+            f.rdx,
+            f.rsi,
+            f.rdi,
+            f.rbp
+        );
+        crate::power::shutdown(3);
+    }
+    let irq = v - IRQ_BASE;
+    match irq {
+        0 => {
+            TICKS.fetch_add(1, Ordering::Relaxed);
+        }
+        4 => serial::interrupt(),
+        _ => {}
+    }
+    // end of interrupt: the slave controller too for IRQ 8..15
+    if irq >= 8 {
+        outb(0xA0, 0x20);
+    }
+    outb(0x20, 0x20);
+}
+
+fn set_gate(v: usize, handler: u64) {
+    let low = (handler & 0xFFFF) | (0x08 << 16) | (0x8E00 << 32) | ((handler >> 16) & 0xFFFF) << 48;
+    let high = handler >> 32;
+    // SAFETY: written before `lidt` and interrupts, by the only processor
+    unsafe {
+        let idt = &mut *core::ptr::addr_of_mut!(IDT);
+        idt.0[2 * v] = low;
+        idt.0[2 * v + 1] = high;
+    }
+}
+
+/// Interrupt table, controllers, timer at `TIMER_HZ`; interrupts enabled; time-stamp counter
+/// calibrated.
+pub fn init() {
+    // SAFETY: the table of the stubs above
+    let table = unsafe { &*core::ptr::addr_of!(isr_table) };
+    for (v, &h) in table.iter().enumerate() {
+        set_gate(v, h);
+    }
+    #[repr(C, packed)]
+    struct Ptr {
+        limit: u16,
+        base: u64,
+    }
+    let ptr = Ptr {
+        limit: (512 * 8 - 1) as u16,
+        base: core::ptr::addr_of!(IDT) as u64,
+    };
+    // SAFETY: a valid table of 256 gates
+    unsafe { core::arch::asm!("lidt [{}]", in(reg) &ptr, options(readonly, nostack, preserves_flags)) };
+
+    // 8259: master at IRQ_BASE, slave at IRQ_BASE + 8, cascade on IRQ 2
+    outb(0x20, 0x11);
+    outb(0xA0, 0x11);
+    outb(0x21, IRQ_BASE);
+    outb(0xA1, IRQ_BASE + 8);
+    outb(0x21, 4);
+    outb(0xA1, 2);
+    outb(0x21, 1);
+    outb(0xA1, 1);
+    // only the timer (IRQ 0), the cascade (2) and the first serial port (4)
+    outb(0x21, !0b0001_0101);
+    outb(0xA1, 0xFF);
+
+    // 8254 channel 0, mode 2 (rate generator), TIMER_HZ
+    let divisor = (1_193_182 / TIMER_HZ) as u16;
+    outb(0x43, 0x34);
+    outb(0x40, divisor as u8);
+    outb(0x40, (divisor >> 8) as u8);
+    sti();
+
+    // time-stamp counter against 20 timer ticks
+    let t = TICKS.load(Ordering::Relaxed);
+    while TICKS.load(Ordering::Relaxed) == t {
+        wait_interrupt();
+    }
+    let (t0, c0) = (TICKS.load(Ordering::Relaxed), rdtsc());
+    while TICKS.load(Ordering::Relaxed) < t0 + 20 {
+        wait_interrupt();
+    }
+    let (t1, c1) = (TICKS.load(Ordering::Relaxed), rdtsc());
+    let ms = (t1 - t0) * 1000 / TIMER_HZ;
+    let per_ms = (c1 - c0) / ms.max(1);
+    TSC_PER_MS.store(per_ms.max(1), Ordering::Relaxed);
+    TSC0.store(c0, Ordering::Relaxed);
+}
+
+/// Monotonic nanoseconds since the calibration (time-stamp counter; the timer ticks before).
+pub fn monotonic_ns() -> u64 {
+    let per_ms = TSC_PER_MS.load(Ordering::Relaxed);
+    if per_ms == 0 {
+        return TICKS.load(Ordering::Relaxed) * (1_000_000_000 / TIMER_HZ);
+    }
+    let d = rdtsc().saturating_sub(TSC0.load(Ordering::Relaxed));
+    (u128::from(d) * 1_000_000 / u128::from(per_ms)) as u64
+}
+
+/// Sleeps until `d` has passed (or returns early at the next interrupt after it, never before).
+pub fn sleep(d: core::time::Duration) {
+    let end = monotonic_ns().saturating_add(d.as_nanos().min(u128::from(u64::MAX)) as u64);
+    while monotonic_ns() < end {
+        wait_interrupt();
+    }
+}
