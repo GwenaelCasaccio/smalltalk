@@ -134,3 +134,93 @@ TestCase subclass: TlsAuthorityTest [
     (self expect: (port seen anySatisfy: [:x | (x at: 1) = 100])) to beTrue
   ]
 ]
+
+"a network without TLS of its own (bare metal, the web page's relay): connect and listen with
+ 'tls' answer EOPNOTSUPP, and record what crosses the clear connections"
+Object subclass: TlsNoTlsNetwork [
+  | sent |
+  TlsNoTlsNetwork class >> new [ ^super new setUp ]
+  setUp [ sent := WriteStream on: String new ]
+  sent [ ^sent contents ]
+  sys: op a: a b: b dir: d env: e [
+    ((op = 45 or: [op = 47]) and: [b isString and: [b substrings includes: 'tls']]) ifTrue: [^-95].
+    op = 48 ifTrue: [sent nextPutAll: b].
+    ^Fs capSys: op a: a b: b cap: Capability system
+  ]
+]
+
+"a transport that refuses what it is sent until it is connected (the web page's relay socket)"
+BytePipe subclass: TlsSlowPipe [
+  | connecting |
+  isConnecting [ ^connecting == true ]
+  startConnecting [ connecting := true ]
+  connected [ connecting := false. sem signal ]
+  send: aString [ connecting == true ifTrue: [^NetError signal: 'send: not connected']. ^super send: aString ]
+]
+
+TestCase subclass: TlsFallbackTest [
+  setUp [
+    Processor timeSlice: 0.
+    (Fs exists: '/srv') ifFalse: [Fs mkdir: '/srv'].
+    (TlsIdentity generateFor: 'localhost') saveCertificate: '/srv/fb-cert.pem' key: '/srv/fb-key.pem'
+  ]
+  "the legacy calls (Socket tlsTo:…, ServerSocket tlsOn:…) work over a network without TLS: a
+   TlsServer and TlsStreams, the same fingerprints and pins, and only ciphertext on the wire"
+  testLegacyCallsFallBackToTlsInTheImage [
+    | net srv fp c line |
+    net := TlsNoTlsNetwork new.
+    Fs useCapability: net during: [
+      srv := ServerSocket tlsOn: 47630 host: '127.0.0.1' cert: '/srv/fb-cert.pem' key: '/srv/fb-key.pem'.
+      (self expect: srv class) to equal: TlsServer.
+      fp := srv fingerprint.
+      (self expect: fp size) to equal: 64.
+      [| s | s := srv accept. s waitConnected. s sendLine: 'secret ' , s nextLine. s close] fork.
+      c := Socket tlsTo: '127.0.0.1' port: srv port pin: fp.
+      (self expect: c class) to equal: TlsStream.
+      c waitConnected.
+      (self expect: c fingerprint) to equal: fp.
+      c sendLine: 'words'.
+      line := c nextLine.
+      c close. srv close].
+    (self expect: line) to equal: 'secret words'.
+    (self expect: net sent size) to beGreaterThan: 100.
+    (self expect: (net sent indexOfSubstring: 'words')) to equal: 0
+  ]
+  testAWrongPinIsRefused [
+    | net srv r |
+    net := TlsNoTlsNetwork new.
+    r := Fs useCapability: net during: [
+      srv := ServerSocket tlsOn: 47631 host: '127.0.0.1' cert: '/srv/fb-cert.pem' key: '/srv/fb-key.pem'.
+      srv serve.
+      [[(Socket tlsTo: '127.0.0.1' port: 47631 pin: (String new: 64 withAll: $0)) waitConnectedMs: 5000. 'connected']
+        on: NetError do: [:e | e messageText]] ensure: [srv close]].
+    (self expect: (r indexOfSubstring: 'fingerprint mismatch')) to beGreaterThan: 0
+  ]
+  "the ClientHello is not lost on a transport still connecting"
+  testATransportStillConnecting [
+    | ends id server client |
+    ends := TlsSlowPipe pair.
+    (ends at: 1) startConnecting.
+    id := TlsIdentity generateFor: 'localhost'.
+    [server := TlsStream on: (ends at: 2) config: (TlsConfig server: id). server waitConnected. server sendLine: 'on time'] fork.
+    client := TlsStream on: (ends at: 1) config: (TlsConfig client: 'localhost' trust: (TlsTrust pinSpki: id spkiPin)).
+    [(Delay forMilliseconds: 50) wait. (ends at: 1) connected] fork.
+    client waitConnectedMs: 5000.
+    (self expect: client nextLine) to equal: 'on time'.
+    client close
+  ]
+  "without a pin the certificate seen is accepted and answered, as before"
+  testWithoutAPinTheFingerprintIsAnswered [
+    | net srv c fp |
+    net := TlsNoTlsNetwork new.
+    Fs useCapability: net during: [
+      srv := ServerSocket tlsOn: 47632 host: '127.0.0.1' cert: '/srv/fb-cert.pem' key: '/srv/fb-key.pem'.
+      [| s | s := srv accept. s waitConnected. s sendLine: 'hi'] fork.
+      c := Socket tlsTo: '127.0.0.1' port: 47632 pin: nil.
+      c waitConnected.
+      fp := c fingerprint.
+      (self expect: c nextLine) to equal: 'hi'.
+      c close. srv close].
+    (self expect: fp) to equal: (TlsIdentity certificate: '/srv/fb-cert.pem' key: '/srv/fb-key.pem') fingerprint
+  ]
+]

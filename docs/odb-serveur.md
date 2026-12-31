@@ -200,7 +200,9 @@ web listenOn: 8080.
   - corps : 1 Mo au plus, par `Content-Length` seulement (pas de chunked) ;
   - délai de lecture (`timeoutMs:`).
 - Une erreur de l'application, ou une réponse mal formée, donne 500.
-- Le serveur écoute sur 127.0.0.1 : pour l'exposer, passer par un mandataire TLS.
+- Le serveur écoute sur 127.0.0.1 : pour l'exposer, passer par un mandataire TLS, or serve HTTPS
+  itself: `web listenOn: port host: h config: ((TlsConfig server: id) requireClientCertificate:
+  trust)` (TLS in the image, `docs/tls.md`; a client without a trusted certificate is not served).
 
 ## Pas encore fait
 

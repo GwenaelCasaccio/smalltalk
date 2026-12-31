@@ -848,8 +848,10 @@ fn client_certificates_required_optional_or_absent() {
             Some(server_id.fingerprint.clone()),
             "fingerprint is still ours"
         );
-        let (_, s) = run(kind, &client(None), server(ClientAuth::Required(by_ca.clone())));
+        let (c, s) = run(kind, &client(None), server(ClientAuth::Required(by_ca.clone())));
         assert_eq!(s.reason(), Some("noCertificate"), "{:?}", s.error());
+        // told by the certificate_required alert (after the client's handshake in TLS 1.3)
+        assert_eq!(c.reason(), Some("noCertificate"), "{:?}", c.error());
         let (c, s) = run(kind, &client(None), server(ClientAuth::Optional(by_ca.clone())));
         assert!(c.is_ready() && s.is_ready());
         assert_eq!(s.info("peer-fingerprint"), None);

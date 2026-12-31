@@ -15,7 +15,8 @@
 #   (regions compiled again); a shipped cache for another processor level is ignored, a damaged
 #   shipped region refused, and every output stays the expected one;
 # - network (tests/os/net/, an e1000 card): client.st connects to a server of the host through
-#   QEMU's user network, server.st is reached from the host by port forwarding, wire-a.st and
+#   QEMU's user network, tls-client.st does the same over TLS in the image (epic #587), server.st
+#   is reached from the host by port forwarding, wire-a.st and
 #   wire-b.st are two machines on one wire (QEMU socket network, static addresses);
 # - drivers written in Smalltalk (tests/os/drivers/, os/st/hardware.st): against a simulated 16550,
 #   then the PCI walk and the 16550 driver on COM2 (a pipe: the host sends a line, reads the
@@ -207,6 +208,33 @@ case net/ in "$only"*)
   host_server
   run_script tests/os/net/client.st --net user
   check net/client tests/os/net/client $?
+  kill $server 2>/dev/null
+  # TLS in the image over the card (epic #587, step 6): a TLS 1.3 server of the host, then a
+  # second connection whose wrong pin the machine refuses
+  python3 - 47314 tests/tls/server-chain.pem tests/tls/server-key.pem <<'PY' &
+import socket, ssl, sys
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+ctx.load_cert_chain(sys.argv[2], sys.argv[3])
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1])))
+s.listen(2)
+s.settimeout(300)
+for i in range(2):
+    c, _ = s.accept()
+    try:
+        t = ctx.wrap_socket(c, server_side=True)
+        f = t.makefile("rb")
+        t.sendall(f.readline().upper())
+        t.close()
+    except (ssl.SSLError, OSError):
+        c.close()
+PY
+  server=$!
+  sleep 0.5
+  run_script tests/os/net/tls-client.st --net user
+  check net/tls-client tests/os/net/tls-client $?
   kill $server 2>/dev/null
   # the machine serves; the host connects once it prints "ready"
   rm -f "$tmp/out"

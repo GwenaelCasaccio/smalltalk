@@ -445,6 +445,9 @@ pub fn reason_of(e: &rustls::Error, ready: bool) -> &'static str {
         E::AlertReceived(a) => match a {
             A::NoApplicationProtocol => "noApplicationProtocol",
             A::ProtocolVersion => "protocolVersion",
+            // TLS 1.3 servers (OpenSSL, ours) refuse a missing client certificate after the
+            // client's handshake, with this alert
+            A::CertificateRequired => "noCertificate",
             _ => "peerAlert",
         },
         E::PeerIncompatible(p) => {

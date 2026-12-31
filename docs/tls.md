@@ -13,7 +13,9 @@ the browser build and the deterministic test harness. History, decisions and mea
   ops use ours by default (their randomness then comes from the `Fs`: deterministic in the harness).
 - **Two ways in**, on the same engine:
   - the `tls` options of the sockets (`Socket tlsTo:port:pin:`, `ServerSocket
-    tlsOn:host:cert:key:`): on hosts the network threads do the crypto, off the VM thread;
+    tlsOn:host:cert:key:`): on hosts the network threads do the crypto, off the VM thread. Where
+    the network has no TLS of its own (bare metal, the web page) it refuses them with
+    `EOPNOTSUPP` and the same calls answer a `TlsStream` / `TlsServer` over a clear connection;
   - `TlsStream`, TLS over **any** byte stream (a `Socket`, a Unix socket, a `BytePipe`, a
     transport of the browser relay, a pipe to a child VM): the full API below.
 - Keys never live in the Smalltalk heap: a `TlsIdentity` is a number of the VM's.
@@ -93,6 +95,23 @@ server serve.
 - A process port sees every TLS op (op numbers 97–106 and their options) and can refuse or record
   it.
 
+## Where it runs
+- **Hosts**: both ways in; the socket options use the network threads.
+- **Bare metal**: TLS runs in the VM over the e1000 card's TCP (our provider; randomness from the
+  processor). Put trust anchors in `/etc/st/tls/anchors.pem` (none are shipped), or pin.
+- **Web page**: TLS runs in the page's VM, over the relay (`wasm/relay.mjs`), which carries only
+  ciphertext. The relay's own TLS (`relay-tls` socket option, `&tls=1`) is deprecated: that relay
+  sees the plaintext.
+- **Harness**: `MemNet` and `MemFs`, deterministic (fixed clock, randomness from the seed).
+
+## Users
+| User | How | ALPN |
+|---|---|---|
+| Nodes (CapTP) | `node listenOn: p host: h config: (TlsConfig server: id) requireClientCertificate: t`, `node connect: 'h:p' config: ((TlsConfig client: 'h' trust: t) identity: id2)`; `peer peerSpki` | `st-captp/1` |
+| Chat | `ChatClient` and `ChatServer` keep the socket options (pins remembered by `KnownServers`) | — |
+| Database web server | `web listenOn: p host: h config: (TlsConfig server: id) requireClientCertificate: t` (HTTPS) | `http/1.1` |
+| RPC | `RpcStreamTransport on: aTlsStream` | `st-rpc/1` (the caller's config) |
+
 ## Connection information
 `fingerprint`, `spkiPin` (the server's certificate: the peer's for a client, ours for a server),
 `peerFingerprint`, `peerSpki`, `peerCertificateChain`, `protocolVersion`, `cipherSuite`, `alpn`,
@@ -120,6 +139,13 @@ Every failure is a `TlsError` (a `NetError`) with a `reason`:
 | `#truncated` | the connection ended without a TLS close |
 | `#handshakeFailure`, `#protocolError` | other failures, before or after the handshake |
 | `#badConfiguration`, `#identityLost`, `#timeout`, `#closed` | local errors |
+
+## Interoperability
+`tests/tls/interop.sh [st]` runs our client against `openssl s_server` and `openssl s_client`
+against our server, with both providers, on the checked-in test PKI (`tests/tls/make-pki.sh`):
+TLS 1.3, chains, mutual TLS, ALPN, TLS 1.2 by the `compatible` policy, and every refusal (expired,
+not yet valid, wrong host, unknown CA, self-signed, client-only certificate, no client
+certificate, TLS 1.2 under `strict`).
 
 ## The session ops (for the curious)
 `TLS_NEW … TLS_CLOSE` (97–104), `TLS_IDENTITY` (105), `TLS_ANCHORS` (106) in `src/fs.rs`; handled

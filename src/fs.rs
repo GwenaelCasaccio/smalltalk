@@ -580,6 +580,9 @@ pub const EISDIR: i64 = 21;
 pub const EINVAL: i64 = 22;
 pub const EAGAIN: i64 = 11;
 pub const EPIPE: i64 = 32;
+/// The network has no TLS of its own (bare metal, the web page): Smalltalk puts a `TlsStream`
+/// over a clear connection (`Socket class>>tlsOver:options:`).
+pub const EOPNOTSUPP: i64 = 95;
 pub const ENOSYS: i64 = 38;
 pub const ENOTEMPTY: i64 = 39;
 pub const EFBIG: i64 = 27;

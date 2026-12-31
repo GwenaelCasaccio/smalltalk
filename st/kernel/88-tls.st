@@ -188,22 +188,39 @@ Object subclass: TlsKnownHosts [
     onNew := [:host :pin | true]. onChanged := [:host :old :new | false].
     self load
   ]
+  "the entries of a known hosts file (untrusted text: a line that is not 'host pin', with a pin of
+   64 lowercase hexadecimal digits, is ignored; never an error)"
+  TlsKnownHosts class >> parse: aString [
+    | d |
+    d := Dictionary new.
+    aString splitLines do: [:l | | w |
+      w := l substrings.
+      (w size = 2 and: [self isPin: (w at: 2)]) ifTrue: [d at: (w at: 1) put: (w at: 2)]].
+    ^d
+  ]
+  TlsKnownHosts class >> isPin: aString [
+    aString size = 64 ifFalse: [^false].
+    1 to: 64 do: [:i | ('0123456789abcdef' includes: (aString at: i)) ifFalse: [^false]].
+    ^true
+  ]
+  "the text of entries (sorted by host)"
+  TlsKnownHosts class >> textOf: aDictionary [
+    | w |
+    w := WriteStream on: String new.
+    (aDictionary keys asSortedCollection: [:a :b | a <= b]) do: [:k |
+      w nextPutAll: k; space; nextPutAll: (aDictionary at: k); nextPut: (Character value: 10)].
+    ^w contents
+  ]
   load [
     | st |
     path isNil ifTrue: [^self].
     st := TlsStream sys: 11 a: path b: nil.
     st < 0 ifTrue: [^self].
-    (TlsStream fetch splitLines) do: [:l | | w |
-      w := l substrings.
-      (w size = 2 and: [(w at: 2) size = 64]) ifTrue: [pins at: (w at: 1) put: (w at: 2)]]
+    pins := TlsKnownHosts parse: TlsStream fetch
   ]
   save [
-    | t nl |
     path isNil ifTrue: [^self].
-    nl := String with: (Character value: 10).
-    t := ''.
-    (pins keys asSortedCollection: [:a :b | a <= b]) do: [:k | t := t , k , ' ' , (pins at: k) , nl].
-    TlsStream sys: 12 a: path b: t
+    TlsStream sys: 12 a: path b: (TlsKnownHosts textOf: pins)
   ]
   pinFor: aHost [ ^pins at: aHost ifAbsent: [nil] ]
   remember: aHost pin: aPin [ pins at: aHost put: aPin. self save ]
@@ -399,6 +416,8 @@ Object subclass: TlsStream [
     ^st < 0 ifTrue: [16] ifFalse: [st]
   ]
   isConnected [ ^(self state bitAnd: 2) > 0 ]
+  isConnecting [ ^self isConnected not and: [self ended not] ]
+  localAddress [ ^(stream respondsTo: #localAddress) ifTrue: [stream localAddress] ifFalse: [nil] ]
   hasError [ ^(self state bitAnd: 16) > 0 ]
   isClosed [ ^closed ]
   "nothing more will come: the peer closed cleanly, or an error, or closed by us"
@@ -441,6 +460,9 @@ Object subclass: TlsStream [
    is received meanwhile); the end of the stream is told to the session once"
   flush [
     | st |
+    "a transport still connecting may refuse what it is sent (the web page's relay): the records
+     stay in the session until it can carry them"
+    ((stream respondsTo: #isConnecting) and: [stream isConnecting]) ifTrue: [^self].
     [(st := TlsStream sys: 99 a: ids , ' 65536' b: nil) > 0] whileTrue: [
       | out |
       out := TlsStream fetch.
@@ -597,6 +619,20 @@ Object subclass: TlsServer [
     ^h value: aTlsStream
   ]
   close [ listener close ]
+  "--- as a ServerSocket (Socket's TLS fallback answers a TlsServer)"
+  "the next connection already waiting, or nil"
+  acceptNow [
+    | s |
+    s := listener acceptNow.
+    ^s isNil ifTrue: [nil] ifFalse: [TlsStream on: s config: config]
+  ]
+  hasPending [ ^listener hasPending ]
+  port [ ^listener port ]
+  localAddress [ ^listener localAddress ]
+  isClosed [ ^listener isClosed ]
+  "the fingerprint of the certificate presented (the default identity's)"
+  fingerprint [ ^config identity isNil ifTrue: [nil] ifFalse: [config identity fingerprint] ]
+  printOn: aStream [ aStream nextPutAll: 'TlsServer('; print: listener; nextPut: $) ]
 ]
 
 "Two connected ends of an in-image byte stream (what one end sends, the other receives), with the
@@ -639,4 +675,4 @@ Object subclass: BytePipe [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Character Delay Dictionary Fs NetError Object OrderedCollection Platform Semaphore Socket
-  String"
+  String WriteStream"

@@ -10,7 +10,8 @@
 //! network threads.
 //!
 //! Addresses: DHCP by default; `ip=A.B.C.D/N`, `gw=A.B.C.D`, `dns=A.B.C.D` on the command line
-//! (a static address, no DHCP); `nonet` leaves the card alone. No TLS yet: `tls` is refused.
+//! (a static address, no DHCP); `nonet` leaves the card alone. `tls` is refused with `EOPNOTSUPP`:
+//! the kernel's Smalltalk puts a `TlsStream` over a clear connection (`Socket class>>tlsOver:options:`).
 //!
 //! The card: the Rust driver (`e1000.rs`) with `rustdrv=e1000`; otherwise the driver in Smalltalk
 //! (#624), which hands the frames over through the packet file (`netif.rs`): the stack is made
@@ -122,6 +123,15 @@ type R = (i64, Vec<u8>);
 
 fn err(code: i64) -> R {
     (-code, Vec::new())
+}
+
+/// TLS is not in the network: Smalltalk puts a `TlsStream` over a clear connection (epic #587,
+/// step 6), so the session runs in the VM like everywhere else.
+fn no_tls() -> R {
+    (
+        -fs::EOPNOTSUPP,
+        b"no TLS in the network: TlsStream over a clear connection".to_vec(),
+    )
 }
 
 fn fail(msg: &str) -> R {
@@ -506,7 +516,7 @@ impl Net {
 
     fn listen(&mut self, addr: &str, opts: &str) -> R {
         if option(opts, "tls").is_some() {
-            return fail("TLS is not available on bare metal yet");
+            return no_tls();
         }
         let r = self.local.listen(addr, opts);
         if r.0 < 0 || is_local(addr) {
@@ -536,7 +546,7 @@ impl Net {
 
     fn connect(&mut self, addr: &str, opts: &str) -> R {
         if option(opts, "tls").is_some() {
-            return fail("TLS is not available on bare metal yet");
+            return no_tls();
         }
         if is_local(addr) {
             return self.local.connect(addr, opts);

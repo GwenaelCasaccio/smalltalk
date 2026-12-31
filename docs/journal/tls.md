@@ -257,3 +257,93 @@ same scenarios.
   roots only, by both option forms, cannot save a key outside them, may generate one; serves with
   a given identity; numbers near a valid one name nothing; facets refuse the wrong role and wider
   ALPN lists; a port refuses the TLS ops; a port records the handshake's ops and options).
+
+## Steps 6 and 7 (#594, #595): TLS on bare metal and in the web page (2026-12-31)
+- **One mechanism for both**: a network without TLS of its own refuses `tls` in `NET_CONNECT` and
+  `NET_LISTEN` with `EOPNOTSUPP` (95, new in `src/fs.rs`), and `Socket class>>connectAddress:options:`
+  / `ServerSocket class>>listenAddress:options:` then answer a `TlsStream` / `TlsServer` over a
+  clear connection, with the same options (`pin=`, `cert=`, `key=`). Every caller of
+  `Socket tlsTo:…` and `ServerSocket tlsOn:…` (chat, nodes, tools) works unchanged. `TlsServer`
+  gained the `ServerSocket` protocol it lacked (`acceptNow`, `hasPending`, `port`, `localAddress`,
+  `isClosed`, `fingerprint`), `TlsStream` `isConnecting` and `localAddress`.
+- **Bare metal** (`os/kernel/src/net.rs`): the only kernel change is the refusal; the session runs
+  in the VM with our RustCrypto provider (no `ring` there), randomness from `RDRAND`/`RDSEED`
+  through `CRYPTO random`. `BareMetalPlatform>>tlsAnchorPaths` is `/etc/st/tls/anchors.pem` (none
+  shipped: the decision of step 0). The network stack is not touched (it moves to Smalltalk on
+  another branch: TLS only needs a byte stream).
+- **Web page** (`web/src/net.rs`, `web/www/net.js`, `wasm/relay.mjs`): `tls` is refused the same
+  way, so the relay carries ciphertext only. The relay's own TLS (`&tls=1`, where it saw the
+  plaintext) is reachable only by the deprecated socket option `relay-tls`.
+- Tests:
+  - `tests/sunit/tlsauthority.st`, `TlsFallbackTest` (3): a process port double answering
+    `EOPNOTSUPP` like these networks; the legacy calls give a `TlsServer` and `TlsStream`s, the
+    same fingerprint and pin, and no plaintext crosses the clear connection; a wrong pin is
+    refused ("fingerprint mismatch", as before); without a pin the fingerprint is answered.
+  - `tests/os/net/tls-client.st` (QEMU, `tests/os/run.sh net/`): the machine connects over the
+    e1000 card to a Python `ssl` TLS 1.3 server of the host presenting `tests/tls/server-chain.pem`
+    (OpenSSL's TLS), pinned by SPKI; it answers in capitals; a wrong pin is refused. Passed
+    locally (`TLSv1.3`, 56.9 s with the JIT compiling, virtual clock).
+  - `node wasm/net-smoke.mjs` (unchanged): the page's chat client reaches a real `st
+    --chat-server` through the relay, now with TLS in the page (pinned, message posted and read
+    by a native client, wrong pin refused): passed locally.
+- **Fix found by the smoke test**: a `TlsStream` over a transport still connecting (the relay's
+  socket until the relay answers) lost its ClientHello (the socket refused the send, the records
+  were already taken from the session). `flush` now leaves the records in the session while the
+  transport `isConnecting`. Regression test `testATransportStillConnecting` (`TlsSlowPipe`),
+  which fails without the fix.
+- Measurements: `vm_web.wasm` 27,050,234 bytes (no new code in the page; the engine came in step
+  2). Bare-metal handshake not measured separately (the script's 56.9 s are mostly JIT
+  compilation at its first boot without a native cache).
+- Not verified: `os/build.sh`'s native code cache step (`st-os-mkimage --native`) stopped with a
+  trap 9 while the boot objects were not remade (the image recompiled changed kernel files); the
+  QEMU tests ran without the shipped cache. The `wire`/`node` pairs of `tests/os/run.sh net/`
+  timed out locally while other sessions ran QEMU on the same ports; they do not use TLS.
+
+## Step 8 (#596): the users (2026-12-31)
+- **Nodes**: `Node>>listenOn:host:config:` and `connect:config:[timeoutMs:]` run CapTP over a
+  `TlsStream` with ALPN `st-captp/1`; with `requireClientCertificate:` both ends are
+  authenticated, `NodePeer>>peerSpki` names the other end's key, a TLS refusal counts in
+  `NodeServer>>refusedCount`. The old `options:` forms stay.
+- **Database web server**: `DbWebServer>>listenOn:host:config:` serves HTTPS (`http/1.1`); a
+  failed handshake (no or untrusted client certificate) is closed before any request is read.
+- **RPC**: `RpcStreamTransport on: aTlsStream` already worked (any byte stream); tested.
+- **Chat**: unchanged; it keeps the socket options and its `KnownServers` pins, which now also
+  work on bare metal and in the page through the fallback of step 6. Moving it to
+  `TlsKnownHosts` and identities is left (the TUI tests pin its current flow).
+- `TlsKnownHosts` file parsing moved to `TlsKnownHosts class>>parse:` / `textOf:` (strict pins:
+  64 lowercase hex digits), for the fuzzer.
+- Tests: `tests/sunit/tlsusers.st` (5): nodes over mutual TLS (peer keys both ways, ALPN, TLS
+  1.3), a node without a client certificate refused, a node presenting an unknown key refused,
+  HTTPS for a certified client only, RPC frames over TLS. Programs 81-net, 82-chat, 83-chat,
+  89-node, 66-db-web unchanged and passing.
+- `inventory.st`: service methods 887 -> 888 (`Node>>connect:config:timeoutMs:` opens its socket).
+
+## Step 9 (#597): fuzzing (2026-12-31)
+- cargo-fuzz target `tls_pki`: anchor bundles, identities in PEM, pins, the DER walkers of
+  `src/tls/cert.rs`, `cert::issue` with a hostile issuer certificate. `tls` and `tls_pki` join
+  the weekly matrix (`fuzz.yml`); `tls` was missing from it.
+- Our fuzzer's target `knownhosts` (`tests/fuzz.rs`, weekly matrix): `TlsKnownHosts parse:`
+  never raises, keeps only real pins, and what it keeps reads back the same.
+- Not run locally: the cargo-fuzz campaigns (nightly); the targets build (`cargo check`).
+
+## Step 10 (#598): interoperability with OpenSSL (2026-12-31)
+- `tests/tls/make-pki.sh` (OpenSSL 3.4+) made the checked-in test PKI in `tests/tls/`: root,
+  intermediate, server (chain), second server name, client, expired, not yet valid, wrong host,
+  client-only usage, self-signed, another root; ECDSA P-256.
+- `tests/tls/interop.sh [st]` with `tests/tls/interop.st`: 14 cases per provider (ring, ours):
+  our client against `openssl s_server` (TLS 1.3 chain, mutual TLS, ALPN, TLS 1.2 by the
+  `compatible` policy with ring and refused by ours, strict refuses 1.2, expired, not yet valid,
+  wrong host, self-signed, missing intermediate, client-only certificate, missing client
+  certificate) and `openssl s_client` against our server (verified chain and name, mutual TLS).
+  All 28 pass locally with OpenSSL 3.5.5. CI: a step of the existing Linux `Tests (autres)` job
+  (macOS has LibreSSL: skipped there).
+- **Fix found**: a TLS 1.3 client refused for a missing certificate got `#peerAlert`; the
+  `certificate_required` alert now maps to `#noCertificate` (also asserted in
+  `client_certificates_required_optional_or_absent`).
+
+## Step 11 (#599): documentation (2026-12-31)
+- `docs/tls.md` completed (where it runs, users, interoperability, authority), `docs/web.md`,
+  `docs/distribution.md`, `docs/odb-serveur.md`, `docs/vats.md`, `docs/fuzz.md`, the AGENTS.md
+  repository row.
+- Not done: a TLS bench (handshake, 1 MB) in `bench/`; type declarations of the new classes
+  beyond what the type baseline accepts (not run: `bench/types.sh`).
