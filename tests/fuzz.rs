@@ -2109,8 +2109,9 @@ Eval [
 
 const NETIP: Target = Target {
     name: "netip",
-    // The TCP/IP stack in Smalltalk (st/kernel/88-netip.st, #625): an input is read as an Ethernet
-    // frame, an ARP packet, an IPv4 packet and an ICMP message (only NetFormatError), what is read
+    // The TCP/IP stack in Smalltalk (st/kernel/88-netip.st, #625, #626): an input is read as an
+    // Ethernet frame, an ARP packet, an IPv4 packet, an ICMP message, a UDP datagram, a DHCP and a
+    // DNS message (only NetFormatError), and given to a DHCP client and a resolver; what is read
     // is written again and reads back the same, and the input given as a frame (also addressed to
     // the stack as IPv4 and as ARP) to a stack on a simulated wire never raises and leaves it
     // answering an echo
@@ -2132,6 +2133,12 @@ Object subclass: FzNetIp [
       (q src = p src and: [q dst = p dst and: [q protocol = p protocol and: [q payload = p payload and: [q ttl = p ttl]]]])
         ifFalse: [^'IPv4 rewritten differently']].
     m := self quiet: [IcmpPacket fromBytes: in].
+    self quiet: [UdpDatagram fromBytes: in src: 1 dst: 2].
+    self quiet: [DnsMessage fromBytes: in].
+    self quiet: [DnsMessage readName: in at: 1].
+    (self quiet: [DhcpMessage fromBytes: in]) ifNotNil: [:d | | e |
+      e := DhcpMessage fromBytes: d bytes.
+      (e xid = d xid and: [e type = d type and: [e options size = d options size]]) ifFalse: [^'DHCP rewritten differently']].
     m isNil ifFalse: [ | n |
       n := IcmpPacket fromBytes: m bytes.
       (n type = m type and: [n code = m code and: [n ident = m ident and: [n seq = m seq and: [n data = m data]]]])
@@ -2144,6 +2151,16 @@ Object subclass: FzNetIp [
     w := SimulatedWire new.
     w connect: a to: b.
     a receiveFrame: in.
+    "the input as the answer of a DHCP server and of a name server"
+    b nameServers: {a ip}.
+    (b resolve: 'x.example') isDone ifTrue: [^'resolved without an answer'].
+    b unconfigure.
+    b startDhcp.
+    w flush: 1000.
+    {67 -> 68. 53 -> 49152} do: [:ports |
+      b receiveFrame: (EthernetFrame dst: b mac src: a mac type: 16r0800
+        payload: (Ipv4Packet src: a ip dst: 16rFFFFFFFF protocol: 17 payload: ((UdpDatagram from: ports key to: ports value data: in) bytesFrom: a ip to: 16rFFFFFFFF)) bytes) bytes].
+    b address: '10.0.0.1' prefix: 24.
     in size >= 14 ifTrue: [
       #(16r0800 16r0806) do: [:t | | g |
         g := in copy.
@@ -2168,7 +2185,9 @@ Eval [
     (EthernetFrame dst: NetBytes broadcastMac src: b mac type: 16r0806
       payload: (ArpPacket op: 1 senderMac: b mac senderIp: 16r0A00000B targetMac: (String new: 6) targetIp: 16r0A00000A) bytes) bytes.
     ip bytes.
-    (IcmpPacket type: 0 code: 0 ident: 16r5354 seq: 1 data: 'xyz') bytes}.
+    (IcmpPacket type: 0 code: 0 ident: 16r5354 seq: 1 data: 'xyz') bytes.
+    ((DhcpMessage op: 2 xid: 7 chaddr: a mac) type: 2; address: 16r0A000001 option: 54; yourself) bytes.
+    (DnsMessage query: 'x.example' id: 9) bytes}.
   Fuzz run: [:in | FzNetIp check: in]
 ]
 "#,

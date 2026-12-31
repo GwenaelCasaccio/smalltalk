@@ -1,6 +1,7 @@
 "The TCP/IP stack written in Smalltalk (epic #631, steps 8-11), to replace the bare-metal
  kernel's smoltcp: Ethernet frames in and out of a link (a network card's driver on bare metal,
- a simulated wire in tests), ARP, IPv4 and ICMP (step 8, #625). Everything received is untrusted:
+ a simulated wire in tests), ARP, IPv4 and ICMP (step 8, #625), UDP, a DHCP client and a DNS
+ resolver (step 9, #626). Everything received is untrusted:
  each parser bounds every field by the bytes there are and raises only NetFormatError; the stack
  drops what does not parse and counts it (stats). The stack itself has no process and no clock of
  its own: its owner gives it frames (receiveFrame:), calls tick for its timers and gives it a link
@@ -302,12 +303,13 @@ Object subclass: IcmpEcho [
  (protocol: n handler: [:ipPacket | …]). Frames come in by receiveFrame: and go out through its
  link's transmit:. tick runs its timers; now is the clock (milliseconds) unless one is given."
 Object subclass: IpStack [
-  | mac ip mask gateway link arp waiting handlers echoes stats ident clock |
+  | mac ip mask gateway link arp waiting handlers echoes stats ident clock udpPorts nextPort nameServers timers dhcp resolver |
   IpStack class >> mac: aMac [ ^self new setMac: (NetBytes macFrom: aMac) ]
   setMac: m [
     mac := m. ip := 0. mask := 0. gateway := nil.
     arp := Dictionary new. waiting := Dictionary new. handlers := Dictionary new. echoes := Dictionary new.
-    stats := Dictionary new. ident := 0
+    stats := Dictionary new. ident := 0.
+    udpPorts := Dictionary new. nextPort := 49152. nameServers := #(). timers := OrderedCollection new
   ]
   mac [ ^mac ]
   "the hardware address, once the card gives it"
@@ -318,6 +320,19 @@ Object subclass: IpStack [
   "address: '10.0.2.15' prefix: 24 [gateway: '10.0.2.2']"
   address: anAddress prefix: bits [ ip := NetBytes address: anAddress. mask := NetBytes maskOf: bits ]
   address: anAddress prefix: bits gateway: g [ self address: anAddress prefix: bits. gateway := g isNil ifTrue: [nil] ifFalse: [NetBytes address: g] ]
+  "no address any more (a lease lost): the cache and the waiting packets forgotten"
+  unconfigure [ ip := 0. mask := 0. gateway := nil. arp := Dictionary new. waiting := Dictionary new ]
+  nameServers [ ^nameServers ]
+  nameServers: addresses [ nameServers := (addresses collect: [:a | NetBytes address: a]) asArray ]
+  "an object told tick: now with the stack's timers"
+  addTimer: anObject [ (timers includes: anObject) ifFalse: [timers add: anObject] ]
+  "the DHCP client (started by startDhcp)"
+  dhcp [ ^dhcp ]
+  startDhcp [ dhcp isNil ifTrue: [dhcp := DhcpClient on: self. self addTimer: dhcp]. dhcp start. ^dhcp ]
+  "the resolver of names, over the name servers"
+  resolver [ resolver isNil ifTrue: [resolver := DnsResolver on: self. self addTimer: resolver]. ^resolver ]
+  "a DnsQuery for aName"
+  resolve: aName [ ^self resolver resolve: aName ]
   link [ ^link ]
   link: aLink [ link := aLink ]
   "a block answering milliseconds (tests); Delay millisecondClock otherwise"
@@ -374,8 +389,11 @@ Object subclass: IpStack [
   receiveIp: p from: aFrame [
     | h |
     self count: #ip.
-    (self isForUs: p dst) ifFalse: [^self count: #notForUs].
+    "without an address, UDP is taken whatever its destination (a DHCP offer may be sent to the
+     address offered)"
+    ((self isForUs: p dst) or: [ip = 0 and: [p protocol = Ipv4Packet udp]]) ifFalse: [^self count: #notForUs].
     p protocol = Ipv4Packet icmp ifTrue: [^self receiveIcmp: (IcmpPacket fromBytes: p payload) in: p].
+    p protocol = Ipv4Packet udp ifTrue: [^self receiveUdp: p].
     h := handlers at: p protocol ifAbsent: [nil].
     h isNil ifTrue: [^self count: #noProtocol].
     h value: p
@@ -395,6 +413,43 @@ Object subclass: IpStack [
     self count: #icmpOther
   ]
 
+  receiveUdp: p [
+    | d port |
+    self count: #udp.
+    d := UdpDatagram fromBytes: p payload src: p src dst: p dst.
+    port := udpPorts at: d dstPort ifAbsent: [nil].
+    port isNil ifTrue: [
+      self count: #udpNoPort.
+      "port unreachable, to a datagram sent to us only"
+      (p dst = ip and: [ip ~= 0]) ifTrue: [self sendUnreachable: 3 for: p].
+      ^self].
+    port received: (UdpReceived data: d data from: p src port: d srcPort)
+  ]
+  "an ICMP destination unreachable (code) about packet p: its header and 8 bytes"
+  sendUnreachable: code for: p [
+    | orig |
+    orig := p bytes.
+    self sendIp: (IcmpPacket type: 3 code: code ident: 0 seq: 0 data: (orig copyFrom: 1 to: (28 min: orig size))) bytes protocol: Ipv4Packet icmp to: p src
+  ]
+  "a UdpPort on port n (0: a free one from 49152)"
+  udpBind: n [
+    | k |
+    k := n.
+    k = 0 ifTrue: [
+      udpPorts size >= 16000 ifTrue: [^NetError signal: 'UDP: no free port'].
+      [udpPorts includesKey: nextPort] whileTrue: [nextPort := nextPort = 65535 ifTrue: [49152] ifFalse: [nextPort + 1]].
+      k := nextPort.
+      nextPort := nextPort = 65535 ifTrue: [49152] ifFalse: [nextPort + 1]].
+    (k between: 1 and: 65535) ifFalse: [^NetError signal: 'UDP: port ' , k printString].
+    (udpPorts includesKey: k) ifTrue: [^NetError signal: 'UDP: port ' , k printString , ' in use'].
+    ^udpPorts at: k put: (UdpPort on: self port: k)
+  ]
+  udpClose: aPort [ (udpPorts at: aPort port ifAbsent: [nil]) == aPort ifTrue: [udpPorts removeKey: aPort port] ]
+  udpPorts [ ^udpPorts ]
+  "data in a UDP datagram from port sport to dst, port dport"
+  udpSend: data from: sport to: dst port: dport [
+    ^self sendIp: ((UdpDatagram from: sport to: dport data: data) bytesFrom: ip to: dst) protocol: Ipv4Packet udp to: dst
+  ]
   "the next hop of an address: itself on the link, the router otherwise (nil: unreachable)"
   nextHop: dst [
     (dst = 16rFFFFFFFF or: [self isLocal: dst]) ifTrue: [^dst].
@@ -403,7 +458,7 @@ Object subclass: IpStack [
   "an IPv4 packet with this payload, to dst; queued while its next hop's address is resolved"
   sendIp: payload protocol: p to: dst [
     | packet hop m |
-    ip = 0 ifTrue: [^self count: #noAddress].
+    (ip = 0 and: [dst ~= 16rFFFFFFFF]) ifTrue: [^self count: #noAddress].
     hop := self nextHop: dst.
     hop isNil ifTrue: [^self count: #unreachable].
     ident := ident + 1 \\ 65536.
@@ -459,9 +514,445 @@ Object subclass: IpStack [
           ifTrue: [waiting removeKey: a. (q at: 3) size timesRepeat: [self count: #unresolved]]
           ifFalse: [q at: 1 put: t. q at: 2 put: (q at: 2) + 1. self requestArp: a]]].
     arp keys asArray do: [:a | t - ((arp at: a) at: 2) > 600000 ifTrue: [arp removeKey: a]].
-    echoes keys asArray do: [:k | (t - (echoes at: k) sentAtMs) > 30000 ifTrue: [echoes removeKey: k]]
+    echoes keys asArray do: [:k | (t - (echoes at: k) sentAtMs) > 30000 ifTrue: [echoes removeKey: k]].
+    timers do: [:x | x tick: t]
   ]
   printOn: aStream [ aStream nextPutAll: 'IpStack '; nextPutAll: (NetBytes mac: mac); space; nextPutAll: (NetBytes ip: ip) ]
+]
+
+"A UDP datagram (RFC 768): ports, data. Read from an IPv4 packet's payload: the length inside
+ the payload (what follows ignored), at least 8; the checksum checked over the pseudo-header unless
+ it is 0 (none). Written with its checksum (0 written as 16rFFFF)."
+Object subclass: UdpDatagram [
+  | srcPort dstPort data |
+  UdpDatagram class >> from: s to: d data: bytes [ ^self new setSrc: s dst: d data: bytes ]
+  UdpDatagram class >> fromBytes: b src: srcIp dst: dstIp [
+    | len sum |
+    b size < 8 ifTrue: [^NetFormatError signal: 'UDP: ' , b size printString , ' bytes'].
+    len := NetBytes u16: b at: 5.
+    (len between: 8 and: b size) ifFalse: [^NetFormatError signal: 'UDP: length ' , len printString , ' of ' , b size printString].
+    (NetBytes u16: b at: 7) = 0 ifFalse: [
+      sum := self pseudoSum: srcIp dst: dstIp length: len.
+      (NetBytes fold: (NetBytes sum: b from: 1 to: len initial: sum)) = 0 ifFalse: [^NetFormatError signal: 'UDP: checksum']].
+    ^self new setSrc: (NetBytes u16: b at: 1) dst: (NetBytes u16: b at: 3) data: (b copyFrom: 9 to: len)
+  ]
+  "the sum of the IPv4 pseudo-header of a UDP datagram of len bytes"
+  UdpDatagram class >> pseudoSum: srcIp dst: dstIp length: len [
+    ^(srcIp bitShift: -16) + (srcIp bitAnd: 16rFFFF) + (dstIp bitShift: -16) + (dstIp bitAnd: 16rFFFF) + 17 + len
+  ]
+  setSrc: s dst: d data: bytes [ srcPort := s. dstPort := d. data := bytes ]
+  srcPort [ ^srcPort ]
+  dstPort [ ^dstPort ]
+  data [ ^data ]
+  bytesFrom: srcIp to: dstIp [
+    | b len c |
+    len := 8 + data size.
+    len > 65515 ifTrue: [^NetError signal: 'UDP: datagram too long'].
+    b := String new: len.
+    NetBytes put16: b at: 1 value: srcPort.
+    NetBytes put16: b at: 3 value: dstPort.
+    NetBytes put16: b at: 5 value: len.
+    b primReplaceFrom: 9 to: len with: data startingAt: 1.
+    c := NetBytes fold: (NetBytes sum: b from: 1 to: len initial: (self class pseudoSum: srcIp dst: dstIp length: len)).
+    NetBytes put16: b at: 7 value: (c = 0 ifTrue: [16rFFFF] ifFalse: [c]).
+    ^b
+  ]
+  printOn: aStream [ aStream nextPutAll: 'UDP '; print: srcPort; nextPutAll: ' > '; print: dstPort; nextPutAll: ', '; print: data size; nextPutAll: ' bytes' ]
+]
+
+"A datagram received on a UdpPort: its data and where it came from"
+Object subclass: UdpReceived [
+  | data srcIp srcPort |
+  UdpReceived class >> data: d from: ip port: p [ ^self new setData: d from: ip port: p ]
+  setData: d from: ip port: p [ data := d. srcIp := ip. srcPort := p ]
+  data [ ^data ]
+  srcIp [ ^srcIp ]
+  srcPort [ ^srcPort ]
+  printOn: aStream [ aStream nextPutAll: 'from '; nextPutAll: (NetBytes ip: srcIp); nextPut: $:; print: srcPort; nextPutAll: ', '; print: data size; nextPutAll: ' bytes' ]
+]
+
+"A UDP port bound on a stack: the datagrams received wait in order (64 at most, the next ones
+ dropped and counted) for receiveTimeoutMs: (another process) or a handler (handler:, run in the
+ stack's process instead of queuing)"
+Object subclass: UdpPort [
+  | stack port queue handler dropped |
+  UdpPort class >> on: aStack port: n [ ^self new setStack: aStack port: n ]
+  setStack: s port: n [ stack := s. port := n. queue := SharedQueue new. dropped := 0 ]
+  port [ ^port ]
+  dropped [ ^dropped ]
+  handler: aBlock [ handler := aBlock ]
+  received: aUdpReceived [
+    handler isNil ifFalse: [^handler value: aUdpReceived].
+    queue size >= 64 ifTrue: [^dropped := dropped + 1].
+    queue nextPut: aUdpReceived
+  ]
+  "the next datagram received (a UdpReceived), nil after ms"
+  receiveTimeoutMs: ms [ ^queue nextTimeoutMs: ms ]
+  tryReceive [ ^queue tryNext ]
+  "data to anAddress (a.b.c.d or an Integer), port n, from this port"
+  send: data to: anAddress port: n [ ^stack udpSend: data from: port to: (NetBytes address: anAddress) port: n ]
+  close [ stack udpClose: self ]
+]
+
+"A DHCP message (RFC 2131 and 2132): the fixed part and the options (code -> bytes; the first of
+ a code kept, pad and end understood, each length bounded by what remains)"
+Object subclass: DhcpMessage [
+  | op xid ciaddr yiaddr siaddr chaddr options |
+  DhcpMessage class >> discover [ ^1 ]
+  DhcpMessage class >> offer [ ^2 ]
+  DhcpMessage class >> request [ ^3 ]
+  DhcpMessage class >> ack [ ^5 ]
+  DhcpMessage class >> nak [ ^6 ]
+  DhcpMessage class >> magic [ ^16r63825363 ]
+  DhcpMessage class >> op: o xid: x chaddr: mac [ ^self new setOp: o xid: x chaddr: mac ]
+  DhcpMessage class >> fromBytes: b [
+    | m i |
+    b size < 240 ifTrue: [^NetFormatError signal: 'DHCP: ' , b size printString , ' bytes'].
+    ((b basicAt: 1) between: 1 and: 2) ifFalse: [^NetFormatError signal: 'DHCP: operation'].
+    ((b basicAt: 2) = 1 and: [(b basicAt: 3) = 6]) ifFalse: [^NetFormatError signal: 'DHCP: not Ethernet'].
+    (NetBytes u32: b at: 237) = self magic ifFalse: [^NetFormatError signal: 'DHCP: no magic cookie'].
+    m := self new setOp: (b basicAt: 1) xid: (NetBytes u32: b at: 5) chaddr: (b copyFrom: 29 to: 34).
+    m ciaddr: (NetBytes u32: b at: 13); yiaddr: (NetBytes u32: b at: 17); siaddr: (NetBytes u32: b at: 21).
+    i := 241.
+    [i <= b size] whileTrue: [ | code n |
+      code := b basicAt: i.
+      code = 255 ifTrue: [^m].
+      code = 0
+        ifTrue: [i := i + 1]
+        ifFalse: [
+          i + 1 > b size ifTrue: [^NetFormatError signal: 'DHCP: option cut'].
+          n := b basicAt: i + 1.
+          i + 1 + n > b size ifTrue: [^NetFormatError signal: 'DHCP: option ' , code printString , ' cut'].
+          (m options includesKey: code) ifFalse: [m options at: code put: (b copyFrom: i + 2 to: i + 1 + n)].
+          i := i + 2 + n]].
+    ^m
+  ]
+  setOp: o xid: x chaddr: mac [ op := o. xid := x. chaddr := mac. ciaddr := 0. yiaddr := 0. siaddr := 0. options := Dictionary new ]
+  op [ ^op ]
+  xid [ ^xid ]
+  chaddr [ ^chaddr ]
+  ciaddr [ ^ciaddr ]
+  ciaddr: n [ ciaddr := n ]
+  yiaddr [ ^yiaddr ]
+  yiaddr: n [ yiaddr := n ]
+  siaddr [ ^siaddr ]
+  siaddr: n [ siaddr := n ]
+  options [ ^options ]
+  "the message type (option 53), nil if none"
+  type [ | v | v := options at: 53 ifAbsent: [^nil]. v size = 1 ifFalse: [^nil]. ^v basicAt: 1 ]
+  type: t [ options at: 53 put: (String with: (Character value: t)) ]
+  "an option holding one address or more: the first, nil if absent or malformed"
+  addressOption: code [ | a | a := self addressesOption: code. a isEmpty ifTrue: [^nil]. ^a first ]
+  addressesOption: code [
+    | v |
+    v := options at: code ifAbsent: [^#()].
+    (v size >= 4 and: [v size \\ 4 = 0]) ifFalse: [^#()].
+    ^(1 to: v size by: 4) collect: [:i | NetBytes u32: v at: i]
+  ]
+  "an option of 32 bits (lease times): nil if absent or malformed"
+  numberOption: code [ | v | v := options at: code ifAbsent: [^nil]. v size = 4 ifFalse: [^nil]. ^NetBytes u32: v at: 1 ]
+  address: n option: code [ | v | v := String new: 4. NetBytes put32: v at: 1 value: n. options at: code put: v ]
+  bytes [
+    | b w |
+    w := WriteStream on: (String new: 300).
+    b := String new: 240.
+    b basicAt: 1 put: op; basicAt: 2 put: 1; basicAt: 3 put: 6.
+    NetBytes put32: b at: 5 value: xid.
+    NetBytes put32: b at: 13 value: ciaddr.
+    NetBytes put32: b at: 17 value: yiaddr.
+    NetBytes put32: b at: 21 value: siaddr.
+    b primReplaceFrom: 29 to: 34 with: chaddr startingAt: 1.
+    NetBytes put32: b at: 237 value: self class magic.
+    w nextPutAll: b.
+    (options keys asSortedCollection: [:x :y | x <= y]) do: [:k | | v |
+      v := options at: k.
+      w nextPut: (Character value: k); nextPut: (Character value: v size); nextPutAll: v].
+    w nextPut: (Character value: 255).
+    b := w contents.
+    "at least 300 bytes, as BOOTP relays expect"
+    b size < 300 ifTrue: [b := b , (String new: 300 - b size)].
+    ^b
+  ]
+  printOn: aStream [ aStream nextPutAll: 'DHCP type '; print: self type; nextPutAll: ' xid '; print: xid ]
+]
+
+"The DHCP client of a stack (RFC 2131, without relays or INIT-REBOOT): discover, request the
+ offer, bound with the server's mask, router and name servers; renewed from half the lease (to
+ the server), rebinding from 7/8 (broadcast), the address dropped when it expires. Messages
+ repeated after 2, 4, 8, 16 then 16 s; a stack's timers drive it. state: #selecting #requesting
+ #bound #renewing #rebinding #stopped."
+Object subclass: DhcpClient [
+  | stack port state xid server offered lease boundAt nextSend tries sem |
+  DhcpClient class >> on: aStack [ ^self new setStack: aStack ]
+  setStack: s [ stack := s. state := #stopped. sem := Semaphore new. tries := 0 ]
+  state [ ^state ]
+  isBound [ ^state = #bound or: [state = #renewing or: [state = #rebinding]] ]
+  server [ ^server ]
+  lease [ ^lease ]
+  "waits (another process) until bound: true, false after ms"
+  waitBoundTimeoutMs: ms [
+    | end |
+    end := Delay millisecondClock + ms.
+    [self isBound or: [Delay millisecondClock >= end]] whileFalse: [sem waitTimeoutMs: (end - Delay millisecondClock max: 1)].
+    ^self isBound
+  ]
+  start [
+    port isNil ifTrue: [port := stack udpBind: 68. port handler: [:r | self received: r]].
+    self discover
+  ]
+  stop [ state := #stopped. port isNil ifFalse: [port close. port := nil] ]
+  newXid [ xid := (stack now * 2654435761 + stack mac hash) bitAnd: 16rFFFFFFFF ]
+  discover [
+    state := #selecting. tries := 0. server := nil. offered := nil.
+    self newXid.
+    self sendKind: DhcpMessage discover
+  ]
+  message: kind [
+    | m |
+    m := DhcpMessage op: 1 xid: xid chaddr: stack mac.
+    m type: kind.
+    m options at: 55 put: (String withAll: (#(1 3 6 51 54 58 59) collect: [:c | Character value: c])).
+    ^m
+  ]
+  sendKind: kind [
+    | m |
+    m := self message: kind.
+    kind = DhcpMessage request ifTrue: [
+      state = #requesting
+        ifTrue: [m address: offered option: 50. m address: server option: 54]
+        ifFalse: [m ciaddr: stack ip]].
+    (state = #renewing and: [server notNil])
+      ifTrue: [stack udpSend: m bytes from: 68 to: server port: 67]
+      ifFalse: [stack udpSend: m bytes from: 68 to: 16rFFFFFFFF port: 67].
+    tries := tries + 1.
+    nextSend := stack now + ((1000 bitShift: (tries min: 4)) min: 16000)
+  ]
+  received: r [
+    | m |
+    m := [DhcpMessage fromBytes: r data] on: NetFormatError do: [:e | ^stack count: #dhcpMalformed].
+    (m op = 2 and: [m xid = xid and: [m chaddr = stack mac]]) ifFalse: [^stack count: #dhcpIgnored].
+    (state = #selecting and: [m type = DhcpMessage offer]) ifTrue: [
+      (m yiaddr ~= 0 and: [(m addressOption: 54) notNil]) ifFalse: [^stack count: #dhcpIgnored].
+      offered := m yiaddr. server := m addressOption: 54. state := #requesting. tries := 0.
+      ^self sendKind: DhcpMessage request].
+    (#(#requesting #renewing #rebinding) includes: state) ifFalse: [^stack count: #dhcpIgnored].
+    m type = DhcpMessage nak ifTrue: [stack count: #dhcpNak. stack unconfigure. ^self discover].
+    m type = DhcpMessage ack ifTrue: [^self bound: m].
+    stack count: #dhcpIgnored
+  ]
+  bound: m [
+    | mask bits l |
+    m yiaddr = 0 ifTrue: [^stack count: #dhcpIgnored].
+    mask := (m addressOption: 1) ifNil: [16rFFFFFF00].
+    bits := (0 to: 32) detect: [:k | (NetBytes maskOf: k) = mask] ifNone: [24].
+    stack address: m yiaddr prefix: bits gateway: (m addressOption: 3).
+    stack nameServers: (m addressesOption: 6).
+    (m addressOption: 54) ifNotNil: [:s | server := s].
+    l := (m numberOption: 51) ifNil: [86400].
+    lease := (l max: 10) min: 16r7FFFFFFF.
+    boundAt := stack now.
+    state := #bound. tries := 0.
+    nextSend := boundAt + ((((m numberOption: 58) ifNil: [lease // 2]) min: lease) * 1000).
+    stack count: #dhcpBound.
+    sem signal
+  ]
+  "the stack's timers"
+  tick: now [
+    | age |
+    (state = #stopped or: [nextSend isNil]) ifTrue: [^self].
+    self isBound ifTrue: [
+      age := now - boundAt.
+      age >= (lease * 1000) ifTrue: [stack count: #dhcpExpired. stack unconfigure. ^self discover].
+      (state ~= #rebinding and: [age >= (lease * 875)]) ifTrue: [state := #rebinding. tries := 0. self newXid. ^self sendKind: DhcpMessage request].
+      now >= nextSend ifTrue: [
+        state = #bound ifTrue: [state := #renewing. tries := 0. self newXid].
+        self sendKind: DhcpMessage request].
+      ^self].
+    now >= nextSend ifFalse: [^self].
+    (state = #requesting and: [tries >= 4]) ifTrue: [^self discover].
+    self sendKind: (state = #selecting ifTrue: [DhcpMessage discover] ifFalse: [DhcpMessage request])
+  ]
+]
+
+"A DNS message (RFC 1035) as far as a resolver needs it: a query for one name's A records
+ written; an answer read (header, questions skipped, the answers' A and CNAME records; names with
+ compression, at most 16 pointers and 255 bytes, labels of 63)"
+Object subclass: DnsMessage [
+  | id flags question answers |
+  DnsMessage class >> query: aName id: n [ ^self new setId: n flags: 16r0100 question: aName ]
+  DnsMessage class >> fromBytes: b [
+    | m qd an pos |
+    b size < 12 ifTrue: [^NetFormatError signal: 'DNS: ' , b size printString , ' bytes'].
+    m := self new setId: (NetBytes u16: b at: 1) flags: (NetBytes u16: b at: 3) question: nil.
+    qd := NetBytes u16: b at: 5.
+    an := NetBytes u16: b at: 7.
+    pos := 13.
+    qd timesRepeat: [ | r |
+      r := self readName: b at: pos.
+      m question isNil ifTrue: [m question: r first].
+      pos := r last + 4.
+      pos - 1 > b size ifTrue: [^NetFormatError signal: 'DNS: question cut']].
+    an timesRepeat: [ | r type len |
+      r := self readName: b at: pos.
+      pos := r last.
+      pos + 9 > b size ifTrue: [^NetFormatError signal: 'DNS: answer cut'].
+      type := NetBytes u16: b at: pos.
+      len := NetBytes u16: b at: pos + 8.
+      pos + 9 + len > b size ifTrue: [^NetFormatError signal: 'DNS: data cut'].
+      ((NetBytes u16: b at: pos + 2) = 1) ifTrue: [
+        (type = 1 and: [len = 4]) ifTrue: [m answers add: {r first. #a. NetBytes u32: b at: pos + 10. NetBytes u32: b at: pos + 4}].
+        type = 5 ifTrue: [m answers add: {r first. #cname. (self readName: b at: pos + 10) first. NetBytes u32: b at: pos + 4}]].
+      pos := pos + 10 + len].
+    ^m
+  ]
+  "{name (lowercase, dotted). the position after it in b}"
+  DnsMessage class >> readName: b at: start [
+    | pos jumps after w total |
+    pos := start. jumps := 0. after := nil. total := 0.
+    "total > 0: a label written"
+    w := WriteStream on: (String new: 64).
+    [pos > b size ifTrue: [^NetFormatError signal: 'DNS: name cut'].
+     (b basicAt: pos) = 0] whileFalse: [ | n |
+      n := b basicAt: pos.
+      (n bitAnd: 16rC0) = 16rC0
+        ifTrue: [
+          pos + 1 > b size ifTrue: [^NetFormatError signal: 'DNS: pointer cut'].
+          (jumps := jumps + 1) > 16 ifTrue: [^NetFormatError signal: 'DNS: too many pointers'].
+          after isNil ifTrue: [after := pos + 2].
+          pos := ((n bitAnd: 16r3F) bitShift: 8) + (b basicAt: pos + 1) + 1]
+        ifFalse: [
+          n > 63 ifTrue: [^NetFormatError signal: 'DNS: label of ' , n printString].
+          pos + n > b size ifTrue: [^NetFormatError signal: 'DNS: label cut'].
+          total + n + 1 > 255 ifTrue: [^NetFormatError signal: 'DNS: name too long'].
+          total > 0 ifTrue: [w nextPut: $.].
+          w nextPutAll: (b copyFrom: pos + 1 to: pos + n) asLowercase.
+          total := total + n + 1.
+          pos := pos + 1 + n]].
+    ^{w contents. after isNil ifTrue: [pos + 1] ifFalse: [after]}
+  ]
+  "is aString a host name (labels of letters, digits and hyphens, 1 to 63 each, 253 in all)?"
+  DnsMessage class >> isHostName: aString [
+    | labels |
+    (aString isString and: [aString size between: 1 and: 253]) ifFalse: [^false].
+    labels := NetBytes fields: aString separator: $..
+    (labels last isEmpty and: [labels size > 1]) ifTrue: [labels removeLast].
+    ^labels allSatisfy: [:l | (l size between: 1 and: 63) and: [l allSatisfy: [:c | c isLetter or: [c isDigit or: [c = $-]]]]]
+  ]
+  setId: n flags: f question: q [ id := n. flags := f. question := q. answers := OrderedCollection new ]
+  id [ ^id ]
+  flags [ ^flags ]
+  isResponse [ ^(flags bitAnd: 16r8000) ~= 0 ]
+  rcode [ ^flags bitAnd: 15 ]
+  question [ ^question ]
+  question: q [ question := q ]
+  "{name. #a or #cname. address or name. ttl}"
+  answers [ ^answers ]
+  "the addresses of aName: its A records, through its CNAME records (8 at most)"
+  addressesOf: aName [
+    | n hops |
+    n := aName asLowercase. hops := 0.
+    [ | c |
+     c := answers detect: [:r | (r at: 1) = n and: [(r at: 2) = #cname]] ifNone: [nil].
+     c notNil and: [(hops := hops + 1) <= 8]] whileTrue: [n := (answers detect: [:r | (r at: 1) = n and: [(r at: 2) = #cname]]) at: 3].
+    ^(answers select: [:r | (r at: 1) = n and: [(r at: 2) = #a]]) collect: [:r | r at: 3]
+  ]
+  "the smallest time to live of the answers (seconds)"
+  ttl [ ^answers inject: 3600 into: [:m :r | m min: (r at: 4)] ]
+  bytes [
+    | w |
+    w := WriteStream on: (String new: 64).
+    w nextPut: (Character value: id // 256); nextPut: (Character value: id \\ 256).
+    w nextPut: (Character value: flags // 256); nextPut: (Character value: flags \\ 256).
+    #(0 1 0 0 0 0 0 0) do: [:b | w nextPut: (Character value: b)].
+    ((NetBytes fields: question separator: $.) reject: [:l | l isEmpty]) do: [:l |
+      w nextPut: (Character value: l size); nextPutAll: l].
+    w nextPut: (Character value: 0).
+    #(0 1 0 1) do: [:b | w nextPut: (Character value: b)].
+    ^w contents
+  ]
+]
+
+"A name resolved by DnsResolver: answered when the addresses come (or the servers fail)"
+Object subclass: DnsQuery [
+  | name id addresses error sem sentAt tries server |
+  DnsQuery class >> name: n id: i [ ^self new setName: n id: i ]
+  setName: n id: i [ name := n. id := i. tries := 0. sem := Semaphore new ]
+  name [ ^name ]
+  id [ ^id ]
+  tries [ ^tries ]
+  sentAt [ ^sentAt ]
+  sent: t to: s [ sentAt := t. server := s. tries := tries + 1 ]
+  server [ ^server ]
+  isDone [ ^addresses notNil or: [error notNil] ]
+  addresses [ ^addresses ]
+  error [ ^error ]
+  answer: a [ addresses := a asArray. sem signal ]
+  fail: text [ error := text. sem signal ]
+  "waits (another process): the addresses (possibly none); NetError if the name has none or no
+   server answered within ms"
+  waitTimeoutMs: ms [
+    self isDone ifFalse: [sem waitTimeoutMs: ms].
+    addresses notNil ifTrue: [^addresses].
+    ^NetError signal: (error ifNil: ['no answer for ' , name])
+  ]
+]
+
+"The stub resolver of a stack: A records from its name servers (given by DHCP or set), over
+ one UDP port, a query repeated every second, three times per server; answers kept for their time
+ to live (an hour at most); 32 queries in flight at most"
+Object subclass: DnsResolver [
+  | stack port pending cache nextId serverPort |
+  DnsResolver class >> on: aStack [ ^self new setStack: aStack ]
+  setStack: s [ stack := s. pending := Dictionary new. cache := Dictionary new. nextId := (s now bitAnd: 16rFFFF). serverPort := 53 ]
+  "the name servers' port (53; another for tests)"
+  serverPort: n [ serverPort := n ]
+  cache [ ^cache ]
+  "a DnsQuery for aName (a.b.c.d answered at once)"
+  resolve: aName [
+    | q n c |
+    n := NetBytes parseIp: aName.
+    n notNil ifTrue: [^(DnsQuery name: aName id: 0) answer: {n}; yourself].
+    (DnsMessage isHostName: aName) ifFalse: [^(DnsQuery name: aName id: 0) fail: 'not a host name: ' , aName printString; yourself].
+    c := cache at: aName asLowercase ifAbsent: [nil].
+    (c notNil and: [stack now < c last]) ifTrue: [^(DnsQuery name: aName id: 0) answer: c first; yourself].
+    stack nameServers isEmpty ifTrue: [^(DnsQuery name: aName id: 0) fail: 'no name server'; yourself].
+    pending size >= 32 ifTrue: [^(DnsQuery name: aName id: 0) fail: 'too many names being resolved'; yourself].
+    port isNil ifTrue: [port := stack udpBind: 0. port handler: [:r | self received: r]].
+    [nextId := nextId + 1 \\ 65536. pending includesKey: nextId] whileTrue.
+    q := DnsQuery name: aName asLowercase id: nextId.
+    pending at: q id put: q.
+    self send: q.
+    ^q
+  ]
+  send: q [
+    | servers s |
+    servers := stack nameServers.
+    s := servers at: (q tries // 3 \\ servers size) + 1.
+    q sent: stack now to: s.
+    stack udpSend: (DnsMessage query: q name id: q id) bytes from: port port to: s port: serverPort
+  ]
+  received: r [
+    | m q a |
+    r srcPort = serverPort ifFalse: [^stack count: #dnsIgnored].
+    m := [DnsMessage fromBytes: r data] on: NetFormatError do: [:e | ^stack count: #dnsMalformed].
+    q := pending at: m id ifAbsent: [^stack count: #dnsIgnored].
+    (m isResponse and: [r srcIp = q server and: [m question = q name]]) ifFalse: [^stack count: #dnsIgnored].
+    pending removeKey: m id.
+    m rcode = 3 ifTrue: [^q fail: 'no such name: ' , q name].
+    m rcode = 0 ifFalse: [^q fail: 'name server error ' , m rcode printString].
+    a := m addressesOf: q name.
+    a isEmpty ifTrue: [^q fail: 'no address for ' , q name].
+    cache size >= 256 ifTrue: [cache := Dictionary new].
+    cache at: q name put: {a. stack now + ((m ttl min: 3600) * 1000)}.
+    q answer: a
+  ]
+  tick: now [
+    pending values do: [:q |
+      now - q sentAt >= 1000 ifTrue: [
+        q tries >= (3 * stack nameServers size max: 3)
+          ifTrue: [pending removeKey: q id. q fail: 'no answer for ' , q name]
+          ifFalse: [self send: q]]]
+  ]
 ]
 
 "Two links joined by a simulated wire, for tests: each end's transmit: queues the frame for the
@@ -552,4 +1043,4 @@ SharedQueue extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Character Delay Dictionary Error Integer NetError Object OrderedCollection Processor Semaphore SharedQueue String"
+"requires: Array Character Delay Dictionary Error Integer NetError Object OrderedCollection Processor Semaphore SharedQueue String WriteStream"
