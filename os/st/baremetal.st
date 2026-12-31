@@ -77,6 +77,17 @@ DisplaySimulator subclass: FramebufferDisplay [
   | pitch closed pointerX pointerY pointerShown buttons packet layout shiftDown ctrlDown altDown altGrDown capsLock extended |
   "rows written to the frame buffer per system call (at most this many bytes)"
   ChunkBytes := 262144.
+  "the helper whose screen is open"
+  Current := nil.
+  FramebufferDisplay class >> sharedVariables [ ^#(#Current) ]
+  "a new screen size (#623): the Bochs adapter programmed from Smalltalk (BochsDisplay), then the
+   helper's image and the frame buffer remade and the new size sent to the session as an event,
+   like a window resized; done in the helper's own process, between two messages"
+  FramebufferDisplay class >> setModeWidth: w height: h [
+    Current isNil ifTrue: [^DisplayError signal: 'no screen open'].
+    Current inject: {#mode. w. h}
+  ]
+  inject: anArray [ transport inbox nextPut: (Wire encode: anArray) ]
   FramebufferDisplay class >> serve: aTransport [ ^self serve: aTransport version: 1 ]
   "the pointer: X border, . inside"
   FramebufferDisplay class >> pointerShape [
@@ -96,12 +107,20 @@ DisplaySimulator subclass: FramebufferDisplay [
     k == #checksum ifTrue: [^self reply: {#checksum. self class checksumOf: image}].
     "version 1: no system windows"
     k == #openWindow ifTrue: [^self].
+    k == #mode ifTrue: [^self changeModeWidth: (msg at: 2) height: (msg at: 3)].
     super serve: msg.
     (k == #damage or: [k == #scroll]) ifTrue: [self flushTop: (msg at: 3) bottom: (msg at: 3) + (msg at: 5)]
   ]
   "the whole frame buffer, its size announced; the input devices read from then on"
+  "the adapter programmed, then the screen opened again and its size sent (the old one if the
+   adapter or the kernel refused the mode)"
+  changeModeWidth: w height: h [
+    [(BochsDisplay on: Hardware system) setWidth: w height: h] on: HardwareError do: [:e | nil].
+    self openScreen
+  ]
   openScreen [
     | info |
+    Current := self.
     info := (Fs read: '/dev/fbinfo') substrings collect: [:s | s asInteger].
     pitch := info at: 3.
     image := Form width: (info at: 1) height: (info at: 2).

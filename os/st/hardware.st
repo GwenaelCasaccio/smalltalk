@@ -1078,3 +1078,49 @@ Object subclass: DriverSupervisor [
       nextPutAll: (gaveUp ifTrue: [' (gave up)'] ifFalse: [stopped ifTrue: [' (stopped)'] ifFalse: [' (running)']])
   ]
 ]
+
+"The Bochs display adapter (QEMU -vga std, VirtualBox VBoxVGA and VBoxSVGA; PCI 1234:1111 or
+ 80EE:BEEF), its mode set from Smalltalk (#623): the DISPI registers behind index port 16r1CE and
+ data port 16r1CF (the kernel's fb.rs sets the first mode at boot, then leaves the ports unless
+ rustdrv=fb). After a change the kernel is told to take the new mode (writing 'mode' to
+ /dev/fbinfo), which it checks: linear, 32 bits per pixel, inside the video memory. The pixels
+ stay a /dev/fb0 copy (a row per call) and the checksum the kernel's."
+Object subclass: BochsDisplay [
+  | hw ports |
+  "index 16r1CE and data 16r1CF, both 16 bits wide (so the range ends at 16r1D0)"
+  BochsDisplay class >> on: aHardware [ ^self new setHardware: aHardware ports: (aHardware ports: 16r1CE size: 3) ]
+  setHardware: h ports: p [ hw := h. ports := p ]
+  register: i [ ports wordAt: 0 put: i. ^ports wordAt: 1 ]
+  register: i put: v [ ports wordAt: 0 put: i. ports wordAt: 1 put: v. ^v ]
+  "16rB0C0 to 16rB0C5"
+  id [ ^self register: 0 ]
+  isPresent [ ^self id between: 16rB0C0 and: 16rB0C5 ]
+  "#(width height bitsPerPixel)"
+  mode [ ^{self register: 1. self register: 2. self register: 3} ]
+  isEnabled [ ^((self register: 4) bitAnd: 1) = 1 ]
+  "bytes of video memory (16 MiB when the adapter does not say)"
+  videoMemory [ | n | n := self register: 16rA. ^n = 0 ifTrue: [16r1000000] ifFalse: [n * 65536] ]
+  "w x h x 32, linear frame buffer; the kernel takes it (HardwareError if it refuses: the old
+   mode is set back)"
+  setWidth: w height: h [
+    | old |
+    ((w between: 320 and: 4096) and: [(h between: 200 and: 4096) and: [w * h * 4 <= self videoMemory]])
+      ifFalse: [^HardwareError signal: 'no such mode: ' , w printString , ' x ' , h printString].
+    old := self mode.
+    self program: w height: h.
+    (self mode = {w. h. 32} and: [(hw sys: 12 a: '/dev/fbinfo' b: 'mode') = 0]) ifTrue: [^self].
+    self program: old first height: (old at: 2).
+    hw sys: 12 a: '/dev/fbinfo' b: 'mode'.
+    ^HardwareError signal: 'the adapter or the kernel refused ' , w printString , ' x ' , h printString
+  ]
+  program: w height: h [
+    self register: 4 put: 0.
+    self register: 1 put: w.
+    self register: 2 put: h.
+    self register: 3 put: 32.
+    self register: 6 put: w.
+    self register: 8 put: 0.
+    self register: 9 put: 0.
+    self register: 4 put: 16r41
+  ]
+]

@@ -1,0 +1,14 @@
+adapter left to Smalltalk: true
+true, mode (640 480 32 )
+size (640 480 )
+new size (800 600 )
+/dev/fbinfo 800 600 3200
+adapter mode (800 600 32 )
+frame buffer: true
+no such mode: 4000 x 4000
+still (800 600 32 ), 800 600 3200
+a 16-bit mode refused by the kernel: -22, 800 600 3200
+set again: (800 600 32 )
+desktop cells 114 x 35
+desktop on the screen: true
+back to 640 480 2560

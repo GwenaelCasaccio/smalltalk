@@ -3,6 +3,8 @@
 //! VirtualBox VBoxVGA and VBoxSVGA) programmed here. 32 bits per pixel, bytes B G R x: the layout
 //! of a Smalltalk `Form`, so damage rectangles are copied as they are (`devfs.rs`).
 
+use core::sync::atomic::{AtomicPtr, Ordering};
+
 use crate::cpu::{inw, outw};
 use crate::{multiboot, pci};
 
@@ -23,11 +25,59 @@ impl Fb {
     }
 }
 
-static mut FB: Option<Fb> = None;
+/// The frame buffer: set by `init` before the VM runs, replaced by `reread` after a mode change
+/// from Smalltalk (#623). A pointer to a leaked copy, so a reader (a handler drawing a fatal
+/// error, the device files) never sees half of a change; a few bytes leak per change.
+static FB: AtomicPtr<Fb> = AtomicPtr::new(core::ptr::null_mut());
 
 pub fn get() -> Option<Fb> {
-    // SAFETY: written once by `init`, before the VM runs
-    unsafe { FB }
+    let p = FB.load(Ordering::Acquire);
+    // SAFETY: set from a leaked `Box`, never freed
+    (!p.is_null()).then(|| unsafe { *p })
+}
+
+fn set(fb: Fb) {
+    FB.store(alloc::boxed::Box::into_raw(alloc::boxed::Box::new(fb)), Ordering::Release);
+}
+
+/// The Bochs adapter's video memory in bytes (its register 0xA counts 64 KiB blocks; 16 MiB,
+/// QEMU's default, if it does not say).
+fn video_memory() -> u64 {
+    match bga_read(0xA) {
+        0 => 16 << 20,
+        n => u64::from(n) << 16,
+    }
+}
+
+/// After Smalltalk programmed the Bochs adapter (`BochsDisplay`, ports 0x1CE-0x1CF left to it
+/// unless `rustdrv=fb`): the mode read back from its registers becomes the frame buffer's, if it
+/// is a linear 32-bit mode inside the video memory, from 320 x 200 to 4096 x 4096. False (and
+/// nothing changed) otherwise, or if the frame buffer is the loader's.
+pub fn reread() -> bool {
+    let Some(old) = get() else { return false };
+    if old.source != "Bochs adapter" {
+        return false;
+    }
+    let (enable, bpp) = (bga_read(4), bga_read(3));
+    let (width, height, virt) = (u32::from(bga_read(1)), u32::from(bga_read(2)), u32::from(bga_read(6)));
+    let (x, y) = (bga_read(8), bga_read(9));
+    let pitch = virt.max(width) * 4;
+    if enable & 0x41 != 0x41 || bpp != 32 || x != 0 || y != 0 {
+        return false;
+    }
+    if !(320..=4096).contains(&width) || !(200..=4096).contains(&height) {
+        return false;
+    }
+    if u64::from(pitch) * u64::from(height) > video_memory() {
+        return false;
+    }
+    set(Fb {
+        width,
+        height,
+        pitch,
+        ..old
+    });
+    true
 }
 
 const BGA_INDEX: u16 = 0x1CE;
@@ -88,7 +138,6 @@ pub fn init(mb: &multiboot::BootInfo, size: (u32, u32)) -> bool {
     let Some(fb) = fb else { return false };
     // SAFETY: the device's memory, identity-mapped, `size()` bytes
     unsafe { core::ptr::write_bytes(fb.addr as *mut u8, 0, fb.size()) };
-    // SAFETY: before the VM runs, one writer
-    unsafe { FB = Some(fb) };
+    set(fb);
     true
 }

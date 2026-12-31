@@ -274,6 +274,14 @@ case drivers/ in "$only"*)
   check drivers/6-rtc tests/os/drivers/6-rtc $?
   OS_APPEND="${OS_APPEND:-} rustdrv=rtc" run_script tests/os/drivers/6-rtc.st -- -serial null -rtc base=2020-02-03T04:05:06,clock=vm
   check drivers/6-rtc-rust tests/os/drivers/6-rtc-rust $?
+  # the display adapter's mode (#623) set from Smalltalk, then kept by the kernel (rustdrv=fb);
+  # the screen test with the kernel keeping it
+  run_script tests/os/drivers/10-mode.st -- -serial null
+  check drivers/10-mode tests/os/drivers/10-mode $?
+  OS_APPEND="${OS_APPEND:-} rustdrv=fb" run_script tests/os/drivers/10-mode.st -- -serial null
+  check drivers/10-mode-rust tests/os/drivers/10-mode-rust $?
+  OS_APPEND="${OS_APPEND:-} rustdrv=fb" run_script tests/os/20-screen.st
+  check drivers/20-screen-rust tests/os/20-screen $?
   # QEMU's educational device (its DMA reaches all of the 32-bit space: dma_mask)
   if qemu-system-x86_64 -device help 2>/dev/null | grep -q '"edu"'; then
     run_script tests/os/drivers/4-edu.st -- -serial null -device edu,dma_mask=0xffffffff

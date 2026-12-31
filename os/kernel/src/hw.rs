@@ -82,6 +82,13 @@ const HANDOVERS: &[Handover] = &[
         ports: &[(0x70, 0x71)],
         lines: &[8],
     },
+    // the Bochs adapter's mode registers (#623): `fb.rs` sets the first mode up at boot (the
+    // console and fatal errors need a screen before the VM), then Smalltalk may change it
+    Handover {
+        name: "fb",
+        ports: &[(0x1CE, 0x1CF)],
+        lines: &[],
+    },
 ];
 
 /// The handovers whose Rust driver is kept (bit i: `HANDOVERS[i]`).
