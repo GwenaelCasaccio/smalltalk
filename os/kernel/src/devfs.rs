@@ -9,7 +9,8 @@
 //! - `/dev/checksum`: the same checksum of other pixels (a `Form`'s bits): written, then read
 //!   (tests: the screen against the image the desktop painted);
 //! - `/dev/kbd`, `/dev/mouse`: reading drains the bytes received from the PS/2 keyboard (scan
-//!   codes, set 1) and mouse (3-byte packets) since the last read;
+//!   codes, set 1) and mouse (3-byte packets) since the last read (only with the Rust driver,
+//!   `rustdrv=ps2`);
 //! - `/dev/port`, `/dev/irqN`: I/O ports and interrupt lines for drivers in Smalltalk (`hw.rs`).
 
 use alloc::vec::Vec;
@@ -82,8 +83,14 @@ impl DevFs {
             }
             (fs::READ_FILE, "checksum") => data(alloc::format!("{}", self.sum).into_bytes()),
             (fs::READ_FILE, "fbsum") => data(alloc::format!("{}", checksum(fb::get().expect("listed"))).into_bytes()),
-            (fs::READ_FILE, "kbd") => data(core::iter::from_fn(|| ps2::KEYBOARD.pop()).collect()),
-            (fs::READ_FILE, "mouse") => data(core::iter::from_fn(|| ps2::MOUSE.pop()).collect()),
+            (fs::READ_FILE, "kbd") => {
+                ps2::KEYBOARD_LATENCY.take();
+                data(core::iter::from_fn(|| ps2::KEYBOARD.pop()).collect())
+            }
+            (fs::READ_FILE, "mouse") => {
+                ps2::MOUSE_LATENCY.take();
+                data(core::iter::from_fn(|| ps2::MOUSE.pop()).collect())
+            }
             (fs::READ_AT, "fb0") => {
                 let f = fb::get().expect("listed");
                 let Some((pos, len)) = fs::parse_range(b) else {

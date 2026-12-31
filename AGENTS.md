@@ -51,6 +51,7 @@ This file holds the rules. History, plans and measurements are in [`docs/journal
 | Fuzzing | `src/fuzz.rs`, `tests/fuzz.rs`, `fuzz/`, `SysRtFuzz`, `st/kernel/99-zfuzz.st` | [fuzz](docs/journal/fuzz.md), `docs/fuzz.md` |
 | Tooling, CI, release | `.github/`, `bench/`, `deny.toml` | [outillage](docs/journal/outillage.md) |
 | Bare-metal x86_64 system: core without `std`, kernel, image tool, QEMU tests | `src/sys.rs`, `os/` (`kernel/`, `mkimage/`, `recipe.rs`), `tests/os/` | [os-x86](docs/journal/os-x86.md), `docs/os.md` |
+| Bare-metal drivers in Smalltalk: hand-over from Rust drivers (`rustdrv=`), hardware capabilities, interrupt delivery | `os/kernel/src/hw.rs`, `os/st/hardware.st`, `tests/os/drivers/`, `os/bench-drivers.st`, `os/bench-input.sh` | [os-drivers](docs/journal/os-drivers.md), `docs/os.md` |
 
 Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md`, `docs/shell.md`, `docs/odb-serveur.md`, `docs/i18n.md`, `docs/grammars.md`.
 

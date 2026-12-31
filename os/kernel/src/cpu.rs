@@ -298,9 +298,9 @@ extern "C" fn isr_dispatch(f: &mut Frame) {
             TICKS.fetch_add(1, Ordering::Relaxed);
             crate::vmem::flush_point();
         }
-        1 | 12 => crate::ps2::interrupt(),
         4 => serial::interrupt(),
         n if crate::hw::claimed(n) => crate::hw::interrupt(n),
+        1 | 12 if crate::ps2::present() => crate::ps2::interrupt(),
         n if Some(n) == crate::ahci::irq() || Some(n) == crate::e1000::irq() => {
             // a shared line: both handlers only acknowledge their own device
             if Some(n) == crate::ahci::irq() {
@@ -356,8 +356,9 @@ pub fn load_idt() {
 }
 
 /// Interrupt table, controllers, timer at `TIMER_HZ`; interrupts enabled; time-stamp counter
-/// calibrated.
-pub fn init() {
+/// calibrated. `ps2`: the Rust PS/2 driver runs (its lines 1 and 12 open; otherwise they stay
+/// masked until a Smalltalk driver claims them).
+pub fn init(ps2: bool) {
     // SAFETY: the table of the stubs above
     let table = unsafe { &*core::ptr::addr_of!(isr_table) };
     for (v, &h) in table.iter().enumerate().take(49) {
@@ -377,8 +378,13 @@ pub fn init() {
     outb(0xA1, 1);
     // the timer (IRQ 0), the keyboard (1), the cascade (2), the first serial port (4), the mouse
     // (12); the PS/2 controller is set up before (`ps2::init`)
-    outb(0x21, !0b0001_0111);
-    outb(0xA1, !0b0001_0000);
+    if ps2 {
+        outb(0x21, !0b0001_0111);
+        outb(0xA1, !0b0001_0000);
+    } else {
+        outb(0x21, !0b0001_0101);
+        outb(0xA1, 0xFF);
+    }
 
     // 8254 channel 0, mode 2 (rate generator), TIMER_HZ
     let divisor = (1_193_182 / TIMER_HZ) as u16;

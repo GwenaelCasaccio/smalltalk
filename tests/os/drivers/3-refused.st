@@ -23,7 +23,7 @@ Eval [
     (com2 at: 7 put: 16r24; at: 7) printString}]) wait.
   vat stop.
   r do: [:x | Transcript showCr: 'in a light vat: ', x].
-  Transcript showCr: ([(hw ports: 16r60 size: 1) at: 0] on: HardwareError do: [:e | e messageText]).
+  Transcript showCr: ([(hw ports: 16r61 size: 1) at: 0] on: HardwareError do: [:e | e messageText]).
   Transcript showCr: ([(hw ports: 16r3F8 size: 8) at: 5] on: HardwareError do: [:e | e messageText]).
   Transcript showCr: ([(hw irq: 4) count] on: HardwareError do: [:e | e messageText]).
   Transcript showCr: ([(hw irq: 0) count] on: HardwareError do: [:e | e messageText]).

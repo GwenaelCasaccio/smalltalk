@@ -10,6 +10,8 @@
                  devices the kernel does not drive; a read lists them ('base size' lines)
    /dev/dma      writing a size makes a DMA buffer /dev/dmaK (K the status): reading it gives
                  'address size', READ_AT and WRITE_AT reach its bytes, writing 'release' frees it
+   /dev/drivers  the devices a kernel driver can leave to Smalltalk, 'NAME rust' or 'NAME
+                 smalltalk' a line (kernel word rustdrv=NAME keeps the Rust driver)
  Here they become capabilities in the object sense: Hardware holds a capability that allows
  system calls and hands out narrow objects, an IoPorts for a range of ports, an InterruptLine
  for one line, a PciBus for the configuration ports, a MmioRegion for registers in a device's
@@ -128,6 +130,20 @@ Object subclass: Hardware [
   ]
   dmaRelease: k [ self sys: 12 a: '/dev/dma' , k printString b: 'release' ]
   releaseLine: n [ self sys: 12 a: '/dev/irq' , n printString b: 'release' ]
+  "the devices a kernel driver can leave to Smalltalk: name -> #rust (the kernel drives it,
+   rustdrv=NAME) or #smalltalk (its ports and lines are served to Smalltalk drivers)"
+  drivers [
+    | d |
+    d := Dictionary new.
+    ((self read: 11 a: '/dev/drivers' b: '') splitLines reject: [:l | l isEmpty]) do: [:l | | f |
+      f := l substrings.
+      d at: f first put: (f at: 2) asSymbol].
+    ^d
+  ]
+  "whether the kernel leaves device aName ('ps2'...) to a driver in Smalltalk"
+  leavesToSmalltalk: aName [ ^((self drivers at: aName ifAbsent: [#rust]) == #smalltalk) ]
+  "several lines waited for by one process"
+  irqs: numbers [ ^InterruptSet withAll: (numbers collect: [:n | self irq: n]) ]
   printOn: aStream [ aStream nextPutAll: 'a Hardware' ]
 ]
 
@@ -250,6 +266,34 @@ Object subclass: InterruptLine [
   ]
   release [ hw releaseLine: number ]
   printOn: aStream [ aStream nextPutAll: 'InterruptLine '; print: number ]
+]
+
+"Several interrupt lines waited for by one process (a controller with two lines, like PS/2's
+ keyboard 1 and mouse 12): woken by any of them"
+Object subclass: InterruptSet [
+  | lines sem |
+  InterruptSet class >> withAll: aCollection [ ^self new setLines: aCollection asArray ]
+  setLines: anArray [ lines := anArray. sem := Semaphore new ]
+  lines [ ^lines ]
+  wake [ sem signal ]
+  "claims the lines; the interrupts of all of them since the last call"
+  count [ | n | n := 0. lines do: [:l | n := n + l count]. ^n ]
+  "waits for at least one interrupt of any line: their number, 0 after ms milliseconds without"
+  waitTimeoutMs: ms [
+    | end n keys |
+    keys := (lines collect: [:l | l waitKey]) reject: [:k | k isNil].
+    "simulated lines only: nothing wakes a waiter"
+    keys isEmpty ifTrue: [n := self count. n = 0 ifTrue: [(Delay forMilliseconds: ms) wait]. ^n].
+    end := Delay millisecondClock + ms.
+    [sem setSignals: 0.
+     keys do: [:k | Job addWaiter: self key: k].
+     (n := self count) > 0 or: [Delay millisecondClock >= end]]
+      whileFalse: [sem waitTimeoutMs: (end - Delay millisecondClock max: 1)].
+    keys do: [:k | Job removeWaiter: self key: k].
+    ^n
+  ]
+  release [ lines do: [:l | l release] ]
+  printOn: aStream [ aStream nextPutAll: 'InterruptSet '; print: (lines collect: [:l | l number]) ]
 ]
 
 "The PCI configuration space, walked from bus 0 through the bridges"
@@ -453,8 +497,275 @@ Object subclass: SimulatedUart [
 "An interrupt line raised by a simulated device"
 Object subclass: SimulatedInterruptLine [
   | pending claimed |
+  number [ ^nil ]
+  waitKey [ ^nil ]
   count [ | n | claimed := true. n := pending ifNil: [0]. pending := 0. ^n ]
   raise [ claimed == true ifTrue: [pending := (pending ifNil: [0]) + 1] ]
   waitTimeoutMs: ms [ | n | n := self count. n = 0 ifTrue: [(Delay forMilliseconds: ms) wait]. ^n ]
   release [ claimed := false. pending := 0 ]
+]
+
+"The i8042 PS/2 controller and its keyboard and mouse, driven from Smalltalk (#618; the kernel's
+ Rust driver, os/kernel/src/ps2.rs, is the fallback: kernel word rustdrv=ps2). Ports: data 16r60
+ (offset 0) and status/command 16r64 (offset 4); lines 1 (keyboard) and 12 (mouse). The
+ controller holds one byte at a time and the devices keep theirs meanwhile, so the driver takes
+ every waiting byte at each interrupt (status bit 0: a byte; bit 5: from the mouse) and also on
+ a timeout, so a missed edge cannot stall it. Bytes are given as they are: scan codes (set 1,
+ translated by the controller) and 3-byte mouse packets, decoded by FramebufferDisplay."
+Object subclass: Ps2Controller [
+  | ports lines keyboardBytes mouseBytes mouseOk |
+  Current := nil.
+  Ps2Controller class >> sharedVariables [ ^#(#Current) ]
+  "the driver's process: above the desktop's compositor (6), since the keyboard and the mouse
+   hold only a few bytes while the controller's one is not taken"
+  Ps2Controller class >> priority [ ^7 ]
+  Ps2Controller class >> ports: anIoPorts lines: anInterruptSet [ ^self new setPorts: anIoPorts lines: anInterruptSet ]
+  "the controller of aHardware (ports 16r60-16r64, lines 1 and 12)"
+  Ps2Controller class >> on: aHardware [ ^self ports: (aHardware ports: 16r60 size: 5) lines: (aHardware irqs: #(1 12)) ]
+  "the machine's controller, set up once, when the kernel leaves it to Smalltalk: nil otherwise
+   (the Rust driver runs, no device files, or no controller)"
+  Ps2Controller class >> current [
+    | hw c |
+    Current notNil ifTrue: [^Current].
+    ((Fs exists: '/dev/drivers') and: [Fs exists: '/dev/port']) ifFalse: [^nil].
+    hw := Hardware system.
+    (hw leavesToSmalltalk: 'ps2') ifFalse: [^nil].
+    c := self on: hw.
+    c setUp ifFalse: [^nil].
+    ^Current := c
+  ]
+  setPorts: p lines: l [ ports := p. lines := l. keyboardBytes := 0. mouseBytes := 0. mouseOk := false ]
+  status [ ^ports at: 4 ]
+  "waits until the controller takes a byte (bounded): false if it never does"
+  waitWrite [ 1 to: 2000 do: [:i | ((ports at: 4) bitAnd: 2) = 0 ifTrue: [^true]]. ^false ]
+  "a byte from the controller (bounded wait): nil if none comes"
+  readByte [ 1 to: 2000 do: [:i | ((ports at: 4) bitAnd: 1) = 0 ifFalse: [^ports at: 0]]. ^nil ]
+  command: c [ ^self waitWrite and: [ports at: 4 put: c. true] ]
+  write: b [ ^self waitWrite and: [ports at: 0 put: b. true] ]
+  "a byte to the mouse, acknowledged (16rFA)"
+  mouseSend: b [ ^(self command: 16rD4) and: [(self write: b) and: [self readByte = 16rFA]] ]
+  flush [ 1 to: 64 do: [:i | ((ports at: 4) bitAnd: 1) = 0 ifTrue: [^self]. ports at: 0] ]
+  "the set-up of ps2.rs: both ports off, output emptied, both interrupts and translation to set
+   1 on, ports on, the mouse at its defaults and streaming, the keyboard repeating after 500 ms
+   at 30 per second. False if no controller answers. Lines stay unclaimed (masked) meanwhile."
+  setUp [
+    | config |
+    self status = 16rFF ifTrue: [^false].
+    ((self command: 16rAD) and: [self command: 16rA7]) ifFalse: [^false].
+    self flush.
+    (self command: 16r20) ifFalse: [^false].
+    config := self readByte.
+    config isNil ifTrue: [^false].
+    config := (config bitOr: 2r01000011) bitAnd: 2r11001111.
+    ((self command: 16r60) and: [(self write: config) and: [(self command: 16rAE) and: [self command: 16rA8]]]) ifFalse: [^false].
+    mouseOk := (self mouseSend: 16rF6) and: [self mouseSend: 16rF4].
+    ((self write: 16rF3) and: [self readByte = 16rFA]) ifTrue: [(self write: 16r20) and: [self readByte = 16rFA]].
+    self flush.
+    lines count.
+    ^true
+  ]
+  hasMouse [ ^mouseOk ]
+  keyboardBytes [ ^keyboardBytes ]
+  mouseBytes [ ^mouseBytes ]
+  "every waiting byte to keyBlock or mouseBlock (at most 64): how many"
+  drainKeyboard: keyBlock mouse: mouseBlock [
+    | s n |
+    n := 0.
+    [n < 64 and: [((s := ports at: 4) bitAnd: 1) = 1]] whileTrue: [ | b |
+      b := ports at: 0.
+      n := n + 1.
+      (s bitAnd: 16r20) = 0
+        ifTrue: [keyboardBytes := keyboardBytes + 1. keyBlock value: b]
+        ifFalse: [mouseBytes := mouseBytes + 1. mouseBlock value: b]].
+    ^n
+  ]
+  "the driver's loop: bytes taken at each interrupt (or every 100 ms) while aBlock answers true"
+  runKeyboard: keyBlock mouse: mouseBlock while: aBlock [
+    self drainKeyboard: keyBlock mouse: mouseBlock.
+    [aBlock value] whileTrue: [
+      lines waitTimeoutMs: 100.
+      self drainKeyboard: keyBlock mouse: mouseBlock]
+  ]
+  release [ lines release. Current == self ifTrue: [Current := nil] ]
+  printOn: aStream [ aStream nextPutAll: 'Ps2Controller on '; print: lines ]
+]
+
+"An i8042 controller with a keyboard and a mouse in Smalltalk, for the driver's tests: the
+ commands the driver uses, a configuration byte, the acknowledgements, one output byte at a time
+ (status bit 0, bit 5 for the mouse's), and lines 1 and 12 raised when a byte becomes readable.
+ Answers the protocol of IoPorts (offsets 0 and 4) and its lines that of InterruptSet."
+Object subclass: SimulatedPs2 [
+  | config pending output next keyboardLine mouseLine lines log keyboardOn mouseOn mouseStreaming |
+  SimulatedPs2 class >> new [ ^super new init ]
+  init [
+    config := 2r01100101. pending := nil. output := OrderedCollection new. next := nil.
+    keyboardLine := SimulatedInterruptLine new. mouseLine := SimulatedInterruptLine new.
+    lines := InterruptSet withAll: {keyboardLine. mouseLine}.
+    log := OrderedCollection new. keyboardOn := mouseOn := true. mouseStreaming := false
+  ]
+  lines [ ^lines ]
+  config [ ^config ]
+  mouseStreaming [ ^mouseStreaming ]
+  "commands and device bytes the controller received, in order"
+  log [ ^log ]
+  "bytes the devices send: scan codes from the keyboard, packets from the mouse"
+  type: bytes [ bytes do: [:b | self queue: b mouse: false] ]
+  move: bytes [ bytes do: [:b | self queue: b mouse: true] ]
+  queue: b mouse: m [
+    output add: b -> m.
+    self raise
+  ]
+  "the next byte becomes readable, its line raised if its interrupt is on and its port open"
+  raise [
+    | e |
+    (next isNil and: [output notEmpty]) ifFalse: [^self].
+    e := output removeFirst.
+    next := e.
+    e value
+      ifTrue: [(mouseOn and: [(config bitAnd: 2) = 2]) ifTrue: [mouseLine raise]]
+      ifFalse: [(keyboardOn and: [(config bitAnd: 1) = 1]) ifTrue: [keyboardLine raise]]
+  ]
+  check: offset [ (offset = 0 or: [offset = 4]) ifFalse: [^HardwareError signal: 'port ' , offset printString , ' outside the controller'] ]
+  at: offset [
+    | b |
+    self check: offset.
+    offset = 4 ifTrue: [^next isNil ifTrue: [16r1C] ifFalse: [next value ifTrue: [16r3D] ifFalse: [16r1D]]].
+    next isNil ifTrue: [^0].
+    b := next key. next := nil.
+    self raise.
+    ^b
+  ]
+  at: offset put: b [
+    self check: offset.
+    offset = 4 ifTrue: [log add: 'cmd ' , (b printString: 16). ^self command: b].
+    log add: (pending isNil ifTrue: ['kbd '] ifFalse: [pending , ' ']) , (b printString: 16).
+    pending = 'config' ifTrue: [pending := nil. config := b. ^b].
+    pending = 'mouse' ifTrue: [
+      pending := nil.
+      b = 16rF4 ifTrue: [mouseStreaming := true].
+      b = 16rF5 ifTrue: [mouseStreaming := false].
+      ^self reply: 16rFA mouse: true].
+    ^self reply: 16rFA mouse: false
+  ]
+  reply: b mouse: m [ output addFirst: b -> m. self raise. ^b ]
+  command: c [
+    c = 16rAD ifTrue: [keyboardOn := false].
+    c = 16rAE ifTrue: [keyboardOn := true].
+    c = 16rA7 ifTrue: [mouseOn := false].
+    c = 16rA8 ifTrue: [mouseOn := true].
+    c = 16r20 ifTrue: [self reply: config mouse: false].
+    c = 16r60 ifTrue: [pending := 'config'].
+    c = 16rD4 ifTrue: [pending := 'mouse'].
+    ^c
+  ]
+]
+
+"The CMOS real-time clock (MC146818 and its successors), driven from Smalltalk (#619): index port
+ 16r70 (offset 0), data port 16r71 (offset 1), line 8. The kernel reads it once at boot for the
+ wall clock, then leaves it (kernel word rustdrv=rtc keeps it refused). Dates are BCD or binary
+ and hours 12 or 24 as status register B says; the century is register 16r32 when the firmware
+ keeps it. The periodic interrupt (register A's rate, register B's bit 6) raises line 8, and
+ register C must be read after each one or the line stays high."
+Object subclass: CmosClock [
+  | ports line |
+  CmosClock class >> ports: anIoPorts irq: anInterruptLine [ ^self new setPorts: anIoPorts line: anInterruptLine ]
+  CmosClock class >> on: aHardware [ ^self ports: (aHardware ports: 16r70 size: 2) irq: (aHardware irq: 8) ]
+  setPorts: p line: l [ ports := p. line := l ]
+  "register r (0 to 127; the index keeps NMIs enabled, bit 7 clear, like rtc.rs)"
+  at: r [ ports at: 0 put: (r bitAnd: 127). ^ports at: 1 ]
+  at: r put: v [ ports at: 0 put: (r bitAnd: 127). ports at: 1 put: v. ^v ]
+  isUpdating [ ^((self at: 16r0A) bitAnd: 16r80) ~= 0 ]
+  "the registers of the date, read outside an update, twice equal: seconds, minutes, hours,
+   day, month, year, century (nil if none answered the same twice in 100 tries)"
+  rawDate [
+    | last |
+    1 to: 100 do: [:i | | r |
+      [self isUpdating] whileTrue.
+      r := #(16r00 16r02 16r04 16r07 16r08 16r09 16r32) collect: [:k | self at: k].
+      r = last ifTrue: [^r].
+      last := r].
+    ^nil
+  ]
+  isBcd [ ^((self at: 16r0B) bitAnd: 4) = 0 ]
+  is24Hours [ ^((self at: 16r0B) bitAnd: 2) ~= 0 ]
+  fromBcd: v [ ^self isBcd ifTrue: [(v bitAnd: 15) + ((v bitShift: -4) * 10)] ifFalse: [v] ]
+  toBcd: v [ ^self isBcd ifTrue: [(v \\ 10) + ((v // 10) bitShift: 4)] ifFalse: [v] ]
+  "#(year month day hour minute second), as rtc.rs reads them (century 20 when none is kept)"
+  date [
+    | r h pm hour c |
+    r := self rawDate.
+    r isNil ifTrue: [^HardwareError signal: 'the clock does not settle'].
+    h := r at: 3. pm := (h bitAnd: 16r80) ~= 0.
+    hour := self fromBcd: (h bitAnd: 16r7F).
+    self is24Hours ifFalse: [hour := hour \\ 12. pm ifTrue: [hour := hour + 12]].
+    c := r at: 7.
+    c := (c = 0 or: [c = 16rFF]) ifTrue: [20] ifFalse: [self fromBcd: c].
+    ^{c * 100 + (self fromBcd: (r at: 6)). self fromBcd: (r at: 5). self fromBcd: (r at: 4). hour. self fromBcd: (r at: 2). self fromBcd: r first}
+  ]
+  "sets the clock (24-hour clock kept as the firmware set it: hours converted when it is 12)"
+  setDate: anArray [
+    | b year hour |
+    year := anArray first.
+    hour := anArray at: 4.
+    b := self at: 16r0B.
+    "updates stopped while the registers change"
+    self at: 16r0B put: (b bitOr: 16r80).
+    hour := self is24Hours
+      ifTrue: [self toBcd: hour]
+      ifFalse: [(self toBcd: (hour \\ 12 = 0 ifTrue: [12] ifFalse: [hour \\ 12])) bitOr: (hour >= 12 ifTrue: [16r80] ifFalse: [0])].
+    self at: 16r00 put: (self toBcd: (anArray at: 6)).
+    self at: 16r02 put: (self toBcd: (anArray at: 5)).
+    self at: 16r04 put: hour.
+    self at: 16r07 put: (self toBcd: (anArray at: 3)).
+    self at: 16r08 put: (self toBcd: (anArray at: 2)).
+    self at: 16r09 put: (self toBcd: year \\ 100).
+    self at: 16r32 put: (self toBcd: year // 100).
+    self at: 16r0B put: (b bitAnd: 16r7F).
+    ^anArray
+  ]
+  "the periodic interrupt at 32768 >> (rate - 1) per second (rate 3 to 15: 8192 to 2 Hz)"
+  startPeriodic: rate [
+    (rate between: 3 and: 15) ifFalse: [^HardwareError signal: 'rate 3 to 15'].
+    self at: 16r0A put: (((self at: 16r0A) bitAnd: 16rF0) bitOr: rate).
+    self at: 16r0C.
+    line count.
+    self at: 16r0B put: ((self at: 16r0B) bitOr: 16r40)
+  ]
+  stopPeriodic [ self at: 16r0B put: ((self at: 16r0B) bitAnd: 16rBF). self at: 16r0C ]
+  "waits for the next interrupts of the clock, acknowledged: how many (0 after ms)"
+  waitTickMs: ms [ | n | n := line waitTimeoutMs: ms. self at: 16r0C. ^n ]
+  release [ self stopPeriodic. line release ]
+]
+
+"A CMOS clock in Smalltalk for the driver's tests: 128 registers behind the index and data ports,
+ BCD and 24-hour by default, an update in progress for the first reads after start (status A bit
+ 7), and a periodic interrupt raised by tick when enabled, held until register C is read."
+Object subclass: SimulatedCmos [
+  | regs index line updating flagged |
+  SimulatedCmos class >> new [ ^super new init ]
+  init [
+    regs := Array new: 128 withAll: 0. index := 0. line := SimulatedInterruptLine new. updating := 2. flagged := false.
+    regs at: 16r0A + 1 put: 16r26. regs at: 16r0B + 1 put: 2
+  ]
+  line [ ^line ]
+  register: r [ ^regs at: r + 1 ]
+  register: r put: v [ regs at: r + 1 put: v ]
+  check: offset [ (offset between: 0 and: 1) ifFalse: [^HardwareError signal: 'port ' , offset printString , ' outside the clock'] ]
+  at: offset [
+    | v |
+    self check: offset.
+    offset = 0 ifTrue: [^16rFF].
+    index = 16r0A ifTrue: [
+      updating > 0 ifTrue: [updating := updating - 1. ^(regs at: 16r0A + 1) bitOr: 16r80]].
+    index = 16r0C ifTrue: [v := flagged ifTrue: [16rC0] ifFalse: [0]. flagged := false. ^v].
+    ^regs at: index + 1
+  ]
+  at: offset put: b [
+    self check: offset.
+    offset = 0 ifTrue: [index := b bitAnd: 127. ^b].
+    regs at: index + 1 put: b.
+    ^b
+  ]
+  "a period of the periodic interrupt"
+  tick [ (((regs at: 16r0B + 1) bitAnd: 16r40) ~= 0 and: [flagged not]) ifTrue: [flagged := true. line raise] ]
 ]

@@ -46,6 +46,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [tableur.md](tableur.md) | Tableur objet (épique #168) : formules en Smalltalk, recalcul incrémental, application console et native |
 | [presentation.md](presentation.md) | Présentation objet (épique #190) : diapositives d'objets vivants, DSL relu sans exécution, plein écran, diffusion répliquée, console et native |
 | [os-x86.md](os-x86.md) | Bare-metal x86_64 system (epic #81): core without `std`, minimal Rust kernel, QEMU and VirtualBox |
+| [os-drivers.md](os-drivers.md) | Bare metal, drivers in Smalltalk (epic #631): inventory, hand-over from Rust drivers, interrupt delivery, PS/2, the network stack plan |
 | [agenda.md](agenda.md) | Agenda objet (épique #202) : calendriers en DSL, récurrences, vues, rappels, iCalendar, partage répliqué |
 | [fichiers.md](fichiers.md) | File manager and asynchronous I/O manager (epic #573): jobs, chunked copies, MemFs test bed, decisions and measurements |
 | [wm.md](wm.md) | Window manager in Smalltalk, X11 first (epic #560): X11 protocol over a socket, simulated X server, ICCCM/EWMH manager |

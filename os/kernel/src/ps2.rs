@@ -2,6 +2,10 @@
 //! bytes into two rings: scan codes (set 1, translated by the controller) and 3-byte mouse
 //! packets. Smalltalk reads them from `/dev/kbd` and `/dev/mouse` (`devfs.rs`) and decodes them
 //! (layout, modifiers, pointer position: `os/st/` on the image).
+//!
+//! Since #618 this driver is the fallback (`rustdrv=ps2`): by default the kernel leaves the
+//! controller untouched and a driver in Smalltalk (`Ps2Controller`, `os/st/hardware.st`) sets it
+//! up and takes its bytes at each interrupt.
 
 use crate::cpu::{inb, outb};
 use crate::ring::Ring;
@@ -11,6 +15,11 @@ const STATUS: u16 = 0x64;
 
 pub static KEYBOARD: Ring<4096> = Ring::new();
 pub static MOUSE: Ring<4096> = Ring::new();
+
+/// From a byte queued to Smalltalk's read of `/dev/kbd` or `/dev/mouse` (compared with the
+/// Smalltalk driver's interrupt latency).
+pub static KEYBOARD_LATENCY: crate::hw::Latency = crate::hw::Latency::new();
+pub static MOUSE_LATENCY: crate::hw::Latency = crate::hw::Latency::new();
 
 /// Whether a controller answered (`init`).
 static mut PRESENT: bool = false;
@@ -93,6 +102,12 @@ pub fn interrupt() {
             break;
         }
         let b = inb(DATA);
-        if s & 0x20 != 0 { MOUSE.push(b) } else { KEYBOARD.push(b) }
+        if s & 0x20 != 0 {
+            MOUSE.push(b);
+            MOUSE_LATENCY.mark();
+        } else {
+            KEYBOARD.push(b);
+            KEYBOARD_LATENCY.mark();
+        }
     }
 }

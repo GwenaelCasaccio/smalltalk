@@ -1,5 +1,7 @@
 //! Wall clock: the CMOS real-time clock, read once at boot (seconds since the Unix epoch, UTC as
 //! QEMU and VirtualBox keep it by default); the time then advances with the monotonic clock.
+//! After that read its ports (0x70-0x71) and line 8 are left to Smalltalk (`CmosClock`,
+//! `os/st/hardware.st`, #619) unless `rustdrv=rtc`.
 
 use crate::cpu::{inb, outb};
 

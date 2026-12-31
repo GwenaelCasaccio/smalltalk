@@ -1,0 +1,11 @@
+rtc left to Smalltalk: false
+/dev/port: refused by the kernel
+/dev/irq8: refused by the kernel
+simulated, BCD 24 h: (1999 12 31 23 7 59 )
+binary 24 h, no century: (2099 12 31 23 7 59 )
+BCD 12 h, 11 pm: (2099 12 31 23 7 59 )
+set at noon (12 h): hour register 92, read back (2024 2 29 12 30 15 )
+ticks: 1, held until register C: 0
+after acknowledging: 1
+stopped: 0
+port 2 outside the clock
