@@ -361,3 +361,159 @@ Also low: `ensure` 1.41, `on-do` 1.43, `as-symbol` 1.33, `alloc-small` 1.41 (`Cl
 - **Mixed SmallInteger/Float arithmetic in the float fast path** (being implemented separately):
   `float-mixed` shows the coercion path is the dearest case.
 - **The optimizer's regressions** on `large-int` and the dictionaries belong to #493 / #69.
+
+## Step 5: system workloads, warm-up curves, start-up (#649)
+
+**What.** `bench/compare.py`: `-b system` turns the last `Eval` of `bench/stcompile.st`,
+`compile.st`, `desktop.st`, `windowmove.st`, `dbtree.st`, `dbcodec.st`, `grammar.st`, `sheet.st`
+into the `#benchmark` of a generated AWFY benchmark (one iteration = one execution of the Eval),
+so the CI ratchet's workloads are now also measured in wall time per configuration. Every report
+gains a warm-up table (iteration k / steady time). `--startup N` measures `st` on a one-line script
+in four scenarios (warm image and native cache, no native cache, cold image directory, directory
+prepared by `st --warm`) in private image directories. No Pharo equivalent yet (step 3).
+
+**System workloads.** Commit 2d3c272e (step 4), `-n 12 -b system -i st-interp,st-jit,st-opt`, load
+average 11 on 16 threads (times noisy, instructions exact; the instruction counts agree with
+`bench/baseline.txt`, e.g. `compile` 514 million in `st-interp` against 5.03 million × 100 units
+at the default thresholds).
+
+Time of one execution, ms (ratio to `st-interp`):
+
+| benchmark | st-interp | st-jit | st-opt |
+|---|---:|---:|---:|
+| stcompile | 123.92 | 172.07 (1.39×) | 123.92 (1.00×) |
+| compile | 780.04 | 1037.49 (1.33×) | 1160.41 (1.49×) |
+| desktop | 368.81 | 333.81 (0.91×) | 301.35 (0.82×) |
+| windowmove | 1392.37 | 2688.51 (1.93×) | 1422.29 (1.02×) |
+| dbtree | 122.98 | 93.01 (0.76×) | 232.44 (1.89×) |
+| dbcodec | 78.11 | 96.40 (1.23×) | 62.73 (0.80×) |
+| grammar | 263.47 | 914.33 (3.47×) | 430.16 (1.63×) |
+| sheet | 582.27 | 883.02 (1.52×) | 815.09 (1.40×) |
+| geometric mean | 1.00× | 1.41× | 1.20× |
+
+
+VM instructions per execution, millions:
+
+| benchmark | st-interp | st-jit | st-opt |
+|---|---:|---:|---:|
+| stcompile | 51.25 | 45.84 (0.89×) | 46.61 (0.91×) |
+| compile | 513.85 | 393.72 (0.77×) | 414.80 (0.81×) |
+| desktop | 349.59 | 297.04 (0.85×) | 304.69 (0.87×) |
+| windowmove | 1918.69 | 1187.07 (0.62×) | 1168.68 (0.61×) |
+| dbtree | 125.77 | 94.51 (0.75×) | 103.73 (0.82×) |
+| dbcodec | 87.52 | 64.68 (0.74×) | 66.05 (0.75×) |
+| grammar | 355.38 | 253.76 (0.71×) | 264.86 (0.75×) |
+| sheet | 332.89 | 240.13 (0.72×) | 249.57 (0.75×) |
+| geometric mean | 1.00× | 0.75× | 0.78× |
+
+
+**The method JIT and the optimizer do not pay on the system workloads**: they remove only 11 to
+39 % of the VM instructions (geometric mean 0.75×, against 0.36× on the micro-benchmarks), and in
+wall time `st-jit` is slower than `st-interp` on six of eight (geometric mean 1.41×; `grammar`
+3.5×, `windowmove` 1.9×), `st-opt` on five (1.20×). Real code is large and polymorphic: much of
+it never reaches the 10 000-entry threshold, and what is translated runs slower per VM
+instruction than the interpreter's own code.
+
+**Warm-up curves of the system workloads** (iteration k / steady time):
+
+| benchmark | implementation | it 1 | it 2 | it 3 | it 4 | it 5 | it 7 | it 10 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| stcompile | st-interp | 0.77 | 0.76 | 0.75 | 1.05 | 0.91 | 1.01 | 0.99 |
+| stcompile | st-jit | 1.08 | 0.79 | 0.77 | 0.77 | 0.89 | 0.74 | 0.78 |
+| stcompile | st-opt | 1.60 | 1.32 | 1.13 | 1.22 | 1.17 | 0.99 | 1.06 |
+| compile | st-interp | 1.35 | 1.28 | 2.06 | 2.96 | 1.75 | 0.86 | 1.09 |
+| compile | st-jit | 1.02 | 0.89 | 0.56 | 0.59 | 0.82 | 0.68 | 1.28 |
+| compile | st-opt | 1.67 | 1.30 | 0.78 | 0.94 | 1.02 | 1.40 | 0.98 |
+| desktop | st-interp | 1.82 | 1.60 | 0.99 | 1.25 | 0.85 | 1.01 | 0.93 |
+| desktop | st-jit | 1.32 | 1.22 | 1.20 | 1.05 | 1.00 | 1.07 | 0.93 |
+| desktop | st-opt | 1.96 | 1.79 | 1.90 | 1.92 | 1.43 | 1.00 | 0.98 |
+| windowmove | st-interp | 3.44 | 2.54 | 2.75 | 1.04 | 1.50 | 0.99 | 1.00 |
+| windowmove | st-jit | 1.01 | 0.63 | 0.43 | 0.44 | 0.73 | 1.09 | 0.98 |
+| windowmove | st-opt | 2.21 | 1.12 | 1.14 | 1.09 | 1.22 | 0.94 | 1.17 |
+| dbtree | st-interp | 1.17 | 0.99 | 0.99 | 0.99 | 1.02 | 1.01 | 1.00 |
+| dbtree | st-jit | 1.50 | 2.32 | 1.90 | 1.33 | 1.11 | 1.05 | 0.99 |
+| dbtree | st-opt | 0.99 | 1.22 | 1.12 | 1.04 | 0.88 | 1.07 | 0.99 |
+| dbcodec | st-interp | 1.82 | 1.11 | 1.10 | 1.02 | 1.01 | 0.99 | 0.97 |
+| dbcodec | st-jit | 0.85 | 0.84 | 1.28 | 2.39 | 1.51 | 0.98 | 1.02 |
+| dbcodec | st-opt | 3.01 | 2.87 | 2.29 | 1.30 | 1.23 | 1.01 | 1.00 |
+| grammar | st-interp | 1.03 | 1.03 | 1.02 | 1.00 | 1.12 | 1.12 | 0.97 |
+| grammar | st-jit | 0.36 | 0.41 | 0.50 | 0.78 | 0.82 | 0.49 | 1.22 |
+| grammar | st-opt | 1.13 | 0.65 | 0.79 | 1.04 | 1.40 | 0.84 | 1.14 |
+| sheet | st-interp | 0.80 | 0.77 | 0.96 | 1.00 | 0.98 | 1.00 | 1.00 |
+| sheet | st-jit | 0.41 | 0.37 | 0.41 | 0.48 | 0.41 | 0.36 | 1.25 |
+| sheet | st-opt | 0.82 | 1.08 | 1.12 | 1.07 | 2.18 | 1.19 | 0.91 |
+
+
+Under `st-jit`, `grammar`, `sheet` and `windowmove` run their first iterations **faster** than
+their steady state (`sheet` 0.36 to 0.48 until iteration 7, then 1.25 and steady): the method
+JIT's translations make the workload slower as they accumulate. With fewer VM instructions, the
+likely cause is the VM's Cranelift JIT: every translation installs VM code (`CODE_PATCH`), and the
+VM drops its native code on every `CODE_PATCH` (AGENTS.md), so a stream of translations keeps
+sending the VM's own hot regions (the interpreter included) back to the Rust interpreter until they
+are compiled again. Step 6 counts translations and VM regions per iteration to check it.
+
+**AWFY warm-up** (`-n 15`, same day, load 9 to 11; steady times now 0.69× for `st-jit` in
+geometric mean, so step 2's "JIT slower than the interpreter" on Richards and Json was mostly the
+load of that run; CD stays slower under the JIT):
+
+| benchmark | st-interp | st-jit | st-opt |
+|---|---:|---:|---:|
+| bounce | 24.62 | 15.56 (0.63×) | 20.31 (0.83×) |
+| queens | 32.86 | 10.57 (0.32×) | 10.24 (0.31×) |
+| nbody | 321.38 | 158.17 (0.49×) | 158.17 (0.49×) |
+| richards | 583.78 | 441.22 (0.76×) | 406.11 (0.70×) |
+| deltablue | 33.71 | 31.45 (0.93×) | 32.33 (0.96×) |
+| json | 238.16 | 198.56 (0.83×) | 201.94 (0.85×) |
+| cd | 177.91 | 225.20 (1.27×) | 209.64 (1.18×) |
+| geometric mean | 1.00× | 0.69× | 0.70× |
+
+
+| benchmark | implementation | it 1 | it 2 | it 3 | it 4 | it 5 | it 7 | it 10 | it 15 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| bounce | st-interp | 1.99 | 1.29 | 1.99 | 1.37 | 1.25 | 1.17 | 1.04 | 0.78 |
+| bounce | st-jit | 1.41 | 1.50 | 1.08 | 0.93 | 1.12 | 1.24 | 0.89 | 1.47 |
+| bounce | st-opt | 1.23 | 1.15 | 3.88 | 1.32 | 1.09 | 1.01 | 1.00 | 15.23 |
+| queens | st-interp | 1.14 | 1.12 | 1.11 | 1.01 | 0.95 | 1.07 | 1.01 | 1.07 |
+| queens | st-jit | 5.30 | 1.83 | 1.31 | 1.18 | 1.25 | 1.33 | 1.10 | 0.96 |
+| queens | st-opt | 1.66 | 1.22 | 1.03 | 1.03 | 1.00 | 1.01 | 1.05 | 1.00 |
+| nbody | st-interp | 1.40 | 1.27 | 1.28 | 1.20 | 1.07 | 1.08 | 0.97 | 1.01 |
+| nbody | st-jit | 2.47 | 1.91 | 1.35 | 1.14 | 1.05 | 1.09 | 0.99 | 0.99 |
+| nbody | st-opt | 1.64 | 1.18 | 1.08 | 1.02 | 0.99 | 1.00 | 1.00 | 1.20 |
+| richards | st-interp | 1.10 | 0.97 | 0.94 | 0.99 | 0.97 | 1.09 | 0.92 | 1.00 |
+| richards | st-jit | 1.58 | 1.12 | 1.01 | 1.04 | 1.03 | 1.01 | 1.00 | 1.02 |
+| richards | st-opt | 1.60 | 1.31 | 1.50 | 1.41 | 1.26 | 1.02 | 1.01 | 0.98 |
+| deltablue | st-interp | 0.97 | 0.96 | 0.99 | 0.98 | 1.01 | 1.01 | 0.99 | 1.09 |
+| deltablue | st-jit | 1.08 | 1.72 | 0.99 | 0.94 | 1.09 | 1.03 | 1.14 | 1.12 |
+| deltablue | st-opt | 1.13 | 1.17 | 0.96 | 0.95 | 0.98 | 0.92 | 1.54 | 0.97 |
+| json | st-interp | 0.96 | 0.99 | 1.02 | 1.03 | 1.02 | 1.04 | 1.02 | 0.96 |
+| json | st-jit | 1.47 | 1.14 | 1.07 | 1.15 | 1.11 | 1.02 | 1.13 | 1.02 |
+| json | st-opt | 1.45 | 2.79 | 1.24 | 1.09 | 1.04 | 1.01 | 1.01 | 7.53 |
+| cd | st-interp | 1.21 | 1.42 | 1.19 | 1.10 | 1.03 | 1.02 | 0.96 | 1.01 |
+| cd | st-jit | 0.91 | 1.10 | 0.89 | 0.81 | 0.79 | 0.83 | 1.17 | 0.72 |
+| cd | st-opt | 0.92 | 0.87 | 0.92 | 0.92 | 0.96 | 0.90 | 0.90 | 1.41 |
+
+
+Late spikes under `st-opt` (Bounce iteration 15: 15× the steady time; Json 7.5×) are optimizer
+events (new optimized versions, or deoptimization and reoptimization) long after warm-up; step 6
+counts them.
+
+**Start-up** (`--startup 3`, seconds, median (min)):
+
+| implementation | warm | no-native-cache | cold-image | after-warm | st --warm itself |
+|---|---:|---:|---:|---:|---:|
+| st-interp | 0.28 (0.27) | 0.30 (0.28) | 6.64 (6.20) | 0.59 (0.52) | 13.5 |
+| st-jit | 0.49 (0.48) | 0.43 (0.43) | 10.42 (8.77) | 0.44 (0.39) | 20.0 |
+| st-opt | 0.64 (0.55) | 0.65 (0.64) | 15.16 (8.86) | 0.42 (0.40) | 24.4 |
+
+- The usual start (`warm`) is 0.3 to 0.6 s; `st-opt` pays about 0.3 s more than `st-interp`
+  (its image differs: the threshold settings are part of the image fingerprint).
+- A cold image directory costs 6.6 to 15 s (kernel object load and image write): only the first
+  start after an upgrade.
+- `st --warm` itself takes 13 to 24 s and saves at most 0.2 s per start here (`st-opt`
+  0.64 → 0.42 s; `st-interp` even got slower, 0.28 → 0.59 s: noise or a larger native file to map;
+  not investigated).
+
+**Leads.**
+- **Do not drop all native code of the VM on each method-JIT translation** (or batch the
+  translations): if step 6 confirms it, this is the main reason the JIT does not pay on real code.
+  Generic, VM side (`CODE_PATCH` handling in `src/vm/jit.rs`), no primitive.

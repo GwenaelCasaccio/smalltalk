@@ -114,18 +114,47 @@ MICRO = {
 }
 MICRO_INNER = 5
 
+# Whole-system workloads (step 5): the Eval of an existing bench/NAME.st (which bench/run.sh counts
+# in VM instructions for the CI ratchet) becomes the #benchmark method of a generated AWFY
+# benchmark, timed per iteration (one execution of the Eval). name -> what it exercises.
+SYSTEM = {
+    "stcompile": "the Smalltalk compiler (84-st*.st): 10 methods",
+    "compile": "Behavior>>compile: through the runtime's compiler: 100 methods",
+    "desktop": "a 120x40 cell desktop: 160 keystrokes in an editor, window switches, full redraws",
+    "windowmove": "native GUI on a simulated display: 60 moves and repaints of a 60x26 window",
+    "dbtree": "object database: PersistentDictionary of 3000 entries, 3000 lookups",
+    "dbcodec": "object database: encoding and decoding 2000 records",
+    "grammar": "PEG grammars: MetaGrammar parses itself, then 500 small rules",
+    "sheet": "spreadsheet: a chain of 200 formulas recalculated 5 times",
+}
+
 # Groups accepted by -b besides benchmark names.
 GROUPS = {
     "awfy": [b for b in BENCHMARKS if b not in HEAVY],
     "micro": list(MICRO),
+    "system": list(SYSTEM),
 }
 
 
+def system_source(bench):
+    """bench/NAME.st with its last Eval turned into SysWorkloadNAME>>benchmark."""
+    text = open(os.path.join(ROOT, "bench", bench + ".st")).read()
+    start = text.rindex("Eval [")
+    body = text[start + len("Eval ["):text.rindex("]")].rstrip().rstrip(".")
+    cls = "SysWorkload" + bench.capitalize()
+    return cls, (text[:start] + f"\nAwfyBenchmark subclass: {cls} [\n  benchmark [{body}. ^true ]\n"
+                 "  verifyResult: result [ ^result ]\n]\n")
+
+
 def bench_class(bench):
+    if bench in SYSTEM:
+        return system_source(bench)[0]
     return MICRO[bench] if bench in MICRO else BENCHMARKS[bench][0]
 
 
 def bench_inner(bench):
+    if bench in SYSTEM:
+        return 1
     return MICRO_INNER if bench in MICRO else BENCHMARKS[bench][1]
 
 
@@ -134,6 +163,11 @@ def bench_files(bench, tmp):
     harness = [os.path.join(AWFY, "harness.st")]
     if bench in MICRO:
         return harness + [os.path.join(MICRO_DIR, "micro.st")]
+    if bench in SYSTEM:
+        path = os.path.join(tmp, bench + ".st")
+        with open(path, "w") as f:
+            f.write(system_source(bench)[1])
+        return harness + [path]
     return harness + [os.path.join(AWFY, "core.st"), os.path.join(AWFY, bench + ".st")]
 
 # name -> (st options, extra environment, description)
@@ -205,7 +239,10 @@ def summarize(runs, divisor):
     q = statistics.quantiles(steady, n=4) if len(steady) >= 2 else [steady[0]] * 3
     med = statistics.median(steady)
     rss = [r["rss_kb"] for r in runs if r["rss_kb"]]
+    n = min(len(r["rows"]) for r in runs)
+    curve = [statistics.median(r["rows"][k][1] / divisor for r in runs) for k in range(n)]
     return {
+        "curve": curve,
         "steady_us": med,
         "min_us": min(steady),
         "spread_pct": 100 * (q[2] - q[0]) / med if med else 0,
@@ -219,7 +256,7 @@ def summarize(runs, divisor):
 def divisor_of(bench, inner, runs):
     if bench in MICRO:
         return inner * runs[0]["ops"]
-    return 1 if bench in PER_ITERATION else inner
+    return 1 if bench in PER_ITERATION or bench in SYSTEM else inner
 
 
 def machine():
@@ -269,8 +306,9 @@ def ratio_table(f, summary, benches, impls, ref, fmt, key="steady_us"):
 
 
 def report(path, summary, benches, impls, ref, args, info, baseline):
-    awfy = [b for b in benches if b not in MICRO]
+    awfy = [b for b in benches if b not in MICRO and b not in SYSTEM]
     micro = [b for b in benches if b in MICRO]
+    system = [b for b in benches if b in SYSTEM]
     with open(path, "w") as f:
         f.write("# Benchmark comparison\n\n")
         f.write(", ".join(f"{k}: {v}" for k, v in info.items()) + "\n\n")
@@ -280,6 +318,11 @@ def report(path, summary, benches, impls, ref, args, info, baseline):
             f.write("## Are We Fast Yet\n\nTimes in ms per inner iteration (per iteration for "
                     + ", ".join(sorted(PER_ITERATION)) + ").\n\n")
             ratio_table(f, summary, awfy, impls, ref, fmt_ms)
+        if system:
+            f.write("## System workloads\n\nTime of one execution of the bench's Eval, in ms.\n\n")
+            ratio_table(f, summary, system, impls, ref, fmt_ms)
+            f.write("VM instructions per execution, millions (deterministic).\n\n")
+            ratio_table(f, summary, system, impls, ref, lambda ins: f"{ins / 1e6:.2f}", key="instr")
         if micro:
             f.write("## Mechanism micro-benchmarks\n\nTime per operation in ns (the loop turn included: see `loop`).\n\n")
             ratio_table(f, summary, micro, impls, ref, lambda us: f"{us * 1000:.1f}")
@@ -296,6 +339,18 @@ def report(path, summary, benches, impls, ref, args, info, baseline):
                         unit = f"{s['steady_us'] * 1000:.1f} ns" if b in MICRO else f"{fmt_ms(s['steady_us'])} ms"
                         f.write(f"| {b} | {i} | {unit} | {s['steady_us'] / o['steady_us']:.2f} | {s['instr'] / o['instr']:.2f} |\n")
             f.write("\n")
+        f.write("## Warm-up\n\nTime of iteration k (median over runs) divided by the steady time: 1.00 = steady "
+                "state reached; above 1 the iteration still pays translation, optimization or cold caches.\n\n")
+        n = max((len(s["curve"]) for s in summary.values()), default=0)
+        ks = [k for k in (1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 50) if k <= n]
+        f.write("| benchmark | implementation | " + " | ".join(f"it {k}" for k in ks) + " |\n|---|---|" + "---:|" * len(ks) + "\n")
+        for b in benches:
+            for i in impls:
+                s = summary.get((b, i))
+                if s and s["steady_us"]:
+                    f.write(f"| {b} | {i} | " + " | ".join(f"{s['curve'][k - 1] / s['steady_us']:.2f}" if k <= len(s["curve"]) else ""
+                                                        for k in ks) + " |\n")
+        f.write("\n")
         f.write("Details: steady, min and first iteration (ms per unit; µs per operation for micro-benchmarks), spread "
                 "(interquartile range / median), VM instructions per unit (millions; units for micro-benchmarks), "
                 "start-up and exit outside the iterations (s), peak RSS (MB).\n\n")
@@ -309,6 +364,82 @@ def report(path, summary, benches, impls, ref, args, info, baseline):
                     t = (lambda us: f"{us:.3f}") if b in MICRO else fmt_ms
                     f.write(f"| {b} | {i} | {t(s['steady_us'])} | {t(s['min_us'])} | {t(s['first_us'])} | "
                             f"{s['spread_pct']:.0f} % | {instr} | {s['startup_s']:.2f} | {rss} |\n")
+
+
+STARTUP_SCENARIOS = {
+    "warm": "image and native code cache already written by an earlier launch (the usual start)",
+    "no-native-cache": "same image, ST_NO_NATIVE_CACHE=1: every VM region compiled again",
+    "cold-image": "empty image directory: the kernel object is loaded and the image written",
+    "after-warm": "image directory prepared by st --warm (native code of representative programs)",
+}
+
+
+def startup(impls, runs, out, cpus):
+    """Wall time of st on a one-line script, per implementation and scenario (--startup). Image
+    directories are private (ST_IMAGE_DIR under OUT), never ~/.st/images; ST_NO_WARMUP is not set:
+    this is the start a user gets."""
+    import shutil
+    script = os.path.join(out, "startup.st")
+    with open(script, "w") as f:
+        f.write("Eval [ Transcript showCr: 'ready' ]\n")
+    rows = []
+    for impl in impls:
+        opts, env_extra, _ = IMPLEMENTATIONS[impl]
+
+        def launch(imgdir, extra=None, args=None):
+            env = dict(os.environ, ST_IMAGE_DIR=imgdir, **env_extra, **(extra or {}))
+            env.pop("ST_NO_WARMUP", None)
+            cmd = [ST] + opts + (args or [script])
+            if cpus:
+                cmd = ["taskset", "-c", cpus] + cmd
+            t0 = time.monotonic()
+            p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
+            t = time.monotonic() - t0
+            if args is None and "ready" not in p.stdout:
+                raise RuntimeError(f"{impl}: start-up script failed: {(p.stdout + p.stderr)[-300:]}")
+            return t
+        base = os.path.join(out, "images-" + impl)
+        shutil.rmtree(base, ignore_errors=True)
+        warm_dir, prepared = os.path.join(base, "warm"), os.path.join(base, "after-warm")
+        os.makedirs(warm_dir)
+        os.makedirs(prepared)
+        launch(warm_dir)
+        t_prepare = launch(prepared, args=["--warm"])
+        launch(prepared)
+        for scenario in STARTUP_SCENARIOS:
+            times = []
+            for r in range(runs):
+                if scenario == "warm":
+                    times.append(launch(warm_dir))
+                elif scenario == "no-native-cache":
+                    times.append(launch(warm_dir, {"ST_NO_NATIVE_CACHE": "1"}))
+                elif scenario == "cold-image":
+                    cold = os.path.join(base, f"cold-{r}")
+                    os.makedirs(cold)
+                    times.append(launch(cold))
+                    shutil.rmtree(cold, ignore_errors=True)
+                else:
+                    times.append(launch(prepared))
+            rows.append((impl, scenario, statistics.median(times), min(times)))
+            print(f"startup {impl:12} {scenario:16} median {statistics.median(times):6.2f} s  min {min(times):6.2f} s", flush=True)
+        rows.append((impl, "st --warm itself", t_prepare, t_prepare))
+        shutil.rmtree(base, ignore_errors=True)
+    with open(os.path.join(out, "startup.csv"), "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["implementation", "scenario", "median_s", "min_s"])
+        w.writerows(rows)
+    with open(os.path.join(out, "startup.md"), "w") as f:
+        f.write("# Start-up\n\n" + ", ".join(f"{k}: {v}" for k, v in machine().items()) + "\n\n")
+        f.write(f"Wall time of `st` on a one-line script, {runs} launch(es) per cell, median (min), seconds.\n\n")
+        for sc, d in STARTUP_SCENARIOS.items():
+            f.write(f"- **{sc}**: {d}\n")
+        f.write("\n| implementation | " + " | ".join(STARTUP_SCENARIOS) + " | st --warm itself |\n|---|"
+                + "---:|" * (len(STARTUP_SCENARIOS) + 1) + "\n")
+        for impl in impls:
+            cells = {sc: (med, mn) for i, sc, med, mn in rows if i == impl}
+            f.write(f"| {impl} | " + " | ".join(f"{cells[sc][0]:.2f} ({cells[sc][1]:.2f})" for sc in STARTUP_SCENARIOS)
+                    + f" | {cells['st --warm itself'][0]:.1f} |\n")
+    print(f"report: {os.path.join(out, 'startup.md')}")
 
 
 def read_summary(directory):
@@ -325,7 +456,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-b", "--bench", default="awfy",
                     help="comma-separated benchmarks or groups: awfy (every AWFY benchmark but " + ",".join(sorted(HEAVY))
-                    + ", the default), micro")
+                    + ", the default), micro, system")
     ap.add_argument("-i", "--impl", default=DEFAULT_IMPLS, help="comma-separated implementations")
     ap.add_argument("-n", "--iterations", type=int, default=20, help="iterations per process (20)")
     ap.add_argument("-r", "--runs", type=int, default=1, help="processes per benchmark x implementation (1)")
@@ -337,6 +468,7 @@ def main():
     ap.add_argument("--no-build", action="store_true", help="do not run cargo build --release --bin st")
     ap.add_argument("--st", help="st binary to run (default target/release/st; implies --no-build), e.g. a build of another branch")
     ap.add_argument("--baseline", help="directory of an earlier run: report time and instruction ratios against its summary.csv")
+    ap.add_argument("--startup", type=int, metavar="N", help="measure start-up instead (N launches per scenario), see STARTUP_SCENARIOS")
     ap.add_argument("--list", action="store_true")
     args = ap.parse_args()
     if args.list:
@@ -344,13 +476,15 @@ def main():
             print(f"bench {b:18} {c:24} inner {n}" + (" (heavy: only with -b)" if b in HEAVY else ""))
         for b, c in MICRO.items():
             print(f"micro {b:18} {c:24} inner {MICRO_INNER}")
+        for b, d in SYSTEM.items():
+            print(f"system {b:17} bench/{b}.st: {d}")
         for i, (o, e, d) in IMPLEMENTATIONS.items():
             print(f"impl  {i:12} {' '.join(o + [k + '=' + v for k, v in e.items()]):40} {d}")
         return 0
     benches = []
     for b in args.bench.split(","):
         for x in GROUPS.get(b, [b] if b else []):
-            if x not in BENCHMARKS and x not in MICRO:
+            if x not in BENCHMARKS and x not in MICRO and x not in SYSTEM:
                 sys.exit(f"unknown benchmark {x} (--list)")
             if x not in benches:
                 benches.append(x)
@@ -367,6 +501,9 @@ def main():
     if not args.no_build:
         subprocess.run(["cargo", "build", "-q", "--release", "--bin", "st"], cwd=ROOT, check=True)
     os.makedirs(args.out, exist_ok=True)
+    if args.startup:
+        startup(impls, args.startup, args.out, args.cpus)
+        return 0
     info = machine()
     # one uncounted launch per implementation fills the image and native code caches
     for i in impls:

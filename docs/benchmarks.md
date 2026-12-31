@@ -23,8 +23,8 @@ beside it.
                                                 # another build, compared with an earlier run
 ```
 
-`-b` takes benchmark names and groups: `awfy` (the default: every AWFY benchmark but Havlak) and
-`micro`.
+`-b` takes benchmark names and groups: `awfy` (the default: every AWFY benchmark but Havlak),
+`micro` and `system`. `--startup N` measures start-up instead (below).
 
 It builds `st` (`--no-build` skips it), launches one process per benchmark × implementation × run,
 and writes to `target/bench-compare/` (`-o DIR`):
@@ -131,6 +131,29 @@ one directory, the new into another with `--baseline`:
 
 The report then has a table of time and instruction ratios per benchmark and implementation (the
 instruction ratio is exact; the time ratio needs a quiet machine or several runs).
+
+## System workloads, warm-up and start-up
+
+`-b system` (step 5) runs whole-system workloads in wall time: the `Eval` of an existing
+`bench/NAME.st` (whose VM instructions `bench/run.sh` already counts for the CI ratchet) becomes the
+`#benchmark` method of a generated AWFY benchmark, so one iteration is one execution of that Eval:
+`stcompile` (the Smalltalk compiler), `compile` (`Behavior>>compile:`), `desktop` (a cell desktop
+with editors), `windowmove` (native GUI on a simulated display), `dbtree` and `dbcodec` (object
+database), `grammar` (PEG parser), `sheet` (spreadsheet recalculation). What precedes the last `Eval`
+(class definitions, earlier `Eval`s) is loaded once.
+
+**Warm-up.** Every report has a warm-up table: the time of iterations 1, 2, 3, 4, 5, 7, 10, 15…
+divided by the steady time (1.00: steady state reached). Run with enough iterations (`-n 15` or
+more) to see the JIT and the optimizer settle.
+
+**Start-up.** `./bench/compare.py --startup 3 -i st-interp,st-jit,st-opt` launches `st` on a
+one-line script and reports the median and minimum wall time per implementation and scenario:
+`warm` (image and native code cache written by an earlier launch: the usual start),
+`no-native-cache` (`ST_NO_NATIVE_CACHE=1`), `cold-image` (empty image directory: the kernel object
+is loaded and the image written) and `after-warm` (a directory prepared by `st --warm`, whose own
+duration is reported too). Images go to private directories under the output directory
+(`ST_IMAGE_DIR`), never `~/.st/images`, and are removed afterwards; `ST_NO_WARMUP` is not set (the
+start a user gets). Output: `startup.md`, `startup.csv`. About 1 minute per implementation.
 
 ## Reading the report
 
