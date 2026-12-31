@@ -32,6 +32,27 @@ Platform subclass: BareMetalPlatform [
   ]
 ]
 
+"The drivers the system starts at each boot (a late source of os/recipe.rs, before the script or
+ the REPL): the network card's when the kernel leaves it to Smalltalk (#624), bound by the
+ machine's DeviceManager and supervised; like the kernel's own driver did, the address (DHCP)
+ is waited for, 3 s at most. Nothing on a host (no /dev/drivers). A failure is reported, never
+ raised: the system boots without the driver."
+BareMetalPlatform class extend [
+  startDrivers [
+    | hw dm p end |
+    ((Fs exists: '/dev/drivers') and: [Fs exists: '/dev/netif']) ifFalse: [^self].
+    [hw := Hardware system.
+     (hw leavesToSmalltalk: 'e1000') ifFalse: [^self].
+     dm := DeviceManager system.
+     dm register: E1000Driver pciDriver.
+     dm scan.
+     p := PacketFile on: hw.
+     end := Delay millisecondClock + 3000.
+     [p address isNil and: [Delay millisecondClock < end]] whileTrue: [(Delay forMilliseconds: 10) wait]]
+      on: Error do: [:e | Transcript showCr: 'drivers: ' , e messageText]
+  ]
+]
+
 "ST_PLATFORM=bare-metal is set by the kernel"
 Platform class extend [
   current [

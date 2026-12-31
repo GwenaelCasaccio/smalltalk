@@ -44,6 +44,7 @@ impl DevFs {
             v.extend(["kbd", "mouse"]);
         }
         v.extend(crate::hw::names());
+        v.extend(crate::net::names());
         v
     }
 
@@ -65,6 +66,9 @@ impl DevFs {
             };
         }
         if let Some(r) = crate::hw::call(op, name, b) {
+            return r;
+        }
+        if let Some(r) = crate::net::device(op, name, b) {
             return r;
         }
         if !Self::names().contains(&name) {

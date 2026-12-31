@@ -82,6 +82,14 @@ const HANDOVERS: &[Handover] = &[
         ports: &[(0x70, 0x71)],
         lines: &[8],
     },
+    // the network card (#624): no port or fixed line (its line is the PCI function's); left to
+    // Smalltalk, the card's memory and line are served like any free function's, and the
+    // kernel's stack takes its frames through /dev/netif
+    Handover {
+        name: "e1000",
+        ports: &[],
+        lines: &[],
+    },
     // the Bochs adapter's mode registers (#623): `fb.rs` sets the first mode up at boot (the
     // console and fatal errors need a screen before the VM), then Smalltalk may change it
     Handover {
@@ -233,7 +241,7 @@ static WINDOWS: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
 /// Functions the kernel drives itself (the predicates of `ahci.rs`, `e1000.rs`, `fb.rs`).
 fn kernel_device(d: &crate::pci::Device) -> bool {
     (d.class == 1 && d.subclass == 6 && d.prog_if == 1)
-        || (d.vendor == 0x8086 && matches!(d.device, 0x100E | 0x100F | 0x10D3 | 0x153A))
+        || (d.vendor == 0x8086 && matches!(d.device, 0x100E | 0x100F | 0x10D3 | 0x153A) && rust_driver("e1000"))
         || (d.class == 3 && matches!((d.vendor, d.device), (0x1234, 0x1111) | (0x80EE, 0xBEEF)))
 }
 
@@ -430,6 +438,15 @@ fn dma(op: u64, k: usize, b: &[u8]) -> (i64, Vec<u8>) {
 }
 
 /// DMA buffers now, and their bytes (for the console).
+/// Runs `f` on DMA buffer `k`'s bytes `pos..pos + len` (its address and that length), if they
+/// are inside it: the packet file copies frames between the stack and a driver's buffers this
+/// way (`net.rs`). The buffer stays held meanwhile (the lock).
+pub fn with_dma<R>(k: usize, pos: usize, len: usize, f: impl FnOnce(usize) -> R) -> Option<R> {
+    let g = DMA.lock().unwrap();
+    let &Some((p, n, _)) = g.get(k)? else { return None };
+    (pos <= n && len <= n - pos).then(|| f(p + pos))
+}
+
 pub fn dma_stats() -> (usize, usize) {
     let g = DMA.lock().unwrap();
     (g.iter().flatten().count(), g.iter().flatten().map(|e| e.2).sum())

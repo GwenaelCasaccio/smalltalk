@@ -1,0 +1,10 @@
+address: ('52' '54' '0' '12' '34' '56' )
+up: true, receiving true, sending true
+received: 100 accepted true in order true
+free descriptors: 31
+after a pass: true, delivered 31
+hostile: 1 delivered ((2048 )), 6 dropped
+one pass: 62 sent, 18 waiting
+sent: 80 in order true, counted 80, waiting 0
+stuck card: 31 given, 89 waiting, 0 dropped
+stopped: receiving false, a frame taken false

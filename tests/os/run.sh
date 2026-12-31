@@ -183,19 +183,21 @@ case cache/ in "$only"*)
   ;;
 esac
 
-# a host server answering one line in capitals (port 47311), in the background
+# a host server answering one line in capitals (port 47311) to $1 connections (1 by default),
+# in the background
 host_server() {
-  python3 - 47311 <<'PY' &
+  python3 - 47311 "${1:-1}" <<'PY' &
 import socket, sys
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("127.0.0.1", int(sys.argv[1])))
 s.listen(1)
 s.settimeout(120)
-c, _ = s.accept()
-f = c.makefile("rb")
-c.sendall(f.readline().upper())
-c.close()
+for _ in range(int(sys.argv[2])):
+    c, _ = s.accept()
+    f = c.makefile("rb")
+    c.sendall(f.readline().upper())
+    c.close()
 PY
   server=$!
   sleep 0.5
@@ -262,6 +264,9 @@ case drivers/ in "$only"*)
   run_script tests/os/drivers/3-refused.st -- -serial null
   check drivers/3-refused tests/os/drivers/3-refused $?
   # a driver in a light vat, supervised (#621)
+  # the network card's driver against a card simulated in Smalltalk (#624)
+  run_script tests/os/drivers/12-e1000-simulated.st -- -serial null
+  check drivers/12-e1000-simulated tests/os/drivers/12-e1000-simulated $?
   run_script tests/os/drivers/8-supervised.st -- -serial null
   check drivers/8-supervised tests/os/drivers/8-supervised $?
   # the hand-over (#617): PS/2 left to Smalltalk, then kept by the Rust driver (rustdrv=ps2)
@@ -292,14 +297,27 @@ case drivers/ in "$only"*)
     check drivers/7-level tests/os/drivers/7-level $?
     run_script tests/os/drivers/7-level.st -- -serial null -device edu,dma_mask=0xffffffff -smp 4
     check drivers/7-level-ioapic tests/os/drivers/7-level $?
-    run_script tests/os/drivers/7-shared.st --net user -- -serial null -device edu,dma_mask=0xffffffff
+    # (the kernel's card: rustdrv=e1000)
+    OS_APPEND="${OS_APPEND:-} rustdrv=e1000" run_script tests/os/drivers/7-shared.st --net user -- -serial null \
+      -device edu,dma_mask=0xffffffff
     check drivers/7-shared tests/os/drivers/7-shared $?
-    run_script tests/os/drivers/7-shared.st --net user -- -serial null -device edu,dma_mask=0xffffffff -smp 4
+    OS_APPEND="${OS_APPEND:-} rustdrv=e1000" run_script tests/os/drivers/7-shared.st --net user -- -serial null \
+      -device edu,dma_mask=0xffffffff -smp 4
     check drivers/7-shared-ioapic tests/os/drivers/7-shared $?
-    # the PCI device manager (#622): edu behind a PCI bridge, bound and driven by interrupt
-    run_script tests/os/drivers/9-pci.st --net user -- -serial null -device pci-bridge,id=br1,chassis_nr=1 \
-      -device edu,bus=br1,addr=1,dma_mask=0xffffffff
+    # the PCI device manager (#622): edu behind a PCI bridge, bound and driven by interrupt (the
+    # card the kernel's, as one it refuses)
+    OS_APPEND="${OS_APPEND:-} rustdrv=e1000" run_script tests/os/drivers/9-pci.st --net user -- -serial null \
+      -device pci-bridge,id=br1,chassis_nr=1 -device edu,bus=br1,addr=1,dma_mask=0xffffffff
     check drivers/9-pci tests/os/drivers/9-pci $?
+    # the network card driven from Smalltalk (#624), edu on its line, a restart; on 4 processors
+    host_server 4
+    run_script tests/os/drivers/11-e1000.st --net user -- -serial null -device edu,dma_mask=0xffffffff
+    check drivers/11-e1000 tests/os/drivers/11-e1000 $?
+    kill $server 2>/dev/null
+    host_server 4
+    run_script tests/os/drivers/11-e1000.st --net user -- -serial null -device edu,dma_mask=0xffffffff -smp 4
+    check drivers/11-e1000-ioapic tests/os/drivers/11-e1000 $?
+    kill $server 2>/dev/null
   else
     echo "skip drivers/4-edu: this QEMU has no edu device"
   fi
@@ -351,9 +369,15 @@ case smp/ in "$only"*)
   truncate -s 32M "$tmp/smpdisk.raw"
   run_script tests/os/disk/1-write.st --disk "$tmp/smpdisk.raw" -- -smp 4 -m 3G
   devices_check smp/disk tests/os/disk/1-write $?
+  # the card's own driver on the device processor (rustdrv=e1000); the Smalltalk driver's line
+  # goes to the processor of the VM, which takes its interrupts: only its output is checked
+  host_server
+  OS_APPEND="rustdrv=e1000 ${OS_APPEND:-}" run_script tests/os/net/client.st --net user -- -smp 4 -m 3G
+  devices_check smp/network tests/os/net/client $?
+  kill $server 2>/dev/null
   host_server
   run_script tests/os/net/client.st --net user -- -smp 4 -m 3G
-  devices_check smp/network tests/os/net/client $?
+  check smp/network-st tests/os/net/client $?
   kill $server 2>/dev/null
   # programs of the host's harness whose output does not depend on where child VMs run (or, with
   # tests/os/smp/NAME.txt, whose output on bare metal is that one: a container's placement)
