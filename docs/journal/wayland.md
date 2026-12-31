@@ -16,7 +16,7 @@ The main development machine runs GNOME on Wayland (mutter, `XDG_SESSION_TYPE=wa
 
 ### Decisions
 
-**One `Sys` op for descriptors, `FD` (105).** Its first argument is a command, as for `SHARED_BUFFER`. Descriptors are kept in a per-`Fs` handle table and Smalltalk sees only handle numbers. There is no Wayland-specific code in the VM. The commands are:
+**One `Sys` op for descriptors, `FD` (107).** Its first argument is a command, as for `SHARED_BUFFER`. Descriptors are kept in a per-`Fs` handle table and Smalltalk sees only handle numbers. There is no Wayland-specific code in the VM. The commands are:
 - `recv` and `count`: the descriptors received on a Unix socket, in arrival order;
 - `send`: bytes with descriptors attached, at most 28 per message, like libwayland;
 - `memfd`: anonymous shared memory;
@@ -66,7 +66,7 @@ Composition is damage-only. Copying a damaged rectangle costs one `read` with a 
 
 | File | Contents | Package |
 |---|---|---|
-| `src/fs.rs`, `src/net.rs`, `src/net_real.rs` | op `FD` (105) | VM |
+| `src/fs.rs`, `src/net.rs`, `src/net_real.rs` | op `FD` (107) | VM |
 | `st/kernel/88-net.st` | `Socket>>send:fds:`, `nextFd`, `Descriptor` | `Réseau` |
 | `st/kernel/88-wayland.st`, `88-waylandprotocols.st` | wire, tables, connection | `Wayland` |
 | `st/kernel/88-waylandsim.st` | simulated client and compositor | `Wayland` |
@@ -76,7 +76,7 @@ The class prefix is `Wl`, the error is `WaylandError`, and the command is `st wa
 
 ## Step 1 (#603): descriptor passing and shared memory, op `FD` (2026-12-31)
 
-One new `Sys` op, `FD` (105), documented in `src/fs.rs`. The commands are parsed once in `net::fd_call`, and the handles live with the sockets, so one trait (`net::FdOps`) has two implementations: `Net` (`RealFs`) and `MemNet` (`MemFs`). `DiskFs`, the bare-metal kernel's file systems and the web page do not know the op and answer `-ENOSYS`.
+One new `Sys` op, `FD` (107), documented in `src/fs.rs`. The commands are parsed once in `net::fd_call`, and the handles live with the sockets, so one trait (`net::FdOps`) has two implementations: `Net` (`RealFs`) and `MemNet` (`MemFs`). `DiskFs`, the bare-metal kernel's file systems and the web page do not know the op and answer `-ENOSYS`.
 
 **Real sockets** (`src/net_real.rs`). Each connection's thread now reads plain Unix sockets with `recvmsg`, so the descriptors that arrive with the bytes are kept (`MSG_CMSG_CLOEXEC` on Linux, `FD_CLOEXEC` set afterwards elsewhere). It writes with `sendmsg` when a group of descriptors is attached to the next byte. The queued bytes carry their stream positions (`queued`, `sent`), so a group leaves with exactly the byte it was attached to, and a write never runs past the next group. The control buffer holds `SCM_MAX_FD` (253) descriptors. When `MSG_CTRUNC` reports more than that, or when more than 1024 descriptors wait untaken, the connection fails; the descriptors are closed when it is dropped. TCP and TLS connections refuse descriptors with `-EINVAL`. Shared memory is a `memfd_create` on Linux and an unlinked file of the temporary directory elsewhere (macOS). Reads are `pread` and writes `pwrite`; neither ever maps the memory.
 
@@ -177,3 +177,11 @@ Encoding is slow for what it does. The profile shows `WlWriter>>u32:` and `Write
 - `wlproto` passes as is, under `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`, and under `ST_GC_STEP=200 ST_GC_YOUNG=65536`. `wlfd`, `inventory` and `kernelunits` pass.
 - `tests/stl/99-recipetool.txt`: the `bureau` recipe goes from 289 to 291 units (288 to 290 before the TLS merge), for the two new kernel files of the `Wayland` package.
 - Fuzzing: `wayland_smoke` runs 300 executions with 0 findings in 48 s. A 60 s campaign (`./fuzz/run.sh wayland 60`) ran 178 executions with 0 findings. The driver keeps the protocol tables between inputs: the first version rebuilt them twice per input and ran only 161 executions in 600 s.
+
+## Rebase on the TLS merge (2026-12-31)
+
+PR #600 (TLS) took `Sys` ops 97 to 104 first, so the descriptor op `FD` is now 107 (105 and 106 go to `TLS_IDENTITY` and `TLS_ANCHORS` of PR #636) (`src/fs.rs`, `Descriptor class >> sys:b:`, `FileAccess`, `wlfd`, this journal and the guide). The real-socket thread of `src/net_real.rs` now runs the sans-I/O TLS engine of #600: descriptors are read with `read_fds` and written with `send_some` for every connection, and TLS connections still refuse them (`fd_capable`). `inventory`: `#serviceMethods` 886 (TLS) + 2 = 888; `99-recipetool`: 289 (TLS) + 2 = 291 units.
+
+Two CI failures of #633 fixed with it. `tests/stl/15-gcfallback.st` kept a fixed 38.4 MB live beside the kernel in the 64 MB harness heap; the Wayland files add about 250 KB of live kernel (26.95 MB → 27.20 MB after `gcAtOnce`), which was more than its margin. It now keeps all the free space but 12 MB, measured after a collection, so it no longer depends on the kernel's size and still checks both outcomes (24 MB refused after the fallback's collection, accepted once the live set is released). The latest stable clippy (1.100) asks for `VecDeque::append` instead of `extend(drain(..))` in `net_real.rs`.
+
+Rebased again on master 28511e84 (#634, #635, #637): `inventory` `#serviceMethods` 887 (master) + 2 = 889; the `bureau` recipe stays at 289 + 2 = 291 units; boot objects remade.

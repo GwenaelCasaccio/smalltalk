@@ -363,7 +363,7 @@ fn run<S: Conn>(sock: Arc<Sock>, mut tcp: S, mut tls: Option<crate::tls::TlsSess
                     None => raw_out.extend(out),
                 }
             }
-            out_fds.extend(st.out_fds.drain(..));
+            out_fds.append(&mut st.out_fds);
             (st.closed, st.inbound.len() < READ_LIMIT && !st.peer_eof)
         };
         if let Some(c) = &mut tls {

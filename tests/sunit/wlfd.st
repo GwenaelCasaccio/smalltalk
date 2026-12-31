@@ -1,4 +1,4 @@
-"Descriptors over Unix sockets and shared memory (epic #616, step 1; op FD 105, Descriptor and
+"Descriptors over Unix sockets and shared memory (epic #616, step 1; op FD 107, Descriptor and
  Socket>>send:fds: in st/kernel/88-net.st): on the MemNet of the harness, a pair of Unix sockets
  passes shared memory, the receiver reads what the sender wrote before and after, a truncated memory
  gives short reads, errors raise DescriptorError with their code, and FileAccess lets a light vat use
@@ -92,16 +92,16 @@ TestCase subclass: WlFdTest [
   testFileAccessOwnsItsHandles [
     | acc h |
     acc := FileAccess new.
-    (self expect: (acc permits: 105 a: 'memfd 16' b: nil)) to beFalse.
+    (self expect: (acc permits: 107 a: 'memfd 16' b: nil)) to beFalse.
     acc allowNetwork: #any.
-    (self expect: (acc permits: 105 a: 'memfd 16' b: nil)) to beTrue.
-    (self expect: (acc permits: 105 a: 'recv 1' b: nil)) to beFalse.
-    h := acc run: 105 a: 'memfd 16' b: nil dir: nil env: nil.
+    (self expect: (acc permits: 107 a: 'memfd 16' b: nil)) to beTrue.
+    (self expect: (acc permits: 107 a: 'recv 1' b: nil)) to beFalse.
+    h := acc run: 107 a: 'memfd 16' b: nil dir: nil env: nil.
     (self expect: h > 0) to beTrue.
-    (self expect: (acc permits: 105 a: 'size ' , h printString b: nil)) to beTrue.
-    (self expect: (acc permits: 105 a: 'size ' , (h + 1) printString b: nil)) to beFalse.
-    (self expect: (acc permits: 105 a: 'send 5 ' , h printString b: 'x')) to beFalse.
-    (self expect: (acc permits: 105 a: '' b: nil)) to beFalse.
-    acc run: 105 a: 'close ' , h printString b: nil dir: nil env: nil
+    (self expect: (acc permits: 107 a: 'size ' , h printString b: nil)) to beTrue.
+    (self expect: (acc permits: 107 a: 'size ' , (h + 1) printString b: nil)) to beFalse.
+    (self expect: (acc permits: 107 a: 'send 5 ' , h printString b: 'x')) to beFalse.
+    (self expect: (acc permits: 107 a: '' b: nil)) to beFalse.
+    acc run: 107 a: 'close ' , h printString b: nil dir: nil env: nil
   ]
 ]

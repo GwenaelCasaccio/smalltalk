@@ -18,7 +18,7 @@ DISPLAY=:1 xterm &
 
 ## Descriptors and shared memory (`Sys` op `FD`)
 
-A compositor receives file descriptors from its clients: shared memory for pixels, keymaps, pipes. One generic system call, op 97 (documented in `src/fs.rs`), gives the system:
+A compositor receives file descriptors from its clients: shared memory for pixels, keymaps, pipes. One generic system call, op 107 (documented in `src/fs.rs`), gives the system:
 - descriptor passing on Unix sockets (`SCM_RIGHTS`);
 - anonymous shared memory.
 

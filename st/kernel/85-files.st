@@ -1142,10 +1142,10 @@ Object subclass: FileAccess [
     op = 10 ifTrue: [^(self covers: a write: true) and: [self covers: b write: true]].
     (FileAccess execOps includes: op) ifTrue: [^exec].
     (FileAccess netOps includes: op) ifTrue: [^self permitsNet: op a: a b: b].
-    op = 105 ifTrue: [^self permitsFd: a].
+    op = 107 ifTrue: [^self permitsFd: a].
     ^false
   ]
-  "descriptors (op 105, epic #616): with the network allowed, new shared memory, and only the sockets
+  "descriptors (op 107, epic #616): with the network allowed, new shared memory, and only the sockets
    and handles it opened"
   permitsFd: a [
     | w |
@@ -1178,7 +1178,7 @@ Object subclass: FileAccess [
       ifTrue: [Fs capSys: op a: a b: b dir: d env: e cap: capability]
       ifFalse: [d notNil ifTrue: [Fs capSys: op a: a b: b dir: d cap: capability] ifFalse: [Fs capSys: op a: a b: b cap: capability]].
     ((op = 45 or: [op = 46 or: [op = 47]]) and: [r >= 0]) ifTrue: [owned add: r printString].
-    (op = 105 and: [r > 0 and: [(a startsWith: 'memfd') or: [a startsWith: 'recv']]]) ifTrue: [owned add: 'fd' , r printString].
+    (op = 107 and: [r > 0 and: [(a startsWith: 'memfd') or: [a startsWith: 'recv']]]) ifTrue: [owned add: 'fd' , r printString].
     ^r
   ]
   printOn: aStream [

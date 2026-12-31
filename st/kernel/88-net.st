@@ -264,7 +264,7 @@ Object subclass: Crypto [
   ]
 ]
 
-"Descriptors passed over Unix sockets and shared memory (op FD 105, epic #616; src/fs.rs). The VM keeps
+"Descriptors passed over Unix sockets and shared memory (op FD 107, epic #616; src/fs.rs). The VM keeps
  the descriptors in a handle table; a Descriptor is one handle. A received descriptor is read-only;
  memory made here (sharedMemory:) is writable. Reads are positional (no mmap): when the peer
  truncates its memory, a read answers fewer bytes, never a fault."
@@ -276,7 +276,7 @@ NetError subclass: DescriptorError [
 
 Object subclass: Descriptor [
   | handle hs closed |
-  Descriptor class >> sys: aCommand b: aString [ ^Socket sys: 105 a: aCommand b: aString ]
+  Descriptor class >> sys: aCommand b: aString [ ^Socket sys: 107 a: aCommand b: aString ]
   "the result of the last command (op FETCH)"
   Descriptor class >> fetch [ ^Fs primFetch ]
   "status of a command; a negative one raises DescriptorError (EBADF 9, EACCES 13, EINVAL 22, EFBIG 27…)"

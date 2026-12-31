@@ -404,7 +404,7 @@ pub const TLS_CLOSE: u64 = 104;
 ///   here (`-EACCES`: a received descriptor is read-only);
 /// - `close H`. An unknown handle: `-EBADF`; an unknown socket: `-ENOENT`. Work billed like other
 ///   bulk ops (input bytes, then `FETCH`).
-pub const FD: u64 = 105;
+pub const FD: u64 = 107;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();
