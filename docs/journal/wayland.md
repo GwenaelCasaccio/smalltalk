@@ -12,7 +12,7 @@ The main development machine runs GNOME on Wayland (mutter, `XDG_SESSION_TYPE=wa
 - Light vats reach `Sys` ops only through `FileAccess>>permits:a:b:`: an op it does not list is refused.
 - The host has Xwayland 24.1 but no weston, foot or sway, and no protocol XML (`libwayland-dev` is not installed). The XML files are taken from upstream (wayland 1.23.1, wayland-protocols 1.38).
 
-**Usable today**: rootful Xwayland is an ordinary window on GNOME (`Xwayland :1 -geometry 1600x1000 -decorate`), and `st wm --display=:1` manages the X applications started inside it with `DISPLAY=:1`.
+**Usable today**: rootful Xwayland is an ordinary window on GNOME (`Xwayland :1 -geometry 1600x1000 -decorate`), and `st wm --display=:1` should manage the X applications started inside it with `DISPLAY=:1` (not tried yet).
 
 ### Decisions
 
@@ -68,7 +68,7 @@ Composition is damage-only. Copying a damaged rectangle costs one `read` with a 
 |---|---|---|
 | `src/fs.rs`, `src/net.rs`, `src/net_real.rs` | op `FD` (105) | VM |
 | `st/kernel/88-net.st` | `Socket>>send:fds:`, `nextFd`, `Descriptor` | `Réseau` |
-| `st/kernel/88-wayland.st`, `88-wlprotocols.st` | wire, tables, connection | `Wayland` |
+| `st/kernel/88-wayland.st`, `88-waylandprotocols.st` | wire, tables, connection | `Wayland` |
 | `st/kernel/88-waylandsim.st` | simulated client and compositor | `Wayland` |
 | `st/kernel/95-wl*.st` | the compositor | `Wayland compositor` |
 
@@ -122,3 +122,58 @@ The per-call cost (about 0.13 ms with its `FETCH`) is what the stride saves. A f
   `memfs_fd_limits` covers the handle table (1024, `-EMFILE`), the receive queue (1024, then the receiving connection fails), and a closed receiver (`-EPIPE`).
 - Smalltalk, `tests/sunit/wlfd.st`: the same cases through `Descriptor` and `Socket`, plus `FileAccess`. It passes as is, under `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`, and under `ST_GC_STEP=200 ST_GC_YOUNG=65536`.
 - `kernelunits`, `inventory`, `kernelpackages` and `38-typesprims` pass.
+
+## Step 2 (#604): the wire protocol (2026-12-31)
+
+**Code**:
+- `st/kernel/88-wayland.st`: the XML reader, interfaces, codec, connection and generator;
+- `st/kernel/88-waylandprotocols.st`: the generated tables.
+
+Both belong to the new package `Wayland` (requires `Noyau`, `Réseau`, `Système`) and the category `Wayland`. The guide is [`docs/wayland.md`](../wayland.md).
+
+- **XML.** The upstream files are in `tests/wayland/protocols/`: `wayland.xml` 1.23.1, `xdg-shell.xml` and `xdg-decoration-unstable-v1.xml` from wayland-protocols 1.38, MIT licence. `WlXmlReader` reads only what the tables need: elements and attributes, with the five predefined entities and character references. It skips text, comments, processing instructions and CDATA. It is bounded: 4 MB of input, depth 32, 64 attributes per element. Anything malformed raises a `WaylandError` (unclosed or mismatched tags, two roots, a missing quote or `=`, an unknown entity, an out-of-range character reference).
+- **Generator.** `WlProtocolGenerator class >> sourceFor:` turns the three texts into the source of `88-waylandprotocols.st`: one class method per interface returning a literal array, plus `protocols` and `interfaceSelectors`. Signatures use libwayland's letters (`i u f s o n a h`, with `?` for nullable). An untyped `new_id` (`wl_registry.bind`) is written `s u n`, as libwayland does. The generator does no file access: `tests/wayland/generate.st` reads the files and writes the result, and the suite reads the same files from its `MemFs`, so the kernel's service methods stay as they were. The tables cover 29 interfaces, in 17.6 KB of source.
+- **Codec** (`WlWriter`, `WlReader`, `WlCodec`):
+  - argument types are `int`, `uint`, `fixed` (24.8, decoded exactly as an `Integer` or a `Fraction`), `string` (NUL-terminated, no inner NUL, nil for a null), `object`, `new_id`, `array`, and `fd` (out of band, taken in order from the socket's received descriptors);
+  - a message is at most 4096 bytes (libwayland's default);
+  - a size under 8 or not a multiple of 4 is an error, and so is a message with bytes left after its arguments (libwayland ignores them; we refuse them);
+  - padding bytes are not checked.
+- **Connection** (`WlConnection`). It is one end of a connection, client or server: the object map (interface and version of each id) and id allocation.
+  - **Ids.** A client allocates from 2, reusing ids freed by `delete_id`; a server allocates from `0xFF000000`.
+  - **Sending.** `send:to:args:` sends a message; `send:to:new:args:` also registers the new object. A typed new id gets the parent's version; for `wl_registry.bind` it gets the version written in the message.
+  - **Decoding.** `nextMessage` waits on the socket; `nextBuffered` and `feed:fds:` work without a socket. Before a message is acted on, decoding checks the object, the opcode, the version (`since`), the interface of object arguments, new ids (sender's range, not in use, registered), and the interface and version of `bind`. These errors are `WaylandProtocolError`s carrying the object and the `wl_display` error code (`invalid_object` 0, `invalid_method` 1, `no_memory` 2 for more than 32768 objects).
+- **Fuzz target `wayland`** (`tests/fuzz.rs`, `docs/fuzz.md`). An input is read three ways:
+  - as XML;
+  - as a header;
+  - as a message stream, decoded by a server-side and a client-side connection that know 18 objects, with three descriptors available.
+
+  Only `WaylandError` may be raised, and each accepted message must encode again to bytes that decode to the same arguments. The seeds are real requests and events, among them `create_pool` with a descriptor and `wl_display.error`.
+
+**Measurements** (`st`, release build, wall clock, on a machine shared with three other builds, so the numbers are noisy):
+
+| What | Cost |
+|---|---|
+| `WlProtocol standard` (29 interfaces from the tables) | 150 ms (once per connection) |
+| generating the tables from the three XML files | 3.9 s |
+| encoding one `wl_surface.damage_buffer` through `WlConnection` (steady, 2000 in a row) | 0.65 ms |
+| decoding one (steady) | 0.35 to 0.6 ms |
+| in the harness, `testGeneratedTablesAreUpToDate` | over 5 virtual seconds (its timeout is 120) |
+
+Encoding is slow for what it does. The profile shows `WlWriter>>u32:` and `WriteStream` growth, and the same holds for `X11Writer>>u32:` here, which also measured 0.7 ms per request in #559. A client sends about four messages per surface frame (attach, damage, frame, commit), so this is acceptable for now. Step 4 measures whole frames and fixes the codec if it shows.
+
+**Tests.**
+- `tests/sunit/wlproto.st` (11 tests) covers:
+  - the tables up to date, and the tables' contents (types, nullability, `since`, enums, 29 interfaces);
+  - bytes on the wire for `get_registry` and `bind`;
+  - every argument type, both ways;
+  - bounds: the longest `set_title`, 4096 + 4 bytes, sizes 4 and 10, a partial header;
+  - partial messages that wait for their bytes;
+  - 16 malformed messages, each with its message;
+  - the object and code carried by protocol errors;
+  - id reuse after `delete_id`;
+  - the XML reader on valid and 11 malformed or too deep inputs;
+  - a real client and server on a `MemNet` Unix socket: registry, `global`, `bind`, and `wl_shm.create_pool` with shared memory read on the server side.
+- The harness gives `wl*` suites `/wayland/protocols/*.xml` and `/wayland/88-waylandprotocols.st`.
+- `wlproto` passes as is, under `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`, and under `ST_GC_STEP=200 ST_GC_YOUNG=65536`. `wlfd`, `inventory` and `kernelunits` pass.
+- `tests/stl/99-recipetool.txt`: the `bureau` recipe goes from 289 to 291 units (288 to 290 before the TLS merge), for the two new kernel files of the `Wayland` package.
+- Fuzzing: `wayland_smoke` runs 300 executions with 0 findings in 48 s. A 60 s campaign (`./fuzz/run.sh wayland 60`) ran 178 executions with 0 findings. The driver keeps the protocol tables between inputs: the first version rebuilt them twice per input and ran only 161 executions in 600 s.
