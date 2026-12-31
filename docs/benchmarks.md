@@ -248,3 +248,21 @@ archives and AWFY's checkout are cached, keyed on the script). Each job uploads 
 noisy and change from week to week: read the weekly numbers as trends and as ratios between
 implementations of the same job, and use the dev machine protocol above and the instruction
 counts for decisions.
+
+## Profiling a gap
+
+How step 8 found where the time goes (journal, "Step 8"), with a private warm image directory
+(`ST_IMAGE_DIR=dir`, run once first: a cold image costs 10 s to minutes and skews the first run):
+
+- `st --st-jit 1 --st-opt 0 --profile-evals FILES.st`: VM instructions per runtime function
+  during the `Eval`s (sends, activations, returns, primitives, the method JIT's added code). Exact;
+  compare `--st-jit 0` and `--st-jit 1` to see what the method JIT removes.
+- `st --st-jit 0 --st-opt 0 --opstats FILES.st`: bytecodes and pairs executed.
+- `LispEnvironment runtime swapGlobal: 'stjit-dump' with: 1` in an `Eval`: the LIR of each
+  translation on standard output.
+- `VM_JIT_DUMP=1 VM_JIT_SYNC=1 ST_NO_NATIVE_CACHE=1`: Cranelift IR of every VM region;
+  `VM_JIT_STATS=1`: regions, exits to the interpreter by instruction, helper steps.
+- `perf stat -x, -e instructions,cycles` on a run of N operations minus an empty run: machine
+  instructions and cycles per VM instruction (the script prints its VM instruction count with
+  `Fs sys: 74 a: '' b: nil`); `perf record` then `perf report --sort dso,sym`: share of native
+  code (`[JIT]`), Rust helpers and start-up.

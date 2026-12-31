@@ -876,3 +876,179 @@ reviewed by hand (no `actionlint` on the dev machine). The issue's acceptance as
 manual run with its artifact: to do once the branch is on GitHub (`gh workflow run
 benchmarks.yml --ref benchmarks-3`). Estimated durations: `awfy` 20 to 30 min, `micro` about 20,
 `system` 15, `startup` 5 (150-minute timeout).
+
+## Step 8: profile the gaps, optimization leads (#652)
+
+Step 7's commit before the stack was rebased on master 61a87d3c (the rebase changed no `st-jit1`
+AWFY count, and `st-interp` ones by at most +3.7 %, Towers), i7-1260P, load average 9 to 13 on 16 threads. Tools: `st
+--profile-evals` (VM instructions per runtime function, exact), `--opstats` (bytecodes), the
+method JIT's `stjit-dump` (LIR of each translation), `VM_JIT_DUMP=1` (Cranelift IR of each VM
+region), `VM_JIT_STATS=1`, `perf stat` and `perf record`. Every run used a private warm
+`ST_IMAGE_DIR` (a cold image costs 10 to 100 s without the VM JIT and skews the first run).
+Scripts were throw-away files in a scratch directory; the commands are in the guide ("Profiling a
+gap").
+
+### Per layer: what one basic operation costs
+
+Three layers execute a Smalltalk program: **layer 3** the bytecodes made by our compiler;
+**layer 2** the Smalltalk runtime (`SysRtInterp`'s `run-fast!` with its `caseOf:` jump table, the
+send, activation and return functions, primitives) or the method JIT's translation (LIR lowered to
+VM instructions); **layer 1** the VM instructions, run by the Rust interpreter (`st-vm-interp`) or
+compiled region by region by Cranelift (every other configuration).
+
+**The empty loop turn** (`1 to: n do: [:i | sum := sum + 1]`; `--profile-evals`, `perf stat` over
+1 to 10 million turns minus an empty run):
+
+| layer | `st-vm-interp` | `st-interp` | `st-jit1` | Pharo (Cog) |
+|---|---:|---:|---:|---:|
+| bytecodes per turn | 15 | 15 | 15 | (similar) |
+| VM instructions per turn | 576 | 576 | 65 | — |
+| VM instructions per bytecode | 38 | 38 (`run-fast!` 546 + `stjit-loop!` 29 per back jump) | 4.3 | — |
+| machine instructions per VM instruction | 132 | 11.2 | 7.5 | — |
+| cycles per VM instruction | 42 | 2.85 | 1.83 | — |
+| machine instructions per turn | ~76 000 | ~6 400 | ~490 | ~20-25 |
+| cycles per turn | ~24 000 | ~1 640 | ~120 | ~20 (5.9 ns) |
+
+**Block `value`** (`sum := sum + b value`, per operation; loop turn included):
+
+| | `st-interp` | `st-jit1` |
+|---|---:|---:|
+| VM instructions | 1 377 | 903 |
+| of which send (`send!` + `op-h-send` / `stjit-send!`) | 149 | 181 |
+| primitive dispatch of `value` (`do-prim!`, `stjit-prim!`) | 71 | 86 |
+| activation of the block (`activate!`, a heap context) | 235 | 234 |
+| return (`do-return!`, `op-h-return-top`) | 181 | 158 |
+| translated or interpreted bytecodes | 711 | 212 |
+| machine instructions per VM instruction | 7.4 | 8.05 |
+| cycles per VM instruction | 2.4 | 2.27 |
+
+A **quick send** (`self one`, `one [ ^1 ]`: no context) costs 218 VM instructions in the
+interpreter (`send!` 96, `op-h-send` 50, `quick!` 46, `quick-const-value` 26).
+
+What the layers say:
+- **Layer 1, Rust interpreter**: 132 machine instructions and 42 cycles per VM instruction:
+  `st-vm-interp` is 15 times slower than the Cranelift layer (as step 1 measured), so the VM JIT is
+  never optional for us.
+- **Layer 1, Cranelift**: 7.5 to 11 machine instructions and 1.8 to 2.9 cycles per VM instruction.
+  The VM is a stack machine; Cranelift keeps pushed values in registers inside a block (deferred
+  stack writes), but the dump of a region shows, per block: the exact-count countdown compared and
+  decremented (cold exit to the interpreter), the addresses of `sp` and `fp` recomputed (`ishl`,
+  `iadd`), stack-room guards, every `LoadLocal`/`StoreLocal` as a memory access, every push written
+  to VM memory before a call or a jump, and frames of 10 cells stored for each `Call`. In the
+  translated loop, the back jump's `IrqWanted` is a call to a Rust helper (`jit_irq_wanted`): 3.3 %
+  of all samples of a 10-million-turn run (7 % of the time in native code). `VM_JIT_STATS` shows
+  the loop runs native: 650 million VM instructions for 55 000 more interpreter steps than an empty
+  run.
+- **Layer 2, interpreter**: 36 to 38 VM instructions per bytecode. A handler such as `PUSH_TEMP`
+  is `Memory at: s put: (Memory at: ctx + (8 * (index + offset)))`, `s := s + 8`, `p := p + 2`
+  and the dispatch (`u8At:`, jump table): about 25 VM instructions, all through VM memory. The
+  frequent pairs are `PUSH_LIT SEND_ARITH` (6.2 % of pairs), `PUSH_TEMP PUSH_LIT` (5.9 %),
+  `POP PUSH_TEMP` (5.0 %), `PUSH_TEMP PUSH_TEMP` (4.9 %), `STORE_TEMP POP` (4.7 %). The method JIT
+  hook `stjit-loop!` costs 29 VM instructions per back jump even with the method JIT off (5 % of
+  the loop). Interrupt windows (`Sti; Cli`) do not show in the profile (the native fast path).
+- **Layer 2, method JIT**: the loop's LIR (`stjit-dump`) checks both tags of `i <= limit` and the
+  overflow of both additions each turn, **writes `sum` and `i` back to the heap context every
+  turn**, sets `ip-sp` and tests `irq` at the back jump: 65 VM instructions for 15 bytecodes.
+  Pharo's 20 cycles per turn is roughly what the 15 bytecodes would cost with temporaries in
+  machine registers.
+- **Layer 2, calls**: a send, an activation and a return cost about 550 to 600 VM instructions in
+  both the interpreter and the method JIT: `stjit-send!` 181, `stjit-activate!` 218 (`activate!`
+  234 for a block), `do-return!` 155 to 158 (the same function, the same count, in both). The
+  method JIT removes the bytecode dispatch, not the call.
+
+### Why the method JIT and the optimizer are neutral in wall time on system code
+
+`--profile-evals` of `bench/sheet.st` (333 million VM instructions in `st-interp`, 248 million in
+`st-jit1`):
+
+| function | `st-interp` | `st-jit1` |
+|---|---:|---:|
+| bytecodes (`run-fast!` / added code) | 118.1 M (35.5 %) | 53.9 M (21.7 %) |
+| send (`send!`, `op-h-send`, `special-inline!` / `stjit-send!`) | 63.8 M | 48.1 M |
+| activation (`activate!` / `stjit-activate!`, `activate!`, `ctx-save!`, `stjit-enter!`) | 49.2 M | 52.5 M |
+| return (`do-return!`) | 31.3 M | 31.3 M |
+| translation (`SysRtLir`…) | 0 | about 15 M (6 %) |
+
+1. **The call path is 40 to 55 % of the VM instructions and the method JIT does not shorten it**:
+   the JIT halves the bytecode share and leaves sends, activations and returns as they were.
+2. **Translations arrive late at the default threshold**: CD keeps translating 3.4 methods per
+   iteration at iteration 10 under `st-jit`, but at threshold 1 it makes its 77 translations in
+   iteration 1 and none after; `grammar` at threshold 1 makes 19, 2, then 0 per iteration. The
+   "translation churn" of step 6 is methods crossing the 10 000-entry threshold late, not
+   retranslation; much of a system workload still runs interpreted after ten iterations.
+3. **Translated code costs more cycles per VM instruction** (step 6: IPC 2.3 against 2.7, branch
+   misses +40 to 70 %, cache misses +30 to 80 % per instruction), so 0.70 times the VM instructions
+   becomes 0.83 times the machine instructions and 0.93 times the time.
+4. The optimizer rarely inlines on these workloads (one version or refusal per iteration, step 6),
+   so it cannot remove calls either; its regressions on `large-int`, the dictionaries and
+   polymorphic sends (step 4) are #493's.
+
+### The mechanisms of the largest gaps
+
+- **`ifNil:`** (790× Pharo): `ifNil:ifNotNil:` is a send to `Object`/`UndefinedObject`, whose
+  `ifNil:ifNotNil:` forwards to `ifNotNil:` (a second send and activation), which evaluates a block
+  (a third activation): about 2 600 VM instructions per test under `st-jit1` (`stjit-send!` 20 %,
+  `stjit-activate!` 16 %, `do-return!` 18 %), against about 45 for `== nil ifTrue:ifFalse:` (`eqnil-iftrue`: 158 per two tests and a loop turn).
+  Experiment, the AWFY sources rewritten with inlined forms (`st-jit1`, VM instructions of
+  iteration 2): **List −34 %** (`st-interp` −21 %) and Towers −4 % with `ifNil:` → `== nil
+  ifTrue:`; **Richards −15 %**, Json −4 %, CD −0.7 %, DeltaBlue −0.4 % with `isNil` → `== nil`.
+  The kernel sends `ifNil:`/`ifNotNil:` 1 255 times and `isNil`/`notNil` 6 392 times; only
+  `Object` and `UndefinedObject` define them.
+- **`ensure:` and `on:do:`** (136× and 417×): step 3 was wrong that we install a handler while
+  Pharo marks the context: both are already **marker primitives** here (`blockClosureEnsure`,
+  `blockClosureOnDoHandler`, group 0, always failing, recognized during unwinding). The 3 000 VM
+  instructions per entry are calls: `ensure:` is three activations (the method's fallback body,
+  the receiver block, the ensure block) at 230 to 240 each plus sends and returns, and the
+  attempt of the marker primitive goes through the whole primitive path every time (`do-prim!`,
+  `run-prim-dispatch!`, `proxy-unwrap-args!`, `proxy?`, `prim-genre-of`, `port-wanted?`,
+  `prim-failed!`: about 300 VM instructions, 10 %). `on:do:` adds a send of `onDo:handler:` and the
+  `RetryToken` loop. Pharo: `ensure:` costs 6 block evaluations; so do we: the gap is the call
+  path.
+- **Loop turn and block evaluation**: above (per layer).
+- **`inject:into:`** (287×): per element, the `do:` block and `aBlock value: value:` are two block
+  activations (`activate!` 27 % of the VM instructions, `stjit-send!` 20 %, `do-return!` 17 %):
+  the call path again; the optimizer could inline both blocks into `inject:into:`'s caller.
+- **`alloc-array`** (193×): `Array new: 10` sends `Class>>new:`, a Smalltalk method
+  `^self basicNew: size` (a forwarder): its send, activation and return are about 680 of the
+  1 587 VM instructions; `runtime-made-class?` (a chain of class comparisons on every allocation)
+  85, `run-prim!` 116, `oop-alloc` 77, `gc-ensure-bounded!` 41, `new-sized` 36. Pharo's
+  `Behavior>>new:` is the primitive itself.
+- **Start-up** (0.3 to 0.45 s for `st` on a one-line script against Pharo's 0.1 s): `perf record`
+  puts **27 % of the main thread's samples in SHA-256** (`ring`'s `sha256_block_data_order`): `st`
+  reads its own 36 MB executable and hashes it two or three times per launch (the native cache
+  key, the shipped cache key, the `.code` key) and checks the 53 MB image's SHA-256, about 125 MB
+  hashed per launch. The VM JIT's threads compile and discover regions in parallel.
+- **Memory** (peak RSS 186 MB on a one-line script, 145 MB at rest; Pharo 69 MB): at rest, 85 MB
+  of anonymous VM memory (the 64 MB old space is restored from the image, plus stack and young
+  space), 30 MB of Rust heap, 24 MB of the executable's pages, 3 MB of the native cache. The live
+  heap is 27 MB (`Smalltalk memoryReport`; `st --help` says "about 1.4 MB", out of date) and the
+  image file 53 MB. The peak adds the executable read into memory (36 MB) and the image file.
+
+### Leads, ranked by expected gain / cost
+
+| # | lead | layer | evidence | expected gain | cost | risk | where |
+|---|---|---|---|---|---|---|---|
+| 1 | compiler inlines `ifNil:` family with literal blocks and `isNil`/`notNil` as `== nil`/`~~ nil` | 3 | experiment above | List −34 %, Richards −15 %, `ifnil` −95 %; system code (7 600 sends in the kernel) | small | semantic: overrides and proxies of nil tests ignored (as in Pharo) | new issue (compiler), epic #105 |
+| 2 | inline `IrqWanted` in native code | 1 | `jit_irq_wanted` 3.3 % of all samples in a loop | about 5 % on loops, every configuration | small | low (exact count unchanged) | new issue, epic #105 (native code of the VM) |
+| 3 | start-up without hashing the executable: a cached fingerprint keyed by path, size, mtime and inode in the private image directory; the image mapped, not read | — | 27 % of start-up samples in SHA-256, 36 MB read | about −0.1 s per start (−25 %), −36 MB peak RSS | small | low (the cache file is trusted like `.code`) | new issue |
+| 4 | forwarders and allocation: `Class>>new:`/`new` without a Smalltalk forwarding activation (a quick "forward" method kind, generic), `runtime-made-class?` as a class flag | 3/2 | `alloc-array` breakdown | `alloc-array` −40 %, `alloc-small` −20 % | small to medium | low | new issue, epic #105 |
+| 5 | marker primitives: a method whose primitive always fails (group 0) skips the primitive path | 2 | 300 of 3 000 VM instructions per `ensure:` | `ensure:`, `on:do:`, `ifCurtailed:` −10 % | small | low | new issue, epic #105 |
+| 6 | the call path in translated code: inline monomorphic cache check and direct call, block `value` as a direct activation, returns between translated frames without `do-return!` | 2 | send + activation + return 550-600 VM instructions, the same as the interpreter; 53 % of `sheet` | −20 to −30 % VM instructions on system code, −40 % on block-heavy code | large | medium (contexts, deoptimization, debugger) | new issue (method JIT), with #110 (lighter activation) |
+| 7 | translated loops keep temporaries in LIR registers (no write-back to the context each turn; written at sends, exits, interrupts, as the optimizer's stage 1 already does) and range facts drop repeated tag checks | 2 | `stjit-dump` of the loop | loop turn 65 → about 35 VM instructions | medium | medium (GC moves, debugger, deoptimization maps) | new issue (method JIT), with #489 |
+| 8 | native code quality of VM regions: locals kept in SSA variables across a region's blocks, countdown checked once per straight-line chain or loop iteration, stack-room and address guards hoisted | 1 | 7.5 to 11 machine instructions per VM instruction, Cranelift dumps | 1.5 to 2× on all native code (interpreter and translations) | large | medium (exact instruction count, the interpreter oracle) | new issue, epic #105 |
+| 9 | method JIT threshold: back-edge counting or a lower or decaying threshold so that system code is translated sooner | 2 | CD and `grammar` converge in 1-2 iterations at threshold 1, never in 10 at 10 000 | steady state reached sooner on system workloads; to measure against translation cost | small (tuning) to medium | low | #489 |
+| 10 | interpreter superinstructions for the five frequent pairs, no `stjit-loop!` hook when the method JIT is off | 2 | `--opstats` pairs, `run-fast!` 36 VM instructions per bytecode | −10 to −15 % of `run-fast!` | medium | low | epic #105 |
+| 11 | polymorphic inline caches in the method JIT | 2 | step 4: 373 → 608 VM instructions from 1 to 2 receiver classes | −35 % on polymorphic sends | medium | low | new issue (method JIT) |
+| 12 | memory: images written with the used heap only, a start heap sized from the live data | — | live 27 MB, image 53 MB, 85 MB anonymous | −30 to −50 MB RSS, smaller images | medium | medium (image format, contract) | new issue |
+| 13 | the optimizer's regressions (`large-int`, dictionaries, polymorphic sends) and its rare inlining on system code | 2 | steps 4 and 6 | — | — | — | #493 (a comment with the numbers) |
+
+The float fast path (mixed arithmetic, `float-mixed` 327×) is the approved lead done on branch
+`float-fast-path`; the long-term version of leads 6 to 8 is stack frames instead of heap contexts
+(Cog's model) and a method JIT emitting machine code directly rather than VM instructions (#138's
+territory); neither is proposed as an issue before 6 to 8 are measured.
+
+**Not verified.** No lead was implemented; the gains of leads 2 to 12 are estimates from the
+profiles, except lead 1 (rewritten sources) and lead 9 (threshold 1 runs). The interpreter
+profiles count VM instructions exactly; the cycle numbers come from `perf stat` on a loaded
+machine (one run of three, the subtraction of an empty run). Havlak and the system workloads were
+not profiled under `st-opt`.
