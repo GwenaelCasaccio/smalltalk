@@ -16,7 +16,7 @@ dictionary 12819
 edge 27263
 editor 86688
 fib 2066
-floats 56418
+floats 57471
 fonts 38426591
 gc 1911
 gcpause 4664

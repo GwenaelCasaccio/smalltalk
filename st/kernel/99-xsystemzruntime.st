@@ -10690,6 +10690,19 @@ Object subclass: SysRuntime [
     A3 := self li: y.
     ^self lcall: (Lisp addressOf: ''arith-float'') n: 3 d: RV
   ]
+  "gate of the float path of the site of next: until a send of this translation (ej) has filled the
+   inline cache of the site, the operation takes the send (to slow), whose cache miss notes the
+   receiver class in the site profile. Without that note a site that sees only floats would look
+   quiet to the optimizer (no class in its profile), which would make it an INT_ARITH
+   (isQuietArith:at:), whose integer guards deoptimize on a float in a version lowered through the
+   IR. Quiet is all the optimizer reads from the profile of a SEND_ARITH site, so any noted class
+   will do, and the gate costs one load and one compare. No site (over 255): no profile, no gate"
+  SysRtJit class >> slFloatGate: next else: slow [
+    | s |
+    s := self sjSite: next.
+    s < 0 ifTrue: [^0].
+    ^self le: 11 d: -1 a: (self lbin: 27 a: (self lload: (self lr: RIb) off: (32 * s) + 8 d: -1) b: (self lr: REj) d: -1) b: (self ll: slow)
+  ]
   "opération arithmétique ou comparaison y (SEND_ARITH, INT_ARITH) : en ligne sur deux SmallInteger,
    sinon l''envoi ; une comparaison suivie d''un saut conditionnel saute directement"
   SysRtJit class >> slArith: op pc: pc d: d next: next e: e [
@@ -10715,6 +10728,7 @@ Object subclass: SysRuntime [
         ff <= next ifTrue: [self lplace: lc. self slGoto: ff from: next d: d - 2].
         fl ifTrue: [
           self lplace: lf.
+          self slFloatGate: next else: slow.
           self slFloat: y.
           self le: 11 d: -1 a: (self lr: RV) b: (self ll: slow).
           self le: 10 d: -1 a: (self lbin: 27 a: (self lr: RV) b: (self lg: (Lisp addressOf: ''st-false'')) d: -1) b: (self ll: lc).
@@ -10749,6 +10763,7 @@ Object subclass: SysRuntime [
     "(hors du chemin des entiers, qui n''y gagne aucun saut)"
     fl ifTrue: [
       self lplace: lf.
+      self slFloatGate: next else: slow.
       self slFloat: y.
       self ljump: lz].
     self lplace: slow.
