@@ -144,6 +144,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: comparaison à bench/baseline.txt (seuil 3 %)
         run: ./bench/check.sh 2>&1 | tee bench-check.txt
+      # Are We Fast Yet in VM instructions (epic #654, step 7): st-interp and st-jit1, two
+      # iterations per process, against bench/awfy-baseline.txt (same 3 % threshold); about 30 s.
+      # Informational, never blocking (user decision): a key above its reference shows in the
+      # job summary and as a failed step, but the job and the CI verdict stay green
+      - name: AWFY ratchet (bench/awfy-baseline.txt, 3 % threshold, informational)
+        if: always()
+        continue-on-error: true
+        run: python3 -I bench/compare.py --no-build --ratchet 2>&1 | tee awfy-ratchet.txt
       # multicœur (épique #224, étape 0 : #225) : temps réel, rapport sans seuil (référence des étapes suivantes)
       # sans seuil, donc rien à décider sur une PR : seulement sur master et pour une version
       - name: bancs multicœurs (temps réel, sans seuil)
@@ -153,6 +161,9 @@ jobs:
         if: always()
         run: |
           { echo '### Bancs (instructions de la VM par unité)'; echo '```'; cat bench-check.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f awfy-ratchet.txt ]; then
+            { echo '### AWFY (VM instructions per iteration)'; echo '```'; cat awfy-ratchet.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
           # pas de bancs multicœurs sur une PR : pas de fichier
           if [ -f multicore.txt ]; then
             { echo '### Multicœur (temps réel, sans seuil)'; echo '```'; cat multicore.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
