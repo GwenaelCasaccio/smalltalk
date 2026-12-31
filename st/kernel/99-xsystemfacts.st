@@ -346,6 +346,7 @@ Object subclass: SysLispFacts [
      #('runnable-doit?' 1 2)
      #('runtime-field?' 1 3)
      #('runtime-made-class?' 1)
+     #('runtime-made-mark!' 1)
      #('runtime-made?' 1)
      #('sb-oop!' 2)
      #('sb-putc!' 2)
