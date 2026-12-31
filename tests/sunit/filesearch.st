@@ -62,6 +62,10 @@ TestCase subclass: IoSearchJobTest [
   ]
   "matches are given as they are found, before the end (the job at priority 4, this test at 5)"
   testResultsStreamBeforeTheEnd [
+    "about 1.5 s of virtual time; the variant ST_GC_VERIFY=1 ST_GC_YOUNG=65536 took more than 5 s
+     (as FileManagerTest>>testHugeFolderStaysResponsive already did before this step): what is
+     tested is the order of the results, not the speed"
+    <timeout: 30000>
     | m j seen s |
     Fs mkdir: '/se/many'.
     MemFsControl populate: '/se/many' count: 3000.

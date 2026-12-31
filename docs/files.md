@@ -66,9 +66,28 @@ The **Trash** place lists the trashed items with their **origin** and **deletion
 
 A trash description (`.trashinfo`, or the macOS index `~/.st/trash-macos`) is written by other programs: a broken one (no `[Trash Info]` group, a relative path, a `..` segment, a bad `%` escape, over 16 KiB) gives an item of **unknown origin**, which cannot be restored but can be deleted.
 
+### From the shell
+
+The shell's `cp`, `mv`, `rm` and `trash` run as jobs in the shell's own process (Ctrl-C cancels them; questions are asked at the prompt), and the `io` command reaches the domain's jobs (`io help` lists it all):
+
+| Command | What |
+|---|---|
+| `io`, `io history` | running and queued jobs (`#id title state percent items speed`), finished ones |
+| `io pause: id`, `io resume: id`, `io cancel: id`, `io pauseAll`… | act on one job or all |
+| `io undo`, `io undoable` | undo the last operation (refused, with the reason, if something changed since) |
+| `io extract: 'a.zip'`, `io extract: 'a.tgz' into: 'dir'` | extract into a new folder; answers it, refused entries are printed |
+| `io compress: #('src' 'notes.txt') to: 'out.tar.gz'` | pack into an archive; answers its path |
+| `io cleanup: dir` | remove the partial files (`.NAME.iopart`) a power cut left in a tree |
+
+### Jobs, notifications and the window manager
+
+The jobs panel is an ordinary window, opened by the top bar's ` Jobs ` indicator; a finished job is said by a desktop notification (`desktop notify:severity:ms:`) and its questions open as dialogs. When the window-manager epic gives the desktop a tray and a notification area, the indicator is meant to become a tray item and the finished-job messages notifications of that area: both go through `IoDesktopWatcher` and the `Desktop` extension of `94-iojobstool.st` (`watchJobs:`, the indicator), the only places to change; nothing in the jobs or the file manager depends on the top bar.
+
 ## For developers: the I/O manager
 
 - `IoManager default` (one per domain): `submit:` a job, `run:`, `waitFor:`, `jobs`, `history`, `undo`, `observe:in:`. A job is created by the submitter's process and runs with its authority (vat, `FileAccess`).
-- Jobs (`86-iojob.st`, `86-iojobs.st`): `IoCopyJob from:to:` / `sources:into:`, `IoMoveJob`, `IoRenameJob path:to:`, `IoDeleteJob`, `IoTrashJob`, `IoMkdirJob path:`, `IoNewFileJob path:`, `IoScanJob sources:`. Policies `onConflict:` (`#ask #replace #skip #rename`) and `onError:` (`#ask #skip #retry #fail`); with `#ask` an observer that answers questions (the jobs panel, the desktop) is asked, otherwise the job fails.
+- Jobs (`86-iojob.st`, `86-iojobs.st`): `IoCopyJob from:to:` / `sources:into:`, `IoMoveJob`, `IoRenameJob path:to:`, `IoDeleteJob`, `IoTrashJob`, `IoMkdirJob path:`, `IoNewFileJob path:`, `IoScanJob sources:`, `IoSearchJob`, `IoRestoreJob`, `IoTrashDeleteJob`, `IoExtractJob archive:` / `archive:into:` (`refusals`, `made`; limits `maxEntries:`, `maxBytes:`, `maxRatio:`), `IoCompressJob sources:to:`. Policies `onConflict:` (`#ask #replace #skip #rename`) and `onError:` (`#ask #skip #retry #fail`); with `#ask` an observer that answers questions (the jobs panel, the desktop) is asked, otherwise the job fails.
 - An application that opens documents claims them with `Application class >> opensDocument: aPath` and receives `openDocument: aPath`.
 - Writing a job kind: subclass `IoTreeJob` (or `IoJob`), implement `work` (and `prepare` / `prescan` if needed), call `checkpoint` between bounded pieces of work, run every system call through `attempt:path:ifSkipped:` so errors become decisions, and record what can be undone (`recordCreated:`, `recordMoved:to:`, `undoKind`).
+- Formats and data, usable without a job: `FileKind` (`86-filekinds.st`: `describe:`, `categoryOf:`, the host's MIME database and desktop entries), `Trash` and `TrashInfo` (`86-trash.st`), and the archive codecs (`86-archives.st`: `Inflater`, `Deflater`, `Crc32`, `GzipSource`, `TarReader`, `ZipReader` and their writers, `ArchiveFormat safeName:`). Every parser of outside bytes is bounded and raises only its own error (`FileKindError`, `DesktopEntryError`, `TrashInfoError`, `ArchiveError`); each has a fuzz target ([fuzz.md](fuzz.md)).
+- Authority: a job runs with the authority of the process that created it, so a file manager in a light vat reaches only what its `FileAccess` covers; host programs (desktop entries, `xdg-open`) are started through `Platform`, refused where the vat has no programs. Tests drive jobs on `MemFs` (`MemFsControl`: volumes, read-only folders, failures, slow devices) with the virtual clock; see `tests/sunit/fileops.st`, `archives.st` and `filemanager.st`.

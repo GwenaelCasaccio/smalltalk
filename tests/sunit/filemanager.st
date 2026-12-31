@@ -205,7 +205,10 @@ TestCase subclass: FileManagerTest [
   "a huge folder: the listing comes in chunks from a process at a lower priority, so the application
    answers keys while it fills; leaving the folder cancels it"
   testHugeFolderStaysResponsive [
-    "measured: 0.5 s of virtual time (the listing is left after its first chunk)"
+    "measured: 0.5 s of virtual time (the listing is left after its first chunk); under the variant
+     ST_GC_VERIFY=1 ST_GC_YOUNG=65536 more than 5 s, already before step 7. What is checked is that
+     the view answers before the end of the listing (its size), not a duration"
+    <timeout: 30000>
     | old |
     Fs mkdir: '/fm/huge'.
     MemFsControl populate: '/fm/huge' count: 100000.

@@ -220,6 +220,19 @@ window progress: 'Calcul' do: [:pd | pd total: 100. 1 to: 100 do: [:i | pd value
 
 Le bloc `then:` ne reçoit rien si le dialogue est annulé (Échap). Depuis un processus de calcul, `dialogue wait` attend la réponse. Toute vue peut servir de dialogue (`openDialog:then:`) : `Dialog title:body:` avec `addButton:value:` pour composer le sien.
 
+## Long file operations
+
+File work that can take long (copying, moving or deleting trees, searching, extracting) is not a `ToolJob` nor a loop in the application's process: submit a **job** to the domain's I/O manager. It runs in its own process with the authority of the submitter (vat, `FileAccess`), reports progress, can be paused and cancelled, asks the jobs panel on conflicts and errors, and goes into the undo history:
+
+```smalltalk
+job := IoCopyJob sources: selection into: folder.
+job onConflict: #ask.                    "or #replace #skip #rename"
+job when: [:event :j | event == #finished ifTrue: [self post: [self refresh]]].
+IoManager default submit: job.
+```
+
+`IoManager default undo` undoes the last operation. An application that opens documents claims them with `Application class >> opensDocument: aPath` (the file manager then opens them with it). To write a new kind of job, see [files.md](files.md#for-developers-the-io-manager).
+
 ## Minuteries et notifications
 
 ```smalltalk

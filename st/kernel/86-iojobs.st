@@ -1171,6 +1171,10 @@ Command subclass: IoCommand [
   io undoable         what io undo would undo
   io cleanup: dir     remove the partial files (.NAME.iopart) left in a tree by a power cut
   io wait: id         wait for a job to finish; answers it
+  io extract: a       extract an archive (.zip .tar .tar.gz .tgz .gz) into a new folder beside it;
+                      answers the folder, refused entries are listed (extract: a into: dir likewise)
+  io compress: items to: a   pack files and folders into an archive named a (.zip .tar .tar.gz .tgz;
+                      .gz for one file); answers its path
   cp, mv, rm and trash run as jobs (Ctrl-C cancels them)' ]
   manager [ ^IoManager default ]
   value [ ^self manager jobs asOrderedCollection ]
@@ -1187,6 +1191,20 @@ Command subclass: IoCommand [
   "the undo job, run here; its failure (changed since…) is raised"
   undo [ ^self manager undoManager undoJob runInShell ]
   cleanup: aDirectory [ ^(self manager cleanupPartialsIn: aDirectory) asOrderedCollection ]
+  extract: anArchive [ ^self extracted: (IoExtractJob archive: anArchive) ]
+  extract: anArchive into: aDirectory [ ^self extracted: (IoExtractJob archive: anArchive into: aDirectory) ]
+  "runs here like cp; the entries refused as unsafe are said on the Transcript"
+  extracted: aJob [
+    aJob runInShell.
+    aJob refusals do: [:r | Transcript showCr: 'refused ' , (r at: 1) , ': ' , (r at: 2)].
+    ^aJob made
+  ]
+  compress: items to: anArchive [
+    | j |
+    j := IoCompressJob sources: (items isString ifTrue: [{items}] ifFalse: [items]) to: anArchive.
+    j runInShell.
+    ^j made
+  ]
 ]
 
 Eval [ Smalltalk at: 'io' put: IoCommand new ]
@@ -1194,4 +1212,4 @@ Eval [ Smalltalk at: 'io' put: IoCommand new ]
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: ArchiveError ArchiveFormat Array ByteSource Character Command Crc32 Deflater Dictionary Error FileEntry FileError
   Fs Glob GzipSource GzipWriter IoError IoJob IoManager IoQuestion Object OrderedCollection Set Smalltalk String TarReader
-  TarWriter Trash ZipReader ZipWriter"
+  TarWriter Transcript Trash ZipReader ZipWriter"
