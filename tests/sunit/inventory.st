@@ -125,9 +125,11 @@ TestCase subclass: InventoryTest [
    WindowManager class >> cliRun: (st wm) reads the same display and waits on a Delay between log
    prints; 860 -> 881: the tree jobs of 86-iojobs.st (stat, listings and paths of the items they walk)
    and IoManager >> partialsIn:into: (epic #573, step 4); 881 -> 882:
-   Cp >> destinationOf:in:, the path a shell copy or move gives back as the user wrote it (step 5)"
+   Cp >> destinationOf:in:, the path a shell copy or move gives back as the user wrote it (step 5);
+   882 -> 886 (TLS epic #587, step 2): TlsStream class >> sys:a:b:,
+   fetch and absolute: name the file system, BytePipe >> waitUntil:timeoutMs: the clock (Delay)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 882) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 886) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 23) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

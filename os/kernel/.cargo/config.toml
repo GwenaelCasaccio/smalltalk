@@ -4,4 +4,8 @@
 target = "x86_64-unknown-none"
 
 [target.x86_64-unknown-none]
-rustflags = ["-C", "relocation-model=static", "-C", "code-model=small"]
+# the portable back ends of the RustCrypto crates of the TLS engine (no SIMD in kernel code; see
+# the root .cargo/config.toml)
+rustflags = ["-C", "relocation-model=static", "-C", "code-model=small",
+  "--cfg", 'aes_backend="soft"', "--cfg", 'polyval_backend="soft"', "--cfg", 'poly1305_backend="soft"',
+  "--cfg", 'chacha20_backend="soft"', "--cfg", 'sha2_backend="soft"', "--cfg", 'curve25519_dalek_backend="serial"']

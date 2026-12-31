@@ -14,6 +14,9 @@ Deux outils, selon l'endroit où les octets non fiables sont lus :
   du code machine des régions du JIT (`native` : ce qui se décode se réécrit aux mêmes octets).
   Target `diskfs`: the disk file system of the bare-metal system (forged metadata behind a valid
   superblock mounts or fails with `DiskError`; a mounted disk commits and mounts back the same files).
+  Target `tls`: the TLS engine (`src/tls.rs`) fed hostile records as a client or a server, in
+  pieces of varying sizes, and the PEM loaders (never a panic, never ready without the peer's
+  secrets, no plaintext before the handshake, `feed` bounded).
 
 L'historique (ce que chaque cible a trouvé, et les corrections) est dans
 [journal/fuzz.md](journal/fuzz.md).

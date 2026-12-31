@@ -1,0 +1,164 @@
+# TLS everywhere (epic #587)
+
+One TLS engine (`rustls`, unbuffered sans-I/O API) in the VM core for every target: hosts, the
+bare-metal OS, the browser build and the deterministic harness. Rules are in
+[`AGENTS.md`](../../AGENTS.md); index: [README.md](README.md).
+
+## Step 0 (#588): inventory and decisions (2026-12-30)
+
+### Decisions
+The open questions of the epic were answered with the defaults below; **the user agreed with these
+choices** (2026-12-30), so they are decisions, not provisional defaults.
+
+- **Option A3**: `rustls` everywhere, with `ring` on hosts and **our own small `CryptoProvider`**
+  (`src/tls/rustcrypto.rs`, about 560 lines) over RustCrypto crates elsewhere, rather than the alpha
+  `rustls-rustcrypto` glue. It is also selectable on hosts (`ST_TLS_PROVIDER=rust`) and differential
+  tests run it against `ring` (`src/tls/tests.rs`). Option B (TLS in Smalltalk) is not needed: A works
+  on all three targets.
+- **Crate generation.** The RustCrypto crates of the previous generation (`p256` 0.13, `rsa` 0.9) are
+  flagged by `cargo deny` (RUSTSEC-2026-0387 crypto-bigint 0.5, RUSTSEC-2023-0071 Marvin). We use the
+  new generation: `sha2` 0.11, `hmac` 0.13, `aead` 0.6, `aes-gcm` 0.11, `chacha20poly1305` 0.11,
+  `x25519-dalek` 3, `p256`/`p384` 0.14, `ed25519-dalek` 3, `signature` 3, `rsa` 0.10 (verification
+  only, 2048 to 8192 bits). `deny.toml` allows `Unicode-3.0` (`unicode-ident`, a build-time
+  dependency of `curve25519-dalek-derive`).
+- **Provider per target.** Hosts: `ring` by default for the host's threaded sockets (`NET_*` `tls`
+  options), ours with `ST_TLS_PROVIDER=rust`. The session ops (step 2) use ours by default because
+  their randomness comes from the `Fs` (deterministic in the harness; `ring` draws from the system);
+  `provider=ring` selects `ring` on hosts. `MemNet` always uses ours. wasm32 and bare metal: ours
+  (`ring` builds for `wasm32-wasip1` with clang and is smaller, see below: revisit in step 7).
+- **Bare metal** uses the software back ends through cfgs in `.cargo/config.toml` and
+  `os/kernel/.cargo/config.toml` (`aes_backend`, `polyval_backend`, `poly1305_backend`,
+  `chacha20_backend`, `sha2_backend` = `"soft"`, `curve25519_dalek_backend="serial"`): the kernel is
+  soft-float, and without them the crates' SSE code triggers the target-ABI future-incompatibility
+  warning.
+- **Engine placement.** `src/tls.rs` (`TlsSession`: client or server, `feed`/`take_outgoing`/
+  `write`/`read`/`close`/`transport_eof`, bounded buffers), `src/tls/cert.rs` (deterministic
+  self-signed certificates without `rcgen`), `src/tls/rustcrypto.rs`. The host's network threads
+  (`net_real.rs`) drive a `TlsSession`; `MemNet` drives two; the VM's session ops drive one per
+  Smalltalk stream. rustls is `no_std` everywhere; `native` adds `std`, `ring` and `tls12`.
+- **Randomness and time.** Each session has its own DRBG (SHA-256 counter mode) seeded at creation
+  (`CRYPTO random 32` of the `Fs` for the session ops, the system on host threads, a counter in
+  `MemNet`), installed for the duration of each rustls call. The time is fixed at creation (`TIME` of
+  the `Fs`; `MemFs` gives the virtual wall clock).
+- **Versions and suites.** TLS 1.3 only for our protocols and in our provider (AES-128-GCM,
+  AES-256-GCM, ChaCha20-Poly1305; ChaCha first on bare metal and wasm32 where AES is software; X25519
+  then P-256; ECDSA P-256 or Ed25519 server keys; verification of ECDSA P-256/P-384, Ed25519,
+  RSA PKCS#1 and PSS). TLS 1.2 stays on the host client with `ring` (`tls12`, ECDHE + AEAD only) for
+  public servers; TLS 1.2 in our provider is left to step 4 if a target needs it (cheap: the same
+  primitives plus the TLS 1.2 PRF).
+- **Trust model (step 3).** CA chain + host name through webpki, certificate pin, SPKI pin, known
+  hosts (TOFU); no silent "accept anything". **No bundled `webpki-roots` by default**: on hosts the
+  system store (through `Platform`), elsewhere a file on disk (bare metal) or a bundle given by the
+  page; a bundled set can be an optional package later.
+- **Certificate generation outside hosts**: `src/tls/cert.rs` (ECDSA P-256, deterministic from a
+  seed, about 180 lines); `rcgen` stays on hosts for `TLS_CERT` on `RealFs`.
+- **Authority.** The session ops are pure computation over bytes the caller already holds, like
+  `CRYPTO`: they go through `Fs primSys:` (so a process port and `Fs capability` see them) but are not
+  a new authority kind for now. A server session reads its key file through the `Fs`, i.e. with the
+  caller's file authority. Step 3 turns keys into handles (`TlsIdentity`) and step 5 can make
+  identity use an authority kind: nothing in the op numbering or the options forecloses it.
+- **ALPN names (step 4)**: `st-captp/1` (nodes), `st-chat/1`, `st-odb/1`, `st-rpc/1`.
+- **Host threaded path** kept: the `tls`, `pin=`, `cert=`/`key=` options and `fingerprint` behave
+  as before (same messages), now on the shared engine.
+
+### Measurements (host x86_64, release, load average about 12, best of 3)
+Handshake = client + server in one thread, configuration included, certificate generation excluded.
+"Bulk" = encrypt + decrypt of 16 KiB records.
+
+| | ring | ours (hardware back ends) | ours (software back ends, as bare metal) |
+|---|---|---|---|
+| handshake X25519 + ECDSA P-256 | 478 µs | 1673 µs | 1471 µs |
+| handshake P-256 ECDHE | 510 µs | 2640 µs | 2132 µs |
+| AES-128-GCM | 280 MB/s | 193 MB/s | 41 MB/s |
+| AES-256-GCM | 270 MB/s | 216 MB/s | 34 MB/s |
+| ChaCha20-Poly1305 | 196 MB/s | 152 MB/s | 108 MB/s |
+
+(The software and hardware runs of our provider are separate runs on a loaded machine; the
+handshake difference between them is noise: it is dominated by elliptic-curve arithmetic, which has
+no hardware back end.) Hence ChaCha20 first where AES is software.
+
+Size of a `wasm32-wasip1` cdylib (LTO) that makes the whole engine reachable: `rustls-rustcrypto`
+0.0.2-alpha 892,506 B (gzip 256,287), **ours 652,337 B (gzip 206,799)**, `ring` 381,445 B (gzip
+125,272). Baseline before the epic: `st` text 31,810,995 B, bare-metal kernel text 28,164,050 B,
+`vm_web.wasm` 24,539,392 B (measured on the epic's starting commit); after step 2: see below.
+
+Not measured: the bare-metal handshake under QEMU (the host software back ends stand in for it),
+Ed25519 handshakes.
+
+## Step 1 (#589): one sans-I/O engine in the VM core (2026-12-30)
+- `src/tls.rs`: `TlsSession` over rustls' unbuffered connections. The incoming buffer is always given
+  whole to `process_tls_records` (rustls keeps positions into it between calls), and drained of what
+  it discarded. Bounds: `feed` takes at most `INCOMING_LIMIT` (4 records) of pending ciphertext and
+  nothing while `READ_LIMIT` (1 MiB) of plaintext waits to be read; `write` holds at most
+  `OUTGOING_LIMIT` (1 MiB). Errors flush the alert, then every later call fails with the same
+  message. A transport end without `close_notify` is a truncation error.
+- `src/tls/rustcrypto.rs`: our provider (see step 0); X25519 rejects the all-zero shared secret, P-256
+  accepts only uncompressed points, Ed25519 verification is strict, RSA keys are bounded.
+- `src/tls/cert.rs`: DER writer for self-signed certificates (names as DNS or IP alternative names,
+  UTCTime before 2050 then GeneralizedTime).
+- `net_real.rs` drives a `TlsSession` in its socket threads (the `PinVerifier` moved to `tls.rs`).
+- Builds: host, `wasm32-unknown-unknown --no-default-features` (no `getrandom`, no `wasm-bindgen`),
+  `x86_64-unknown-none --no-default-features`.
+- Tests (`src/tls/tests.rs`, 15): every provider pair handshakes and exchanges data; every suite and
+  group of our provider against `ring`; determinism for a seed; one-byte feeds and multi-megabyte
+  transfers with back pressure; write before the handshake; clean close and truncation; wrong pin
+  (alert on both sides); corrupted, truncated and oversized records; bounded `feed`; bad keys and
+  certificates; certificate dates; RFC 7748 X25519 vectors; RFC 5869 HKDF and hash vectors; record
+  protection identical to `ring`'s for every suite; signatures verified across providers (and RFC
+  8032 Ed25519 test 1). A full RFC 8448 trace is not replayable: our provider has no RSA signing.
+
+## Step 2 (#590): session ops, `TlsStream`, the real engine in `MemNet` (2026-12-30)
+- **Sys ops 97–104** (`TLS_NEW FEED PULL WRITE READ STATE INFO CLOSE`, `src/fs.rs`), handled by the
+  VM for every `Fs` (`src/vm/tlsops.rs`): a table of at most 1024 sessions per VM, numbered from a
+  random start, forgotten by an image load. Inputs billed at the `CRYPTO` rate (also in replay).
+  Unknown session `-ENOENT`, bad arguments `-EINVAL` with a message, sizes clamped to 1 MiB.
+- **Smalltalk** (`st/kernel/88-tls.st`, package Réseau): `TlsConfig` (client name + optional pin, or
+  server certificate and key files; `provider:`), `TlsStream on:config:` with the protocol of
+  `Socket` over any stream with `send:`, `receiveAvailable`, `ended`, `atEnd`, `waitUntil:[timeoutMs:]`
+  and `close`; `TlsError` (a `NetError`); `BytePipe pair` (an in-image byte stream).
+- **`MemNet`** runs the real engine: each simulated TLS connection is a client and a server session
+  pumped synchronously, with seeds from a counter of its own (it does not move `CRYPTO random`) and
+  `MemFs`'s wall clock. A server without `cert=` presents a deterministic certificate of its address
+  (`MemNet::identity_of`); with `cert=`/`key=`, `MemFs` reads its own files. `TLS_CERT` on `MemFs`
+  writes a real certificate, deterministic from the directory and the names (valid 1975 to 4096). A
+  failed handshake is never queued for `accept`. `NET_INFO` gains `tls-version`, `tls-suite`,
+  `tls-provider`.
+- **Fingerprints changed once**: the `MemFs` fingerprints were hashes of fake strings, they are now
+  hashes of real certificates. No expected output printed one (the programs compare them), so
+  `tests/stl/81-net`, `82-chat-*`, `83-chat-*` and `89-node` pass unchanged: nothing was blessed.
+- `tests/stl/99-recipetool.txt` blessed: one more kernel unit (`88-tls`) in the `bureau` (282 after
+  the window manager) and `serveur` (109) recipes. Inventory ceiling `serviceMethods` +4 (859 after
+  the window manager): the file system is named by
+  three class methods of `TlsStream` (`sys:a:b:`, `fetch`, `absolute:`) and the clock by
+  `BytePipe>>waitUntil:timeoutMs:`.
+- **Sizes** (release, against `origin/master` ce7816a9 built the same way): `st` text 31,862,927 →
+  32,580,275 B (+717 KB, +2.3 %); `vm_web.wasm` (`wasm32-wasip1`) 24,562,181 → 25,930,737 B
+  (+1.37 MB, +5.6 %); bare-metal kernel `st-os` text 28,242,338 → 29,438,306 B (+1.20 MB, +4.2 %).
+- The real desktop tests `chat_from_a_desktop_shell` and `ctrl_click_on_a_channel_reference_in_the_chat`
+  (`tests/tui.rs`) pinned the old fake fingerprint (`sha256("memfs-cert-file:/srv/cert.pem")`), so the
+  chat client refused the server ("unexpected fingerprint") and never got its channels. They now pin
+  `MemFs::certificate_fingerprint(dir, hosts)`, the fingerprint of the certificate `TLS_CERT` writes
+  (one function makes it for both). All of `tests/tui.rs` passes (69 tests).
+- Fuzzing found that flushing the alert of a failed session with more than one call re-deframes the
+  faulty input and queues a second fatal alert (a rustls debug assertion): one call now, and the
+  regression test `an_undeframable_record_fails_once_with_one_alert`.
+- Fuzz: cargo-fuzz target `tls` (`fuzz/fuzz_targets/tls.rs`): a client or a server fed hostile
+  records in pieces of varying sizes, and the PEM loaders.
+- Tests: `tests/sunit/tls.st` (TlsStream over a pipe, simulated TCP and Unix sockets; sizes 1 B to
+  1.1 MB in both directions; clean close; truncation; wrong pin; corrupted handshake and record;
+  plain peer; bad configurations; the ops with bad arguments; billing linear in the size),
+  `fs::tests::memfs_network_and_crypto` (real handshake, data, close, certificates from files).
+  The billing test fails without `Vm::bill` in the ops (checked). The suite passes under
+  `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` and `ST_GC_STEP=200 ST_GC_YOUNG=65536`; `tests/chat.rs`
+  (two `st` processes over real TLS) passes with both providers; a 150 s `tls` fuzz campaign after
+  the fix found nothing more (15,137 runs: each run builds a session, and a server one a certificate).
+- Not done here: TLS through `NET_*` on bare metal (step 6) and in the browser (step 7) — the session
+  ops are there, untested under QEMU and in the page.
+- After the rebase on the file manager steps 4-5, `tests/tui.rs`
+  `workspace_defines_a_class_and_a_method` failed: it typed `Ctrl-P` and the next `Enter` together.
+  The `Enter` is held while the evaluation runs (about 2.4 G instructions), then replaces the
+  selected result about 1 ms (100 k instructions) after it is drawn; the harness samples the screen
+  every 2 M instructions, so seeing the `… Zork` frame depended on the rhythm. When it was missed,
+  the desktop went idle with no timer, the virtual clock jumped to the far "keep input open" key, and
+  the end of input quit the desktop. The test now sends each `Enter` with the next evaluation (same
+  checks); it passes under six timing perturbations that made the old one fail or pass.

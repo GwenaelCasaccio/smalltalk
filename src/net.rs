@@ -136,9 +136,12 @@ pub fn crypto(cmd: &str, b: &[u8], random: &mut dyn FnMut(&mut [u8])) -> R {
     }
 }
 
-// --- réseau simulé (MemFs) : déterministe, pas de thread ; une connexion vers un port sans serveur
-// est refusée ; TLS simulé (empreinte du « certificat » = SHA-256 du chemin du certificat, ou de
-// `memfs:PORT` sans certificat), épingle vérifiée
+// --- simulated network (MemFs): deterministic, no thread; a connection to a port without a server
+// is refused. TLS is the real engine (`tls.rs`) with the pure-Rust provider: the client and the
+// server sessions of a connection exchange their ciphertext synchronously (`pump`), with
+// randomness from a seeded source (`tls_seed`) and the time of `MemFs`. A server without a
+// certificate (`tls` alone) presents a deterministic one derived from its address
+// (`identity_of`); `TLS_CERT` writes real deterministic certificates (`MemFs`).
 #[derive(Default)]
 struct MemSock {
     inbound: Vec<u8>,
@@ -148,6 +151,7 @@ struct MemSock {
     error: Option<String>,
     fingerprint: Option<String>,
     port: u16,
+    tls: Option<Box<crate::tls::TlsSession>>,
 }
 
 #[derive(Default)]
@@ -156,7 +160,7 @@ struct MemListener {
     key: String,
     port: u16,
     pending: VecDeque<u64>,
-    fingerprint: Option<String>,
+    identity: Option<crate::tls::ServerIdentity>,
 }
 
 #[derive(Default)]
@@ -168,7 +172,15 @@ pub struct MemNet {
     next: u64,
     notifier: Notifier,
     counter: u64,
+    /// seeds of the TLS sessions (apart from `counter`: TLS does not move `CRYPTO random`)
+    tls_counter: u64,
+    /// `MemFs`'s wall clock (seconds since 1970), for the TLS sessions
+    pub(crate) now: u64,
 }
+
+/// Validity of the certificates `MemFs` makes (as `rcgen`'s defaults: 1975 to 4096).
+pub const MEM_CERT_FROM: u64 = 157_766_400;
+pub const MEM_CERT_TO: u64 = 67_043_865_600;
 
 impl MemNet {
     pub fn set_notifier(&mut self, n: Notifier) {
@@ -181,26 +193,54 @@ impl MemNet {
             None => split_addr(addr).map(|(_, port)| (port.to_string(), port)),
         }
     }
+    /// The certificate and key of a `tls` server without `cert=` at `key` (its port, or
+    /// `unix:PATH`): deterministic, for `localhost`.
+    pub fn identity_of(key: &str) -> (Vec<u8>, Vec<u8>) {
+        let seed = crate::sha256::digest(format!("memfs:{key}").as_bytes());
+        crate::tls::cert::self_signed(&["localhost", "127.0.0.1"], &seed, MEM_CERT_FROM, MEM_CERT_TO).expect("fixed names")
+    }
+    /// Fingerprint of the certificate of a `tls` server without `cert=` on `port`.
     pub fn fingerprint_of(port: u16) -> String {
-        sha256_hex(format!("memfs:{port}").as_bytes())
+        sha256_hex(&Self::identity_of(&port.to_string()).0)
     }
     fn next_id(&mut self) -> u64 {
         self.next += 1;
         self.next
     }
+    /// Seed of the next TLS session (deterministic).
+    fn tls_seed(&mut self) -> [u8; 32] {
+        self.tls_counter += 1;
+        crate::sha256::digest(format!("memnet-tls:{}", self.tls_counter).as_bytes())
+    }
     pub fn listen(&mut self, addr: &str, opts: &str) -> R {
+        self.listen_with(addr, opts, None)
+    }
+    /// `listen`, with the contents of the `cert=` and `key=` files (PEM) when `MemFs` read them.
+    pub fn listen_with(&mut self, addr: &str, opts: &str, pem: Option<(&[u8], &[u8])>) -> R {
         let Some((key, port)) = Self::endpoint(addr) else {
             return fail("address must be host:port or unix:PATH");
         };
         if self.listeners.values().any(|l| l.key == key) {
             return (-98, b"address in use".to_vec());
         }
-        // empreinte stable pour un même certificat (redémarrage sur un autre port), sinon par port
-        let fp = option(opts, "tls").map(|_| match option(opts, "cert") {
-            Some(c) if !c.is_empty() => sha256_hex(format!("memfs-cert-file:{c}").as_bytes()),
-            _ if key.starts_with("unix:") => sha256_hex(format!("memfs:{key}").as_bytes()),
-            _ => Self::fingerprint_of(port),
-        });
+        let identity = if option(opts, "tls").is_some() {
+            let parsed = match pem {
+                Some((c, k)) => crate::tls::parse_pem(c, k),
+                None => {
+                    let (c, k) = Self::identity_of(&key);
+                    Ok((
+                        vec![rustls::pki_types::CertificateDer::from(c)],
+                        rustls::pki_types::PrivateKeyDer::Pkcs8(k.into()),
+                    ))
+                }
+            };
+            match parsed.and_then(|(c, k)| crate::tls::server_identity(crate::tls::ProviderKind::Rust, c, k, self.now)) {
+                Ok(id) => Some(id),
+                Err(e) => return fail(&e),
+            }
+        } else {
+            None
+        };
         let id = self.next_id();
         self.listeners.insert(
             id,
@@ -208,7 +248,7 @@ impl MemNet {
                 key,
                 port,
                 pending: VecDeque::new(),
-                fingerprint: fp,
+                identity,
             },
         );
         (id as i64, Vec::new())
@@ -230,38 +270,119 @@ impl MemNet {
             port,
             ..Default::default()
         };
+        let mut tags = vec![crate::fs::sock_tag(c)];
         match lid {
             None => sock.error = Some("connection refused".into()),
             Some(lid) => {
                 let tls = option(opts, "tls").is_some();
-                let fp = self.listeners[&lid].fingerprint.clone().unwrap_or_default();
-                let pin = option(opts, "pin");
-                if tls && self.listeners[&lid].fingerprint.is_none() {
+                if tls && self.listeners[&lid].identity.is_none() {
                     sock.error = Some("tls handshake failed (server is not tls)".into());
-                } else if tls && pin.is_some_and(|p| !p.eq_ignore_ascii_case(&fp)) {
-                    sock.error = Some(format!("certificate fingerprint mismatch (got {fp})"));
                 } else {
-                    let s = self.next_id();
-                    sock.connected = true;
-                    sock.peer = Some(s);
-                    sock.fingerprint = tls.then(|| fp.clone());
-                    let server = MemSock {
-                        connected: true,
-                        peer: Some(c),
-                        port,
-                        fingerprint: self.listeners[&lid].fingerprint.clone(),
-                        ..Default::default()
+                    let host = split_addr(addr).map_or_else(|| "localhost".to_string(), |(h, _)| h);
+                    let client = if tls {
+                        let o = crate::tls::ClientOptions {
+                            server_name: host,
+                            pin: option(opts, "pin").map(str::to_string),
+                        };
+                        let seed = self.tls_seed();
+                        match crate::tls::TlsSession::client(crate::tls::ProviderKind::Rust, &o, seed, self.now) {
+                            Ok(t) => Some(Box::new(t)),
+                            Err(e) => {
+                                sock.error = Some(e);
+                                None
+                            }
+                        }
+                    } else {
+                        None
                     };
-                    self.socks.insert(s, server);
-                    self.listeners.get_mut(&lid).unwrap().pending.push_back(s);
+                    let server = match &self.listeners[&lid].identity {
+                        Some(identity) if sock.error.is_none() => {
+                            let identity = identity.clone();
+                            let seed = self.tls_seed();
+                            match crate::tls::TlsSession::server(&identity, seed) {
+                                Ok(t) => Some(Box::new(t)),
+                                Err(e) => {
+                                    sock.error = Some(e);
+                                    None
+                                }
+                            }
+                        }
+                        _ => None,
+                    };
+                    if sock.error.is_none() {
+                        let s = self.next_id();
+                        sock.connected = server.is_none() && client.is_none();
+                        sock.peer = Some(s);
+                        sock.tls = client;
+                        let srv = MemSock {
+                            connected: server.is_none(),
+                            peer: Some(c),
+                            port,
+                            fingerprint: server.as_ref().and_then(|t| t.info("fingerprint")),
+                            tls: server,
+                            ..Default::default()
+                        };
+                        self.socks.insert(s, srv);
+                        self.socks.insert(c, sock);
+                        // the handshake runs now: both sides are connected, or the client failed
+                        self.pump(c);
+                        let failed = self.socks[&c].error.is_some();
+                        if failed {
+                            // as a real server whose handshake failed: never accepted
+                            self.socks.remove(&s);
+                            if let Some(cs) = self.socks.get_mut(&c) {
+                                cs.peer = None;
+                            }
+                        } else {
+                            self.listeners.get_mut(&lid).unwrap().pending.push_back(s);
+                        }
+                        tags.push(crate::fs::sock_tag(lid));
+                        self.notifier.notify_tags(&tags);
+                        return (c as i64, Vec::new());
+                    }
                 }
             }
         }
         self.socks.insert(c, sock);
-        let mut tags = vec![crate::fs::sock_tag(c)];
         tags.extend(lid.map(crate::fs::sock_tag));
         self.notifier.notify_tags(&tags);
         (c as i64, Vec::new())
+    }
+    /// Moves TLS records between the sessions of `id` and its peer until neither has anything to
+    /// send; deciphered data goes to each side's `inbound`. A side without a session gets the
+    /// other's ciphertext as data (a clear client talking to a TLS server, and back).
+    fn pump(&mut self, id: u64) {
+        let Some(p) = self.socks.get(&id).and_then(|s| s.peer) else {
+            return;
+        };
+        let (Some(mut a), Some(mut b)) = (self.socks.remove(&id), self.socks.remove(&p)) else {
+            return;
+        };
+        for _ in 0..10_000 {
+            let ab = transfer(&mut a, &mut b);
+            let ba = transfer(&mut b, &mut a);
+            if !ab && !ba {
+                break;
+            }
+        }
+        for x in [&mut a, &mut b] {
+            if let Some(t) = &mut x.tls {
+                x.inbound.extend(t.read(usize::MAX));
+                if let Some(e) = t.error() {
+                    if x.error.is_none() {
+                        x.error = Some(e.to_string());
+                    }
+                } else if t.is_ready() && !x.connected {
+                    x.connected = true;
+                    x.fingerprint = t.info("fingerprint");
+                }
+                if t.peer_closed() {
+                    x.peer_eof = true;
+                }
+            }
+        }
+        self.socks.insert(id, a);
+        self.socks.insert(p, b);
     }
     /// Rendez-vous (comme le relais de la page, `wasm/relay.mjs`) : la première connexion d'une
     /// salle attend, la deuxième la rejoint ; les deux sont alors connectées l'une à l'autre et la
@@ -288,14 +409,52 @@ impl MemNet {
         (c as i64, Vec::new())
     }
     pub fn write(&mut self, id: u64, b: &[u8]) -> R {
-        let Some(s) = self.socks.get(&id) else { return err(ENOENT) };
+        let Some(s) = self.socks.get_mut(&id) else { return err(ENOENT) };
         if s.error.is_some() || !s.connected {
             return err(EPIPE);
         }
         let Some(p) = s.peer else { return err(EPIPE) };
-        match self.socks.get_mut(&p) {
-            Some(peer) => peer.inbound.extend_from_slice(b),
-            None => return err(EPIPE),
+        if s.tls.is_some() {
+            // the simulated transport has no limit: the engine takes everything, pump by pump
+            let mut off = 0;
+            while off < b.len() {
+                let Some(t) = self.socks.get_mut(&id).and_then(|s| s.tls.as_mut()) else {
+                    break;
+                };
+                match t.write(&b[off..]) {
+                    Ok(k) => off += k,
+                    Err(_) => return err(EPIPE),
+                }
+                self.pump(id);
+                if self.socks.get(&id).is_some_and(|s| s.error.is_some()) {
+                    return err(EPIPE);
+                }
+            }
+        } else {
+            match self.socks.get_mut(&p) {
+                Some(peer) => match &mut peer.tls {
+                    // clear bytes to a TLS server: its session reads them as records
+                    Some(_) => {
+                        let Some(peer) = self.socks.get_mut(&p) else { return err(EPIPE) };
+                        let t = peer.tls.as_mut().unwrap();
+                        let mut off = 0;
+                        while off < b.len() {
+                            let k = t.feed(&b[off..]);
+                            peer.inbound.extend(t.read(usize::MAX));
+                            if k == 0 {
+                                break;
+                            }
+                            off += k;
+                        }
+                        if let Some(e) = t.error() {
+                            peer.error.get_or_insert_with(|| e.to_string());
+                        }
+                        self.pump(p);
+                    }
+                    None => peer.inbound.extend_from_slice(b),
+                },
+                None => return err(EPIPE),
+            }
         }
         self.notifier.notify_tags(&[crate::fs::sock_tag(p)]);
         (b.len() as i64, Vec::new())
@@ -329,6 +488,11 @@ impl MemNet {
         if self.listeners.remove(&id).is_some() {
             return (0, Vec::new());
         }
+        if let Some(t) = self.socks.get_mut(&id).and_then(|s| s.tls.as_mut()) {
+            // close_notify to the peer first
+            t.close();
+            self.pump(id);
+        }
         let Some(s) = self.socks.remove(&id) else { return err(ENOENT) };
         self.rendezvous.retain(|_, w| *w != id);
         if let Some(p) = s.peer
@@ -336,6 +500,16 @@ impl MemNet {
         {
             peer.peer_eof = true;
             peer.peer = None;
+            if let Some(t) = &mut peer.tls {
+                // a peer gone without close_notify (or before the end of the handshake)
+                t.transport_eof();
+                if let Some(e) = t.error()
+                    && peer.error.is_none()
+                    && !peer.connected
+                {
+                    peer.error = Some(e.to_string());
+                }
+            }
         }
         let tags: Vec<u64> = s.peer.map(crate::fs::sock_tag).into_iter().collect();
         self.notifier.notify_tags(&tags);
@@ -346,7 +520,10 @@ impl MemNet {
             return match key {
                 "local" if l.key.starts_with("unix:") => data(l.key.clone().into_bytes()),
                 "local" => data(format!("127.0.0.1:{}", l.port).into_bytes()),
-                "fingerprint" => l.fingerprint.clone().map_or_else(|| err(ENOENT), |f| data(f.into_bytes())),
+                "fingerprint" => l
+                    .identity
+                    .as_ref()
+                    .map_or_else(|| err(ENOENT), |i| data(i.fingerprint.clone().into_bytes())),
                 _ => err(ENOENT),
             };
         }
@@ -356,6 +533,9 @@ impl MemNet {
             "local" => Some(format!("127.0.0.1:{}", 40000 + id)),
             "error" => s.error.clone(),
             "fingerprint" => s.fingerprint.clone(),
+            "tls-version" => s.tls.as_ref().and_then(|t| t.info("version")),
+            "tls-suite" => s.tls.as_ref().and_then(|t| t.info("suite")),
+            "tls-provider" => s.tls.as_ref().and_then(|t| t.info("provider")),
             _ => return err(EINVAL),
         };
         v.map_or_else(|| err(ENOENT), |s| data(s.into_bytes()))
@@ -374,6 +554,31 @@ impl MemNet {
             }
         }
     }
+}
+
+/// Moves `x`'s pending ciphertext to `y` (its session, or its data without one); rend whether
+/// anything moved.
+fn transfer(x: &mut MemSock, y: &mut MemSock) -> bool {
+    let Some(t) = x.tls.as_mut() else { return false };
+    let out = t.take_outgoing(usize::MAX);
+    if out.is_empty() {
+        return false;
+    }
+    match y.tls.as_mut() {
+        Some(u) => {
+            let mut off = 0;
+            while off < out.len() {
+                let k = u.feed(&out[off..]);
+                y.inbound.extend(u.read(usize::MAX));
+                if k == 0 {
+                    break;
+                }
+                off += k;
+            }
+        }
+        None => y.inbound.extend(out),
+    }
+    true
 }
 
 /// Opérations communes aux réseaux réel et simulé (`fs::net_call`).
