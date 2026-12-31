@@ -32,7 +32,7 @@ Object subclass: SysLispFacts [
       'vmw-fresh-main!' 'vmw-load!' 'vmw-serve-raw!' 'vmw-snapshot-op!' 'vmw-spawn!' 'vsym-prim!' 'wire-prim!') ]
   "fonctions qui rendent un objet"
   SysLispFacts class >> oopResults [ ^#(
-      'active-vat-symbols' 'arg!' 'arith-fast' 'array-new' 'asm-finish!' 'atom-raw' 'become-copy' 'capa-class' 'capa-new'
+      'active-vat-symbols' 'arg!' 'arith-fast' 'arith-float' 'array-new' 'asm-finish!' 'atom-raw' 'become-copy' 'capa-class' 'capa-new'
       'cg-new' 'class-add-cvar!' 'class-add-method!' 'class-cvar-own' 'class-define!' 'class-name' 'class-own-method'
       'class-super' 'compile-error-array' 'ctx-alloc' 'cur-lit' 'cur-method' 'cur-rcv' 'db-field' 'db-refs-array'
       'db-symbol!' 'find-class' 'float-obj' 'frozen-table' 'fwd' 'fwd-chase' 'gc-mark-val' 'global-class-of' 'global-define!'

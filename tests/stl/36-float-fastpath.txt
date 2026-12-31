@@ -1,0 +1,20 @@
+--- results
+(3.75 0.30000000000000004 -2.5 -7.5 0.25 1.0e40 6.0e38 1.0e-48 )
+(BoxedFloat64 SmallFloat64 BoxedFloat64 SmallFloat64 )
+(0.0 -0.0 -0.0 -0.0 -0.0 0.0 )
+(true false true false )
+(true true true false true false )
+(false true false false false )
+(1.0e301 inf NaN inf )
+('4.611686018427388e18' -2.305843009213694e18 9007199254740992.0 )
+(2.0 false 4.5 false )
+(true #Error )
+--- inline = sent
+0
+--- optimized version
+true
+0
+--- loops
+104
+10.0
+1.5223626185737855e22

@@ -16,6 +16,7 @@ dictionary 12819
 edge 27263
 editor 86688
 fib 2066
+floats 56418
 fonts 38426591
 gc 1911
 gcpause 4664
@@ -23,7 +24,7 @@ grammar 340668
 icons 20128150
 identity 11137
 loop 345
-numbers 42692
+numbers 40844
 ocollection 1611
 pixels 630578
 raster 4606960
