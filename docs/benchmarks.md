@@ -18,18 +18,33 @@ beside it.
 ./bench/compare.py                              # every benchmark, st-interp, st-jit, st-opt, 20 iterations
 ./bench/compare.py -b bounce,sieve -i st-interp,st-jit1 -n 30 -r 3
 ./bench/compare.py --cpus 2,4                   # pin with taskset (also $BENCH_CPUS)
+./bench/compare.py -b micro -n 4                # the mechanism micro-benchmarks (ns per operation)
+./bench/compare.py --st OTHER/target/release/st -o target/after --baseline target/before
+                                                # another build, compared with an earlier run
+./bench/pharo-setup.sh                          # once: Pharo and AWFY's Smalltalk code into target/
+./bench/compare.py -i pharo,st-interp,st-jit,st-opt   # against Pharo (the reference when present)
+./bench/compare.py -b richards,sheet -r 3 --perf --jit-stats
+                                                # interleaved runs, hardware counters, JIT work
 ```
+
+`-b` takes benchmark names and groups: `awfy` (the default: every AWFY benchmark but Havlak),
+`micro` and `system`. `--startup N` measures start-up instead (below).
 
 It builds `st` (`--no-build` skips it), launches one process per benchmark × implementation × run,
 and writes to `target/bench-compare/` (`-o DIR`):
 
 - `results.csv`: one row per iteration (benchmark, implementation, run, iteration, inner
-  iterations, microseconds, VM instructions, process seconds, peak RSS in KB);
+  iterations, microseconds, VM instructions, process seconds, peak RSS in KB, load average
+  before and after the process);
 - `summary.csv`: one row per benchmark × implementation;
-- `report.md`: the tables below, with the machine, its load average and the commit.
+- `results.json`: the machine, the arguments, and per cell the summary and every run (iterations,
+  harness counters, perf counters), for other tools;
+- `report.md`: the tables below, with the machine, its load average and the commit;
+- `ratios.svg` (steady time / reference, log scale) and `warmup.svg` (iteration time / steady
+  time per benchmark): plain SVG, no dependency.
 
-The default matrix takes about 1.5 minutes at `-n 12`. Keep local runs under about 2 minutes:
-select benchmarks with `-b` rather than running everything at high iteration counts.
+The default matrix (13 benchmarks, three configurations) takes about 6 minutes at `-n 6`. Keep
+local runs under about 2 minutes: select benchmarks with `-b` rather than running everything at high iteration counts.
 
 ## Implementations
 
@@ -42,38 +57,127 @@ select benchmarks with `-b` rather than running everything at high iteration cou
 | `st-opt` | (none) | the binary's defaults: method JIT and adaptive optimizer |
 | `st-opt1` | `--st-jit 1 --st-opt 1` | method JIT and optimizer at threshold 1 |
 | `st-jit-cold` | `--st-opt 0`, `ST_NO_NATIVE_CACHE=1` | `st-jit` without the native code cache of VM regions |
+| `pharo` | `bench/pharo-setup.sh` | Pharo 12 on OpenSmalltalk-VM (Cog JIT): AWFY's own Smalltalk code, and our micro-benchmarks |
 
 Every run sets `ST_NO_WARMUP=1` (the image without the native display caches, as `bench/run.sh`).
 Before the matrix, one uncounted launch per implementation fills the image cache and the native code
-cache. Other languages (CPython, Node, Java, Pharo…) come with step 3 of the epic.
+cache.
+
+**Pharo** is the first other language and the reference of the cross-language table: when `pharo`
+is among the implementations, ratios divide by it (`--ref` overrides). `bench/pharo-setup.sh`
+downloads into `target/pharo/` a headless Pharo 12 VM and image for Linux x86_64 (checked against
+pinned SHA-256 sums; files.pharo.org's "stable" archives move, so the script stops when a sum
+changes) and AWFY at the pinned commit into `target/awfy-src/`, then builds
+`target/pharo/awfy/AWFY_Pharo.image` with AWFY's own `build-image-pharo.st` (its SomLoader loads
+the SOM sources). Nothing of it is committed.
+
+- AWFY benchmarks run AWFY's code with AWFY's harness (`run.st NAME ITERATIONS INNER`), with the
+  same iteration and inner-iteration counts as ours, so the work per iteration is the same.
+- Micro-benchmarks run our `bench/micro/micro.st`, translated by `bench/pharo_fileout.py` (bracket
+  class syntax to a chunk-format script) and timed by a runner that prints our harness's lines.
+- System workloads exist only for us; their tables stay relative to the first `st` configuration.
+  Pharo has no VM instruction count: its cells show "—".
 
 ## Benchmarks
 
 `bench/awfy/` holds ports of the [Are We Fast Yet](https://github.com/smarr/are-we-fast-yet)
-benchmarks (Marr, Daloze, Mössenböck, DLS 2016) from their SOM versions; licences in
-`bench/awfy/LICENSE`. `harness.st` defines `AwfyBenchmark` (`benchmark`, `verifyResult:`,
-`innerBenchmarkLoop:`), `AwfyRandom` (AWFY's generator) and `AwfyRun`, which prints one line per
-iteration:
+benchmarks (Marr, Daloze, Mössenböck, DLS 2016) from their SOM versions at commit `18be3568`: the
+nine micro benchmarks (Bounce, List, Mandelbrot, NBody, Permute, Queens, Sieve, Storage, Towers)
+and the five macro benchmarks (CD, DeltaBlue, Havlak, Json, Richards). Licences in
+`bench/awfy/LICENSE`: AWFY's MIT, and the notices of the sources AWFY derives from (Wolczko for
+Richards and DeltaBlue, Benchmarks Game BSD for Mandelbrot and NBody, CDx BSD for CD, Apache 2.0
+for Havlak, minimal-json MIT for Json). `harness.st` defines `AwfyBenchmark` (`benchmark`,
+`verifyResult:`, `innerBenchmarkLoop:`), `AwfyRandom` (AWFY's generator) and `AwfyRun`, which
+prints one line per iteration:
 
 ```
 awfy-iteration AwfyBounce 3 10306 19829124      # name, iteration, microseconds, VM instructions
 awfy-done AwfyBounce                           # or awfy-failed when a result does not verify
 ```
 
+`core.st` is AWFY's small collection library (`AwfyVector`, `AwfyDictionary`,
+`AwfyIdentityDictionary`, `AwfySet`, `AwfyIdentitySet`): AWFY's rule is that the macro benchmarks
+use it and not the language's own collections, so that they measure the language. The driver loads
+`harness.st`, `core.st`, then the benchmark.
+
 A benchmark that does not verify its result fails the cell (exit status 1, message on stderr).
 Every class has the `Awfy` prefix so that no kernel class is replaced. The files are not under
 `bench/*.st`, so `bench/run.sh` and the CI ratchet do not see them; they are loaded as scripts
 (no kernel regeneration).
 
+For Mandelbrot, NBody, CD, DeltaBlue and Havlak the inner-iteration count is a problem size (image
+size, steps, aircraft, constraints, dummy loops); Mandelbrot, NBody, CD and Havlak verify only the
+sizes listed in their files. Their times are per iteration. **Havlak is heavy** (about a minute per
+iteration in `st-interp`, 30 to 55 billion VM instructions): it is not in the default matrix, runs
+only when named (`-b havlak`), with at most 3 iterations per process and a 600 s timeout.
+
 Porting rules, from AWFY: the same algorithm in every language, only the core language and the
 benchmark's own small classes; differences from SOM are noted in the file (SOM's
 `Array new: n withAll: aBlock` evaluates the block per element and is written as a loop; SOM's
 `//` on floats is `/`; `downTo:do:` is `to:by:do:` with -1; the literal array of Permute is copied
-because literals are frozen here).
+because literals are frozen here; SOM's one-character strings are Characters in Json; SOM's
+`customHash` is `hash`; the red-black tree of CD answers its old value through an `Association`
+instead of SOM's `InsertResult`). SOM's forms are kept where they are slow here (`ifNil:ifNotNil:`
+is a real send in our compiler).
 
 To add a benchmark: write `bench/awfy/NAME.st` with an `AwfyNAME` subclass of `AwfyBenchmark`,
 then add it to `BENCHMARKS` in `compare.py` with an inner iteration count that makes one
 iteration last tens of milliseconds in `st-interp`.
+
+## Mechanism micro-benchmarks
+
+`bench/micro/micro.st` (step 4 of the epic) holds 44 micro-benchmarks in the same harness, each
+isolating one mechanism: sends by number of receiver classes (`send-mono`, `send-poly2`,
+`send-poly4`, `send-mega16`), sends to `self` and `super`, `perform:`, `doesNotUnderstand:`;
+blocks (`value`, `value:value:`, creation of a closure, a block writing an outer temporary,
+non-local return, `ensure:`, `on:do:` without and with a signal); allocation (small objects,
+arrays, `shallowCopy`, survivors of young collections, 32 KB arrays); arithmetic (SmallInteger,
+bit operations, overflow to LargeInteger and back, floats, float comparison, mixed integer and
+float); collections (`Array at:put:`, `OrderedCollection` as a queue, `Dictionary` with symbol,
+integer and string keys, `Set`, `inject:into:`, `do:`/`collect:`/`select:`); strings
+(concatenation, `WriteStream`, `printString`, `asSymbol`, comparison); and the nil tests
+(`ifNil:ifNotNil:`, a real send in our compiler, against `isNil ifTrue:` and the inlined
+`== nil ifTrue:`). `loop` is the empty loop of the same shape: subtract it by eye.
+
+A micro-benchmark answers `ops`, its operations per inner iteration (10 000, or 1 000 for the
+expensive ones); the harness prints it (`awfy-ops NAME N`) and the report gives **ns and VM
+instructions per operation**, with a 5-inner-iteration default (`MICRO_INNER`). The source is
+portable Smalltalk (no pragma, no kernel-specific selector), and Pharo runs the same source.
+
+**Before and after a change** (for example the float fast path, which `float-arith`,
+`float-compare`, `float-mixed`, `mandelbrot`, `nbody` and `cd` measure): run the old build into
+one directory, the new into another with `--baseline`:
+
+```sh
+./bench/compare.py --st ../master/target/release/st -b micro,mandelbrot,nbody,cd -o target/before
+./bench/compare.py -b micro,mandelbrot,nbody,cd -o target/after --baseline target/before
+```
+
+The report then has a table of time and instruction ratios per benchmark and implementation (the
+instruction ratio is exact; the time ratio needs a quiet machine or several runs).
+
+## System workloads, warm-up and start-up
+
+`-b system` (step 5) runs whole-system workloads in wall time: the `Eval` of an existing
+`bench/NAME.st` (whose VM instructions `bench/run.sh` already counts for the CI ratchet) becomes the
+`#benchmark` method of a generated AWFY benchmark, so one iteration is one execution of that Eval:
+`stcompile` (the Smalltalk compiler), `compile` (`Behavior>>compile:`), `desktop` (a cell desktop
+with editors), `windowmove` (native GUI on a simulated display), `dbtree` and `dbcodec` (object
+database), `grammar` (PEG parser), `sheet` (spreadsheet recalculation). What precedes the last `Eval`
+(class definitions, earlier `Eval`s) is loaded once.
+
+**Warm-up.** Every report has a warm-up table: the time of iterations 1, 2, 3, 4, 5, 7, 10, 15…
+divided by the steady time (1.00: steady state reached). Run with enough iterations (`-n 15` or
+more) to see the JIT and the optimizer settle.
+
+**Start-up.** `./bench/compare.py --startup 3 -i st-interp,st-jit,st-opt` launches `st` on a
+one-line script and reports the median and minimum wall time per implementation and scenario:
+`warm` (image and native code cache written by an earlier launch: the usual start),
+`no-native-cache` (`ST_NO_NATIVE_CACHE=1`), `cold-image` (empty image directory: the kernel object
+is loaded and the image written) and `after-warm` (a directory prepared by `st --warm`, whose own
+duration is reported too). Images go to private directories under the output directory
+(`ST_IMAGE_DIR`), never `~/.st/images`, and are removed afterwards; `ST_NO_WARMUP` is not set (the
+start a user gets). Output: `startup.md`, `startup.csv`. About 1 minute per implementation.
 
 ## Reading the report
 
@@ -92,5 +196,32 @@ iteration last tens of milliseconds in `st-interp`.
 - The ratios divide by the reference implementation (`--ref`, default the first one); the last
   row is their geometric mean.
 
-The dev machine is often loaded by other work. Record the load average (the report header does),
-prefer several runs, and trust the VM instruction counts when the wall times disagree.
+## Noise protocol
+
+The dev machine is often loaded by other work (load average 6 to 14 on 16 threads while this
+suite was written). The driver therefore:
+
+- **interleaves** the runs: with `-r N`, run 1 of every implementation, then run 2 of every
+  implementation…, so that a change of load hits all implementations of a benchmark alike (a
+  burst of load during one implementation's runs was the main error of sequential runs);
+- records the **load average** before and after each process, flags a cell above
+  `BENCH_LOAD_WARN` × hardware threads (0.5 by default) as `BUSY` on the console, and counts the
+  busy cells in the report's Noise section;
+- reports **repeat**, the difference between the steady medians of the runs of a cell divided by
+  their median (with `-r` ≥ 2);
+- keeps the **VM instruction counts** as the arbiter: they do not depend on load, so when times
+  and instructions disagree, trust the instructions, and compare times only as ratios between
+  implementations measured interleaved in the same invocation.
+
+Measured (journal, step 6): between two invocations an hour apart the absolute times moved by up
+to 30 %, the ratios between implementations by up to 0.1, the instruction counts not at all.
+
+**Counters.** The harness prints, before the first iteration and after each one, the method JIT's
+translations and refusals, the optimizer's versions made and refused or failed, the VM code
+added, minor collections and old-space marking cycles (`awfy-stats`, outside the timed region).
+The report gives them for the first iteration and per steady iteration. `--jit-stats` sets
+`VM_JIT_STATS=1` and reports the VM's Cranelift JIT for the whole process: regions, VM
+instructions compiled, failures, flushes, compile time. `--perf` wraps each process in
+`perf stat -x,` (cycles, instructions, branch misses, cache misses; on hybrid CPUs the core and
+atom counts are summed; whole process, start-up included). It needs
+`kernel.perf_event_paranoid` ≤ 2 for user-space counting.
