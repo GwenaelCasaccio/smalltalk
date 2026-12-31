@@ -143,6 +143,14 @@ Object subclass: IoJob [
     | policy a |
     policy := self policyFor: aQuestion kind.
     policy == #ask ifFalse: [^policy].
+    a := self waitForAnswer: aQuestion.
+    aQuestion applyToAll ifTrue: [self policyFor: aQuestion kind put: a].
+    ^a
+  ]
+  "(the job's own process) asks aQuestion whatever the policy: waits for an observer's answer, fails
+   (IoError) when no observer answers questions, cancels the job on #cancel"
+  waitForAnswer: aQuestion [
+    | a |
     self hasAnswerer ifFalse: [^IoError new signal: self title , ': a question (' , aQuestion kind asString , ') and no one to answer it'].
     question := aQuestion.
     self notify: #question.
@@ -150,7 +158,6 @@ Object subclass: IoJob [
     a := aQuestion waitAnswer.
     question := nil.
     (cancelRequested or: [a == #cancel]) ifTrue: [cancelRequested := true. state := #cancelling. ^IoCancelled new signal].
-    aQuestion applyToAll ifTrue: [self policyFor: aQuestion kind put: a].
     ^a
   ]
   id [ ^id ]
@@ -192,6 +199,17 @@ Object subclass: IoJob [
     cancelRequested := true.
     question isNil ifFalse: [question withdraw].
     state == #paused ifTrue: [wakeup signal]
+  ]
+  "runs the job in the calling process through the I/O manager of its domain (shell commands,
+   scripts): it shows with the other jobs, goes to the history and the undo stack; Ctrl-C cancels
+   it; a failure is raised again in the caller (a file error as the FileError it was)"
+  runInShell [
+    | e |
+    IoManager default runInPlace: self.
+    state == #failed ifFalse: [^self].
+    e := errors first.
+    (e respondsTo: #path) ifTrue: [^FileError code: e code path: e path].
+    ^e class new signal: e messageText
   ]
   "state of a job that was cancelled before it started (IoManager)"
   markCancelled [ state := #cancelled. self notify: #finished ]
@@ -239,12 +257,68 @@ Object subclass: IoJob [
     paused ifTrue: [state := #running. self notify: #resumed].
     cancelRequested ifTrue: [state := #cancelling. IoCancelled new signal]
   ]
+  "bytes per chunk of the file copies of this job"
+  chunkSize [ ^IoCopyFile defaultChunkSize ]
+  "copies the file source (size bytes) to target through the hidden part: chunks appended with a
+   checkpoint before the first and after each, then mode, sync, rename over target, sync of the
+   directory. A cancellation or an error removes the part; the previous target stays intact. Paths
+   are absolute and normalized."
+  copyFile: source to: target size: size mode: mode [
+    | part pos chunk done n dir |
+    part := IoJob partFor: target.
+    dir := Fs dirname: target.
+    n := self chunkSize.
+    done := false.
+    [self call: 12 a: part b: ''.
+     pos := 0.
+     self checkpoint.
+     [pos < size] whileTrue: [
+       chunk := self data: 44 a: source b: pos printString , ' ' , (n min: size - pos) printString.
+       "the source shrank under the copy"
+       chunk isEmpty ifTrue: [^FileError code: 5 path: source].
+       self call: 13 a: part b: chunk.
+       pos := pos + chunk size.
+       progress addBytes: chunk size.
+       chunk := nil.
+       self checkpoint].
+     self call: 24 a: part b: (mode bitAnd: 8r7777) printString.
+     self call: 55 a: part b: nil.
+     self call: 10 a: part b: target.
+     done := true.
+     self call: 55 a: dir b: nil]
+      ensure: [done ifFalse: [self removePart: part]].
+    ^target
+  ]
+  removePart: part [ [(self sys: 16 a: part b: nil) >= 0 ifTrue: [self call: 8 a: part b: nil]] on: FileError do: [:e | e return: nil] ]
   "the first error's FileError code, or nil"
   errorCode [
     errors isEmpty ifTrue: [^nil].
     ^(errors first respondsTo: #code) ifTrue: [errors first code] ifFalse: [nil]
   ]
   printOn: aStream [ aStream nextPutAll: 'an '; nextPutAll: self class name; nextPut: $(; nextPutAll: self title; space; print: state; nextPut: $) ]
+  "one line for the shell and the jobs panel: #3 Copy a  running  45 %  2/6 items  1.2 MB/s"
+  summary [
+    | w s |
+    w := WriteStream on: String new.
+    w nextPut: $#; print: (id ifNil: [0]); space; nextPutAll: self title; nextPutAll: '  '; nextPutAll: self stateLabel.
+    (state == #running or: [state == #paused]) ifTrue: [w nextPutAll: '  '; print: progress percent; nextPutAll: ' %'].
+    progress itemsTotal > 0 ifTrue: [w nextPutAll: '  '; print: progress itemsDone; nextPut: $/; print: progress itemsTotal; nextPutAll: ' items'].
+    (state == #running and: [(s := progress speed) notNil]) ifTrue: [w nextPutAll: '  '; nextPutAll: (IoJob sizeString: s); nextPutAll: '/s'].
+    state == #failed ifTrue: [w nextPutAll: '  '; nextPutAll: (errors first messageText ifNil: [errors first description])].
+    ^w contents
+  ]
+  shellString [ ^self summary ]
+  "#queued → queued, #cancelling → cancelling…"
+  stateLabel [ ^state asString ]
+  "1234567 → 1.2 MB (decimal units, as the file managers)"
+  IoJob class >> sizeString: n [
+    | units v i |
+    units := #('B' 'kB' 'MB' 'GB' 'TB' 'PB' 'EB').
+    n < 1000 ifTrue: [^n printString , ' B'].
+    v := n. i := 1.
+    [v >= 1000000 and: [i < (units size - 1)]] whileTrue: [v := v // 1000. i := i + 1].
+    ^(v // 1000) printString , '.' , (v \\ 1000 // 100) printString , ' ' , (units at: i + 1)
+  ]
 ]
 
 "Copy of one file (or symbolic link, copied as a link) of any size: chunks read with READ_AT are
@@ -287,33 +361,13 @@ IoJob subclass: IoCopyFile [
     result := target
   ]
   copyBytes: size mode: mode [
-    | part pos chunk done |
-    part := IoJob partFor: target.
     progress bytesTotal: size.
-    done := false.
-    [Fs write: part with: ''.
-     pos := 0.
-     self checkpoint.
-     [pos < size] whileTrue: [
-       chunk := self data: 44 a: source b: pos printString , ' ' , (chunkSize min: size - pos) printString.
-       "the source shrank under the copy"
-       chunk isEmpty ifTrue: [^FileError code: 5 path: source].
-       self call: 13 a: part b: chunk.
-       pos := pos + chunk size.
-       progress addBytes: chunk size.
-       chunk := nil.
-       self checkpoint].
-     Fs chmod: part to: (mode bitAnd: 8r7777).
-     Fs fsync: part.
-     Fs rename: part to: target.
-     done := true.
-     Fs fsync: (Fs dirname: target)]
-      ensure: [done ifFalse: [self removePart: part]].
+    self copyFile: source to: target size: size mode: mode.
     progress addItems: 1.
     result := target
   ]
-  removePart: part [ [(Fs sys: 16 a: part b: nil) >= 0 ifTrue: [Fs unlink: part]] on: FileError do: [:e | e return: nil] ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Delay Error Exception FileError Fs IoObserverLink Object OrderedCollection Semaphore"
+"requires: Array Delay Error Exception FileError Fs IoManager IoObserverLink Object OrderedCollection Semaphore String
+  WriteStream"

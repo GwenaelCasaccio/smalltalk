@@ -135,8 +135,8 @@ TestCase subclass: IoManagerTest [
     observed := Delay clock - t0.
     (self expect: job state) to equal: #done.
     (self expect: observed) to beAtMost: alone * 11 // 10.
-    "started, one coalesced progress, finished"
-    (self expect: stuck posted size) to beAtMost: 3
+    "started, one coalesced progress, finished, ended (in the history)"
+    (self expect: stuck posted size) to beAtMost: 4
   ]
   "progress reaches an observer at most once per 100 ms of virtual time"
   testProgressIsCoalesced [

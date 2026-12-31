@@ -34,7 +34,7 @@
       '99-xtypesextracted'))
   #('Système' 'fichiers, plateforme, images, programmes, FFI, RPC'
     #('Compilateur' 'Noyau')
-    #('85-files' '86-files2' '86-iojob' '86-iomanager' '86-trash' '88-ffi' '88-image' '88-imageheap' '88-imageverify' '88-imagezcommand'
+    #('85-files' '86-files2' '86-iojob' '86-iojobs' '86-iomanager' '86-trash' '88-ffi' '88-image' '88-imageheap' '88-imageverify' '88-imagezcommand'
       '88-imagezmigrate' '88-imagezrecompile' '88-imagezsemantic' '88-imagezsnapshot' '88-imagezzbuild' '88-jobs' '88-open' '88-platform'
       '88-rpc' '88-rpcprims'))
   #('Shell' 'shell et commandes'
@@ -57,7 +57,7 @@
       '93-remoteapp' '99-zzwarmup'))
   #('Outils' 'navigateur, workspace, inspecteur, débogueur, éditeur, profileur'
     #('Bureau' 'Noyau' 'Système')
-    #('87-profile' '89-evalhistory' '94-browser' '94-shelltool' '94-tools' '95-codenav' '95-evalhistorytool'
+    #('87-profile' '89-evalhistory' '94-browser' '94-iojobstool' '94-shelltool' '94-tools' '95-codenav' '95-evalhistorytool'
       '95-profiletool' '98-editor' '99-debugger'))
   #('Réseau' 'sockets et TLS'
     #('Noyau')
