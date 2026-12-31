@@ -173,7 +173,8 @@ Object subclass: SystemDictionary [
    dans les harnais) : chemin lent de l'allocation (ce que voit le processus qui alloue), collecte
    mineure, remarque (fin du marquage), pas du cycle, collecte complète, compactage, tranche de
    Smalltalk gc ; plus grand ensemble mémorisé parcouru par une collecte mineure (entrées) ; octets
-   des gros objets morts jeunes rendus par les collectes mineures"
+   des gros objets morts jeunes rendus par les collectes mineures; largest free block of the old space
+   alone (#largestFreeBytes also counts the room left in the eden)"
   gcStats [
     | a d |
     a := self primGcStats.
@@ -183,8 +184,9 @@ Object subclass: SystemDictionary [
       #compactions #largestFreeBytes #gcInstructions #lastCycleFreedBytes #heapMaxBytes #heapGrowths
       #heapOccupancy #lowSpaceLevel #lowSpaceSpareBytes
       #maxPauseInstructions #minorMaxInstructions #remarkMaxInstructions #stepMaxInstructions
-      #fullMaxInstructions #compactMaxInstructions #sliceMaxInstructions #rememberedMax #youngBigFreedBytes)
-      doWithIndex: [:k :i | d at: k put: (a at: i)].
+      #fullMaxInstructions #compactMaxInstructions #sliceMaxInstructions #rememberedMax #youngBigFreedBytes
+      #oldLargestFreeBytes)
+      doWithIndex: [:k :i | i <= a size ifTrue: [d at: k put: (a at: i)]].
     ^d
   ]
   printOn: aStream [ aStream nextPutAll: 'Smalltalk' ]

@@ -616,3 +616,81 @@ Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VE
   ("cannot instantiate with this size") came from the run of branch `gc-promote-full` (run
   52914786432), not from master: on master (1b125a50) `glitches.st` passes under
   `ST_GC_STEP=200 ST_GC_YOUNG=65536`.
+
+## Promotion into a fragmented heap at its maximum; harness heap up to 128 MB (2026-12-31)
+- **Finding**: every PR based on master 587def75 tipped the 64 MB harness heap over. On PR #681,
+  `glitches.st` stopped on trap 2 during the minor collection of `gc-remark!` with 5.4 MB on the
+  free lists, largest block 64,952 bytes; on PR #682, `88-imagemigrate.st` under
+  `ST_JIT_THRESHOLD=1` likewise (10.2 MB free, largest block 65,520); on PRs #676 and #657,
+  `recipebuilder.st` stopped on trap 2 in `oop-alloc` under `wd-bytes-obj` (Wire decoding, prim 285).
+  Live data was about the same as on master: fragmentation, not size.
+- **Cause, promotion**: `gc-promote-blocked?` only compared the largest young object with the
+  largest free block (and gave up its check as soon as one block of `young-max` bytes was left). The
+  young objects are copied one by one; the first ones are carved out of that block and of the next
+  ones, and a later big one finds none: `mn-copy` → `gc-heap-full!`. The heap being at its maximum,
+  nothing grows.
+- **Change, promotion** (`99-xsystemzruntime.st`):
+  - `fl-room` (l, goal): the bytes that the allocation region and the free blocks surely take, in
+    objects of at most `l` bytes, before none of them takes `l` bytes: a block of `c` bytes refuses
+    such an object only once less than `l` is left in it, so it takes `c - l` at least. Bins of
+    blocks smaller than `l` are skipped; the walk stops at the goal;
+  - `gc-promote-need`: the young bytes, dead ones included;
+  - `gc-promote-sure` (tenure, l): what the to-space (empty at the start of a minor collection; it
+    takes eden objects first and, except with tenure 1, any object the old space refused) and the
+    growth left (`sth-max - sth-end`, one more block) surely take, each less `l`;
+  - `gc-promote-blocked-for?` (tenure), which `gc-promote-blocked?` calls with 0: the copy cannot
+    fail when `gc-promote-sure` plus `fl-room` cover the need. Tried with `l = young-max + 24` first
+    (no walk of the young generation), then with the largest young object. When it does not,
+    `gc-promote-guard!` (now passing its tenure) compacts as before. A first version that counted
+    the to-space as `surv-size - young-max` even for small young objects compacted in the setup of
+    `tests/st/50-gc.st testPromotionIntoFragmentedOldSpace`, where the to-space fallback was enough.
+    The need counts dead young objects too, so near the maximum (old free bytes below the eden) it
+    is rarely covered: it answers "blocked" (compact) only when one block of all the free bytes
+    surely takes the need; otherwise it keeps the old rule (no free block takes the largest young
+    object). Without that, the sealed 4 MB container of `54-outline-sandbox.st`, filling its heap
+    with arrays, compacted at each minor collection and reached its 3 s time limit before its
+    memory limit (CI of this PR).
+  - Cost: nothing while the heap can still grow by the need (the usual case: the first test); at the
+    maximum, a walk of the free lists that stops once the need is covered, biggest bins first. A
+    compaction leaves the free space in one block, so the next minor collections take the first
+    test again until the next sweep refragments it: at most about one compaction per old cycle, on a
+    heap that would otherwise have stopped.
+- **Change, whole-size allocating primitives**: `gc-room-for?` (bytes) answers whether
+  `gc-ensure!` really left that room (one block for more than `young-max`, the eden otherwise).
+  Wire encoding (284) and decoding (285) fail when it did not, so their Smalltalk fallback raises an
+  ordinary error (`cannot instantiate with this size`) instead of a trap 2 in the middle of the
+  decoding. The new function was declared in one regeneration and used in the next (a runtime
+  function called through `Lisp call:` must exist in the running runtime).
+- **`gcStats`**: new key `#oldLargestFreeBytes`, the largest free block of the old space alone
+  (`#largestFreeBytes` also counts the room left in the eden, which an object over `young-max` bytes
+  cannot use); `gcStats` tolerates an older runtime's shorter array.
+- **Harness heap**: `stt-main!` takes the heap maximum from field 9 of its first boot item (64 MB
+  when absent), which `tests/common/mod.rs` sets to `ST_HEAP_MAX`: 128 MB natively (was 64 MB;
+  start unchanged at 16 MB, eden unchanged) with VM memory `ST_HEAP_CELLS = 1 << 26` (512 MB, paid
+  only where touched: `om-init!` takes the maximum twice); 64 MB and `1 << 25` on wasm32, where a
+  first version with 128 MB everywhere stopped the wasip1 `89-replica` run on `unreachable` (several
+  such VMs in a 4 GB address space).
+  Reason (from PR #683): importing a whole image needs about twice the live heap, the objects
+  section being relocated in place as the new world while the old one is still alive; that left
+  1-2 MB of margin. Tests that hard-coded the 64 MB maximum now read `#heapMaxBytes`:
+  `15-gcfallbackcopy.st` (a copy of half the maximum), `88-vatmemory.st` (an array of almost the
+  whole maximum), `23-bigstring.st` (a string larger than the maximum: 100 MB now fit);
+  `15-gcbig.txt` prints the new maximum.
+- **Test**: `tests/stl/15-gcpromotefrag.st`, sized from `gcStats`: fills the heap to its maximum
+  with 1 KB objects, frees every other one (half of the heap free, in 1 KB pieces), takes every free
+  block of `young-max` bytes or more, frees two holes of almost two young objects, then six live
+  young objects of `young-max` bytes go through a full collection. Before: trap 2 (`GC : tas plein
+  (phase 0, listes 50827472, plus grand bloc 131032, zone 0, tas 134217728)`); after: the objects
+  survive and `#compactions` grew.
+- **Checked on the PR heads** (each merged onto this branch with the harness maximum put back to
+  64 MB, boot objects remade): `glitches.st` on #681 (1a87df70) 12/12, `88-imagemigrate.st` under
+  `ST_JIT_THRESHOLD=1` on #682 (fd3f9710) passes, `recipebuilder.st` on #676 (f0ed3a3c) 19/19
+  (trap 2 in `oop-alloc` under `wd-build` before). The GC change alone fixes the three; the 128 MB
+  maximum is the headroom that #683's whole-image import needs.
+- **Validation**: programs `15-gc*`, `81-lowspace*`, `88-vatmemory`, `88-vatgc`, runtime tests, in the
+  base run and under `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_GC_STEP=200 ST_GC_YOUNG=65536` and
+  `ST_JIT_THRESHOLD=1`; base run of `88-image*`, `89-vatgc`, `99-vmworld-heap`, `24-heapwalks`,
+  `66-db-gc`, `87-profile*`, `89-replica-persist`, `38-typesprims`, suites `lispmemory`,
+  `sysruntime`, `runtimemalloc`. Benches (instructions per unit, fresh image cache): `gc` 1,627,
+  `gcpause` 4,283 (baseline 1,911, 4,664; a second run on the image cached by the first gives
+  4,946 for `gcpause`: the cached image, not this change, which AGENTS.md warns about).

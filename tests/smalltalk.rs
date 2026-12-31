@@ -213,7 +213,7 @@ fn smalltalk_programs() {
     // noyau chargé une seule fois (image, voir tests/common) ; 256 Mo de mémoire Lisp (allouée
     // paresseusement) : tas Smalltalk de 2 × 16 Mo, noyau, et quelques conteneurs (tests des mondes ;
     // la mémoire Lisp n'est jamais rendue)
-    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let img = common::st_image(common::ST_HEAP_CELLS, || Some(Box::new(stl_fs())));
     // les plus longs d'abord (durées du lancement précédent, un nouveau programme en tête) : la fin
     // de la suite n'attend pas un long programme parti en dernier
     let times_file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("stl-times.txt");
@@ -298,7 +298,7 @@ fn smalltalk_suites() {
     if files.is_empty() {
         return;
     }
-    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let img = common::st_image(common::ST_HEAP_CELLS, || Some(Box::new(stl_fs())));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failures = std::sync::Mutex::new(Vec::new());
     let workers = common::workers(files.len());
@@ -361,7 +361,7 @@ fn smalltalk_features() {
         .map(|p| fs::read_to_string(p).unwrap())
         .collect();
     let quote = |s: &str| format!("'{}'", s.replace('\'', "''"));
-    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let img = common::st_image(common::ST_HEAP_CELLS, || Some(Box::new(stl_fs())));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failures = std::sync::Mutex::new(Vec::new());
     let workers = common::workers(features.len());
@@ -464,7 +464,7 @@ fn run_stl(t: &Path, mut vm: vm::vm::Vm, compiled: &vm::lang::Compiled) -> Resul
 /// contrat échoue ici ; le texte obtenu est écrit à côté (`N.txt.new`) pour la version suivante.
 #[test]
 fn image_contract_matches_its_version() {
-    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let img = common::st_image(common::ST_HEAP_CELLS, || Some(Box::new(stl_fs())));
     let mut vm = img.vm(&[Step::Load("Eval [ Transcript show: ImageContract current text ]".into())]);
     vm.set_fs(Box::new(stl_fs()));
     vm.set_virtual_clock();
@@ -514,7 +514,7 @@ fn image_contract_matches_its_version() {
 
 #[test]
 fn boot_object_is_a_fixed_point() {
-    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let img = common::st_image(common::ST_HEAP_CELLS, || Some(Box::new(stl_fs())));
     let mut vm = img.vm(&[Step::Load("Eval [ Transcript show: SysRuntime objectText ]".into())]);
     vm.set_fs(Box::new(stl_fs()));
     vm.set_virtual_clock();
@@ -541,7 +541,7 @@ fn boot_object_is_a_fixed_point() {
 /// côté (`kernel.stobj.new`, à mettre à la place).
 #[test]
 fn kernel_object_is_a_fixed_point() {
-    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let img = common::st_image(common::ST_HEAP_CELLS, || Some(Box::new(stl_fs())));
     let mut vm = img.vm(&[Step::Load(
         "Eval [ Transcript show: (KernelObject textOfFiles: World kernelFileNames) ]".into(),
     )]);
@@ -570,7 +570,7 @@ fn system_text(body: &str) -> String {
 
 /// Comme `system_text`, avec les entiers écrits par `Sys print:` pendant tout le lancement.
 fn system_run(body: &str) -> (String, Vec<i64>) {
-    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let img = common::st_image(common::ST_HEAP_CELLS, || Some(Box::new(stl_fs())));
     let src = format!(
         "Eval [ Transcript show: '<<<'. SysCompiler evaluate: '{}'. Transcript show: '>>>' ]",
         body.replace('\'', "''")
@@ -589,7 +589,7 @@ fn system_run(body: &str) -> (String, Vec<i64>) {
 /// le désassembleur du runtime donne, sur le code du démarrage, le texte du désassembleur de Rust.
 #[test]
 fn the_runtime_disassembler_matches_the_vm_disassembler() {
-    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let img = common::st_image(common::ST_HEAP_CELLS, || Some(Box::new(stl_fs())));
     let n = img.compiled.code.len();
     let text = system_text(&format!(
         "| b | b := Lisp call: 'sb-new'. Lisp call: 'dbg-disasm-range-into!' with: b with: 0 with: {n}. SysRtBase putStr: (Lisp call: 'sb-str' with: b). ^0"
@@ -627,7 +627,7 @@ fn every_opcode_has_the_vm_mnemonic_and_operands_in_the_runtime() {
 /// globale) : celles que Rust a du programme.
 #[test]
 fn metadata_queries_from_the_runtime() {
-    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let img = common::st_image(common::ST_HEAP_CELLS, || Some(Box::new(stl_fs())));
     let info = &img.compiled.debug;
     let k = info.functions.iter().position(|f| f.name == "send!").unwrap();
     let f = &info.functions[k];
@@ -691,7 +691,7 @@ fn objects_are_fixed_points(subdir: &str, compile: &str, at_least: usize) {
         ));
     }
     eval.push_str("]\n");
-    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let img = common::st_image(common::ST_HEAP_CELLS, || Some(Box::new(stl_fs())));
     let mut vm = img.vm(&[Step::Load(eval)]);
     vm.set_fs(Box::new(stl_fs()));
     vm.set_virtual_clock();
@@ -720,7 +720,7 @@ fn objects_are_fixed_points(subdir: &str, compile: &str, at_least: usize) {
 /// racine des miroirs de structure)
 #[test]
 fn kernel_object_with_a_changed_file() {
-    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let img = common::st_image(common::ST_HEAP_CELLS, || Some(Box::new(stl_fs())));
     let mut vm = img.kernel_vm_with(
         &[("10-object.st", "\nObject extend [ kernelObjectProbe [ ^42 ] ]\n")],
         "Eval [ Transcript showCr: 'probe ' , 7 kernelObjectProbe printString; showCr: (Object >> #error:) source;\n\

@@ -1298,7 +1298,9 @@ Eval [
 };
 
 fn image() -> &'static common::StImage {
-    st_image(1 << 25, || Some(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home"))))
+    st_image(common::ST_HEAP_CELLS, || {
+        Some(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")))
+    })
 }
 
 /// Plages d'`ip` des fonctions Lisp dont le nom commence par un des préfixes.
