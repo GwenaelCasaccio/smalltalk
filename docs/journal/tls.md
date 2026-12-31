@@ -383,3 +383,15 @@ same scenarios.
   suites `tls*` (both variants too), the `knownhosts` fuzz smoke campaign, `node
   wasm/net-smoke.mjs`; ratchets `kernelunits`, `kernelpackages`, `inventory`, `38-typesprims`,
   `99-recipetool`; `bench/types.sh`: no new problem.
+
+## Follow-up: known hosts files bounded (2026-12-31)
+- `TlsKnownHosts>>load` read its file whatever its size. It now checks the size first (op 4):
+  over `TlsKnownHosts maxBytes` (1 MB, about 10,000 hosts) it raises `TlsError
+  #badConfiguration` ("tls: known hosts file too large") without reading; malformed lines stay
+  ignored by `parse:` (the fuzz target's invariant). For the chat, such a file makes each
+  connection fail with that message (retried), nothing is trusted.
+- Tests: `TlsTrustTest>>testKnownHostsFileBounds` (corrupted lines ignored) and
+  `testKnownHostsFileTooLarge` (a file one byte over the limit, made by `Fs truncate:to:`,
+  refused before it is read; without the check it times out reading and parsing 1 MB, which is
+  the cost the bound avoids). `tls*` suites also under both variants, chat programs,
+  `99-recipetool`: passed. No fuzz seed: the bound is in `load`, not in `parse:`.

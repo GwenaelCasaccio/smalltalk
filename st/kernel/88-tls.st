@@ -222,9 +222,16 @@ Object subclass: TlsKnownHosts [
       w nextPutAll: k; space; nextPutAll: (aDictionary at: k); nextPut: (Character value: 10)].
     ^w contents
   ]
+  "the largest known hosts file read (about 10,000 hosts)"
+  TlsKnownHosts class >> maxBytes [ ^1048576 ]
+  "the file's entries (a missing file: none). Its size is checked before it is read: a larger
+   file is a TlsError #badConfiguration; a line that is not an entry is ignored (parse:)"
   load [
     | st |
     path isNil ifTrue: [^self].
+    st := TlsStream sys: 4 a: path b: nil.
+    st < 0 ifTrue: [^self].
+    st > TlsKnownHosts maxBytes ifTrue: [^TlsError reason: #badConfiguration text: 'tls: known hosts file too large'].
     st := TlsStream sys: 11 a: path b: nil.
     st < 0 ifTrue: [^self].
     pins := TlsKnownHosts parse: TlsStream fetch

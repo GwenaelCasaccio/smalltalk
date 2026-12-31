@@ -46,7 +46,9 @@ Anchors and pins can be combined (`(TlsTrust anchors: a) addSpkiPin: p; yourself
 hold. Pins are hexadecimal SHA-256 (any case, `:` allowed). An SPKI pin can be computed with
 `openssl x509 -in cert.pem -pubkey -noout | openssl pkey -pubin -outform der | sha256sum`.
 
-`TlsKnownHosts file: '~/.st/known_hosts'` keeps `host:port pin` lines. A new host is accepted by
+`TlsKnownHosts file: '~/.st/known_hosts'` keeps `host:port pin` lines (a line that is not one is
+ignored; a file over `TlsKnownHosts maxBytes`, 1 MB, is refused before it is read with `TlsError
+#badConfiguration`). A new host is accepted by
 `onNew: [:host :pin | …]` (default: yes) and remembered; nothing is sent to it before. A changed key
 is refused with the reason `#keyChanged`; `onChanged: [:host :old :new | …]` decides whether the
 new key is remembered for the next connection.
