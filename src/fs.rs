@@ -574,6 +574,9 @@ pub struct Notifier {
     waker: Arc<Waker>,
     ready: Arc<Mutex<Ready>>,
     tag: u64,
+    /// Interrupt lines raised from an interrupt handler (`raise_irq_lines`), bit n for `i<n>`:
+    /// merged into the ready list by `take_ready`.
+    irq_lines: Arc<AtomicU64>,
 }
 
 /// Numéros prêts depuis le dernier `take_ready`, sans doublon ; `any` : un événement non marqué
@@ -649,10 +652,27 @@ impl Notifier {
         self.wake();
         crate::signal::wake();
     }
+    /// Interrupt lines (bit n: line n, below 64) that fired, from an interrupt handler of a host
+    /// without an operating system: only atomic operations (no lock, no allocation, no wake-up),
+    /// so it is safe whatever the interrupted code holds. The VM sees the job vector at its next
+    /// poll of the notifier (every `SIGNAL_POLL` instructions at most) while it runs; a VM that
+    /// waits is woken by the host's own path (`notify_tags`).
+    pub fn raise_irq_lines(&self, mask: u64) {
+        if mask != 0 {
+            self.irq_lines.fetch_or(mask, Ordering::SeqCst);
+            self.bits.fetch_or(1 << JOBS_VECTOR, Ordering::SeqCst);
+        }
+    }
     /// Ce qui est prêt depuis le dernier appel, en texte : `s<n>` par socket ou serveur (numéro de
     /// `NET_*`), `i<n>` per interrupt line (`irq_tag`), `*` si n'importe quoi a pu arriver (tout réveiller).
     pub(crate) fn take_ready(&self) -> Vec<u8> {
         let mut r = self.ready.lock().unwrap_or_else(|e| e.into_inner());
+        let lines = self.irq_lines.swap(0, Ordering::SeqCst);
+        for n in 0..64 {
+            if lines & (1 << n) != 0 && !r.any && r.seen.insert(irq_tag(n)) {
+                r.ids.push(irq_tag(n));
+            }
+        }
         let mut out = String::new();
         if r.any {
             out.push('*');
@@ -2804,6 +2824,22 @@ mod tests {
         assert_eq!(n.take_ready(), b"");
         n.tagged(irq_tag(3)).notify(JOBS_VECTOR);
         assert_eq!(n.take_ready(), b"i3");
+    }
+
+    #[test]
+    fn interrupt_lines_raised_from_a_handler_join_the_ready_list_once() {
+        let n = Notifier::default();
+        n.raise_irq_lines(0);
+        assert_eq!(n.take(), 0, "no line: nothing raised");
+        n.raise_irq_lines((1 << 1) | (1 << 12));
+        assert_eq!(n.take(), 1 << JOBS_VECTOR);
+        // the host's own path may report the same line: once in the list
+        n.notify_tags(&[irq_tag(12), sock_tag(4)]);
+        assert_eq!(n.take_ready(), b"i12 s4 i1");
+        assert_eq!(n.take_ready(), b"");
+        n.raise_irq_lines(1 << 63);
+        n.mark_any();
+        assert_eq!(n.take_ready(), b"*", "everything woken: no list");
     }
 
     #[test]

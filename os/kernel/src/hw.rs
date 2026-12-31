@@ -2,8 +2,8 @@
 //! primitive; Smalltalk hands them out as narrow capabilities, `os/st/hardware.st`):
 //! - `/dev/port`: I/O ports. `READ_AT` (`port width`) reads one port of 1, 2 or 4 bytes (`in`),
 //!   little-endian; `WRITE_AT` (`port bytes`) writes one of 1, 2 or 4 bytes (`out`). The ports of
-//!   the kernel's own devices (interrupt controllers, timer, PS/2, first serial port, CMOS clock,
-//!   QEMU's exit port) are refused (`EPERM`).
+//!   the kernel's own devices (interrupt controllers, timer, PS/2, first serial port,
+//!   CMOS clock, QEMU's exit port) are refused (`EPERM`).
 //! - `/dev/irqN` (N in 0-15): an interrupt line. The first read claims it for Smalltalk and lets
 //!   it through the interrupt controller; each read gives the number of interrupts since the last
 //!   one, in decimal. Writing `release` gives it back (masked). The kernel's lines are refused.
@@ -24,10 +24,20 @@
 //!   writes there by DMA: there is no IOMMU, so a driver that can program a device's DMA can
 //!   reach all memory, and the capability that reaches `/dev/mem` and `/dev/dma` is as strong as
 //!   the kernel (`os/st/hardware.st` hands out narrower objects).
+//! - `/dev/drivers`: the devices a Rust driver can leave to a Smalltalk one (#617), a line
+//!   `NAME rust` or `NAME smalltalk` each. The kernel word `rustdrv=NAME[,NAME…]` (or
+//!   `rustdrv=all`) keeps the Rust driver; otherwise the kernel leaves the device untouched and
+//!   its ports and lines are served here like any other.
+//!
+//! Interrupts of lines claimed by Smalltalk reach the VM two ways: from the handler itself, by
+//! atomic marks only (`Notifier::raise_irq_lines`: the VM sees them within a few thousand
+//! instructions even while it computes), and from `poll` outside the handler, which also wakes a
+//! VM that waits. The delay from a line's first interrupt to the driver's read of its count is
+//! measured (`latency_report`, printed at power-off).
 
 use alloc::vec::Vec;
 use core::alloc::Layout;
-use core::sync::atomic::{AtomicU16, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicPtr, AtomicU16, AtomicU32, AtomicU64, Ordering};
 
 use vm::fs::{self, Notifier};
 use vm::sys::Mutex;
@@ -42,6 +52,57 @@ static PENDING: AtomicU16 = AtomicU16::new(0);
 static COUNTS: [AtomicU32; 16] = [const { AtomicU32::new(0) }; 16];
 static NOTIFIER: Mutex<Option<Notifier>> = Mutex::new(None);
 
+/// A Rust driver that can leave its device to a driver in Smalltalk (#617): its ports (first,
+/// last) and interrupt lines, refused to Smalltalk while the Rust driver keeps them.
+struct Handover {
+    name: &'static str,
+    ports: &'static [(u16, u16)],
+    lines: &'static [u8],
+}
+
+const HANDOVERS: &[Handover] = &[];
+
+/// The handovers whose Rust driver is kept (bit i: `HANDOVERS[i]`).
+static RUST_KEPT: AtomicU32 = AtomicU32::new(0);
+
+/// The kernel words (`rustdrv=ps2,…`, `rustdrv=all`): called once at boot, before the drivers'
+/// set-up. Unknown names are reported.
+pub fn set_rust_drivers(cmdline: &str) {
+    let mut kept = 0;
+    for list in cmdline.split_whitespace().filter_map(|w| w.strip_prefix("rustdrv=")) {
+        for name in list.split(',').filter(|n| !n.is_empty()) {
+            match HANDOVERS.iter().position(|h| h.name == name) {
+                Some(i) => kept |= 1 << i,
+                None if name == "all" => kept |= (1 << HANDOVERS.len()) - 1,
+                None => crate::println!("st-os: rustdrv: no Rust driver named {name}"),
+            }
+        }
+    }
+    RUST_KEPT.store(kept, Ordering::Relaxed);
+    LAZY.store(cmdline.split_whitespace().any(|w| w == "irq-lazy"), Ordering::Relaxed);
+}
+
+/// `irq-lazy` (measurements): interrupts reach the VM only at its device calls and waits, as
+/// before #617, not from the handler.
+static LAZY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Whether the Rust driver `name` drives its device (`rustdrv=`), else it is left to Smalltalk.
+pub fn rust_driver(name: &str) -> bool {
+    HANDOVERS
+        .iter()
+        .position(|h| h.name == name)
+        .is_some_and(|i| RUST_KEPT.load(Ordering::Relaxed) & (1 << i) != 0)
+}
+
+fn kept_handovers() -> impl Iterator<Item = &'static Handover> {
+    let kept = RUST_KEPT.load(Ordering::Relaxed);
+    HANDOVERS
+        .iter()
+        .enumerate()
+        .filter(move |(i, _)| kept & (1 << i) != 0)
+        .map(|(_, h)| h)
+}
+
 /// Ports the kernel keeps: (first, last).
 const KERNEL_PORTS: &[(u16, u16)] = &[
     (0x20, 0x21),   // master interrupt controller
@@ -55,13 +116,78 @@ const KERNEL_PORTS: &[(u16, u16)] = &[
 
 fn kernel_port(port: u16, width: u16) -> bool {
     let last = port.saturating_add(width - 1);
-    KERNEL_PORTS.iter().any(|&(a, b)| port <= b && last >= a)
+    let hit = |&(a, b): &(u16, u16)| port <= b && last >= a;
+    KERNEL_PORTS.iter().any(hit) || kept_handovers().any(|h| h.ports.iter().any(hit))
 }
 
-/// Lines of the kernel: timer, keyboard, cascade, console, mouse, and those of its disk and
-/// network card.
+/// Lines of the kernel: timer, keyboard, cascade, console, mouse, those of the Rust drivers kept,
+/// and those of its disk and network card.
 fn kernel_line(n: u8) -> bool {
-    matches!(n, 0 | 1 | 2 | 4 | 12) || Some(n) == crate::ahci::irq() || Some(n) == crate::e1000::irq()
+    matches!(n, 0 | 1 | 2 | 4 | 12)
+        || kept_handovers().any(|h| h.lines.contains(&n))
+        || Some(n) == crate::ahci::irq()
+        || Some(n) == crate::e1000::irq()
+}
+
+/// Delay from an event (the first interrupt of a line since its driver last read it, a byte
+/// queued by a Rust driver) to Smalltalk taking it: count, total and longest, in nanoseconds.
+pub struct Latency {
+    first: AtomicU64,
+    count: AtomicU64,
+    total: AtomicU64,
+    max: AtomicU64,
+}
+
+impl Latency {
+    pub const fn new() -> Latency {
+        Latency {
+            first: AtomicU64::new(0),
+            count: AtomicU64::new(0),
+            total: AtomicU64::new(0),
+            max: AtomicU64::new(0),
+        }
+    }
+    /// An event (in a handler: atomics only); only the first one until `take` counts.
+    pub fn mark(&self) {
+        let _ = self
+            .first
+            .compare_exchange(0, crate::cpu::monotonic_ns().max(1), Ordering::Relaxed, Ordering::Relaxed);
+    }
+    /// Smalltalk took the events: the delay since the first one.
+    pub fn take(&self) {
+        let f = self.first.swap(0, Ordering::Relaxed);
+        if f != 0 {
+            let d = crate::cpu::monotonic_ns().saturating_sub(f);
+            self.count.fetch_add(1, Ordering::Relaxed);
+            self.total.fetch_add(d, Ordering::Relaxed);
+            self.max.fetch_max(d, Ordering::Relaxed);
+        }
+    }
+    /// `N, mean X us, max Y us`, if there was one.
+    pub fn report(&self) -> Option<alloc::string::String> {
+        let n = self.count.load(Ordering::Relaxed);
+        (n > 0).then(|| {
+            alloc::format!(
+                "{n}, mean {} us, max {} us",
+                self.total.load(Ordering::Relaxed) / n / 1000,
+                self.max.load(Ordering::Relaxed) / 1000
+            )
+        })
+    }
+}
+
+/// Interrupt to Smalltalk per line (the driver's read of `/dev/irqN` after it).
+static IRQ_LATENCY: [Latency; 16] = [const { Latency::new() }; 16];
+
+/// The lines whose interrupts reached Smalltalk drivers: `irqN: count, mean, max; …`.
+pub fn latency_report() -> Option<alloc::string::String> {
+    let mut s = alloc::string::String::new();
+    for (n, l) in IRQ_LATENCY.iter().enumerate() {
+        if let Some(r) = l.report() {
+            s.push_str(&alloc::format!(" irq{n}: {r};"));
+        }
+    }
+    (!s.is_empty()).then_some(s)
 }
 
 /// Memory windows a driver in Smalltalk may reach: (base, size), sized at boot.
@@ -271,7 +397,13 @@ pub fn dma_stats() -> (usize, usize) {
     (g.iter().flatten().count(), g.iter().flatten().map(|e| e.2).sum())
 }
 
+/// The notifier for the interrupt handler: set once per VM given the device files (the root
+/// VM), never freed (a handler may still hold it), so a few bytes leak if it changes.
+static ISR_NOTIFIER: AtomicPtr<Notifier> = AtomicPtr::new(core::ptr::null_mut());
+
 pub fn set_notifier(n: Notifier) {
+    let isr = alloc::boxed::Box::into_raw(alloc::boxed::Box::new(n.clone()));
+    ISR_NOTIFIER.store(isr, Ordering::Release);
     *NOTIFIER.lock().unwrap() = Some(n);
 }
 
@@ -288,6 +420,12 @@ pub fn claimed(n: u8) -> bool {
 pub fn interrupt(n: u8) {
     COUNTS[n as usize].fetch_add(1, Ordering::Relaxed);
     PENDING.fetch_or(1 << n, Ordering::Relaxed);
+    IRQ_LATENCY[n as usize].mark();
+    let p = ISR_NOTIFIER.load(Ordering::Acquire);
+    if !p.is_null() && !LAZY.load(Ordering::Relaxed) {
+        // SAFETY: set by `set_notifier`, never freed; `raise_irq_lines` takes no lock
+        unsafe { (*p).raise_irq_lines(1 << n) };
+    }
 }
 
 /// Outside the handler (each wait of the processor, each device call): delivers the interrupts
@@ -313,7 +451,7 @@ pub fn names() -> impl Iterator<Item = &'static str> {
         "irq0", "irq1", "irq2", "irq3", "irq4", "irq5", "irq6", "irq7", "irq8", "irq9", "irq10", "irq11", "irq12", "irq13", "irq14",
         "irq15",
     ];
-    ["port", "mem", "dma"].into_iter().chain(IRQS)
+    ["port", "mem", "dma", "drivers"].into_iter().chain(IRQS)
 }
 
 /// The call `op` on `/dev/NAME`, if NAME is one of these files.
@@ -321,6 +459,23 @@ pub fn call(op: u64, name: &str, b: &[u8]) -> Option<(i64, Vec<u8>)> {
     match name {
         "port" => return Some(port(op, b)),
         "mem" => return Some(mem(op, b)),
+        "drivers" => {
+            return Some(match op {
+                fs::STAT_KIND | fs::LSTAT_KIND | fs::STAT_SIZE => (0, Vec::new()),
+                fs::READ_FILE => {
+                    let mut t = alloc::string::String::new();
+                    for h in HANDOVERS {
+                        t.push_str(&alloc::format!(
+                            "{} {}\n",
+                            h.name,
+                            if rust_driver(h.name) { "rust" } else { "smalltalk" }
+                        ));
+                    }
+                    (t.len() as i64, t.into_bytes())
+                }
+                _ => err(fs::EPERM),
+            });
+        }
         "dma" => {
             return Some(match op {
                 fs::STAT_KIND | fs::LSTAT_KIND => (0, Vec::new()),
@@ -393,6 +548,7 @@ fn irq(op: u64, n: u8, b: &[u8]) -> (i64, Vec<u8>) {
                 crate::cpu::unmask_irq(n);
             }
             let c = COUNTS[n as usize].swap(0, Ordering::Relaxed);
+            IRQ_LATENCY[n as usize].take();
             let t = alloc::format!("{c}").into_bytes();
             (t.len() as i64, t)
         }

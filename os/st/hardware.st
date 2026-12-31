@@ -10,6 +10,8 @@
                  devices the kernel does not drive; a read lists them ('base size' lines)
    /dev/dma      writing a size makes a DMA buffer /dev/dmaK (K the status): reading it gives
                  'address size', READ_AT and WRITE_AT reach its bytes, writing 'release' frees it
+   /dev/drivers  the devices a kernel driver can leave to Smalltalk, 'NAME rust' or 'NAME
+                 smalltalk' a line (kernel word rustdrv=NAME keeps the Rust driver)
  Here they become capabilities in the object sense: Hardware holds a capability that allows
  system calls and hands out narrow objects, an IoPorts for a range of ports, an InterruptLine
  for one line, a PciBus for the configuration ports, a MmioRegion for registers in a device's
@@ -128,6 +130,20 @@ Object subclass: Hardware [
   ]
   dmaRelease: k [ self sys: 12 a: '/dev/dma' , k printString b: 'release' ]
   releaseLine: n [ self sys: 12 a: '/dev/irq' , n printString b: 'release' ]
+  "the devices a kernel driver can leave to Smalltalk: name -> #rust (the kernel drives it,
+   rustdrv=NAME) or #smalltalk (its ports and lines are served to Smalltalk drivers)"
+  drivers [
+    | d |
+    d := Dictionary new.
+    ((self read: 11 a: '/dev/drivers' b: '') splitLines reject: [:l | l isEmpty]) do: [:l | | f |
+      f := l substrings.
+      d at: f first put: (f at: 2) asSymbol].
+    ^d
+  ]
+  "whether the kernel leaves device aName to a driver in Smalltalk"
+  leavesToSmalltalk: aName [ ^((self drivers at: aName ifAbsent: [#rust]) == #smalltalk) ]
+  "several lines waited for by one process"
+  irqs: numbers [ ^InterruptSet withAll: (numbers collect: [:n | self irq: n]) ]
   printOn: aStream [ aStream nextPutAll: 'a Hardware' ]
 ]
 
@@ -250,6 +266,34 @@ Object subclass: InterruptLine [
   ]
   release [ hw releaseLine: number ]
   printOn: aStream [ aStream nextPutAll: 'InterruptLine '; print: number ]
+]
+
+"Several interrupt lines waited for by one process (a controller with two lines, like PS/2's
+ keyboard 1 and mouse 12): woken by any of them"
+Object subclass: InterruptSet [
+  | lines sem |
+  InterruptSet class >> withAll: aCollection [ ^self new setLines: aCollection asArray ]
+  setLines: anArray [ lines := anArray. sem := Semaphore new ]
+  lines [ ^lines ]
+  wake [ sem signal ]
+  "claims the lines; the interrupts of all of them since the last call"
+  count [ | n | n := 0. lines do: [:l | n := n + l count]. ^n ]
+  "waits for at least one interrupt of any line: their number, 0 after ms milliseconds without"
+  waitTimeoutMs: ms [
+    | end n keys |
+    keys := (lines collect: [:l | l waitKey]) reject: [:k | k isNil].
+    "simulated lines only: nothing wakes a waiter"
+    keys isEmpty ifTrue: [n := self count. n = 0 ifTrue: [(Delay forMilliseconds: ms) wait]. ^n].
+    end := Delay millisecondClock + ms.
+    [sem setSignals: 0.
+     keys do: [:k | Job addWaiter: self key: k].
+     (n := self count) > 0 or: [Delay millisecondClock >= end]]
+      whileFalse: [sem waitTimeoutMs: (end - Delay millisecondClock max: 1)].
+    keys do: [:k | Job removeWaiter: self key: k].
+    ^n
+  ]
+  release [ lines do: [:l | l release] ]
+  printOn: aStream [ aStream nextPutAll: 'InterruptSet '; print: (lines collect: [:l | l number]) ]
 ]
 
 "The PCI configuration space, walked from bus 0 through the bridges"
@@ -453,6 +497,8 @@ Object subclass: SimulatedUart [
 "An interrupt line raised by a simulated device"
 Object subclass: SimulatedInterruptLine [
   | pending claimed |
+  number [ ^nil ]
+  waitKey [ ^nil ]
   count [ | n | claimed := true. n := pending ifNil: [0]. pending := 0. ^n ]
   raise [ claimed == true ifTrue: [pending := (pending ifNil: [0]) + 1] ]
   waitTimeoutMs: ms [ | n | n := self count. n = 0 ifTrue: [(Delay forMilliseconds: ms) wait]. ^n ]

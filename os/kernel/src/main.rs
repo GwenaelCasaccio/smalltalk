@@ -12,7 +12,9 @@
 //!   PS/2) instead of the REPL;
 //! - `fb=WIDTHxHEIGHT`: the screen size asked from the Bochs display adapter when the loader set
 //!   none up (default 1024x768);
-//! - `keymap=NAME`: the keyboard layout (`us` by default, `fr`), as `ST_KEYMAP`.
+//! - `keymap=NAME`: the keyboard layout (`us` by default, `fr`), as `ST_KEYMAP`;
+//! - `rustdrv=NAME[,NAME…]`, `rustdrv=all`: keep the Rust driver of a device that a Smalltalk
+//!   driver takes otherwise (`hw.rs`, #617).
 //!
 //! Devices reach Smalltalk as files under `/dev` (`devfs.rs`); the environment variable
 //! `ST_PLATFORM` is `bare-metal` (`BareMetalPlatform`, `os/st/`).
@@ -113,6 +115,8 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     });
     println!("st-os: {} MiB of memory", total >> 20);
 
+    // the Rust drivers kept (`rustdrv=`, #617); the others' devices are left to Smalltalk
+    hw::set_rust_drivers(mb.cmdline());
     let ps2 = ps2::init();
     cpu::init();
     // executable memory for the JIT (step 7), SSE for its code, data not executable
@@ -335,6 +339,9 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
         if compared > 0 {
             println!("st-os: native code cache checked: {compared} regions compiled again, {different} different");
         }
+    }
+    if let Some(r) = hw::latency_report() {
+        println!("st-os: interrupt latency to Smalltalk:{r}");
     }
     let (dma, dma_bytes) = hw::dma_stats();
     if dma > 0 {
