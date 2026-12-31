@@ -66,7 +66,7 @@ Object subclass: NetBytes [
     n := 0.
     parts do: [:p | | v |
       (p notEmpty and: [p size <= 3 and: [p allSatisfy: [:c | c isDigit]]]) ifFalse: [^nil].
-      v := p asInteger.
+      v := p asInteger ifNil: [^nil].
       v > 255 ifTrue: [^nil].
       n := (n bitShift: 8) + v].
     ^n
