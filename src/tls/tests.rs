@@ -27,14 +27,11 @@ fn identity_pem(n: u8) -> (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)
 fn server(kind: ProviderKind) -> TlsSession {
     let (c, k) = identity_pem(7);
     let id = server_identity(kind, c, k, NOW).unwrap();
-    TlsSession::server(&id, seed(2)).unwrap()
+    TlsSession::server(&id, seed(2), NOW).unwrap()
 }
 
 fn client(kind: ProviderKind, pin: Option<String>) -> TlsSession {
-    let opts = ClientOptions {
-        server_name: "localhost".into(),
-        pin,
-    };
+    let opts = ClientOptions::pinned("localhost", pin.as_deref());
     TlsSession::client(kind, &opts, seed(1), NOW).unwrap()
 }
 
@@ -113,10 +110,7 @@ fn every_suite_and_group_of_the_pure_provider_interoperates() {
                 let mut p = rustcrypto::provider();
                 p.cipher_suites = vec![*suite];
                 p.kx_groups = vec![*kx];
-                let opts = ClientOptions {
-                    server_name: "localhost".into(),
-                    pin: None,
-                };
+                let opts = ClientOptions::pinned("localhost", None);
                 // ours as client, then as server, against each provider
                 let mut c = TlsSession::client_with(ProviderKind::Rust, Arc::new(p.clone()), &opts, seed(3), NOW).unwrap();
                 let mut s = server(other);
@@ -132,7 +126,7 @@ fn every_suite_and_group_of_the_pure_provider_interoperates() {
                 assert_eq!(c.info("suite").as_deref(), suite.suite().as_str());
                 let (certs, key) = identity_pem(5);
                 let id = server_identity_with(ProviderKind::Rust, Arc::new(p), certs, key, NOW).unwrap();
-                let mut s = TlsSession::server(&id, seed(4)).unwrap();
+                let mut s = TlsSession::server(&id, seed(4), NOW).unwrap();
                 let mut c = client(other, None);
                 shuttle(&mut c, &mut s, usize::MAX);
                 assert!(
@@ -508,5 +502,456 @@ fn an_undeframable_record_fails_once_with_one_alert() {
         c.close();
         assert!(c.take_outgoing(usize::MAX).is_empty());
         assert_eq!(c.error(), Some(err.as_str()));
+    }
+}
+
+// --- step 3 and 4: identities, trust, SNI, ALPN, client certificates, reasons
+/// A test PKI made with `cert::issue`, deterministic: a root, an intermediate, and leaves.
+struct Pki {
+    root: Arc<Identity>,
+    inter: Arc<Identity>,
+}
+
+const DAY: u64 = 86_400;
+
+fn ident(spec: &cert::Spec<'_>, chain_of: Option<&Identity>) -> Arc<Identity> {
+    let (c, k) = cert::issue(spec).unwrap();
+    let mut certs = vec![CertificateDer::from(c)];
+    if let Some(i) = chain_of {
+        certs.extend(i.certs.iter().cloned());
+    }
+    Arc::new(Identity::new(certs, PrivateKeyDer::Pkcs8(k.into())).unwrap())
+}
+
+fn spec<'a>(names: &'a [&'a str], n: u8, issuer: Option<&'a Identity>) -> cert::Spec<'a> {
+    cert::Spec {
+        names,
+        seed: seed(n),
+        not_before: NOW - 30 * DAY,
+        not_after: NOW + 365 * DAY,
+        ca: false,
+        usage: cert::Usage::Both,
+        issuer: issuer.map(|i| (i.certs[0].as_ref(), i.key_der())),
+    }
+}
+
+impl Pki {
+    fn new(n: u8) -> Pki {
+        let (rn, iname) = (format!("Test Root {n}"), format!("Test Intermediate {n}"));
+        let root = ident(
+            &cert::Spec {
+                ca: true,
+                usage: cert::Usage::Any,
+                ..spec(&[rn.as_str()], n, None)
+            },
+            None,
+        );
+        let inter = ident(
+            &cert::Spec {
+                ca: true,
+                usage: cert::Usage::Any,
+                ..spec(&[iname.as_str()], n + 1, Some(&root))
+            },
+            None,
+        );
+        Pki { root, inter }
+    }
+    /// A leaf issued by the intermediate, its chain including the intermediate.
+    fn leaf(&self, names: &[&str], n: u8, f: impl FnOnce(&mut cert::Spec<'_>)) -> Arc<Identity> {
+        let mut s = spec(names, n, Some(&self.inter));
+        f(&mut s);
+        ident(&s, Some(&self.inter))
+    }
+    fn anchors(&self) -> Arc<rustls::RootCertStore> {
+        let (store, ignored) = trust::anchors_from_pem(self.root.chain_pem().as_bytes()).unwrap();
+        assert_eq!((store.len(), ignored), (1, 0));
+        Arc::new(store)
+    }
+}
+
+fn server_of(kind: ProviderKind, opts: ServerOptions) -> TlsSession {
+    TlsSession::server(&ServerIdentity::new(kind, &opts).unwrap(), seed(2), NOW).unwrap()
+}
+
+fn one(id: &Arc<Identity>) -> ServerOptions {
+    ServerOptions {
+        identities: vec![(None, id.clone())],
+        ..ServerOptions::default()
+    }
+}
+
+/// Connects; rend (client, server) after the handshake (or its failure).
+fn run(kind: ProviderKind, copts: &ClientOptions, sopts: ServerOptions) -> (TlsSession, TlsSession) {
+    let mut c = TlsSession::client(kind, copts, seed(1), NOW).unwrap();
+    let mut s = server_of(kind, sopts);
+    shuttle(&mut c, &mut s, usize::MAX);
+    (c, s)
+}
+
+fn anchored(name: &str, anchors: Arc<rustls::RootCertStore>) -> ClientOptions {
+    ClientOptions {
+        server_name: name.into(),
+        trust: Trust {
+            anchors: Some(anchors),
+            ..Trust::default()
+        },
+        ..ClientOptions::default()
+    }
+}
+
+#[test]
+fn issued_certificates_chain_to_their_root() {
+    let pki = Pki::new(10);
+    let leaf = pki.leaf(&["localhost", "127.0.0.1"], 12, |_| {});
+    assert_eq!(leaf.certs.len(), 2, "leaf and intermediate");
+    assert_eq!(
+        cert::subject_of(pki.inter.certs[0].as_ref()),
+        cert::subject_of(pki.inter.certs[0].as_ref())
+    );
+    assert_eq!(leaf.spki.len(), 64);
+    assert_ne!(leaf.spki, leaf.fingerprint);
+    // deterministic
+    assert_eq!(pki.leaf(&["localhost", "127.0.0.1"], 12, |_| {}).fingerprint, leaf.fingerprint);
+    // an issuer whose key does not match its certificate is refused
+    let wrong = cert::Spec {
+        issuer: Some((pki.root.certs[0].as_ref(), pki.inter.key_der())),
+        ..spec(&["x"], 13, None)
+    };
+    assert!(cert::issue(&wrong).unwrap_err().contains("does not match"));
+    assert!(cert::issue(&spec(&[], 13, None)).is_err());
+    assert!(
+        cert::issue(&cert::Spec {
+            not_after: 0,
+            ..spec(&["x"], 13, None)
+        })
+        .is_err()
+    );
+}
+
+#[test]
+fn every_trust_mode_accepts_or_names_its_failure() {
+    let pki = Pki::new(20);
+    let other = Pki::new(30);
+    let good = pki.leaf(&["localhost", "127.0.0.1"], 22, |_| {});
+    let cases: Vec<(&str, Arc<Identity>, Option<&str>)> = vec![
+        ("good", good.clone(), None),
+        (
+            "expired",
+            pki.leaf(&["localhost"], 23, |s| {
+                s.not_before = NOW - 400 * DAY;
+                s.not_after = NOW - DAY
+            }),
+            Some("expired"),
+        ),
+        (
+            "not yet valid",
+            pki.leaf(&["localhost"], 24, |s| {
+                s.not_before = NOW + DAY;
+                s.not_after = NOW + 400 * DAY
+            }),
+            Some("notYetValid"),
+        ),
+        ("wrong host", pki.leaf(&["other.test"], 25, |_| {}), Some("hostMismatch")),
+        (
+            "client usage",
+            pki.leaf(&["localhost"], 26, |s| s.usage = cert::Usage::Client),
+            Some("wrongUsage"),
+        ),
+        ("self-signed", ident(&spec(&["localhost"], 27, None), None), Some("unknownCa")),
+        ("other CA", other.leaf(&["localhost"], 28, |_| {}), Some("unknownCa")),
+    ];
+    for kind in kinds() {
+        for (what, id, want) in &cases {
+            let (c, s) = run(kind, &anchored("localhost", pki.anchors()), one(id));
+            match want {
+                None => {
+                    assert!(c.is_ready(), "{kind:?} {what}: {:?}", c.error());
+                    assert_eq!(c.info("peer-fingerprint"), Some(id.fingerprint.clone()));
+                    assert_eq!(c.info("spki"), Some(id.spki.clone()));
+                    assert_eq!(s.info("spki"), Some(id.spki.clone()));
+                    assert!(c.info("peer-chain").unwrap().matches("BEGIN CERTIFICATE").count() == 2);
+                }
+                Some(r) => {
+                    assert_eq!(c.reason(), Some(*r), "{kind:?} {what}: {:?}", c.error());
+                    assert_eq!(c.info("reason").as_deref(), Some(*r));
+                    assert_eq!(s.reason(), Some("peerAlert"), "{kind:?} {what}: the server is told");
+                    // the refused certificate is still reported
+                    assert_eq!(c.info("fingerprint"), Some(id.fingerprint.clone()));
+                }
+            }
+        }
+        // by address: the certificate names 127.0.0.1
+        let (c, _) = run(kind, &anchored("127.0.0.1", pki.anchors()), one(&good));
+        assert!(c.is_ready(), "{:?}", c.error());
+    }
+}
+
+#[test]
+fn pins_of_certificates_and_public_keys() {
+    let pki = Pki::new(40);
+    let id = pki.leaf(&["localhost"], 42, |_| {});
+    // the same key renewed: another certificate
+    let renewed = pki.leaf(&["localhost"], 42, |s| s.not_after = NOW + 700 * DAY);
+    assert_eq!(renewed.spki, id.spki);
+    assert_ne!(renewed.fingerprint, id.fingerprint);
+    let with = |t: Trust| ClientOptions {
+        server_name: "localhost".into(),
+        trust: t,
+        ..ClientOptions::default()
+    };
+    let spki = Trust {
+        spki_pins: vec![id.spki.clone()],
+        ..Trust::default()
+    };
+    let pin = Trust {
+        cert_pins: vec![id.fingerprint.to_uppercase().chars().collect::<String>()],
+        ..Trust::default()
+    };
+    for kind in kinds() {
+        assert!(
+            run(kind, &with(spki.clone()), one(&renewed)).0.is_ready(),
+            "SPKI pin survives renewal"
+        );
+        let (c, s) = run(kind, &with(pin.clone()), one(&renewed));
+        assert_eq!((c.reason(), s.reason()), (Some("pinMismatch"), Some("peerAlert")));
+        assert!(c.error().unwrap().contains("fingerprint mismatch"));
+        assert!(run(kind, &with(pin.clone()), one(&id)).0.is_ready());
+        // anchors and a pin: both must hold
+        let mut both = anchored("localhost", Pki::new(50).anchors());
+        both.trust.spki_pins = vec![id.spki.clone()];
+        assert_eq!(run(kind, &both, one(&id)).0.reason(), Some("unknownCa"));
+        let mut both = anchored("localhost", pki.anchors());
+        both.trust.spki_pins = vec!["00".repeat(32)];
+        let (c, _) = run(kind, &both, one(&id));
+        assert_eq!(c.reason(), Some("pinMismatch"));
+        assert!(c.error().unwrap().contains("public key pin mismatch"));
+        // no trust at all: refused before anything is sent
+        assert!(TlsSession::client(kind, &with(Trust::default()), seed(1), NOW).is_err());
+    }
+    assert_eq!(normalize_pin(&"AB:".repeat(32)), Some("ab".repeat(32)));
+    assert_eq!(normalize_pin("abc"), None);
+}
+
+#[test]
+fn the_server_picks_its_certificate_by_name() {
+    let pki = Pki::new(60);
+    let default = pki.leaf(&["localhost", "127.0.0.1"], 61, |_| {});
+    let a = pki.leaf(&["a.test"], 62, |_| {});
+    let b = pki.leaf(&["b.test"], 63, |_| {});
+    let opts = ServerOptions {
+        identities: vec![
+            (None, default.clone()),
+            (Some("a.test".into()), a.clone()),
+            (Some("B.test".into()), b.clone()),
+        ],
+        ..ServerOptions::default()
+    };
+    for kind in kinds() {
+        for (name, want, sni) in [
+            ("a.test", &a, Some("a.test")),
+            ("b.test", &b, Some("b.test")),
+            ("localhost", &default, Some("localhost")),
+            ("127.0.0.1", &default, None),
+        ] {
+            let (c, s) = run(kind, &anchored(name, pki.anchors()), opts.clone());
+            assert!(c.is_ready(), "{kind:?} {name}: {:?}", c.error());
+            assert_eq!(c.info("fingerprint"), Some(want.fingerprint.clone()), "{name}");
+            assert_eq!(s.info("fingerprint"), Some(want.fingerprint.clone()));
+            assert_eq!(s.info("server-name").as_deref(), sni, "{name}: an address is not sent");
+            assert_eq!(c.info("server-name").as_deref(), Some(name));
+        }
+        // no default: an unknown name has no certificate
+        let only_a = ServerOptions {
+            identities: vec![(Some("a.test".into()), a.clone())],
+            ..ServerOptions::default()
+        };
+        let (c, s) = run(kind, &anchored("other.test", pki.anchors()), only_a);
+        assert!(!c.is_ready());
+        assert_eq!(s.reason(), Some("unknownServerName"));
+        // without SNI: the default
+        let mut no_sni = anchored("localhost", pki.anchors());
+        no_sni.no_sni = true;
+        let (c, s) = run(kind, &no_sni, opts.clone());
+        assert!(c.is_ready());
+        assert_eq!(s.info("server-name"), None);
+    }
+}
+
+#[test]
+fn application_protocols_are_negotiated() {
+    let id = Arc::new(identity_of(70));
+    let alpn = |l: &str| parse_alpn(l).unwrap();
+    for kind in kinds() {
+        let client = |l: Option<&str>| ClientOptions {
+            alpn: l.map(alpn).unwrap_or_default(),
+            ..ClientOptions::pinned("localhost", None)
+        };
+        let server = |l: Option<&str>| ServerOptions {
+            alpn: l.map(alpn).unwrap_or_default(),
+            ..one(&id)
+        };
+        let (c, s) = run(kind, &client(Some("st-chat/1,st-captp/1")), server(Some("st-captp/1,st-odb/1")));
+        assert_eq!(
+            (c.info("alpn"), s.info("alpn")),
+            (Some("st-captp/1".into()), Some("st-captp/1".into()))
+        );
+        let (c, s) = run(kind, &client(Some("st-chat/1")), server(Some("st-odb/1")));
+        assert_eq!(s.reason(), Some("noApplicationProtocol"), "{:?}", s.error());
+        assert_eq!(c.reason(), Some("noApplicationProtocol"), "{:?}", c.error());
+        let (c, s) = run(kind, &client(None), server(Some("st-odb/1")));
+        assert!(c.is_ready() && s.is_ready());
+        assert_eq!(s.info("alpn"), None);
+        let (c, _) = run(kind, &client(Some("st-odb/1")), server(None));
+        assert!(c.is_ready());
+        assert_eq!(c.info("alpn"), None);
+    }
+    assert!(parse_alpn("").is_err());
+    assert!(parse_alpn(&"x".repeat(256)).is_err());
+    assert!(parse_alpn(&vec!["a"; 17].join(",")).is_err());
+}
+
+fn identity_of(n: u8) -> Identity {
+    let (c, k) = identity_pem(n);
+    Identity::new(c, k).unwrap()
+}
+
+#[test]
+fn client_certificates_required_optional_or_absent() {
+    let pki = Pki::new(80);
+    let server_id = pki.leaf(&["localhost"], 81, |_| {});
+    let known = pki.leaf(&["alice"], 82, |s| s.usage = cert::Usage::Client);
+    let expired = pki.leaf(&["bob"], 83, |s| {
+        s.usage = cert::Usage::Client;
+        s.not_before = NOW - 400 * DAY;
+        s.not_after = NOW - DAY;
+    });
+    let stranger = Pki::new(90).leaf(&["eve"], 84, |s| s.usage = cert::Usage::Client);
+    let by_ca = Trust {
+        anchors: Some(pki.anchors()),
+        ..Trust::default()
+    };
+    for kind in kinds() {
+        let client = |id: Option<&Arc<Identity>>| ClientOptions {
+            identity: id.cloned(),
+            ..anchored("localhost", pki.anchors())
+        };
+        let server = |auth: ClientAuth| ServerOptions {
+            client_auth: auth,
+            ..one(&server_id)
+        };
+        let (c, s) = run(kind, &client(Some(&known)), server(ClientAuth::Required(by_ca.clone())));
+        assert!(c.is_ready() && s.is_ready(), "{kind:?}: {:?} {:?}", c.error(), s.error());
+        assert_eq!(s.info("peer-fingerprint"), Some(known.fingerprint.clone()));
+        assert_eq!(s.info("peer-spki"), Some(known.spki.clone()));
+        assert_eq!(
+            s.info("fingerprint"),
+            Some(server_id.fingerprint.clone()),
+            "fingerprint is still ours"
+        );
+        let (_, s) = run(kind, &client(None), server(ClientAuth::Required(by_ca.clone())));
+        assert_eq!(s.reason(), Some("noCertificate"), "{:?}", s.error());
+        let (c, s) = run(kind, &client(None), server(ClientAuth::Optional(by_ca.clone())));
+        assert!(c.is_ready() && s.is_ready());
+        assert_eq!(s.info("peer-fingerprint"), None);
+        let (_, s) = run(kind, &client(Some(&expired)), server(ClientAuth::Optional(by_ca.clone())));
+        assert_eq!(s.reason(), Some("expired"));
+        let (_, s) = run(kind, &client(Some(&stranger)), server(ClientAuth::Required(by_ca.clone())));
+        assert_eq!(s.reason(), Some("unknownCa"));
+        // known clients by key
+        let by_key = Trust {
+            spki_pins: vec![known.spki.clone()],
+            ..Trust::default()
+        };
+        assert!(
+            run(kind, &client(Some(&known)), server(ClientAuth::Required(by_key.clone())))
+                .1
+                .is_ready()
+        );
+        assert_eq!(
+            run(kind, &client(Some(&stranger)), server(ClientAuth::Required(by_key))).1.reason(),
+            Some("pinMismatch")
+        );
+        // first use: any client certificate, reported
+        let any = Trust {
+            first_use: true,
+            ..Trust::default()
+        };
+        let (_, s) = run(kind, &client(Some(&stranger)), server(ClientAuth::Required(any)));
+        assert!(s.is_ready());
+        assert_eq!(s.info("peer-spki"), Some(stranger.spki.clone()));
+    }
+}
+
+#[test]
+fn versions_follow_the_policy() {
+    let id = Arc::new(identity_of(100));
+    for kind in kinds() {
+        for policy in [Policy::Strict, Policy::Compatible] {
+            let c = ClientOptions {
+                policy,
+                ..ClientOptions::pinned("localhost", None)
+            };
+            let s = ServerOptions { policy, ..one(&id) };
+            let (c, _) = run(kind, &c, s);
+            assert_eq!(c.info("version").as_deref(), Some("TLSv1.3"), "{kind:?} {policy:?}");
+        }
+    }
+    use rustls::{AlertDescription, CertificateError, Error, PeerIncompatible};
+    assert_eq!(
+        reason_of(
+            &Error::PeerIncompatible(PeerIncompatible::SupportedVersionsExtensionRequired),
+            false
+        ),
+        "protocolVersion"
+    );
+    assert_eq!(
+        reason_of(&Error::AlertReceived(AlertDescription::ProtocolVersion), false),
+        "protocolVersion"
+    );
+    assert_eq!(
+        reason_of(&Error::AlertReceived(AlertDescription::HandshakeFailure), false),
+        "peerAlert"
+    );
+    assert_eq!(
+        reason_of(&Error::InvalidCertificate(CertificateError::BadSignature), false),
+        "badCertificate"
+    );
+    assert_eq!(reason_of(&Error::DecryptError, true), "badRecord");
+    assert_eq!(reason_of(&Error::General("x".into()), true), "protocolError");
+    assert_eq!(reason_of(&Error::General("x".into()), false), "handshakeFailure");
+    for r in [
+        "expired",
+        "notYetValid",
+        "unknownCa",
+        "hostMismatch",
+        "wrongUsage",
+        "pinMismatch",
+        "noCertificate",
+        "noApplicationProtocol",
+        "truncated",
+    ] {
+        assert!(trust::REASONS.contains(&r));
+    }
+}
+
+#[test]
+fn anchor_bundles_and_identities_are_checked() {
+    let pki = Pki::new(110);
+    let bundle = format!("junk before\n{}{}", pki.root.chain_pem(), pki.inter.chain_pem());
+    let (store, ignored) = trust::anchors_from_pem(bundle.as_bytes()).unwrap();
+    assert_eq!((store.len(), ignored), (2, 0));
+    assert!(trust::anchors_from_pem(b"").is_err());
+    assert!(trust::anchors_from_pem(b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n").is_err());
+    assert!(trust::anchors_from_pem(b"-----BEGIN CERTIFICATE-----\n!!\n-----END CERTIFICATE-----\n").is_err());
+    assert!(trust::anchors_from_pem(&vec![b'a'; trust::ANCHORS_LIMIT + 1]).is_err());
+    // a key that does not match the certificate
+    let other = pki.leaf(&["x"], 111, |_| {});
+    let mismatched = Identity::new(pki.root.certs.clone(), other.key_clone());
+    assert!(mismatched.is_err());
+    // truncated certificates: never a panic
+    let der = pki.root.certs[0].as_ref();
+    for n in 0..der.len() {
+        assert!(cert::spki_of(&der[..n]).is_none() || n == der.len());
+        let _ = cert::subject_of(&der[..n]);
     }
 }

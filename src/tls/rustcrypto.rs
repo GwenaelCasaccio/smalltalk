@@ -96,6 +96,14 @@ impl SigningKey for EcdsaP256Key {
     fn algorithm(&self) -> SignatureAlgorithm {
         SignatureAlgorithm::ECDSA
     }
+    // lets rustls check that a key matches its certificate (`CertifiedKey::keys_match`)
+    fn public_key(&self) -> Option<rustls::pki_types::SubjectPublicKeyInfoDer<'_>> {
+        let point = self.0.verifying_key().to_sec1_point(false);
+        Some(rustls::sign::public_key_to_spki(
+            &rustls::pki_types::alg_id::ECDSA_P256,
+            point.as_bytes(),
+        ))
+    }
 }
 
 #[derive(Debug)]
@@ -124,6 +132,12 @@ impl SigningKey for Ed25519Key {
     }
     fn algorithm(&self) -> SignatureAlgorithm {
         SignatureAlgorithm::ED25519
+    }
+    fn public_key(&self) -> Option<rustls::pki_types::SubjectPublicKeyInfoDer<'_>> {
+        Some(rustls::sign::public_key_to_spki(
+            &rustls::pki_types::alg_id::ED25519,
+            self.0.verifying_key().as_bytes(),
+        ))
     }
 }
 

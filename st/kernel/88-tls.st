@@ -1,52 +1,325 @@
-"TLS over any byte stream (epic #587, step 2): the VM's TLS engine (src/tls.rs) through its
- session ops (TLS_* 97-104), which only transform bytes. A TlsStream moves the ciphertext between
- its session and the stream it wraps, and offers the protocol of Socket to its user (send:,
- receive, receive:, nextLine, atEnd, waitConnected, fingerprint, close...). The wrapped stream may
- be a Socket, a BytePipe end, or any object with send:, receiveAvailable, ended, atEnd,
- waitUntil:, waitUntil:timeoutMs: and close. A TlsConfig says the role and what to check: the
- server name and an optional pin (SHA-256 of the server's certificate) for a client, the
- certificate and key files (PEM) for a server. Every failure is a TlsError (a NetError)."
+"TLS over any byte stream (epic #587): the VM's TLS engine (src/tls.rs) through its session ops
+ (TLS_* 97-106), which only transform bytes. A TlsStream moves the ciphertext between its session
+ and the stream it wraps, and offers the protocol of Socket to its user (send:, receive, receive:,
+ nextLine, atEnd, waitConnected, fingerprint, close...). The wrapped stream may be a Socket, a
+ BytePipe end, or any object with send:, receiveAvailable, ended, atEnd, waitUntil:,
+ waitUntil:timeoutMs: and close.
+ A TlsConfig says the role and what to check or present:
+ - a client checks the server by a TlsTrust: anchors (a TlsAnchorSet: CA chain and host name),
+   certificate pins, public key (SPKI) pins, known hosts (TlsKnownHosts: trust on first use,
+   remembered) or first use alone (any certificate, its fingerprint reported); it may offer ALPN
+   names and a client certificate (a TlsIdentity);
+ - a server presents TlsIdentities (one by default, others by name: SNI), may offer ALPN names
+   and ask for client certificates, checked by a TlsTrust.
+ A TlsIdentity is a certificate and its private key held by the VM: Smalltalk holds a number,
+ never the key; it is reloaded from its files after an image restart, never stored or sent.
+ Every failure is a TlsError (a NetError) with a reason: #badCertificate #unknownCa #expired
+ #notYetValid #hostMismatch #wrongUsage #pinMismatch #keyChanged #unknownHost #noCertificate
+ #unknownServerName #handshakeFailure #protocolVersion #noApplicationProtocol #badRecord
+ #truncated #peerAlert #protocolError #badConfiguration #identityLost #timeout #closed."
 
-NetError subclass: TlsError [ ]
+NetError subclass: TlsError [
+  | reason |
+  TlsError class >> reason: aSymbol text: aString [ ^self new reason: aSymbol; signal: aString ]
+  reason [ ^reason ]
+  reason: aSymbol [ reason := aSymbol ]
+]
+
+"A certificate chain and its private key, kept by the VM (op 105): this object holds the VM's
+ number for it, its fingerprint, and how to make it again after an image restart (its files)"
+Object subclass: TlsIdentity [
+  | handle fingerprint certPath keyPath |
+  "a certificate chain (PEM, the first is ours) and its private key (PEM) from files"
+  TlsIdentity class >> certificate: certPath key: keyPath [ ^self new setCert: (TlsStream absolute: certPath) key: (TlsStream absolute: keyPath) ]
+  "a new self-signed certificate for names (a comma-separated string or a collection: host names
+   or addresses), with a new ECDSA P-256 key; kept by the VM only (saveCertificate:key: writes it)"
+  TlsIdentity class >> generateFor: names [ ^self generate: 'names=' , (self namesText: names) ]
+  "a new certificate authority (self-signed) named aName"
+  TlsIdentity class >> authorityNamed: aName [ ^self generate: 'names=' , (TlsConfig word: aName) , ' ca usage=any' ]
+  "options of TLS_IDENTITY generate (names= ca usage= issuer= from= to= days=)"
+  TlsIdentity class >> generate: options [
+    | st |
+    st := TlsStream sys: 105 a: 'generate ' , options b: nil.
+    st < 0 ifTrue: [^TlsError reason: #badConfiguration text: (TlsStream errorText: st)].
+    ^self new setHandle: st
+  ]
+  TlsIdentity class >> namesText: names [
+    | t |
+    names isString ifTrue: [^TlsConfig word: names].
+    t := ''.
+    names do: [:n | t := t , (t isEmpty ifTrue: [''] ifFalse: [',']) , (TlsConfig word: n)].
+    ^t
+  ]
+  "never in the object database (the key is the VM's)"
+  TlsIdentity class >> dbStorable [ ^false ]
+  setCert: c key: k [ certPath := c. keyPath := k. self handle ]
+  setHandle: n [
+    handle := n.
+    fingerprint := self info: 'fingerprint'
+  ]
+  info: key [
+    | st |
+    st := TlsStream sys: 105 a: 'info ' , handle printString , ' ' , key b: nil.
+    st < 0 ifTrue: [^nil].
+    ^TlsStream fetch
+  ]
+  "the VM's number of the identity: the same as before if the VM still holds it (same
+   fingerprint), else loaded again from its files (image restart)"
+  handle [
+    | st |
+    (handle notNil and: [(self info: 'fingerprint') = fingerprint]) ifTrue: [^handle].
+    certPath isNil ifTrue: [^TlsError reason: #identityLost text: 'tls: identity lost (generated, never saved: see saveCertificate:key:)'].
+    st := TlsStream sys: 105 a: 'load cert=' , (TlsConfig word: certPath) , ' key=' , (TlsConfig word: keyPath) b: nil.
+    st < 0 ifTrue: [^TlsError reason: #badConfiguration text: (TlsStream errorText: st)].
+    handle := st.
+    (fingerprint notNil and: [(self info: 'fingerprint') ~= fingerprint]) ifTrue: [
+      ^TlsError reason: #identityLost text: 'tls: the files of the identity changed'].
+    fingerprint := self info: 'fingerprint'.
+    ^handle
+  ]
+  "SHA-256 of the certificate, and of its public key (what peers pin)"
+  fingerprint [ self handle. ^fingerprint ]
+  spkiPin [ ^self infoOf: 'spki' ]
+  "the certificate chain in PEM (public)"
+  chainPem [ ^self infoOf: 'chain' ]
+  infoOf: key [ self handle. ^self info: key ]
+  "a certificate for names issued by this identity (a certificate authority); usage: #server,
+   #client, #both or #any"
+  issueFor: names usage: aSymbol [
+    ^TlsIdentity generate: 'names=' , (TlsIdentity namesText: names) , ' usage=' , aSymbol , ' issuer=' , self handle printString
+  ]
+  issueAuthorityNamed: aName [
+    ^TlsIdentity generate: 'names=' , (TlsConfig word: aName) , ' ca usage=any issuer=' , self handle printString
+  ]
+  "writes the chain and the key (mode 0600) in PEM files; the identity is then reloaded from them
+   after an image restart"
+  saveCertificate: c key: k [
+    | st cp kp |
+    cp := TlsStream absolute: c. kp := TlsStream absolute: k.
+    st := TlsStream sys: 105 a: 'save ' , self handle printString , ' cert=' , (TlsConfig word: cp) , ' key=' , (TlsConfig word: kp) b: nil.
+    st < 0 ifTrue: [^TlsError reason: #badConfiguration text: (TlsStream errorText: st)].
+    certPath := cp. keyPath := kp
+  ]
+  certificatePath [ ^certPath ]
+  "the VM forgets the key (the files stay)"
+  release [ handle isNil ifFalse: [TlsStream sys: 105 a: 'drop ' , handle printString b: nil. handle := nil] ]
+  printOn: aStream [ aStream nextPutAll: 'TlsIdentity('; nextPutAll: (fingerprint isNil ifTrue: ['?'] ifFalse: [fingerprint copyFrom: 1 to: 16]); nextPut: $) ]
+]
+
+"Trust anchors (certificate authorities), a value: their PEM text; the VM parses them once per
+ run (op 106)"
+Object subclass: TlsAnchorSet [
+  | pem handle count |
+  TlsAnchorSet class >> fromPem: aString [ ^self new setPem: aString ]
+  TlsAnchorSet class >> fromFile: aPath [
+    | st |
+    st := TlsStream sys: 11 a: (TlsStream absolute: aPath) b: nil.
+    st < 0 ifTrue: [^TlsError reason: #badConfiguration text: 'tls: anchors: ' , aPath , ': ' , (TlsStream errorText: st)].
+    ^self fromPem: TlsStream fetch
+  ]
+  "the system's anchors (the first readable file of Platform current tlsAnchorPaths); nil if none"
+  TlsAnchorSet class >> system [
+    Platform current tlsAnchorPaths do: [:p | | st |
+      st := TlsStream sys: 11 a: p b: nil.
+      st > 0 ifTrue: [^self fromPem: TlsStream fetch]].
+    ^nil
+  ]
+  "anchors of identities (certificate authorities made here)"
+  TlsAnchorSet class >> of: identities [
+    | t |
+    t := ''.
+    identities do: [:i | t := t , i chainPem].
+    ^self fromPem: t
+  ]
+  setPem: aString [ pem := aString. self handle ]
+  pem [ ^pem ]
+  handle [
+    | st |
+    (handle notNil and: [(TlsStream sys: 106 a: 'info ' , handle printString , ' count' b: nil) > 0
+      and: [TlsStream fetch = count printString]]) ifTrue: [^handle].
+    st := TlsStream sys: 106 a: 'add' b: pem.
+    st < 0 ifTrue: [^TlsError reason: #badConfiguration text: (TlsStream errorText: st)].
+    handle := st.
+    count := TlsStream fetch substrings first asInteger.
+    ^handle
+  ]
+  size [ self handle. ^count ]
+  printOn: aStream [ aStream nextPutAll: 'TlsAnchorSet('; print: count; nextPut: $) ]
+]
+
+"Hosts seen before and their public keys (SPKI pins), like SSH's known_hosts: a file of lines
+ 'host:port pin' (or none: in memory). A new host is accepted by onNew: (default: yes) and
+ remembered; a changed key is refused unless onChanged: accepts it (then remembered for the next
+ connection, which must be made again)"
+Object subclass: TlsKnownHosts [
+  | path pins onNew onChanged |
+  TlsKnownHosts class >> inMemory [ ^self new setPath: nil ]
+  TlsKnownHosts class >> file: aPath [ ^self new setPath: (TlsStream absolute: aPath) ]
+  setPath: p [
+    path := p. pins := Dictionary new.
+    onNew := [:host :pin | true]. onChanged := [:host :old :new | false].
+    self load
+  ]
+  load [
+    | st |
+    path isNil ifTrue: [^self].
+    st := TlsStream sys: 11 a: path b: nil.
+    st < 0 ifTrue: [^self].
+    (TlsStream fetch splitLines) do: [:l | | w |
+      w := l substrings.
+      (w size = 2 and: [(w at: 2) size = 64]) ifTrue: [pins at: (w at: 1) put: (w at: 2)]]
+  ]
+  save [
+    | t nl |
+    path isNil ifTrue: [^self].
+    nl := String with: (Character value: 10).
+    t := ''.
+    (pins keys asSortedCollection: [:a :b | a <= b]) do: [:k | t := t , k , ' ' , (pins at: k) , nl].
+    TlsStream sys: 12 a: path b: t
+  ]
+  pinFor: aHost [ ^pins at: aHost ifAbsent: [nil] ]
+  remember: aHost pin: aPin [ pins at: aHost put: aPin. self save ]
+  forget: aHost [ pins removeKey: aHost ifAbsent: [nil]. self save ]
+  "aBlock value: host value: pin → true to accept and remember a host seen for the first time"
+  onNew: aBlock [ onNew := aBlock ]
+  "aBlock value: host value: oldPin value: newPin → true to remember the new key"
+  onChanged: aBlock [ onChanged := aBlock ]
+  acceptNew: aHost pin: aPin [ ^(onNew value: aHost value: aPin) == true ]
+  acceptChange: aHost from: old to: new [ ^(onChanged value: aHost value: old value: new) == true ]
+  hosts [ ^pins keys ]
+]
+
+"How a peer's certificate is accepted. Anchors and pins together must both hold"
+Object subclass: TlsTrust [
+  | anchors certPins spkiPins firstUse knownHosts |
+  TlsTrust class >> anchors: aTlsAnchorSet [ ^self new setUp anchors: aTlsAnchorSet; yourself ]
+  "the system's anchors (TlsError if the system has none)"
+  TlsTrust class >> system [
+    | a |
+    a := TlsAnchorSet system.
+    a isNil ifTrue: [^TlsError reason: #badConfiguration text: 'tls: no system trust anchors'].
+    ^self anchors: a
+  ]
+  TlsTrust class >> pinCertificate: aFingerprint [ ^self new setUp addCertificatePin: aFingerprint; yourself ]
+  TlsTrust class >> pinSpki: aPin [ ^self new setUp addSpkiPin: aPin; yourself ]
+  TlsTrust class >> knownHosts: aTlsKnownHosts [ ^self new setUp knownHosts: aTlsKnownHosts; yourself ]
+  "any certificate whose handshake signature verifies; its fingerprint is given by the stream:
+   the caller decides (trust on first use)"
+  TlsTrust class >> firstUse [ ^self new setUp setFirstUse ]
+  setUp [ certPins := OrderedCollection new. spkiPins := OrderedCollection new. firstUse := false ]
+  setFirstUse [ firstUse := true ]
+  anchors: a [ anchors := a ]
+  anchors [ ^anchors ]
+  addCertificatePin: p [ certPins add: (TlsConfig word: p) ]
+  addSpkiPin: p [ spkiPins add: (TlsConfig word: p) ]
+  knownHosts: k [ knownHosts := k ]
+  knownHosts [ ^knownHosts ]
+  isFirstUse [ ^firstUse ]
+  "the trust options of TLS_NEW, named with prefix ('' or 'client-'); hostKey: the entry of the
+   known hosts"
+  optionsPrefixed: prefix for: hostKey [
+    | t pin |
+    t := ''.
+    anchors isNil ifFalse: [t := t , ' ' , prefix , 'anchors=' , anchors handle printString].
+    certPins isEmpty ifFalse: [t := t , ' ' , prefix , 'pin=' , (TlsTrust join: certPins)].
+    spkiPins isEmpty ifFalse: [t := t , ' ' , prefix , 'spki=' , (TlsTrust join: spkiPins)].
+    firstUse ifTrue: [t := t , ' ' , prefix , 'first-use'].
+    knownHosts isNil ifFalse: [
+      pin := knownHosts pinFor: hostKey.
+      t := pin isNil ifTrue: [t , ' ' , prefix , 'first-use'] ifFalse: [t , ' ' , prefix , 'spki=' , pin]].
+    t isEmpty ifTrue: [^TlsError reason: #badConfiguration text: 'tls: an empty trust'].
+    ^t
+  ]
+  TlsTrust class >> join: aCollection [
+    | t |
+    t := ''.
+    aCollection do: [:x | t := t , (t isEmpty ifTrue: [''] ifFalse: [',']) , x].
+    ^t
+  ]
+]
 
 Object subclass: TlsConfig [
-  | role serverName pin certPath keyPath provider |
-  "a client of aHostName; without a pin the server's certificate is accepted and its fingerprint
-   given by TlsStream>>fingerprint (trust on first use)"
-  TlsConfig class >> client: aHostName [ ^self new setRole: 'client' name: aHostName ]
-  TlsConfig class >> client: aHostName pin: aStringOrNil [ ^(self client: aHostName) pin: aStringOrNil; yourself ]
+  | role serverName trust provider alpn identity names clientTrust clientRequired policy noSni hostKey |
+  "a client of aHostName checking its certificate by aTlsTrust"
+  TlsConfig class >> client: aHostName trust: aTlsTrust [ ^self new setRole: 'client' name: aHostName trust: aTlsTrust ]
+  "a client pinning the server's certificate (SHA-256), or without a pin trusting it on first use
+   (its fingerprint is then given by TlsStream>>fingerprint: the caller decides)"
+  TlsConfig class >> client: aHostName pin: aStringOrNil [
+    ^self client: aHostName trust: (aStringOrNil isNil ifTrue: [TlsTrust firstUse] ifFalse: [TlsTrust pinCertificate: aStringOrNil])
+  ]
+  TlsConfig class >> client: aHostName [ ^self client: aHostName pin: nil ]
+  "a server presenting aTlsIdentity"
+  TlsConfig class >> server: aTlsIdentity [ ^self new setRole: 'server' identity: aTlsIdentity ]
   "a server presenting the certificate of certPath with the key of keyPath (PEM files)"
-  TlsConfig class >> serverCert: certPath key: keyPath [ ^self new setRole: 'server' cert: certPath key: keyPath ]
-  setRole: aString name: aHostName [ role := aString. serverName := aHostName ]
-  setRole: aString cert: c key: k [ role := aString. certPath := c. keyPath := k ]
+  TlsConfig class >> serverCert: certPath key: keyPath [ ^self server: (TlsIdentity certificate: certPath key: keyPath) ]
+  "a word of the options: no blank (it would cut the options)"
+  TlsConfig class >> word: aString [
+    (aString isNil or: [aString isEmpty or: [aString anySatisfy: [:c | c value <= 32]]])
+      ifTrue: [^TlsError reason: #badConfiguration text: 'tls: bad option ' , aString printString].
+    ^aString
+  ]
+  setRole: aString name: aHostName trust: aTrust [ role := aString. serverName := aHostName. trust := aTrust. hostKey := aHostName. self setUp ]
+  setRole: aString identity: anIdentity [ role := aString. identity := anIdentity. self setUp ]
+  setUp [ names := OrderedCollection new. noSni := false ]
   role [ ^role ]
   isClient [ ^role = 'client' ]
   serverName [ ^serverName ]
-  pin [ ^pin ]
-  pin: aStringOrNil [ pin := aStringOrNil ]
+  trust [ ^trust ]
+  "the entry of the known hosts ('host:port' when the port is known, else the name)"
+  hostKey [ ^hostKey ]
+  hostKey: aString [ hostKey := aString ]
+  "the pinned certificate fingerprint, if any (compatibility)"
+  pin: aStringOrNil [ trust := aStringOrNil isNil ifTrue: [TlsTrust firstUse] ifFalse: [TlsTrust pinCertificate: aStringOrNil] ]
   "'rust' (pure Rust, the default of these sessions) or 'ring' (hosts)"
   provider: aStringOrNil [ provider := aStringOrNil ]
   provider [ ^provider ]
-  "a word of the options: no blank (it would cut the options)"
-  word: aString [
-    (aString isNil or: [aString isEmpty or: [aString anySatisfy: [:c | c value <= 32]]])
-      ifTrue: [^TlsError signal: 'tls: bad option ' , aString printString].
-    ^aString
-  ]
-  "the options of TLS_NEW (paths made absolute against the process directory)"
+  "application protocols offered (client, in order of preference) or accepted (server):
+   'st-captp/1', 'st-chat/1', 'st-odb/1', 'st-rpc/1'..."
+  alpn: aCollection [ alpn := aCollection isString ifTrue: [Array with: aCollection] ifFalse: [aCollection] ]
+  alpn [ ^alpn ]
+  "client: the certificate presented when the server asks for one; server: the default one"
+  identity: aTlsIdentity [ identity := aTlsIdentity ]
+  identity [ ^identity ]
+  "server: another certificate, presented to clients asking for aName (SNI)"
+  identity: aTlsIdentity forName: aName [ names add: aName -> aTlsIdentity ]
+  "server: client certificates required, or asked but optional, checked by aTlsTrust"
+  requireClientCertificate: aTlsTrust [ clientTrust := aTlsTrust. clientRequired := true ]
+  acceptClientCertificate: aTlsTrust [ clientTrust := aTlsTrust. clientRequired := false ]
+  clientTrust [ ^clientTrust ]
+  "#strict (TLS 1.3, the default) or #compatible (also TLS 1.2 where the provider has it: ring)"
+  policy: aSymbol [ policy := aSymbol ]
+  "client: no server name sent (SNI)"
+  withoutSni [ noSni := true ]
+  "the options of TLS_NEW"
   optionsText [
     | t |
     t := self isClient
-      ifTrue: ['client name=' , (self word: serverName) , (pin isNil ifTrue: [''] ifFalse: [' pin=' , (self word: pin)])]
-      ifFalse: ['server cert=' , (self word: (TlsStream absolute: certPath)) , ' key=' , (self word: (TlsStream absolute: keyPath))].
-    provider isNil ifFalse: [t := t , ' provider=' , (self word: provider)].
+      ifTrue: [
+        trust isNil ifTrue: [^TlsError reason: #badConfiguration text: 'tls: a client needs a trust'].
+        'client name=' , (TlsConfig word: serverName) , (trust optionsPrefixed: '' for: hostKey)
+          , (identity isNil ifTrue: [''] ifFalse: [' identity=' , identity handle printString])
+          , (noSni ifTrue: [' no-sni'] ifFalse: [''])]
+      ifFalse: [
+        identity isNil ifTrue: [^TlsError reason: #badConfiguration text: 'tls: a server needs an identity'].
+        'server identity=' , identity handle printString , self sniText , self clientAuthText].
+    (alpn isNil or: [alpn isEmpty]) ifFalse: [t := t , ' alpn=' , (TlsTrust join: (alpn collect: [:a | TlsConfig word: a]))].
+    policy isNil ifFalse: [t := t , ' policy=' , (TlsConfig word: policy)].
+    provider isNil ifFalse: [t := t , ' provider=' , (TlsConfig word: provider)].
     ^t
   ]
-  printOn: aStream [ aStream nextPutAll: 'TlsConfig('; nextPutAll: role; nextPutAll: ' '; print: (self isClient ifTrue: [serverName] ifFalse: [certPath]); nextPut: $) ]
+  sniText [
+    names isEmpty ifTrue: [^''].
+    ^' sni=' , (TlsTrust join: (names collect: [:a | (TlsConfig word: a key) , ':' , a value handle printString]))
+  ]
+  clientAuthText [
+    clientTrust isNil ifTrue: [^''].
+    ^' client-auth=' , (clientRequired ifTrue: ['required'] ifFalse: ['optional']) , (clientTrust optionsPrefixed: 'client-' for: nil)
+  ]
+  printOn: aStream [ aStream nextPutAll: 'TlsConfig('; nextPutAll: role; nextPutAll: ' '; print: (self isClient ifTrue: [serverName] ifFalse: [identity]); nextPut: $) ]
 ]
 
 Object subclass: TlsStream [
-  | stream config session ids buf pos closed pendingIn eofSent |
+  | stream config session ids buf pos closed pendingIn eofSent verified |
   "the file system's services, named here only (inventory ratchet)"
   TlsStream class >> sys: op a: a b: b [ ^Fs primSys: op a: a b: b ]
   TlsStream class >> fetch [ ^Fs primFetch ]
@@ -61,15 +334,23 @@ Object subclass: TlsStream [
   TlsStream class >> on: aByteStream config: aTlsConfig [ ^self basicNew setStream: aByteStream config: aTlsConfig ]
   "a client over a new TCP connection"
   TlsStream class >> connectTo: host port: port pin: aStringOrNil [
-    ^self on: (Socket connectTo: host port: port) config: (TlsConfig client: host pin: aStringOrNil)
+    ^self connectTo: host port: port config: (TlsConfig client: host pin: aStringOrNil)
+  ]
+  "a client over a new TCP connection (the known hosts entry is 'host:port')"
+  TlsStream class >> connectTo: host port: port config: aTlsConfig [
+    aTlsConfig hostKey: host , ':' , port printString.
+    ^self on: (Socket connectTo: host port: port) config: aTlsConfig
   ]
   setStream: aByteStream config: aTlsConfig [
     | st |
     stream := aByteStream. config := aTlsConfig.
     buf := ''. pos := 1. closed := false. pendingIn := ''. eofSent := false.
     st := TlsStream sys: 97 a: aTlsConfig optionsText b: ''.
-    st < 0 ifTrue: [^TlsError signal: (TlsStream errorText: st)].
+    st < 0 ifTrue: [^TlsError reason: #badConfiguration text: (TlsStream errorText: st)].
     session := st. ids := st printString.
+    "a host not known yet is checked after the handshake, before any data leaves"
+    verified := (aTlsConfig isClient and: [aTlsConfig trust knownHosts notNil
+      and: [(aTlsConfig trust knownHosts pinFor: aTlsConfig hostKey) isNil]]) not.
     self pump
   ]
   stream [ ^stream ]
@@ -102,10 +383,24 @@ Object subclass: TlsStream [
     (TlsStream sys: 102 a: ids b: nil) < 0 ifTrue: [^'tls: session closed by image restart'].
     ^self info: 'error'
   ]
-  "SHA-256 of the server's certificate (ours for a server)"
+  "the failure's reason (a Symbol), nil without failure"
+  reason [ | r | r := self info: 'reason'. ^r isNil ifTrue: [nil] ifFalse: [r asSymbol] ]
+  "SHA-256 of the server's certificate and public key (ours for a server)"
   fingerprint [ ^self info: 'fingerprint' ]
+  spkiPin [ ^self info: 'spki' ]
+  "the peer's certificate: the server's for a client, the client's for a server (nil if it
+   presented none); the chain in PEM"
+  peerFingerprint [ ^self info: 'peer-fingerprint' ]
+  peerSpki [ ^self info: 'peer-spki' ]
+  peerCertificateChain [ ^self info: 'peer-chain' ]
   version [ ^self info: 'version' ]
+  protocolVersion [ ^self version ]
   suite [ ^self info: 'suite' ]
+  cipherSuite [ ^self suite ]
+  "the application protocol agreed (ALPN), nil if none"
+  alpn [ ^self info: 'alpn' ]
+  "the name the client asked for (SNI; for a client, the name it checks)"
+  serverName [ ^self info: 'server-name' ]
   peer [ ^(stream respondsTo: #peer) ifTrue: [stream peer] ifFalse: [nil] ]
   "--- moving the ciphertext: what the session has to send goes to the stream, what the stream
    received goes to the session (what it does not take yet waits in pendingIn, and nothing more
@@ -135,13 +430,36 @@ Object subclass: TlsStream [
   waitUntil: aBlock timeoutMs: ms [ ^stream waitUntil: [self pump. aBlock value] timeoutMs: ms ]
   waitConnected [ ^self waitConnectedMs: 30000 ]
   waitConnectedMs: ms [
-    | e |
+    | e r |
     (self waitUntil: [self isConnected or: [self hasError]] timeoutMs: ms)
-      ifFalse: [self close. ^TlsError signal: 'tls: handshake timeout'].
-    self isConnected ifTrue: [^self].
-    e := self error.
+      ifFalse: [self close. ^TlsError reason: #timeout text: 'tls: handshake timeout'].
+    self isConnected ifTrue: [^self checkKnownHost].
+    e := self error. r := self reason.
+    r == #pinMismatch ifTrue: [r := self keyChanged].
     self close.
-    ^TlsError signal: (e ifNil: ['tls: handshake failed'])
+    ^TlsError reason: (r ifNil: [#handshakeFailure]) text: (e ifNil: ['tls: handshake failed'])
+  ]
+  "the known host's key did not match: #keyChanged (the new key is remembered only if the known
+   hosts' onChanged: accepts it; the connection is refused anyway)"
+  keyChanged [
+    | k old new |
+    k := config isClient ifTrue: [config trust knownHosts] ifFalse: [nil].
+    k isNil ifTrue: [^#pinMismatch].
+    old := k pinFor: config hostKey. new := self peerSpki.
+    (new notNil and: [k acceptChange: config hostKey from: old to: new]) ifTrue: [k remember: config hostKey pin: new].
+    ^#keyChanged
+  ]
+  "a host seen for the first time: accepted (and remembered) by the known hosts, or refused"
+  checkKnownHost [
+    | k pin |
+    verified ifTrue: [^self].
+    k := config trust knownHosts.
+    pin := self spkiPin.
+    (pin notNil and: [k acceptNew: config hostKey pin: pin]) ifFalse: [
+      self close.
+      ^TlsError reason: #unknownHost text: 'tls: unknown host ' , config hostKey , ' refused'].
+    k remember: config hostKey pin: pin.
+    verified := true
   ]
   "--- reading: plaintext kept in a buffer"
   buffered [ ^buf size - pos + 1 ]
@@ -188,12 +506,13 @@ Object subclass: TlsStream [
   "--- writing: the session takes what fits, the rest after the ciphertext went to the stream"
   send: aString [
     | off st rest |
-    closed ifTrue: [^TlsError signal: 'send: tls stream closed'].
+    closed ifTrue: [^TlsError reason: #closed text: 'send: tls stream closed'].
+    verified ifFalse: [self waitConnected].
     off := 0.
     [off < aString size] whileTrue: [
       rest := off = 0 ifTrue: [aString] ifFalse: [aString copyFrom: off + 1 to: aString size].
       st := TlsStream sys: 100 a: ids b: rest.
-      st < 0 ifTrue: [^TlsError signal: 'send: ' , (TlsStream errorText: st)].
+      st < 0 ifTrue: [^TlsError reason: (self reason ifNil: [#closed]) text: 'send: ' , (TlsStream errorText: st)].
       off := off + st.
       self pump].
     ^aString
@@ -209,6 +528,41 @@ Object subclass: TlsStream [
       stream close]
   ]
   printOn: aStream [ aStream nextPutAll: 'TlsStream('; print: session; nextPutAll: (closed ifTrue: [' closed'] ifFalse: ['']); nextPut: $) ]
+]
+
+"A TLS server over a ServerSocket (or anything with accept and close): each connection accepted
+ is a TlsStream with the config. serve runs a handler per connection in its own process, chosen
+ by the application protocol agreed (ALPN): one listener serves several protocols"
+Object subclass: TlsServer [
+  | listener config handlers process |
+  TlsServer class >> on: aServerSocket config: aTlsConfig [ ^self new setListener: aServerSocket config: aTlsConfig ]
+  setListener: l config: c [ listener := l. config := c. handlers := Dictionary new ]
+  listener [ ^listener ]
+  config [ ^config ]
+  "the next connection (nil once the listener is closed); its handshake is not awaited"
+  accept [
+    | s |
+    s := listener accept.
+    ^s isNil ifTrue: [nil] ifFalse: [TlsStream on: s config: config]
+  ]
+  "aBlock value: aTlsStream for the connections agreeing on protocol aString (nil: no ALPN)"
+  at: aStringOrNil handle: aBlock [
+    handlers at: (aStringOrNil isNil ifTrue: [''] ifFalse: [aStringOrNil]) put: aBlock.
+    config alpn: (handlers keys reject: [:k | k isEmpty]) asArray
+  ]
+  "accepts connections in a process of its own; a failed handshake, or a protocol without a
+   handler, closes the connection"
+  serve [ process := [[| t | t := self accept. t isNil ifFalse: [self spawn: t]. t notNil] whileTrue] fork ]
+  spawn: aTlsStream [ [self handle: aTlsStream] fork ]
+  handle: aTlsStream [
+    | h p |
+    [aTlsStream waitConnected] on: TlsError do: [:e | ^nil].
+    p := aTlsStream alpn.
+    h := handlers at: (p isNil ifTrue: [''] ifFalse: [p]) ifAbsent: [nil].
+    h isNil ifTrue: [^aTlsStream close].
+    ^h value: aTlsStream
+  ]
+  close [ listener close ]
 ]
 
 "Two connected ends of an in-image byte stream (what one end sends, the other receives), with the
@@ -250,4 +604,5 @@ Object subclass: BytePipe [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Character Delay Fs NetError Object Semaphore Socket String"
+"requires: Array Character Delay Dictionary Fs NetError Object OrderedCollection Platform Semaphore Socket
+  String"

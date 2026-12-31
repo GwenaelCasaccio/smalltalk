@@ -66,6 +66,12 @@ Object subclass: Platform [
 "binaire st : session graphique (Wayland, X11, macOS) ou SSH"
 Platform subclass: NativePlatform [
   name [ ^#native ]
+  "Debian and Ubuntu, Fedora and RHEL, openSUSE, Alpine, macOS and the BSDs, then the file the
+   bare-metal disk image carries (os/mkimage)"
+  tlsAnchorPaths [
+    ^#('/etc/ssl/certs/ca-certificates.crt' '/etc/pki/tls/certs/ca-bundle.crt' '/etc/ssl/ca-bundle.pem'
+      '/etc/ssl/cert.pem' '/usr/local/share/certs/ca-root-nss.crt' '/etc/st/tls/anchors.pem')
+  ]
   "rien au chargement du noyau (harnais des tests) : l'image du binaire st est préchauffée par
    Platform class>>warmUpBinaryImage, appelé par son pilote (st-cli-main!) avant de l'écrire"
   warmUpImage [ ^self ]

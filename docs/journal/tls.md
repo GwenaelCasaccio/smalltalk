@@ -162,3 +162,71 @@ Ed25519 handshakes.
   the desktop went idle with no timer, the virtual clock jumped to the far "keep input open" key, and
   the end of input quit the desktop. The test now sends each `Enter` with the next evaluation (same
   checks); it passes under six timing perturbations that made the old one fail or pass.
+
+## Steps 3 and 4 (#591, #592): identities, trust, SNI, ALPN, client certificates (2026-12-31)
+Done together: they touch the same code (the session's configuration) and their tests are the
+same scenarios.
+
+- **Engine** (`src/tls/trust.rs`, `src/tls.rs`):
+  - `Identity`: a certificate chain and its private key; the key must be usable by a provider and
+    match the certificate (our provider's signing keys now give their public key, so rustls'
+    `keys_match` checks it instead of answering "unknown").
+  - `Trust`: anchors (a `RootCertStore`: webpki chain, host name, time of the session), certificate
+    pins, SPKI pins (SHA-256 of the `SubjectPublicKeyInfo`, hexadecimal: they survive a renewal with
+    the same key), first use. Anchors and pins together must both hold. A client without a trust
+    is refused at creation: there is no silent "accept anything" (first use is explicit and
+    reports the certificate).
+  - Server: `ServerOptions` (identities by name for SNI, a default; ALPN; `ClientAuth` none,
+    optional or required with a `Trust` for clients; policy) made once into a `ServerIdentity`, a
+    rustls configuration per session (with the session's time and an observation slot).
+  - Client: `ClientOptions` (name, trust, ALPN, client identity, policy, `no_sni`). An address is
+    never sent as SNI (rustls).
+  - `Policy::Strict` (TLS 1.3) and `Compatible` (also TLS 1.2 with `ring`; our provider is TLS 1.3
+    only, so it stays strict: no target needed TLS 1.2 in ours). The host sockets keep
+    `Compatible` as before.
+  - **Reasons**: every failure has a word (`trust::REASONS`, `TLS_INFO reason`): `badCertificate
+    unknownCa expired notYetValid hostMismatch wrongUsage pinMismatch noCertificate
+    unknownServerName handshakeFailure protocolVersion noApplicationProtocol badRecord truncated
+    peerAlert protocolError`. The verifiers record the peer's certificate even when they refuse it
+    (`fingerprint`, `spki`: the known-hosts "key changed" message needs the new key).
+  - **Info**: `spki`, `peer-fingerprint`, `peer-spki`, `peer-chain` (PEM), `alpn`, `server-name`,
+    `reason`, besides step 2's keys.
+  - `cert::issue`: a small certificate authority (basic constraints, key usage, extended key usage
+    server/client/both/any, alternative names, ECDSA P-256 signed by the issuer's key, checked to
+    match its certificate); `cert::spki_of`, `subject_of`, `issuer_of` read certificates with
+    every length checked. `self_signed` is unchanged (the `MemFs` fingerprints did not move).
+- **Fix found by the ALPN test**: a server failing after it had made its ServerHello sent only
+  the ServerHello, never the alert (rustls queues both; we took one record). The session now takes
+  every queued record after an error, and stops as soon as the queue is empty
+  (`CommonState::wants_write`): a call with an empty queue would deframe the faulty input again
+  (the double alert of step 2), and a call with an emptied input panics inside rustls (tried).
+- **Sys ops** 105 `TLS_IDENTITY` (`load`, `generate` with `ca`, `usage=`, `issuer=`, `from=`,
+  `to=`, `days=`, `save` with the key file in mode 0600, `info fingerprint|spki|chain`, `drop`) and
+  106 `TLS_ANCHORS` (`add` a PEM bundle, at most 8 MiB, `info count`, `drop`); `TLS_NEW` options
+  for every mode (`fs::TLS_NEW`). Sessions, identities and anchor sets share the numbers (random
+  start); an image load forgets them all. At most 1024 identities and 64 anchor sets per VM. A
+  generated identity's chain carries its issuers but not the root.
+- **Smalltalk** (`88-tls.st`): `TlsIdentity` (number, fingerprint, files; `handle` reloads from
+  the files when the VM no longer holds the same fingerprint, so an image restart is transparent;
+  generated and never saved: `#identityLost`; not `dbStorable`, refused by Wire),
+  `TlsAnchorSet` (a value: its PEM; `system` reads the first file of `Platform current
+  tlsAnchorPaths`), `TlsKnownHosts` (file of `host:port pin` lines; `onNew:` default yes,
+  `onChanged:` default no; a changed key is always refused as `#keyChanged`, the callback only
+  decides whether the next connection accepts it), `TlsTrust`, `TlsConfig` (`client:trust:`,
+  `server:`, `identity:forName:`, `alpn:`, `requireClientCertificate:`,
+  `acceptClientCertificate:`, `policy:`, `withoutSni`; `client:pin:` kept), `TlsServer` (one
+  listener, handlers by ALPN), `TlsError reason`. A client whose host is not known yet holds its
+  writes until the host is accepted (`send:` waits for the handshake and the check).
+- Inventory ceiling `serviceMethods` 886 → 887 (`TlsAnchorSet class >> system` names `Platform`).
+- Tests: `src/tls/tests.rs` (+9: PKI chains; the trust matrix good / expired / not yet valid /
+  wrong host / client-only usage / self-signed / other CA with both providers and the exact
+  reason on the client and `peerAlert` on the server; certificate and SPKI pins with a renewal;
+  SNI by name, address, without SNI, unknown name; ALPN match, no overlap on both sides, absent on
+  either side; client certificates required, optional, absent, expired, unknown CA, by key, first
+  use; policies and reason mapping; anchor bundles, mismatched keys, truncated certificates);
+  `tests/sunit/tlstrust.st` (18: the same matrix through `TlsStream`, known hosts first use /
+  same key / changed key refused and accepted / new host refused with nothing sent, identities
+  reloaded from files and lost when unsaved, bad PEM files, anchor sets, SNI, ALPN, client
+  certificates, policy and configuration errors, `TlsServer` dispatching two protocols on one
+  simulated TCP listener). `tests/sunit/tls.st` updated: a raw `client` session now names its
+  trust (`first-use`).

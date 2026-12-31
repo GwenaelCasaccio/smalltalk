@@ -365,9 +365,14 @@ pub const WRITE_AT: u64 = 96;
 pub const WRITE_AT_LIMIT: u64 = 1 << 32;
 /// TLS sessions over any byte stream (`tls.rs`, epic #587 step 2), handled by the VM for every
 /// `Fs` (`vm/tlsops.rs`): sans-I/O, the caller moves the ciphertext. Inputs are billed as
-/// `CRYPTO`. `TLS_NEW`: `p1` = options, `client name=HOST [pin=SHA256]` or `server cert=PATH
-/// key=PATH` (PEM files read through the `Fs`), and `provider=rust|ring`; status = the session's
-/// number. Randomness comes from the `Fs` (`CRYPTO random`), the time from `TIME`.
+/// `CRYPTO`. `TLS_NEW`: `p1` = options; a client: `client name=HOST` and a trust, any of
+/// `anchors=ID` (`TLS_ANCHORS`: chain and host name), `pin=SHA256[,…]` (certificates),
+/// `spki=SHA256[,…]` (public keys), `first-use` (any certificate, reported), plus `alpn=P[,…]`,
+/// `identity=ID` (a client certificate), `no-sni`; a server: `server identity=ID` (or
+/// `cert=PATH key=PATH`, PEM files read through the `Fs`), `sni=NAME:ID[,…]`, `alpn=P[,…]`,
+/// `client-auth=required|optional` with `client-anchors=ID`, `client-pin=`, `client-spki=` or
+/// `client-first-use`; both: `policy=strict|compatible`, `provider=rust|ring`. Status = the
+/// session's number. Randomness comes from the `Fs` (`CRYPTO random`), the time from `TIME`.
 pub const TLS_NEW: u64 = 97;
 /// `p1` = session, `p2` = received ciphertext; status = the number of bytes taken (fewer when the
 /// session is full: give the rest after reading).
@@ -381,11 +386,26 @@ pub const TLS_WRITE: u64 = 100;
 pub const TLS_READ: u64 = 101;
 /// `p1` = session: bits `tls::HANDSHAKING READY DATA PEER_CLOSED ERROR OUTGOING CLOSED WANTS_INPUT`.
 pub const TLS_STATE: u64 = 102;
-/// `p1` = session, `p2` = `fingerprint`, `version`, `suite`, `provider`, `role` or `error`.
+/// `p1` = session, `p2` = `fingerprint`, `spki`, `peer-fingerprint`, `peer-spki`, `peer-chain`,
+/// `version`, `suite`, `alpn`, `server-name`, `provider`, `role`, `error` or `reason`
+/// (`tls::TlsSession::info`).
 pub const TLS_INFO: u64 = 103;
 /// `p1` = session, `p2` = `notify` (send `close_notify` after the pending data), `eof` (the
 /// transport ended: a truncation unless the peer closed cleanly) or empty (forget the session).
 pub const TLS_CLOSE: u64 = 104;
+/// TLS identities (epic #587 step 3): a certificate chain and its private key kept by the VM,
+/// named by a number (the key never reaches the Smalltalk heap). `p1` = command:
+/// `load cert=PATH key=PATH` (PEM files read through the `Fs`), `generate names=A,B [ca]
+/// [usage=server|client|both|any] [issuer=ID] [from=SECS] [to=SECS] [days=N]` (an ECDSA P-256 key
+/// from the `Fs`'s randomness, self-signed or issued by identity ID), `save ID cert=PATH key=PATH`
+/// (writes the PEM files, the key with mode 0600), `info ID fingerprint|spki|chain`, `drop ID`.
+/// Status: the identity's number (load, generate), the result's size (info) or 0.
+pub const TLS_IDENTITY: u64 = 105;
+/// TLS trust anchors (step 3): `p1` = `add` with `p2` = a PEM bundle (status: the set's number;
+/// result: `COUNT IGNORED`), `info ID count`, `drop ID`.
+pub const TLS_ANCHORS: u64 = 106;
+/// The last of the TLS ops (97 to 106, handled by the VM, billed as `CRYPTO`).
+pub const TLS_LAST: u64 = TLS_ANCHORS;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();
