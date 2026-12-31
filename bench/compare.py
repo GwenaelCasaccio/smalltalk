@@ -15,6 +15,7 @@ cross-language table. Only the standard library is used (run it with python3 -I)
   ./bench/compare.py                                   # default matrix
   ./bench/compare.py -b bounce,sieve -i st-interp,st-jit -n 30 -r 3
   ./bench/compare.py --list                            # benchmarks and implementations
+  ./bench/compare.py --ratchet [--update]              # AWFY VM instructions against bench/awfy-baseline.txt
 """
 
 import argparse
@@ -240,12 +241,14 @@ def foreign_command(impl, bench, iterations, inner, tmp):
     raise KeyError(impl)
 
 
-def run_one(bench, impl, iterations, inner, cpus, timeout, perf=False, jit_stats=False):
+def run_one(bench, impl, iterations, inner, cpus, timeout, perf=False, jit_stats=False, image_dir=None):
     if impl in FOREIGN:
         return run_foreign(bench, impl, iterations, inner, cpus, timeout, perf)
     cls = bench_class(bench)
     opts, env_extra, _ = IMPLEMENTATIONS[impl]
     env = dict(os.environ, ST_NO_WARMUP="1", **env_extra)
+    if image_dir:
+        env["ST_IMAGE_DIR"] = image_dir
     if jit_stats:
         env["VM_JIT_STATS"] = "1"
     with tempfile.TemporaryDirectory() as tmp:
@@ -743,6 +746,80 @@ def charts(out, summary, benches, impls, ref):
     with open(os.path.join(out, "warmup.svg"), "w") as f:
         f.write("\n".join(el) + "\n")
 
+# Deterministic ratchet (step 7 of the epic, CI job "bench"): the AWFY benchmarks counted in VM
+# instructions, compared with bench/awfy-baseline.txt like bench/check.sh does for bench/*.st.
+RATCHET_FILE = os.path.join(ROOT, "bench", "awfy-baseline.txt")
+RATCHET_IMPLS = ["st-interp", "st-jit1"]
+RATCHET_ITERATIONS = 2
+
+
+def ratchet(update, jobs, timeout):
+    """--ratchet: every AWFY benchmark but the heavy ones, in st-interp and st-jit1, two iterations
+    per process. Keys: NAME/IMPL (VM instructions of the second iteration, the code as it runs once
+    translated) and NAME/st-jit1/first (the first iteration: translation work included). The counts
+    do not depend on load or on the machine, but they do on the image: one uncounted launch per
+    implementation writes a private image (ST_IMAGE_DIR) before the counted processes, which run
+    in parallel (jobs). A key above its reference by more than BENCH_THRESHOLD % (3) fails."""
+    import concurrent.futures
+    import shutil
+    threshold = float(os.environ.get("BENCH_THRESHOLD", "3"))
+    benches = GROUPS["awfy"]
+    imgdir = tempfile.mkdtemp(prefix="awfy-ratchet-")
+    try:
+        for i in RATCHET_IMPLS:
+            os.makedirs(os.path.join(imgdir, i))
+            _, err = run_one(benches[0], i, 1, bench_inner(benches[0]), "", timeout, image_dir=os.path.join(imgdir, i))
+            if err:
+                sys.exit(f"ratchet: {benches[0]} {i}: {err}")
+        cells = [(b, i) for b in benches for i in RATCHET_IMPLS]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
+            futures = {c: ex.submit(run_one, c[0], c[1], RATCHET_ITERATIONS, bench_inner(c[0]), "", timeout,
+                                    image_dir=os.path.join(imgdir, c[1])) for c in cells}
+            results = {c: f.result() for c, f in futures.items()}
+    finally:
+        shutil.rmtree(imgdir, ignore_errors=True)
+    current, status = {}, 0
+    for (b, i), (res, err) in results.items():
+        if err:
+            print(f"ratchet: {b} {i}: {err}", file=sys.stderr)
+            status = 1
+            continue
+        rows = res["rows"]
+        current[f"{b}/{i}"] = rows[-1][2]
+        if i != "st-interp":
+            current[f"{b}/{i}/first"] = rows[0][2]
+    if update:
+        if status:
+            sys.exit("ratchet: not updated, a benchmark failed")
+        with open(RATCHET_FILE, "w") as f:
+            f.write("# VM instructions per AWFY iteration (./bench/compare.py --ratchet --update; docs/benchmarks.md)\n")
+            for k, v in current.items():
+                f.write(f"{k} {v}\n")
+        print(f"ratchet: {RATCHET_FILE} rewritten ({len(current)} keys)")
+        return status
+    base = {}
+    if os.path.exists(RATCHET_FILE):
+        for line in open(RATCHET_FILE):
+            f = line.split()
+            if len(f) == 2 and not line.startswith("#"):
+                base[f[0]] = int(f[1])
+    bad = False
+    for k, now in current.items():
+        if k not in base:
+            print(f"{k:28} {now:12d}   (new, no reference)")
+            continue
+        d = (now - base[k]) * 100.0 / base[k]
+        flag = "  <-- REGRESSION" if d > threshold else ("  (improvement: update the reference)" if d < -threshold else "")
+        print(f"{k:28} {now:12d}   reference {base[k]:12d}   {d:+6.2f} %{flag}")
+        bad = bad or d > threshold
+    for k in base:
+        if k not in current:
+            print(f"{k:28} missing (failed or removed)")
+            bad = True
+    if bad:
+        print(f"regression above {threshold} %: see above (an intended change: ./bench/compare.py --ratchet --update)")
+    return 1 if bad or status else 0
+
 
 def read_summary(directory):
     """summary.csv of an earlier run (--baseline): (benchmark, implementation) -> numbers."""
@@ -773,6 +850,10 @@ def main():
     ap.add_argument("--startup", type=int, metavar="N", help="measure start-up instead (N launches per scenario), see STARTUP_SCENARIOS")
     ap.add_argument("--perf", action="store_true", help="hardware counters of each process with perf stat (" + PERF_EVENTS + ")")
     ap.add_argument("--jit-stats", action="store_true", help="VM_JIT_STATS=1: regions and compile time of the VM's Cranelift JIT")
+    ap.add_argument("--ratchet", action="store_true", help="deterministic ratchet: AWFY VM instructions in "
+                    + ",".join(RATCHET_IMPLS) + " against bench/awfy-baseline.txt (CI job bench)")
+    ap.add_argument("--update", action="store_true", help="with --ratchet: rewrite bench/awfy-baseline.txt")
+    ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1, help="with --ratchet: parallel processes (one per thread)")
     ap.add_argument("--list", action="store_true")
     args = ap.parse_args()
     if args.list:
@@ -804,6 +885,8 @@ def main():
     baseline = read_summary(args.baseline) if args.baseline else None
     if not args.no_build:
         subprocess.run(["cargo", "build", "-q", "--release", "--bin", "st"], cwd=ROOT, check=True)
+    if args.ratchet:
+        return ratchet(args.update, args.jobs, args.timeout)
     os.makedirs(args.out, exist_ok=True)
     if args.startup:
         startup([i for i in impls if i not in FOREIGN], args.startup, args.out, args.cpus)

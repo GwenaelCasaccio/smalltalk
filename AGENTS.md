@@ -167,7 +167,9 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
   - `--update` only after an intended, accepted change;
   - locally, empty `~/.st/images` first (a cached image written by another `st` run skews counts).
 - `./bench/run.sh [name…]`: one bench.
-- Wall time across configurations (`st-interp`, `st-jit`, `st-opt`…) and, later, other languages: `./bench/compare.py [-b bench,…] [-i impl,…] [-n iterations] [-r runs]` (Are We Fast Yet ports in `bench/awfy/`, report in `target/bench-compare/`; `docs/benchmarks.md`). On a loaded machine trust its VM instruction column over the times.
+- Wall time across configurations and against Pharo: `./bench/compare.py [-b bench|awfy|micro|system,…] [-i st-interp,st-jit,st-opt,pharo,…] [-n iterations] [-r runs]` (AWFY ports in `bench/awfy/`, micro-benchmarks in `bench/micro/`, report, JSON and SVG in `target/bench-compare/`; Pharo installed into `target/` by `./bench/pharo-setup.sh`; `docs/benchmarks.md`).
+  - Noise protocol: compare times only as ratios within one interleaved invocation (`-r 2` or more); the VM instruction counts are the arbiter.
+  - `./bench/compare.py --ratchet [--update]`: AWFY VM instructions against `bench/awfy-baseline.txt` (3 %, CI job `bench`).
 - Other scripts:
   - interpreter: `./bench/interp.sh` (cost per category), `./bench/cycles.sh` (`perf stat`), `./bench/native.sh` (`perf record`; `ST_FUNCTIONS=f`), `st --st-jit 0 --st-opt 0 --opstats f.st`;
   - `./bench/handlers.sh`;
@@ -401,6 +403,7 @@ Workflows in `.github/workflows/`:
 | `macos.yml` | the same steps on macOS | optional, outside the CI verdict: master, manually, on PRs labelled `macos` or touching OS code; blocking for a release |
 | `variantes.yml` | GC and compiler variants, minimal and latest Rust | weekly, and on GC or compiler PRs |
 | `audit.yml` | cargo-deny | — |
+| `benchmarks.yml` | `bench/compare.py` against Pharo: AWFY, micro-benchmarks, system workloads, start-up; reports and charts as artifacts | weekly and manually, outside the CI verdict |
 | `fuzz.yml` | fuzz campaigns | weekly |
 | `release.yml` | full CI, archives per target plus the web page, `SHA256SUMS`, attestation, then `pages.yml` | on a `v*` tag |
 

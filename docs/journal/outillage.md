@@ -129,3 +129,12 @@ Ces échecs étaient des délais en temps virtuel trop courts pour cette variant
 - No new job. New suites run in the existing shards: `archives.st`, `filekinds.st`, `filesearch.st` (steps 8 to 10) and the scenario file `tests/features/files.feature`; the fuzz targets `trashinfo`, `mimedata`, `desktopentry` and `archive` are `*_smoke` tests of `tests/fuzz.rs`, so the `fuzz` job runs them (about 2 to 3 min each locally on a loaded machine, 300 runs); `fuzz.yml` only drives cargo-fuzz targets of `fuzz/`, unchanged.
 - `tests/shard-times.txt` gains the epic's suites that had no line (they took the mean, about 80 s): times measured locally under `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, three runs in parallel on a machine with a load of 19, so pessimistic; the next `ST_SHARD_TIMES` output of `variantes.yml` should replace them. Together about 1 560 s, out of 41 500 s for the 4 parts of that variant (about 4 %); no suite is near the size that calls for a split.
 - One bench line: `archive` (19 315 instructions per byte for a deflate, inflate and CRC-32 round trip of 32 KiB of text). No bench for copy or listing: benches run on the `st` binary and the real file system, and those costs are measured in the harness (journal `fichiers.md`, steps 0 to 2).
+
+## Benchmarks: weekly workflow and AWFY ratchet (epic #654, step 7)
+
+- `.github/workflows/benchmarks.yml`: weekly (Saturday 03:00 UTC) and by hand, outside the CI
+  verdict; four jobs (`awfy`, `micro`, `system`, `startup`) run `bench/compare.py` against Pharo
+  (downloaded by `bench/pharo-setup.sh`, pinned SHA-256, cached) and upload `target/bench-compare/`
+  as artifacts. Details: [benchmarks.md](benchmarks.md), guide `docs/benchmarks.md`.
+- Job `bench` of `ci.yml`: a step `bench/compare.py --ratchet` compares the AWFY benchmarks'
+  VM instruction counts (`st-interp`, `st-jit1`) with `bench/awfy-baseline.txt` (3 %); about 30 s.

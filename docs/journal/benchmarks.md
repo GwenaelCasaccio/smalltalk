@@ -842,3 +842,37 @@ every cell busy, so read factors, not digits):
 
 **Not done.** Pharo has no "interpreter only" configuration in `compare.py` (its VM would need
 another build, the StackVM). Havlak is not in the Pharo table (heavy; run it with `-b havlak`).
+
+## Step 7: weekly workflow and a deterministic AWFY ratchet (#651)
+
+**Ratchet.** `bench/compare.py --ratchet [--update] [-j N]`: the 13 AWFY benchmarks in
+`st-interp` and `st-jit1`, two iterations per process, VM instructions of the second iteration
+(and of the first for `st-jit1`, translation included), against `bench/awfy-baseline.txt` with
+`bench/check.sh`'s 3 % threshold. A separate baseline rather than `bench/baseline.txt`: the units
+differ (per AWFY iteration, two configurations), `check.sh --update` rewrites its whole file from
+`bench/run.sh`, and the AWFY files are scripts loaded after the harness, not `bench/*.st`.
+
+- The baseline was rewritten after the stack was rebased on master 61a87d3c (Towers `st-interp`
+  +3.7 %, Richards `st-interp` +1.8 %, every `st-jit1` key unchanged): the ratchet catches changes
+  made on master too, which is its purpose.
+- Determinism: the first process on an empty image directory counts differently (Bounce `st-jit1`
+  64.7 against 65.4 million in iteration 1: it wrote the image); every later process gives the
+  same counts to the instruction. So the ratchet makes one uncounted launch per configuration in
+  a private `ST_IMAGE_DIR`, then runs the 26 counted processes in parallel. Two full runs (8 and
+  4 jobs, load average 10 on 16 threads) agreed on all 39 keys.
+- Cost: 19 s (8 jobs) and 30 s (4 jobs) on the dev machine, cold images included; on a 4-vCPU CI
+  runner, expect under a minute. Added as a step of the existing `bench` job (no new machine).
+
+**Weekly workflow.** `.github/workflows/benchmarks.yml`, weekly and `workflow_dispatch`, outside
+the verdict, four matrix jobs on `ubuntu-latest` (`awfy`, `micro`, `system`, `startup`); actions
+pinned by SHA as in the other workflows, toolchain from `RUST_TOOLCHAIN`; Pharo through
+`bench/pharo-setup.sh` with its downloads cached (`actions/cache`, key = hash of the script);
+artifacts `bench-compare-SUITE` and the reports on the job page. Only Pharo: the other languages of
+the issue (CPython, Node, LuaJIT, Java, PyPy) are not approved. `--perf` is not used (GitHub's
+runners do not allow user-space perf counters reliably).
+
+**Not verified.** The workflow has not run (it cannot from here): its YAML was parsed and
+reviewed by hand (no `actionlint` on the dev machine). The issue's acceptance asks for one green
+manual run with its artifact: to do once the branch is on GitHub (`gh workflow run
+benchmarks.yml --ref benchmarks-3`). Estimated durations: `awfy` 20 to 30 min, `micro` about 20,
+`system` 15, `startup` 5 (150-minute timeout).

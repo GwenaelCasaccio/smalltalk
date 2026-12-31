@@ -225,3 +225,26 @@ instructions compiled, failures, flushes, compile time. `--perf` wraps each proc
 `perf stat -x,` (cycles, instructions, branch misses, cache misses; on hybrid CPUs the core and
 atom counts are summed; whole process, start-up included). It needs
 `kernel.perf_event_paranoid` ≤ 2 for user-space counting.
+
+## Continuous measurement
+
+**Deterministic ratchet.** `./bench/compare.py --ratchet` runs the 13 AWFY benchmarks (not
+Havlak) in `st-interp` and `st-jit1`, two iterations per process, and compares their VM
+instruction counts with `bench/awfy-baseline.txt` (39 keys: `NAME/st-interp` and `NAME/st-jit1`,
+the second iteration; `NAME/st-jit1/first`, the first iteration with its translation work). A key
+above its reference by more than `BENCH_THRESHOLD` % (3) fails; `--update` rewrites the file after
+an intended change. One uncounted launch per configuration writes a private image first (the
+counts depend on the image, not on load or machine), then the processes run in parallel (`-j`,
+one per thread). It is a step of the CI job `bench`, after `bench/check.sh`: about 20 to 30 s on
+the dev machine, two cold images included.
+
+**Weekly workflow.** `.github/workflows/benchmarks.yml` (Saturday 03:00 UTC, and by hand with the
+iteration and run counts as inputs) runs four jobs on `ubuntu-latest`, outside the CI verdict:
+`awfy` (Pharo, `st-interp`, `st-jit`, `st-opt`, with `--jit-stats`), `micro` (the same four),
+`system` (ours) and `startup`. Pharo comes from `bench/pharo-setup.sh` (pinned SHA-256; the
+archives and AWFY's checkout are cached, keyed on the script). Each job uploads its
+`target/bench-compare/` (`report.md`, `results.json`, CSV, SVG charts) as the artifact
+`bench-compare-SUITE` (kept 90 days) and appends the report to the job page. Shared runners are
+noisy and change from week to week: read the weekly numbers as trends and as ratios between
+implementations of the same job, and use the dev machine protocol above and the instruction
+counts for decisions.
