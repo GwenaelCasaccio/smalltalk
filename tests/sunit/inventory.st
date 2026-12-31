@@ -129,9 +129,11 @@ TestCase subclass: InventoryTest [
    882 -> 886 (TLS epic #587, step 2): TlsStream class >> sys:a:b:,
    fetch and absolute: name the file system, BytePipe >> waitUntil:timeoutMs: the clock (Delay)
    886 -> 887 (2026-12-31): VmChannel class >> atomically:, the table of child-VM channels read and
-   written without preemption (flaky 99-vmworld-nested, journal conteneurs.md)"
+   written without preemption (flaky 99-vmworld-nested, journal conteneurs.md);
+   887 -> 889 (2026-12-31, Wayland step 1, epic #616): Descriptor class >> sys:b: (op FD through
+   Socket) and Descriptor class >> fetch (Fs primFetch), the two entry points of passed descriptors"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 887) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 889) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 23) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

@@ -16,7 +16,7 @@ The main development machine runs GNOME on Wayland (mutter, `XDG_SESSION_TYPE=wa
 
 ### Decisions
 
-**One `Sys` op for descriptors, `FD` (97).** Its first argument is a command, as for `SHARED_BUFFER`. Descriptors are kept in a per-`Fs` handle table and Smalltalk sees only handle numbers. There is no Wayland-specific code in the VM. The commands are:
+**One `Sys` op for descriptors, `FD` (105).** Its first argument is a command, as for `SHARED_BUFFER`. Descriptors are kept in a per-`Fs` handle table and Smalltalk sees only handle numbers. There is no Wayland-specific code in the VM. The commands are:
 - `recv` and `count`: the descriptors received on a Unix socket, in arrival order;
 - `send`: bytes with descriptors attached, at most 28 per message, like libwayland;
 - `memfd`: anonymous shared memory;
@@ -66,10 +66,59 @@ Composition is damage-only. Copying a damaged rectangle costs one `read` with a 
 
 | File | Contents | Package |
 |---|---|---|
-| `src/fs.rs`, `src/net.rs`, `src/net_real.rs` | op `FD` (97) | VM |
+| `src/fs.rs`, `src/net.rs`, `src/net_real.rs` | op `FD` (105) | VM |
 | `st/kernel/88-net.st` | `Socket>>send:fds:`, `nextFd`, `Descriptor` | `Réseau` |
 | `st/kernel/88-wayland.st`, `88-wlprotocols.st` | wire, tables, connection | `Wayland` |
 | `st/kernel/88-waylandsim.st` | simulated client and compositor | `Wayland` |
 | `st/kernel/95-wl*.st` | the compositor | `Wayland compositor` |
 
 The class prefix is `Wl`, the error is `WaylandError`, and the command is `st wayland`.
+
+## Step 1 (#603): descriptor passing and shared memory, op `FD` (2026-12-31)
+
+One new `Sys` op, `FD` (105), documented in `src/fs.rs`. The commands are parsed once in `net::fd_call`, and the handles live with the sockets, so one trait (`net::FdOps`) has two implementations: `Net` (`RealFs`) and `MemNet` (`MemFs`). `DiskFs`, the bare-metal kernel's file systems and the web page do not know the op and answer `-ENOSYS`.
+
+**Real sockets** (`src/net_real.rs`). Each connection's thread now reads plain Unix sockets with `recvmsg`, so the descriptors that arrive with the bytes are kept (`MSG_CMSG_CLOEXEC` on Linux, `FD_CLOEXEC` set afterwards elsewhere). It writes with `sendmsg` when a group of descriptors is attached to the next byte. The queued bytes carry their stream positions (`queued`, `sent`), so a group leaves with exactly the byte it was attached to, and a write never runs past the next group. The control buffer holds `SCM_MAX_FD` (253) descriptors. When `MSG_CTRUNC` reports more than that, or when more than 1024 descriptors wait untaken, the connection fails; the descriptors are closed when it is dropped. TCP and TLS connections refuse descriptors with `-EINVAL`. Shared memory is a `memfd_create` on Linux and an unlinked file of the temporary directory elsewhere (macOS). Reads are `pread` and writes `pwrite`; neither ever maps the memory.
+
+**Simulated sockets** (`src/net.rs`, `MemNet`). A memory object holds the written bytes and a size. Bytes past what was written, up to the size, read as zeros, so a 1 GiB memory costs only what is written. Objects are counted by the handles and queues that refer to them. A descriptor sent over a `MemNet` Unix socket is the same object on the other side, so writes made after the pass are seen. Truncating the object shortens the receiver's reads, as with a real `memfd`. Everything is deterministic: no thread, no real descriptor.
+
+**Smalltalk** (`88-net.st`):
+- `Descriptor` is one handle: `Descriptor sharedMemory: n`, `size`, `info`, `read:at:`, `readRows:of:at:stride:` (one call for a damaged rectangle), `write:at:`, `resize:`, `close`;
+- `Socket>>send:fds:`, `fdCount` and `nextFd` (nil when none waits);
+- `DescriptorError` (a `NetError`) carries the errno code.
+
+**Authority.** In a light vat, `FileAccess>>permitsFd:` allows the op only when the network is allowed, and then only for:
+- new shared memory;
+- the sockets the vat opened;
+- the handles it got from `memfd` or `recv`, which `run:…` records next to its sockets.
+
+Outside vats the op is an ordinary system call of the process's capability, so a process port that refuses or simulates `fsSys` covers it too.
+
+**Inventory.** `#serviceMethods` goes from 882 to 884, for the two entry points `Descriptor class >> sys:b:` and `fetch`. The ceiling's reason is written in `tests/sunit/inventory.st`.
+
+**Measurements** (`st`, release build, on a machine shared with other builds, so orders of magnitude only):
+
+| Operation, 1920 × 1080 × 4 bytes of shared memory | Wall clock |
+|---|---|
+| fill it with 1080 `write:at:` of one row | 69 ms |
+| read the whole frame in one `readRows:` (8.3 MB into a new `String`) | 14 ms |
+| the same with one `read:at:` per row | 149 ms |
+| read an 800 × 24 damaged band with `readRows:` | 0.12 ms |
+
+The per-call cost (about 0.13 ms with its `FETCH`) is what the stride saves. A full frame costs about as much as the `Form` copy measured in #559 (16 ms).
+
+**Tests.** All of them fail without the op, which answered `-ENOSYS`.
+- Rust, `src/fs.rs`. `fd_passing` runs on both `MemFs` (`memfs_fd_passing`) and `RealFs` (`realfs_fd_passing`, a real Unix socket and a real `memfd`). It covers:
+  - the pass and the sharing after it;
+  - read-only received handles;
+  - strided reads, rows cut at the end, truncated memory;
+  - 28 descriptors and then 29;
+  - an empty message, a bad handle, an unknown socket;
+  - every size and overflow bound;
+  - a malformed command;
+  - TCP refusing descriptors;
+  - plain sends.
+
+  `memfs_fd_limits` covers the handle table (1024, `-EMFILE`), the receive queue (1024, then the receiving connection fails), and a closed receiver (`-EPIPE`).
+- Smalltalk, `tests/sunit/wlfd.st`: the same cases through `Descriptor` and `Socket`, plus `FileAccess`. It passes as is, under `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`, and under `ST_GC_STEP=200 ST_GC_YOUNG=65536`.
+- `kernelunits`, `inventory`, `kernelpackages` and `38-typesprims` pass.
