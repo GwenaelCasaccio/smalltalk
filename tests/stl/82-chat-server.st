@@ -11,7 +11,7 @@ Eval [
   fp := srv fingerprint.
   (fp size = 64) printNl.
   login := [:nick :pw :create | | sock c |
-    sock := (Socket tlsTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
+    sock := (TlsStream connectTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
     c := ChatProtocol channel: sock.
     c send: (CLogin new nick: nick; password: pw; create: create; yourself).
     c].
@@ -116,12 +116,12 @@ Eval [
    l'adresse du client), le serveur continue"
   traces := OrderedCollection new.
   srv onTrace: [:l | traces add: (l copyFrom: (l indexOf: Character space) + 3 to: l size)].
-  s := (Socket tlsTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
+  s := (TlsStream connectTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
   ch := ChatProtocol channel: s.
   Framing send: 'pas du wire' on: s.
   ch receive reason printNl.
   ch receive printNl.
-  s := (Socket tlsTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
+  s := (TlsStream connectTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
   ch := ChatProtocol channel: s.
   Framing send: (Wire encode: {#graph. #(#ref 1). {{#obj. 1. 'Fs'. #()}}}) on: s.
   ch receive reason printNl.
@@ -142,7 +142,7 @@ Eval [
   srv startInBackground.
   srv accountNames printNl.
   (srv checkPassword: 'nouveau1' for: 'alice') printNl.
-  a := (ChatProtocol channel: ((Socket tlsTo: 'localhost' port: 7444 pin: srv fingerprint) waitConnected; yourself)).
+  a := (ChatProtocol channel: ((TlsStream connectTo: 'localhost' port: 7444 pin: srv fingerprint) waitConnected; yourself)).
   a send: (CLogin new nick: 'alice'; password: 'nouveau1'; yourself).
   (upTo value: a value: SWelcome) channels printNl.
   a send: (CHistory new target: '#general'; count: 10; yourself).

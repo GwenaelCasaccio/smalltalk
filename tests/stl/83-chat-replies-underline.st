@@ -2,7 +2,7 @@
  toute la largeur de la vue)"
 Eval [
   | srv until s d ca ta i y x ul txt w |
-  KnownServers path: '/ul/known'.
+  ChatClient knownHostsPath: '/ul/known_hosts'.
   srv := ChatServer new directory: '/srvul'; port: 7710; iterations: 2; yourself.
   srv addAccount: 'alice' password: 'secret1'.
   srv startInBackground.

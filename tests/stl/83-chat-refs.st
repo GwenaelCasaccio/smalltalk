@@ -12,13 +12,13 @@ Eval [
   (refs value: '@' , (String new: 21 withAll: $a) , ' #' , (String new: 30 withAll: $b)) printNl.
   (refs value: '') printNl.
   "--- serveur : alice et bob dans #dev, carol non"
-  KnownServers path: '/refs/known'.
+  ChatClient knownHostsPath: '/refs/known_hosts'.
   srv := ChatServer new directory: '/refsrv'; port: 7730; iterations: 2; rateLimit: 0; presenceDelay: 0; yourself.
   srv addAccount: 'alice' password: 'secret1'.
   srv addAccount: 'bob' password: 'secret2'.
   srv addAccount: 'carol' password: 'secret3'.
   srv startInBackground.
-  KnownServers remember: srv fingerprint for: 'localhost:7730'.
+  ChatClient knownHosts remember: 'localhost:7730' pin: srv spkiPin.
   until := [:cond | | n | n := 0. [cond value or: [n > 500]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. cond value].
   ca := (ChatClient host: 'localhost' port: 7730 nick: 'alice' password: 'secret1') reconnect: false; yourself.
   cb := (ChatClient host: 'localhost' port: 7730 nick: 'bob' password: 'secret2') reconnect: false; yourself.

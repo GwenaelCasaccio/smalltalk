@@ -108,9 +108,19 @@ server serve.
 | User | How | ALPN |
 |---|---|---|
 | Nodes (CapTP) | `node listenOn: p host: h config: (TlsConfig server: id) requireClientCertificate: t`, `node connect: 'h:p' config: ((TlsConfig client: 'h' trust: t) identity: id2)`; `peer peerSpki` | `st-captp/1` |
-| Chat | `ChatClient` and `ChatServer` keep the socket options (pins remembered by `KnownServers`) | — |
+| Chat | `ChatClient` trusts the server's key on first use (`trust: [:spkiPin | …]`, the desktop asks) and remembers it in `TlsKnownHosts` (`~/.st/chat/known_hosts`, `ChatClient knownHosts`); a changed key is refused (`#refused`, "server key changed…"). `ChatServer` is a `TlsServer` with its `TlsIdentity` (`cert.pem`, `key.pem`); `spkiPin` is what clients are asked to trust | `st-chat/1` |
 | Database web server | `web listenOn: p host: h config: (TlsConfig server: id) requireClientCertificate: t` (HTTPS) | `http/1.1` |
 | RPC | `RpcStreamTransport on: aTlsStream` | `st-rpc/1` (the caller's config) |
+
+### The chat's former pin store
+Before, the chat kept certificate fingerprints in `~/.st/chat/known_servers` (`host:port
+fingerprint` lines). When `known_hosts` does not exist yet, `ChatClient knownHosts` migrates it
+once: each entry becomes `host:port cert:fingerprint` in `known_hosts`, which still pins that
+certificate; the next connection to that server needs no question and replaces the entry by the
+server's key. The old file is left as it was (an older system still reads it) and is not read
+again. An old file over 64 KB or with a line that is not `host:port` and 64 hexadecimal digits
+is not imported at all (`ChatError`, reported on the Transcript): the servers are asked about
+again. `TlsKnownHosts` keeps such certificate entries for any user (`importCertificatePins:`).
 
 ## Connection information
 `fingerprint`, `spkiPin` (the server's certificate: the peer's for a client, ours for a server),

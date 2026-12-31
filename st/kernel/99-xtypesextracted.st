@@ -1473,10 +1473,6 @@ TypeDeclarations subclass: DiscussionTypes [
       'openIn: any host: any port: any nick: any -> self'
       'saveSettings: Array -> self'
       'vatFiles -> Array').
-    env classSide: 'KnownServers' sigs: #('all -> Dictionary'
-      'forget: any -> self'
-      'path: any -> self'
-      'remember: any for: any -> self').
     env class: 'SChannel' ivars: #('name' 'String').
     env class: 'SError' ivars: #('text' 'String').
     env class: 'SLeft' ivars: #('channel' 'String').

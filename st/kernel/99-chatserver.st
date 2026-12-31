@@ -1,7 +1,7 @@
 "Application « Forum (serveur de discussion) » : le serveur de 99-chat.st dans ce système, piloté
  depuis le bureau — démarrer, arrêter, réglages (répertoire, adresse, port, TLS, inscription
- libre, base objet, débit, itérations PBKDF2, messages gardés), empreinte du certificat à donner
- aux utilisateurs ; et les utilisateurs : login, mot de passe, courriel (créer, changer le courriel
+ libre, base objet, débit, itérations PBKDF2, messages gardés), empreinte du certificat et clé
+ (SPKI pin, what the clients are asked to trust) à donner aux utilisateurs ; et les utilisateurs : login, mot de passe, courriel (créer, changer le courriel
  ou le mot de passe, supprimer, déconnecter), avec qui est en ligne. Les comptes se gèrent aussi
  serveur arrêté (fichier accounts, ou base). Fermer l'application arrête le serveur (confirmation).
  Réglages gardés dans ~/.st/chat/server. Sans interface : st --chat-server (ChatServer class >>
@@ -288,6 +288,9 @@ Application subclass: ChatServerTool [
       ifFalse: [w nextPutAll: 'arrêté — '; nextPutAll: (p at: #host); nextPutAll: ':'; print: (p at: #port)].
     w nextPutAll: nl; nextPutAll: 'Empreinte : '.
     w nextPutAll: ((self isRunning and: [server fingerprint notNil]) ifTrue: [server fingerprint] ifFalse: ['—']).
+    "what the clients are asked to trust"
+    w nextPutAll: nl; nextPutAll: 'Clé (SPKI) : '.
+    w nextPutAll: ((self isRunning and: [server spkiPin notNil]) ifTrue: [server spkiPin] ifFalse: ['—']).
     w nextPutAll: nl; nextPutAll: 'Répertoire : '; nextPutAll: (p at: #directory).
     (p at: #database) ifTrue: [w nextPutAll: ' (base objet)'].
     w nextPutAll: nl; nextPutAll: 'Utilisateurs : '; print: r size;

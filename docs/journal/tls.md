@@ -359,5 +359,27 @@ same scenarios.
   reflector test already read.
 - **Why**: a relay that sees the plaintext defeats end-to-end TLS, and since step 7 the page runs
   TLS itself with the same trust as a host; nothing in the tree used the option.
-- Tests: `node --check wasm/relay.mjs`; `node wasm/net-smoke.mjs` (see the chat entry below for
-  its run).
+- Tests: `node --check wasm/relay.mjs`; a `tls=1` request answered by the refusal (by hand);
+  `node wasm/net-smoke.mjs` and `node wasm/display-smoke.mjs` after `./wasm/build-web.sh`
+  (`vm_web.wasm` 27,087,813 bytes): passed (smoke run with the chat change below).
+
+## Follow-up: the chat on `TlsKnownHosts` and `TlsServer` (2026-12-31)
+- The chat left the socket options: client over `TlsStream` with `TlsTrust knownHosts:` and ALPN
+  `st-chat/1`, server `TlsServer` with its `TlsIdentity` (details in
+  [discussion.md](discussion.md)). On hosts the chat's TLS now runs on the VM thread (billed as
+  `CRYPTO`) instead of the network threads.
+- `TlsKnownHosts` gained certificate entries (`host:port cert:<sha256>`, `importCertificatePins:`,
+  `certificatePinFor:`, `TlsKnownHosts class >> isKeyPin:` / `certificatePinOf:`): an entry
+  imported from an older store of certificate fingerprints pins that certificate (`pin=`) until
+  the next verified connection replaces it by the key, without asking `onNew:`. `isPin:` accepts
+  both forms, so the `knownhosts` fuzz target's invariant (kept entries are pins and read back
+  the same) covers them; a seed was added.
+- `MemFs::certificate_spki(dir, hosts)`: the SPKI pin of the harness's certificate, for tests.
+- Note: the simulated network (`MemNet`) refuses a socket-TLS client (`Socket tlsTo:`) to a clear
+  listener ("server is not tls"), so harness clients of the chat server now use `TlsStream
+  connectTo:port:pin:`; on a real network an old socket-TLS client still talks to the new server.
+- Tests: chat programs `82-chat*`, `83-chat*` (also under `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`
+  and `ST_GC_STEP=200 ST_GC_YOUNG=65536`), `tests/chat.rs`, the four chat tests of `tests/tui.rs`,
+  suites `tls*` (both variants too), the `knownhosts` fuzz smoke campaign, `node
+  wasm/net-smoke.mjs`; ratchets `kernelunits`, `kernelpackages`, `inventory`, `38-typesprims`,
+  `99-recipetool`; `bench/types.sh`: no new problem.

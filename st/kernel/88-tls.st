@@ -178,7 +178,9 @@ Object subclass: TlsAnchorSet [
 "Hosts seen before and their public keys (SPKI pins), like SSH's known_hosts: a file of lines
  'host:port pin' (or none: in memory). A new host is accepted by onNew: (default: yes) and
  remembered; a changed key is refused unless onChanged: accepts it (then remembered for the next
- connection, which must be made again)"
+ connection, which must be made again). An entry imported from an older store of certificate
+ fingerprints is 'host:port cert:fingerprint': the next connection must present that certificate,
+ and its key then replaces the entry (no question asked)"
 Object subclass: TlsKnownHosts [
   | path pins onNew onChanged |
   TlsKnownHosts class >> inMemory [ ^self new setPath: nil ]
@@ -189,7 +191,7 @@ Object subclass: TlsKnownHosts [
     self load
   ]
   "the entries of a known hosts file (untrusted text: a line that is not 'host pin', with a pin of
-   64 lowercase hexadecimal digits, is ignored; never an error)"
+   64 lowercase hexadecimal digits or cert: and 64 of them, is ignored; never an error)"
   TlsKnownHosts class >> parse: aString [
     | d |
     d := Dictionary new.
@@ -198,10 +200,19 @@ Object subclass: TlsKnownHosts [
       (w size = 2 and: [self isPin: (w at: 2)]) ifTrue: [d at: (w at: 1) put: (w at: 2)]].
     ^d
   ]
-  TlsKnownHosts class >> isPin: aString [
+  TlsKnownHosts class >> isPin: aString [ ^(self isKeyPin: aString) or: [(self certificatePinOf: aString) notNil] ]
+  "a public key pin: 64 lowercase hexadecimal digits"
+  TlsKnownHosts class >> isKeyPin: aString [
     aString size = 64 ifFalse: [^false].
     1 to: 64 do: [:i | ('0123456789abcdef' includes: (aString at: i)) ifFalse: [^false]].
     ^true
+  ]
+  "the certificate fingerprint of an imported entry ('cert:' and a key pin's digits), or nil"
+  TlsKnownHosts class >> certificatePinOf: aString [
+    | f |
+    (aString size = 69 and: [(aString copyFrom: 1 to: 5) = 'cert:']) ifFalse: [^nil].
+    f := aString copyFrom: 6 to: 69.
+    ^(self isKeyPin: f) ifTrue: [f] ifFalse: [nil]
   ]
   "the text of entries (sorted by host)"
   TlsKnownHosts class >> textOf: aDictionary [
@@ -225,6 +236,19 @@ Object subclass: TlsKnownHosts [
   pinFor: aHost [ ^pins at: aHost ifAbsent: [nil] ]
   remember: aHost pin: aPin [ pins at: aHost put: aPin. self save ]
   forget: aHost [ pins removeKey: aHost ifAbsent: [nil]. self save ]
+  "imports certificate fingerprints of an older store (a Dictionary host -> SHA-256 of the
+   certificate, 64 lowercase hexadecimal digits) for the hosts not known yet, saved once; the
+   number imported"
+  importCertificatePins: aDictionary [
+    | n |
+    n := 0.
+    aDictionary keysAndValuesDo: [:h :f |
+      ((pins includesKey: h) not and: [TlsKnownHosts isKeyPin: f]) ifTrue: [pins at: h put: 'cert:' , f. n := n + 1]].
+    self save.
+    ^n
+  ]
+  "the certificate fingerprint an imported entry still waits for, or nil"
+  certificatePinFor: aHost [ ^(self pinFor: aHost) ifNotNil: [:p | TlsKnownHosts certificatePinOf: p] ]
   "aBlock value: host value: pin → true to accept and remember a host seen for the first time"
   onNew: aBlock [ onNew := aBlock ]
   "aBlock value: host value: oldPin value: newPin → true to remember the new key"
@@ -271,7 +295,11 @@ Object subclass: TlsTrust [
     firstUse ifTrue: [t := t , ' ' , prefix , 'first-use'].
     knownHosts isNil ifFalse: [
       pin := knownHosts pinFor: hostKey.
-      t := pin isNil ifTrue: [t , ' ' , prefix , 'first-use'] ifFalse: [t , ' ' , prefix , 'spki=' , pin]].
+      t := pin isNil
+        ifTrue: [t , ' ' , prefix , 'first-use']
+        ifFalse: [(TlsKnownHosts certificatePinOf: pin)
+          ifNil: [t , ' ' , prefix , 'spki=' , pin]
+          ifNotNil: [:f | t , ' ' , prefix , 'pin=' , f]]].
     t isEmpty ifTrue: [^TlsError reason: #badConfiguration text: 'tls: an empty trust'].
     ^t
   ]
@@ -399,9 +427,11 @@ Object subclass: TlsStream [
     st := TlsStream sys: 97 a: aTlsConfig optionsText b: ''.
     st < 0 ifTrue: [^TlsStream fail: st].
     session := st. ids := st printString.
-    "a host not known yet is checked after the handshake, before any data leaves"
+    "a host not known yet is checked after the handshake, before any data leaves; an imported
+     certificate entry is replaced by the key then"
     verified := (aTlsConfig isClient and: [aTlsConfig trust knownHosts notNil
-      and: [(aTlsConfig trust knownHosts pinFor: aTlsConfig hostKey) isNil]]) not.
+      and: [| p | p := aTlsConfig trust knownHosts pinFor: aTlsConfig hostKey.
+        p isNil or: [(TlsKnownHosts certificatePinOf: p) notNil]]]) not.
     self pump
   ]
   stream [ ^stream ]
@@ -511,6 +541,10 @@ Object subclass: TlsStream [
     verified ifTrue: [^self].
     k := config trust knownHosts.
     pin := self spkiPin.
+    "the imported certificate was presented (the handshake checked it): its key replaces it"
+    ((k certificatePinFor: config hostKey) notNil and: [pin notNil]) ifTrue: [
+      k remember: config hostKey pin: pin.
+      ^verified := true].
     (pin notNil and: [k acceptNew: config hostKey pin: pin]) ifFalse: [
       self close.
       ^TlsError reason: #unknownHost text: 'tls: unknown host ' , config hostKey , ' refused'].
