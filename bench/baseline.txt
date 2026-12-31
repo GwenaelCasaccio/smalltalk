@@ -1,5 +1,6 @@
 # instructions de la VM par unité (./bench/check.sh --update)
 accessors 2106
+archive 19315
 blocks 2405
 calendar 22779364
 cells 27063110

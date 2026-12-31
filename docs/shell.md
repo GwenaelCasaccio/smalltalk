@@ -74,3 +74,7 @@ Une commande n'est lancée qu'une fois ; `stdin:` ou `env:` après le lancement 
 - `:help` (ligne « Programmes »), `run help`.
 
 Plan et historique : [journal/commandes.md](journal/commandes.md).
+
+## File jobs: `io` and archives
+
+`cp`, `mv`, `rm` and `trash` are Smalltalk commands (not external programs) that run as jobs of the domain's I/O manager, in the shell's process: Ctrl-C cancels them, a question (a file exists, an error) is asked at the prompt, and `io undo` undoes them. `io` lists and drives the jobs; `io extract: 'a.zip'` and `io compress: #('src') to: 'src.tar.gz'` work on archives (zip, tar, tar.gz, gz) in Smalltalk, with hostile entries refused and listed. `io help` gives the whole list; details in [files.md](files.md#from-the-shell).

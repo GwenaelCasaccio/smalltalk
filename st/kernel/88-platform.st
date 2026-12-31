@@ -30,6 +30,40 @@ Object subclass: Platform [
   volumes [ ^#() ]
   "a channel to a started remote FFI helper (st-ffi, 88-ffi.st), or nil where there is none"
   ffiTransport [ ^nil ]
+  "opens a file or a folder with the system's application (xdg-open, open: Fs openNative:)"
+  openNative: aPath [ ^Fs openNative: aPath ]
+  "freedesktop data and configuration folders, the user's first (XDG base directories): where
+   shared-mime-info, desktop entries and mimeapps.list are read (FileKind, 86-filekinds.st); at most
+   16 each, absolute paths only"
+  dataDirectories [
+    ^self xdg: 'XDG_DATA_HOME' default: '/.local/share' dirs: 'XDG_DATA_DIRS' defaults: '/usr/local/share:/usr/share'
+  ]
+  configDirectories [ ^self xdg: 'XDG_CONFIG_HOME' default: '/.config' dirs: 'XDG_CONFIG_DIRS' defaults: '/etc/xdg' ]
+  xdg: homeVar default: homeSuffix dirs: dirsVar defaults: dirsDefault [
+    | r h home ds |
+    r := OrderedCollection new.
+    h := Fs getenv: homeVar.
+    home := Fs getenv: 'HOME'.
+    (h notNil and: [h notEmpty])
+      ifTrue: [r add: h]
+      ifFalse: [(home notNil and: [home notEmpty]) ifTrue: [r add: home , homeSuffix]].
+    ds := Fs getenv: dirsVar.
+    (ds isNil or: [ds isEmpty]) ifTrue: [ds := dirsDefault].
+    r addAll: (ds splitOn: $:).
+    r := (r select: [:d | d notEmpty and: [d first = $/ and: [d size <= 4096]]]) asArray.
+    ^r size > 16 ifTrue: [r copyFrom: 1 to: 16] ifFalse: [r]
+  ]
+  "starts a desktop entry's program on files, detached, never through a shell (one process a file
+   for %f %u); refused without a graphical session or for a terminal program"
+  launch: aDesktopEntry files: paths [
+    aDesktopEntry terminal ifTrue: [^RunError signal: aDesktopEntry name , ' runs in a terminal'].
+    Fs hasGraphicalSession ifFalse: [^RunError signal: 'no graphical session (DISPLAY, WAYLAND_DISPLAY)'].
+    (aDesktopEntry argvsFor: paths) do: [:argv | | j |
+      j := Job launch: argv options: 'merge'.
+      j closeInput.
+      [j wait. j forget] forkAt: Processor userBackgroundPriority].
+    ^aDesktopEntry
+  ]
   "répertoire des préférences de l'interface (~/.st), nil sans HOME"
   preferencesDirectory [
     | home |
@@ -151,6 +185,11 @@ Platform subclass: WebPlatform [
    Web Worker, les répliques restent dans la page)"
   templatePlacement [ ^'det' ]
   runsPrograms [ ^false ]
+  "the page has no system applications: files open in internal tools only"
+  openNative: aPath [ ^Error new signal: 'no system application on the web page' ]
+  dataDirectories [ ^#() ]
+  configDirectories [ ^#() ]
+  launch: aDesktopEntry files: paths [ ^Error new signal: 'no system application on the web page' ]
   reflectorAddress [ ^'reflector:' ]
   "the page has no system anchors (a browser does not lend its own to the VM): pins or given anchors"
   tlsAnchorPaths [ ^#() ]
@@ -172,4 +211,4 @@ Platform subclass: WebPlatform [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array DisplayError Error FileError Fs Job JobByteStream NativeCellDevice Object Optimizer OrderedCollection
-  RpcStreamTransport Smalltalk Socket SystemClipboard"
+  Processor RpcStreamTransport RunError Smalltalk Socket SystemClipboard"

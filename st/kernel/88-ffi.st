@@ -36,7 +36,7 @@
 Error subclass: FfiError [ ]
 
 Object subclass: FfiSession [
-  | channel proxies handlers lock types signatures typed |
+  | channel proxies handlers lock types signatures typed closeActions |
   FfiSession class >> protocolVersion [ ^1 ]
   FfiSession class >> on: aTransport [ ^self basicNew setTransport: aTransport ]
   "nom de méthode d'un sélecteur : premier mot-clé, camelCase → snake_case (setTitle: → set_title)"
@@ -58,6 +58,21 @@ Object subclass: FfiSession [
   channel [ ^channel ]
   close [ channel close ]
   isClosed [ ^channel isClosed ]
+  "aBlock runs once the channel closes (the helper died or close was sent), in the process that saw
+   it; at once when it is already closed. An error of the block is dropped"
+  whenClosed: aBlock [
+    | now |
+    now := lock critical: [
+      channel isClosed
+        ifTrue: [true]
+        ifFalse: [closeActions := (closeActions ifNil: [#()]) , {aBlock}. false]].
+    now ifTrue: [[aBlock value] on: Error do: [:e | nil]]
+  ]
+  rpcChannelClosed: aChannel [
+    | actions |
+    actions := lock critical: [| a | a := closeActions ifNil: [#()]. closeActions := #(). a].
+    actions do: [:b | [b value] on: Error do: [:e | nil]]
+  ]
   "--- appels"
   request: aMethod arguments: anArray [
     | r |
