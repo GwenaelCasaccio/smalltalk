@@ -28,8 +28,8 @@ and writes to `target/bench-compare/` (`-o DIR`):
 - `summary.csv`: one row per benchmark × implementation;
 - `report.md`: the tables below, with the machine, its load average and the commit.
 
-The default matrix takes about 1.5 minutes at `-n 12`. Keep local runs under about 2 minutes:
-select benchmarks with `-b` rather than running everything at high iteration counts.
+The default matrix (13 benchmarks, three configurations) takes about 6 minutes at `-n 6`. Keep
+local runs under about 2 minutes: select benchmarks with `-b` rather than running everything at high iteration counts.
 
 ## Implementations
 
@@ -45,31 +45,50 @@ select benchmarks with `-b` rather than running everything at high iteration cou
 
 Every run sets `ST_NO_WARMUP=1` (the image without the native display caches, as `bench/run.sh`).
 Before the matrix, one uncounted launch per implementation fills the image cache and the native code
-cache. Other languages (CPython, Node, Java, Pharo…) come with step 3 of the epic.
+cache. Other languages come with step 3 of the epic; Pharo is the first one and the reference of
+the cross-language table.
 
 ## Benchmarks
 
 `bench/awfy/` holds ports of the [Are We Fast Yet](https://github.com/smarr/are-we-fast-yet)
-benchmarks (Marr, Daloze, Mössenböck, DLS 2016) from their SOM versions; licences in
-`bench/awfy/LICENSE`. `harness.st` defines `AwfyBenchmark` (`benchmark`, `verifyResult:`,
-`innerBenchmarkLoop:`), `AwfyRandom` (AWFY's generator) and `AwfyRun`, which prints one line per
-iteration:
+benchmarks (Marr, Daloze, Mössenböck, DLS 2016) from their SOM versions at commit `18be3568`: the
+nine micro benchmarks (Bounce, List, Mandelbrot, NBody, Permute, Queens, Sieve, Storage, Towers)
+and the five macro benchmarks (CD, DeltaBlue, Havlak, Json, Richards). Licences in
+`bench/awfy/LICENSE`: AWFY's MIT, and the notices of the sources AWFY derives from (Wolczko for
+Richards and DeltaBlue, Benchmarks Game BSD for Mandelbrot and NBody, CDx BSD for CD, Apache 2.0
+for Havlak, minimal-json MIT for Json). `harness.st` defines `AwfyBenchmark` (`benchmark`,
+`verifyResult:`, `innerBenchmarkLoop:`), `AwfyRandom` (AWFY's generator) and `AwfyRun`, which
+prints one line per iteration:
 
 ```
 awfy-iteration AwfyBounce 3 10306 19829124      # name, iteration, microseconds, VM instructions
 awfy-done AwfyBounce                           # or awfy-failed when a result does not verify
 ```
 
+`core.st` is AWFY's small collection library (`AwfyVector`, `AwfyDictionary`,
+`AwfyIdentityDictionary`, `AwfySet`, `AwfyIdentitySet`): AWFY's rule is that the macro benchmarks
+use it and not the language's own collections, so that they measure the language. The driver loads
+`harness.st`, `core.st`, then the benchmark.
+
 A benchmark that does not verify its result fails the cell (exit status 1, message on stderr).
 Every class has the `Awfy` prefix so that no kernel class is replaced. The files are not under
 `bench/*.st`, so `bench/run.sh` and the CI ratchet do not see them; they are loaded as scripts
 (no kernel regeneration).
 
+For Mandelbrot, NBody, CD, DeltaBlue and Havlak the inner-iteration count is a problem size (image
+size, steps, aircraft, constraints, dummy loops); Mandelbrot, NBody, CD and Havlak verify only the
+sizes listed in their files. Their times are per iteration. **Havlak is heavy** (about a minute per
+iteration in `st-interp`, 30 to 55 billion VM instructions): it is not in the default matrix, runs
+only when named (`-b havlak`), with at most 3 iterations per process and a 600 s timeout.
+
 Porting rules, from AWFY: the same algorithm in every language, only the core language and the
 benchmark's own small classes; differences from SOM are noted in the file (SOM's
 `Array new: n withAll: aBlock` evaluates the block per element and is written as a loop; SOM's
 `//` on floats is `/`; `downTo:do:` is `to:by:do:` with -1; the literal array of Permute is copied
-because literals are frozen here).
+because literals are frozen here; SOM's one-character strings are Characters in Json; SOM's
+`customHash` is `hash`; the red-black tree of CD answers its old value through an `Association`
+instead of SOM's `InsertResult`). SOM's forms are kept where they are slow here (`ifNil:ifNotNil:`
+is a real send in our compiler).
 
 To add a benchmark: write `bench/awfy/NAME.st` with an `AwfyNAME` subclass of `AwfyBenchmark`,
 then add it to `BENCHMARKS` in `compare.py` with an inner iteration count that makes one

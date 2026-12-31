@@ -94,6 +94,13 @@ the statistics and the matrix; no new dependency.
   that by auto mode during step 1; step 3 needs the user's approval (or a permission rule) once.
 - The reference for normalization: Node (most common in AWFY papers) or Pharo (same language).
 
+**User decisions (2026-12-31).** Pharo is the first other language and the reference of the
+cross-language table; step 3 may download a pinned headless Pharo and AWFY's sources at the pinned
+commit into `target/` (never committed) and run AWFY's Smalltalk code with Pharo. Other languages
+(PyPy, LuaJIT, AWFY's Python or Node code) are not approved yet. The float fast path lead (below)
+is approved and implemented separately (branch `float-fast-path`); `MicroFloat*` (step 4) measure
+it.
+
 ## Step 1: AWFY micro benchmarks and the driver (#645)
 
 **What.** `bench/awfy/harness.st` and eight of the nine AWFY micro benchmarks (NBody goes with
@@ -179,3 +186,68 @@ Cranelift JIT of the VM regions) is 15 to 20 times slower than `st-interp` (Siev
 
 **Not done in step 1.** Other languages (step 3; running fetched AWFY code was refused to the
 agent by auto mode), NBody and the macro benchmarks (step 2), several runs on a quiet machine.
+
+## Step 2: AWFY macro benchmarks and NBody on AWFY's core library (#646)
+
+**What.** `bench/awfy/core.st`: AWFY's SOM core library (`Vector`, `Dictionary` with its
+`DictEntry` chains and power-of-two resizing, `IdentityDictionary`, `Set` and `IdentitySet` on a
+`Vector`) as `Awfy*` classes. The five macro benchmarks and NBody on it: `richards.st`,
+`deltablue.st`, `json.st`, `cd.st` (with its red-black tree), `havlak.st`, `nbody.st`. All
+fourteen AWFY benchmarks are in `bench/compare.py`; Havlak is marked heavy (only with `-b`, at
+most 3 iterations, 600 s timeout). `bench/awfy/LICENSE` gained the notices of the sources AWFY
+derives from, copied from the SOM files and AWFY's `LICENSE.md` at the pinned commit: Wolczko
+(Richards, DeltaBlue), Benchmarks Game BSD (NBody), CDx BSD (CD), Apache 2.0 (Havlak),
+minimal-json MIT (Json).
+
+**How they were written.** First from the published algorithms (AWFY's Java versions), with
+expected values checked against independent CPython re-implementations written for the purpose
+(NBody energies, CD collision counts, Havlak loop counts: they reproduce AWFY's numbers exactly).
+Once the user approved fetching AWFY's sources (step 3), each port was compared with the SOM
+original at `18be3568` and aligned: `Vector new` allocates its storage at the first store (it had
+50 slots eagerly), Json uses AWFY's real `RapBenchmarkMinified` document (25 820 characters; a
+generated stand-in had been used) and its length-based name hash, Havlak's non-back predecessors
+are a `Set` (equality) and block types are symbols, NBody verifies SOM's 13 sizes (plus 2000,
+5000, 10000 computed by CPython). Remaining differences are listed in the guide.
+
+**Verification.** All 14 benchmarks verify in `st-interp`, `st-jit`, `st-opt` and `st-opt1`
+(`compare.py -n 2`; Havlak by hand, one iteration each), and under `ST_GC_VERIFY=1` (one
+iteration, short sizes: Mandelbrot 30, NBody 1, DeltaBlue 20, CD 2, the others their default;
+Havlak 1).
+
+**Table.** Commit f958e4b3 + this step, `compare.py --no-build -n 6 -i st-interp,st-jit,st-opt`,
+load average 11 to 13 on 16 threads: wall times are very noisy (spread up to 66 %), the
+instruction counts exact. Per iteration: NBody 1000 steps, Richards one run, DeltaBlue 50
+constraints, Json one parse, CD 2 aircraft over 200 frames, Havlak 1 (one iteration, separately).
+
+| benchmark | st-interp ms | st-jit ms | st-opt ms | st-interp Minstr | st-jit Minstr | st-opt Minstr |
+|---|---:|---:|---:|---:|---:|---:|
+| nbody | 542 | 364 | 238 | 327.8 | 208.9 | 210.2 |
+| richards | 842 | 1 201 | 1 027 | 877.8 | 643.7 | 690.2 |
+| deltablue | 72 | 83 | 46 | 52.3 | 44.8 | 45.3 |
+| json | 336 | 490 | 528 | 287.6 | 212.9 | 197.5 |
+| cd | 345 | 447 | 272 | 204.6 | 188.9 | 192.5 |
+| havlak | 93 600 | 54 400 to 71 500 | (78 400 under ST_GC_VERIFY) | 55 154 | 37 484 | 33 836 |
+
+**Surprises.**
+- **On the macro benchmarks the method JIT removes few VM instructions (1.1 to 1.4×) and is often
+  slower in wall time than the interpreter** (Richards, Json, CD, DeltaBlue), the same family as
+  step 1's Bounce and Storage under the optimizer. Fewer VM instructions and more time means the
+  translated code is more expensive per VM instruction than the interpreter's own code: newly
+  added code waiting for (or never getting) the Cranelift compilation of its region, or code
+  shape. This is now the first thing to explain in step 6 (JIT statistics) and step 8.
+- **The optimizer at threshold 1 is ruinous on first iterations**: the first iteration of NBody
+  takes 23 s under `st-opt1` (0.4 s in `st-interp`), Json 11.7 s, CD 10 s, Mandelbrot 14 s; at
+  `-n 2` the micro benchmarks run 30 to 100 times slower than `st-interp` in their second
+  iteration too (Bounce 1.6 s per iteration, List 4.1 s), so the cost is not only warm-up.
+- **The interpreter is about 45 times slower than CPython on Havlak**: our CPython re-implementation
+  (same algorithm, plain lists and dicts instead of the AWFY library, so only indicative) runs the
+  whole benchmark in 1.2 s; `st-interp` needs 94 s and 55 billion VM instructions (a send and its
+  method cost several hundred VM instructions in the interpreter, see step 4). Nothing pathological: the cost is
+  linear in the graph size (100 million VM instructions per 524-node loop search) and spread over
+  allocation, dictionary lookups and sends.
+- **CD is float- and allocation-bound**: a profile of `st-interp` puts 28 % of self time in
+  `isInVoxel:motion:` (about 40 float operations, 18 000 VM instructions per call) and most of the
+  rest in `Float` arithmetic sends and `Vector2D` allocation (`Class>>new` about 870 VM
+  instructions per call). The float fast path will show here.
+- The Profiler (`Profiler spyOn:`) does not finish on Havlak's loop search (deep recursion of
+  `doDFS:`): its sampling walks the whole stack; not investigated.

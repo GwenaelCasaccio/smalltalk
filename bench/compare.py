@@ -33,9 +33,11 @@ AWFY = os.path.join(ROOT, "bench", "awfy")
 ST = os.path.join(ROOT, "target", "release", "st")
 
 # Are We Fast Yet benchmarks ported to our dialect: file -> (class, default inner iterations).
-# Inner iterations make one iteration last tens of milliseconds in the interpreter; for
-# Mandelbrot it is the image size and must be one of the verified sizes (see mandelbrot.st), and
-# its times are per iteration (one image), not per inner iteration (PER_ITERATION).
+# Inner iterations make one iteration last tens of milliseconds in the interpreter where AWFY
+# allows it. For Mandelbrot, NBody, CD, DeltaBlue and Havlak the count is a problem size (CD,
+# Mandelbrot, NBody and Havlak: one of the verified sizes, see their files), and their times are
+# per iteration, not per inner iteration (PER_ITERATION). Every benchmark is loaded after harness.st and core.st (AWFY's collection
+# library, used by the macro benchmarks).
 BENCHMARKS = {
     "bounce": ("AwfyBounce", 5),
     "list": ("AwfyList", 5),
@@ -45,9 +47,20 @@ BENCHMARKS = {
     "storage": ("AwfyStorage", 5),
     "towers": ("AwfyTowers", 3),
     "mandelbrot": ("AwfyMandelbrot", 50),
+    "nbody": ("AwfyNBody", 1000),
+    "richards": ("AwfyRichards", 1),
+    "deltablue": ("AwfyDeltaBlue", 50),
+    "json": ("AwfyJson", 1),
+    "cd": ("AwfyCD", 2),
+    "havlak": ("AwfyHavlak", 1),
 }
 
-PER_ITERATION = {"mandelbrot"}
+PER_ITERATION = {"mandelbrot", "nbody", "cd", "deltablue", "havlak"}
+
+# Too long for the default matrix (Havlak: about a minute per iteration in st-interp): run
+# only when named with -b, and at most HEAVY_MAX_ITERATIONS iterations per process.
+HEAVY = {"havlak"}
+HEAVY_MAX_ITERATIONS = 3
 
 # name -> (st options, extra environment, description)
 IMPLEMENTATIONS = {
@@ -73,7 +86,7 @@ def run_one(bench, impl, iterations, inner, cpus, timeout):
         with open(main, "w") as f:
             f.write(f"Eval [ AwfyRun run: #{cls} iterations: {iterations} inner: {inner} ]\n")
         timefile = os.path.join(tmp, "time")
-        cmd = [ST] + opts + [os.path.join(AWFY, "harness.st"), os.path.join(AWFY, bench + ".st"), main]
+        cmd = [ST] + opts + [os.path.join(AWFY, "harness.st"), os.path.join(AWFY, "core.st"), os.path.join(AWFY, bench + ".st"), main]
         if os.path.exists("/usr/bin/time"):
             cmd = ["/usr/bin/time", "-o", timefile, "-f", "%e %M"] + cmd
         if cpus:
@@ -153,7 +166,7 @@ def report(path, summary, benches, impls, ref, args, info):
         f.write("# Benchmark comparison\n\n")
         f.write(", ".join(f"{k}: {v}" for k, v in info.items()) + "\n\n")
         f.write(f"{args.iterations} iterations per run, {args.runs} run(s), steady state = median of the second half; "
-                f"times in ms per inner iteration (per image for mandelbrot); ratio = time / time of {ref} (lower is faster).\n\n")
+                f"times in ms per inner iteration (per iteration for " + ", ".join(sorted(PER_ITERATION)) + f"); ratio = time / time of {ref} (lower is faster).\n\n")
         f.write("| benchmark | " + " | ".join(impls) + " |\n|---|" + "---:|" * len(impls) + "\n")
         for b in benches:
             base = summary.get((b, ref))
@@ -186,7 +199,8 @@ def report(path, summary, benches, impls, ref, args, info):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("-b", "--bench", default=",".join(BENCHMARKS), help="comma-separated benchmarks")
+    ap.add_argument("-b", "--bench", default=",".join(b for b in BENCHMARKS if b not in HEAVY),
+                    help="comma-separated benchmarks (default: all but " + ",".join(sorted(HEAVY)) + ")")
     ap.add_argument("-i", "--impl", default=DEFAULT_IMPLS, help="comma-separated implementations")
     ap.add_argument("-n", "--iterations", type=int, default=20, help="iterations per process (20)")
     ap.add_argument("-r", "--runs", type=int, default=1, help="processes per benchmark x implementation (1)")
@@ -200,7 +214,7 @@ def main():
     args = ap.parse_args()
     if args.list:
         for b, (c, n) in BENCHMARKS.items():
-            print(f"bench {b:12} {c:16} inner {n}")
+            print(f"bench {b:12} {c:16} inner {n}" + (" (heavy: only with -b)" if b in HEAVY else ""))
         for i, (o, e, d) in IMPLEMENTATIONS.items():
             print(f"impl  {i:12} {' '.join(o + [k + '=' + v for k, v in e.items()]):40} {d}")
         return 0
@@ -219,17 +233,18 @@ def main():
     info = machine()
     # one uncounted launch per implementation fills the image and native code caches
     for i in impls:
-        run_one(benches[0], i, 1, 1, args.cpus, args.timeout)
+        run_one(benches[0], i, 1, BENCHMARKS[benches[0]][1], args.cpus, args.timeout)
     summary, status = {}, 0
     with open(os.path.join(args.out, "results.csv"), "w", newline="") as raw:
         w = csv.writer(raw)
         w.writerow(["benchmark", "implementation", "run", "iteration", "inner", "microseconds", "vm_instructions", "process_s", "rss_kb"])
         for b in benches:
             inner = args.inner or BENCHMARKS[b][1]
+            iterations = min(args.iterations, HEAVY_MAX_ITERATIONS) if b in HEAVY else args.iterations
             for i in impls:
                 runs = []
                 for r in range(args.runs):
-                    res, err = run_one(b, i, args.iterations, inner, args.cpus, args.timeout)
+                    res, err = run_one(b, i, iterations, inner, args.cpus, max(args.timeout, 600) if b in HEAVY else args.timeout)
                     if err:
                         print(f"{b:12} {i:12} {err}", file=sys.stderr)
                         status = 1
