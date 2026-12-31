@@ -108,6 +108,8 @@ Eval [
   g becomeForward: g2.
   2 timesRepeat: [(c readAll: {g. g}) printNl].
   (((Lisp globalNamed: 'stjit-compiled') value - before) > 15) printNl.
-  ((Lisp globalNamed: 'stjit-failures') value - fails) printNl.
+  "(this Eval's own refusal is not counted: its inlined timesRepeat: loops make it a candidate, and its
+   bytes are above stjit-max-bytes; a refused method keeps 0 in jitState)"
+  ((Lisp globalNamed: 'stjit-failures') value - fails - ((thisContext method instVarAt: 12) == 0 ifTrue: [1] ifFalse: [0])) printNl.
   Lisp swapGlobal: 'stjit-threshold' with: (Lisp globalNamed: 'stjit-default-threshold') value
 ]
