@@ -347,3 +347,17 @@ same scenarios.
   repository row.
 - Not done: a TLS bench (handshake, 1 MB) in `bench/`; type declarations of the new classes
   beyond what the type baseline accepts (not run: `bench/types.sh`).
+
+## Follow-up: `relay-tls` removed (2026-12-31)
+- **What**: the relay mode where `wasm/relay.mjs` made the TLS connection itself (`&tls=1`, socket
+  option `relay-tls`, deprecated since step 7) is gone. The relay only opens TCP connections and
+  carries ciphertext; a request with `tls=` is refused ("the relay does not make TLS connections:
+  TLS runs in the page"). `web/src/net.rs` lost the option, the pin check against the relay's
+  fingerprint and the socket's `fingerprint` (a relayed connection answers none: the certificate
+  is the `TlsStream`'s); the `vmnet.connect` import lost its `tls` argument (`web/www/net.js`).
+  The relay still answers `{"fingerprint": ""}` when connected, the reply every page and the
+  reflector test already read.
+- **Why**: a relay that sees the plaintext defeats end-to-end TLS, and since step 7 the page runs
+  TLS itself with the same trust as a host; nothing in the tree used the option.
+- Tests: `node --check wasm/relay.mjs`; `node wasm/net-smoke.mjs` (see the chat entry below for
+  its run).

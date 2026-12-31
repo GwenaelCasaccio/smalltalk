@@ -100,8 +100,8 @@ server serve.
 - **Bare metal**: TLS runs in the VM over the e1000 card's TCP (our provider; randomness from the
   processor). Put trust anchors in `/etc/st/tls/anchors.pem` (none are shipped), or pin.
 - **Web page**: TLS runs in the page's VM, over the relay (`wasm/relay.mjs`), which carries only
-  ciphertext. The relay's own TLS (`relay-tls` socket option, `&tls=1`) is deprecated: that relay
-  sees the plaintext.
+  ciphertext. The relay never terminates TLS: the former `relay-tls` socket option (`&tls=1`), where
+  it saw the plaintext, is removed and the relay refuses `tls=1`.
 - **Harness**: `MemNet` and `MemFs`, deterministic (fixed clock, randomness from the seed).
 
 ## Users
