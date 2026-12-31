@@ -73,8 +73,11 @@ TestCase subclass: WmHostileTest [
     (self expect: wm clients size) to equal: 5.
     (self expect: (wm clientOf: (b at: 3) window)) to beNil.
     (self expect: (self notes: 'too many windows: ')) to equal: 1.
-    "room again once one goes"
-    a first destroy. (b at: 3) map. self settle.
+    "room again once one goes: the destruction settled first (a1 and b3 are on two connections,
+     whose requests the server serves in no fixed order: a MapRequest of b3 handled before the
+     DestroyNotify of a1 is refused again)"
+    a first destroy. self settle.
+    (b at: 3) map. self settle.
     (self expect: (wm clientOf: (b at: 3) window)) to beIdenticalTo: (wm clients at: (b at: 3) window).
     (self expect: self noOrphanFrames) to beTrue
   ]

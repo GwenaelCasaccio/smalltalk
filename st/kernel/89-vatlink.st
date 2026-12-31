@@ -521,7 +521,7 @@ Object subclass: VatConnection [
 
 VmChannel class extend [
   "mise au point : dernière erreur de chaque connexion"
-  allLastErrors [ ^Channels isNil ifTrue: [#()] ifFalse: [(Channels values collect: [:c | c connectionOrNil isNil ifTrue: [nil] ifFalse: [c connectionOrNil lastError]]) asArray] ]
+  allLastErrors [ ^self all collect: [:c | c connectionOrNil isNil ifTrue: [nil] ifFalse: [c connectionOrNil lastError]] ]
 ]
 VmChannel extend [
   "la connexion des vats de ce lien (créée au premier besoin, avec sa pompe)"

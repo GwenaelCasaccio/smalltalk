@@ -91,3 +91,33 @@ too long (more than 1000 ms)" and `date testDueDatesInTheDsl` passed its 5 s.
   the whole test, with or without the variant): `<timeout: 15000>` on that test.
 - **Test**: `tests/stl/99-vmworld-boot.st` seals a raw child, waits 200 ms and checks that it did
   fewer than 100,000 instructions (about 20 M before the fix).
+
+## The table of child-VM channels was not safe between processes (2026-12-31)
+
+`stl/99-vmworld-nested` failed now and then: on the host (CI job JIT, stl) with "doesNotUnderstand:
+receiveTimeoutMs:" from a `VmReply` while twelve children computed at once, and on the bare-metal
+OS (`smp/`) with "Index value 59 out of range: only 32 elements" (and once a hang).
+
+- **Cause**: `VmChannel class >> id:` looked up and filled the class-wide `Channels` Dictionary
+  without any lock. `evaluateLater:` forks one process per evaluation, and each asks its world for
+  its channel (`VmWorld>>channel`) at the same time. A process preempted (time slice) inside
+  `Dictionary>>at:put:` (the key written before the value) or `grow` (the table refilled from
+  scratch) let the others read nil (hence `nil receiveTimeoutMs:`), probe the new arrays with an
+  index computed on the old ones ("Index value … out of range"), lose a channel (a second one made
+  for the same link, its messages read by one and waited for on the other), or, with a full table,
+  probe forever.
+- **Fix**: `id:` and `forget:` run without interrupts (`VmChannel class >> atomically:`), so no
+  process is preempted there; the work is a bounded Dictionary operation and a few allocations. Not
+  a lock: a copy of the VM keeps only the process that made it, and a lock held by another would
+  stay held in the copy. `VmChannel class >> all` gives a copy of the channels to the readers
+  outside the class (`allLastErrors`).
+- **Also seen**: with time slices under about a thousand instructions the processes no longer
+  progress at all (the switches take the whole slice); the test uses 2,000 to 5,000.
+- **Reproduction**: eight processes each creating 40 channels with a 5,000-instruction time slice
+  fail every time without the fix ("Index value 32 out of range: only 16 elements" in all eight);
+  in the harness the test below reports lost channels (a lookup that made a second one).
+- **Test**: `tests/stl/99-vmworld-channels.st` does that under several short time slices and checks
+  that every lookup gives a channel, the one its creator got, with no error.
+  On the bare-metal OS it runs in the `smp/` part of `tests/os/run.sh` as a "local" program: one
+  VM whose processes share a processor, so the check that threads ran on other processors does not
+  apply to it.

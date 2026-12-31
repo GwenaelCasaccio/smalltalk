@@ -157377,7 +157377,7 @@ sym publisherVat
 sym preview:for:
 end
 endclass
-file 88-vmworld.st 42885 948719214
+file 88-vmworld.st 43548 585029986
 class define WorldError DomainError 39 -
 endclass
 class define VmWorld Object 41 -
@@ -159943,11 +159943,26 @@ temps
 code 0111
 end
 method c
-cm 1 0 5 0 id: VmChannel 1 6
-src at 36771 36911
-lines 0 2 20 3
+cm 1 0 4 0 atomically: VmChannel 1 2
+src at 37157 37216
+lines 0 1
+temps aBlock
+code 070005000f01011112
+global Smalltalk
+sym withoutInterrupts:
+end
+method c
+cm 1 0 4 0 id: VmChannel 1 2
+src at 37238 37406
+lines 0 2 1 4
 temps n
-code 07000f010015120007020f03000b00141300010d0700050017040f05021112
+code 0017000f01011112
+block
+cm 0 0 5 0 . VmChannel 1 6
+src -
+lines 0 3 20 4
+temps
+code 07000f010015120007020f03000b00141300010d070008010017040f050213
 cvar VmChannel Channels
 sym isNil
 global Dictionary
@@ -159955,9 +159970,9 @@ sym new
 block
 cm 0 0 6 0 . VmChannel 1 4
 src -
-lines 0 3
+lines 0 4
 temps
-code 0700080100000f01000801000f02011c030213
+code 0700080200000f01000802000f02011c030213
 cvar VmChannel Channels
 sym new
 sym setId:
@@ -159965,20 +159980,28 @@ sym at:put:
 end
 sym at:ifAbsent:
 end
+sym atomically:
+end
 method c
 cm 0 0 3 0 resetAfterCopy VmChannel 1 1
-src at 37005 37039
+src at 37500 37534
 lines 0 1
 temps
 code 010b000d12
 cvar VmChannel Channels
 end
 method c
-cm 1 0 5 0 forget: VmChannel 1 4
-src at 37061 37138
+cm 1 0 4 0 forget: VmChannel 1 2
+src at 37556 37652
 lines 0 1
 temps n
-code 07000f0100150c00011415000700050017020f03020d12
+code 0017000f01010d12
+block
+cm 0 0 5 0 . VmChannel 1 4
+src -
+lines 0 1
+temps
+code 07000f0100150c0001141600070008010017020f030213
 cvar VmChannel Channels
 sym isNil
 block
@@ -159990,9 +160013,31 @@ code 0113
 end
 sym removeKey:ifAbsent:
 end
+sym atomically:
+end
+method c
+cm 0 0 4 0 all VmChannel 1 2
+src at 37710 37801
+lines 0 1
+temps
+code 0017000f01011112
+block
+cm 0 0 3 0 . VmChannel 1 5
+src -
+lines 0 1
+temps
+code 07000f0100150d00040214150007000f03000f040013
+cvar VmChannel Channels
+sym isNil
+array 0
+sym values
+sym asArray
+end
+sym atomically:
+end
 method i
 cm 1 0 3 0 setId: VmChannel 0 4
-src at 37141 37295
+src at 37804 37958
 lines 0 1 21 2
 temps n
 code 05000a000d07000f01000a010d07020f01000a020d07020f01000a040d07000f03000a050d12
@@ -160003,14 +160048,14 @@ sym forMutualExclusion
 end
 method i
 cm 0 0 3 -2 id VmChannel 0 0
-src at 37298 37308
+src at 37961 37971
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 1 1 5 0 send: VmChannel 0 7
-src at 37311 37487
+src at 37974 38150
 lines 0 3 12 4 36 5
 temps aString r
 code 0700060005000f010209010d050104021a0302152200070404050f06011101142300010d05001112
@@ -160024,7 +160069,7 @@ sym signal:
 end
 method i
 cm 0 1 4 0 tryReceive VmChannel 0 11
-src at 37573 38088
+src at 38236 38751
 lines 0 3 10 4 77 7 94 8
 temps r
 code 070017010f020109000d05000f0300154b00000f0400090004051a0609162a00050004071a0609142b0002154700050004051a0609153f00000f0800144300000f09000d14120001144c00010d05000f030015590001145d00000f0a000d05001112
@@ -160050,7 +160095,7 @@ sym runVatQueue
 end
 method i
 cm 0 0 4 0 receiveOne VmChannel 0 3
-src at 38385 38778
+src at 39048 39441
 lines 0 2 2 9
 temps
 code 070017010f02011112
@@ -160080,7 +160125,7 @@ sym withoutInterrupts:
 end
 method i
 cm 0 2 4 0 drain VmChannel 0 11
-src at 38948 39186
+src at 39611 39849
 lines 0 3 12 4 31 5 77 6
 temps r m
 code 000f000009000f0100154b00050004021a0309151d00000f0400141e00010d050004051a0309163300050004021a030914340002153b0001144700070617070f08010d000f09000d140000010d000f0a000d12
@@ -160105,7 +160150,7 @@ sym runVatQueue
 end
 method i
 cm 0 1 4 0 runVatQueue VmChannel 0 9
-src at 39450 39923
+src at 40113 40586
 lines 0 3 21 4 41 5 43 9
 temps m
 code 060607000f01001a0209151300001101141400010d06050f0300152700070417050f0601142800010d060517070f08010d12
@@ -160167,7 +160212,7 @@ sym critical:
 end
 method i
 cm 0 0 4 0 vatQueue VmChannel 0 2
-src at 39999 40064
+src at 40662 40727
 lines 0 1
 temps
 code 060417000f01011112
@@ -160184,7 +160229,7 @@ sym ifNil:
 end
 method i
 cm 0 0 4 0 rpcQueue VmChannel 0 2
-src at 40167 40232
+src at 40830 40895
 lines 0 1
 temps
 code 060717000f01011112
@@ -160201,7 +160246,7 @@ sym ifNil:
 end
 method i
 cm 0 0 4 0 takeRpc VmChannel 0 3
-src at 40235 40346
+src at 40898 41009
 lines 0 1
 temps
 code 070017010f02011112
@@ -160220,14 +160265,14 @@ sym withoutInterrupts:
 end
 method i
 cm 1 0 3 -1008 rpcWaiter: VmChannel 0 0
-src at 40349 40394
+src at 41012 41057
 lines 0 1
 temps anObject
 code 05000a080d12
 end
 method i
 cm 0 0 3 0 rpcArrived VmChannel 0 2
-src at 40397 40453
+src at 41060 41116
 lines 0 1
 temps
 code 06080f0000150c000114110006080f01000d12
@@ -160236,7 +160281,7 @@ sym wake
 end
 method i
 cm 0 1 4 0 isGone VmChannel 0 8
-src at 40530 40619
+src at 41193 41282
 lines 0 1
 temps b
 code 060004001a0103153100070206000f030109000d050004001a0402162d00050004051c060104001a0706142e0002143200031112
@@ -160251,42 +160296,42 @@ sym =
 end
 method i
 cm 0 0 2 -1 vatArrived VmChannel 0 0
-src at 40717 40731
+src at 41380 41394
 lines
 temps
 code 12
 end
 method i
 cm 1 0 2 -1 vatMessage: VmChannel 0 0
-src at 40796 40819
+src at 41459 41482
 lines
 temps aString
 code 12
 end
 method i
 cm 0 0 3 -5 connectionOrNil VmChannel 0 0
-src at 40822 40853
+src at 41485 41516
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 3 -11 replica VmChannel 0 0
-src at 40946 40966
+src at 41609 41629
 lines 0 1
 temps
 code 06091112
 end
 method i
 cm 1 0 3 -1009 replica: VmChannel 0 0
-src at 40969 41020
+src at 41632 41683
 lines 0 1
 temps aReplicaState
 code 05000a090d12
 end
 method i
 cm 0 0 4 0 receive VmChannel 0 1
-src at 41023 41062
+src at 41686 41725
 lines 0 1
 temps
 code 00010f00011112
@@ -160294,7 +160339,7 @@ sym receiveTimeoutMs:
 end
 method i
 cm 1 3 5 0 receiveTimeoutMs: VmChannel 0 21
-src at 41162 41634
+src at 41825 42297
 lines 0 3 25 4 32 5 44 6 97 7 130 8 167 9 174 10
 temps ms m end b
 code 05000f0000150c000114160007010f020005001a030009020d0704000f05010d000f060009010f0700167e00060004081a0903155d00070a06000f0b0109030d050304081a0c021659000503040d1c0e0104081a0f06145a0002145e0003167a0005020f070015760007010f020005021a100514770003147b0002147f000216a5000005020f0000158f0001149e00050207010f02001a1101040d0f12010f13010d141900010d0704000f14010d05011112
@@ -160322,7 +160367,7 @@ sym removeWaiter:
 end
 method i
 cm 1 0 4 0 waitMs: VmChannel 0 3
-src at 41637 41712
+src at 42300 42375
 lines 0 1
 temps ms
 code 05000f000015100006010f0100141700060105000f02010d12
@@ -160332,18 +160377,18 @@ sym waitTimeoutMs:
 end
 method i
 cm 0 0 3 0 wake VmChannel 0 1
-src at 41715 41734
+src at 42378 42397
 lines 0 1
 temps
 code 06010f00000d12
 sym signal
 end
 endclass
-class define VmReply Object 805 -
+class define VmReply Object 813 -
 ivars done value error sem
 method i
 cm 0 0 3 0 init VmReply 0 2
-src at 41849 41893
+src at 42512 42556
 lines 0 1
 temps
 code 07000f01000a030d030a000d12
@@ -160352,7 +160397,7 @@ sym new
 end
 method c
 cm 0 0 3 0 new VmReply 1 2
-src at 41913 41940
+src at 42576 42603
 lines 0 1
 temps
 code 000f00000f01001112
@@ -160361,7 +160406,7 @@ sym init
 end
 method i
 cm 1 0 5 0 resolve: VmReply 0 5
-src at 41943 42070
+src at 42606 42733
 lines 0 2 10 3 14 4
 temps aBlock
 code 1700070117020f03020d020a000d06030f04000d12
@@ -160387,14 +160432,14 @@ sym signal
 end
 method i
 cm 0 0 3 -2 isReady VmReply 0 0
-src at 42073 42090
+src at 42736 42753
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 4 0 value VmReply 0 5
-src at 42093 42211
+src at 42756 42874
 lines 0 2 21 3 43 4
 temps
 code 06001509000114140006030f00000d06030f01000d06020f0200152900070306020f04011101142a00010d06011112
@@ -160405,10 +160450,10 @@ global WorldError
 sym signal:
 end
 endclass
-class classExtend Delay - 822 -
+class classExtend Delay - 830 -
 method c
 cm 0 0 4 0 resetAfterCopy Delay 1 4
-src at 42324 42402
+src at 42987 43065
 lines 0 1
 temps
 code 07000f01000b020d00010f03010d12
@@ -211806,7 +211851,7 @@ sym do:
 global OrderedCollection
 end
 endclass
-file 89-vatlink.st 31801 753798918
+file 89-vatlink.st 31744 984961533
 class define RemoteError Error 24 -
 ivars remoteClass remoteFrames
 method i
@@ -214082,15 +214127,12 @@ end
 endclass
 class classExtend VmChannel - 522 -
 method c
-cm 0 0 4 0 allLastErrors VmChannel 1 7
-src at 25410 25587
+cm 0 0 4 0 allLastErrors VmChannel 1 3
+src at 25410 25530
 lines 0 1
 temps
-code 07000f0100150d000402141a0007000f030017040f05010f06001112
-cvar VmChannel Channels
-sym isNil
-array 0
-sym values
+code 000f000017010f02011112
+sym all
 block
 cm 1 0 3 0 . VmChannel 1 3
 src -
@@ -214102,13 +214144,12 @@ sym isNil
 sym lastError
 end
 sym collect:
-sym asArray
 end
 endclass
 class extend VmChannel - 526 -
 method i
 cm 0 2 4 0 vatConnection VmChannel 0 4
-src at 25691 25923
+src at 25634 25866
 lines 0 3 4 4 6 6 14 7 29 8
 temps c new
 code 0309010d070017010f020109000d0501151b0005000f0300141c00010d05001112
@@ -214128,7 +214169,7 @@ sym startPump
 end
 method i
 cm 1 0 4 0 vatMessage: VmChannel 0 2
-src at 25926 25987
+src at 25869 25930
 lines 0 1
 temps aString
 code 000f000005000f01010d12
@@ -214137,7 +214178,7 @@ sym handleRaw:
 end
 method i
 cm 0 0 3 0 vatArrived VmChannel 0 2
-src at 26083 26121
+src at 26026 26064
 lines 0 1
 temps
 code 000f00000f01000d12
@@ -214148,7 +214189,7 @@ endclass
 class extend VmWorld - 542 -
 method i
 cm 0 0 4 0 root VmWorld 0 4
-src at 26221 26269
+src at 26164 26212
 lines 0 1
 temps
 code 000f00000f010004020f03011112
@@ -214159,7 +214200,7 @@ sym importAt:
 end
 method i
 cm 1 0 4 0 offer: VmWorld 0 3
-src at 26320 26386
+src at 26263 26329
 lines 0 1
 temps anObject
 code 000f00000f010005000f02010d12
@@ -214169,7 +214210,7 @@ sym bootstrap:
 end
 method i
 cm 2 0 5 0 offer:as: VmWorld 0 2
-src at 26531 26604
+src at 26474 26547
 lines 0 1
 temps anObject aType
 code 00050005010f00010f01011112
@@ -214178,7 +214219,7 @@ sym offer:
 end
 method i
 cm 0 0 3 0 vatConnection VmWorld 0 2
-src at 26607 26652
+src at 26550 26595
 lines 0 1
 temps
 code 000f00000f01001112
@@ -214187,7 +214228,7 @@ sym vatConnection
 end
 method i
 cm 2 0 5 0 introduce:as: VmWorld 0 2
-src at 26898 26964
+src at 26841 26907
 lines 0 1
 temps aRef aName
 code 000f0000050005010f01021112
@@ -214199,7 +214240,7 @@ class define FarRef ProxyCore 558 -
 ivars farConnection farId farReleased farRoute farInflight farRouting
 method c
 cm 2 1 5 0 connection:id: FarRef 1 3
-src at 27161 27266
+src at 27104 27209
 lines 0 1
 temps c n core
 code 000f000009020d0502050005010f01020d0005020f02011112
@@ -214209,7 +214250,7 @@ sym proxyFor:
 end
 method c
 cm 1 0 4 0 isFarRef: FarRef 1 3
-src at 27285 27319
+src at 27228 27262
 lines 0 1
 temps x
 code 05001c000007011a02091112
@@ -214219,28 +214260,28 @@ sym ==
 end
 method i
 cm 2 0 3 0 setConnection:id: FarRef 0 0
-src at 27322 27387
+src at 27265 27330
 lines 0 1
 temps c n
 code 05000a010d05010a020d06001112
 end
 method i
 cm 0 0 3 -3 farConnection FarRef 0 0
-src at 27390 27422
+src at 27333 27365
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 farId FarRef 0 0
-src at 27425 27441
+src at 27368 27384
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -1000003 edgeKind FarRef 0 1
-src at 27444 27467
+src at 27387 27410
 lines 0 1
 temps
 code 04001112
@@ -214248,7 +214289,7 @@ sym eventual
 end
 method i
 cm 0 0 5 0 mustBeBoolean FarRef 0 3
-src at 27470 27570
+src at 27413 27513
 lines 0 1
 temps
 code 0700060004010f02021112
@@ -214258,7 +214299,7 @@ sym signalOn:named:
 end
 method i
 cm 1 0 4 0 = FarRef 0 1
-src at 27573 27592
+src at 27516 27535
 lines 0 1
 temps x
 code 060005001a00091112
@@ -214266,7 +214307,7 @@ sym ==
 end
 method i
 cm 0 0 3 0 hash FarRef 0 1
-src at 27595 27623
+src at 27538 27566
 lines 0 1
 temps
 code 06000f00001112
@@ -214274,98 +214315,98 @@ sym identityHash
 end
 method i
 cm 0 0 3 -1000002 isNil FarRef 0 0
-src at 27626 27642
+src at 27569 27585
 lines 0 1
 temps
 code 031112
 end
 method i
 cm 0 0 3 -1000001 notNil FarRef 0 0
-src at 27645 27661
+src at 27588 27604
 lines 0 1
 temps
 code 021112
 end
 method i
 cm 0 0 3 -2 yourself FarRef 0 0
-src at 27664 27683
+src at 27607 27626
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -2 eventual FarRef 0 0
-src at 27686 27705
+src at 27629 27648
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -1000002 isNumber FarRef 0 0
-src at 27890 27909
+src at 27833 27852
 lines 0 1
 temps
 code 031112
 end
 method i
 cm 0 0 3 -1000002 isInteger FarRef 0 0
-src at 27912 27932
+src at 27855 27875
 lines 0 1
 temps
 code 031112
 end
 method i
 cm 0 0 3 -1000002 isString FarRef 0 0
-src at 27935 27954
+src at 27878 27897
 lines 0 1
 temps
 code 031112
 end
 method i
 cm 0 0 3 -1000002 isSymbol FarRef 0 0
-src at 27957 27976
+src at 27900 27919
 lines 0 1
 temps
 code 031112
 end
 method i
 cm 0 0 3 -1000002 isCharacter FarRef 0 0
-src at 27979 28001
+src at 27922 27944
 lines 0 1
 temps
 code 031112
 end
 method i
 cm 0 0 3 -1000002 isArray FarRef 0 0
-src at 28004 28022
+src at 27947 27965
 lines 0 1
 temps
 code 031112
 end
 method i
 cm 0 0 3 -1000002 isFloat FarRef 0 0
-src at 28025 28043
+src at 27968 27986
 lines 0 1
 temps
 code 031112
 end
 method i
 cm 0 0 3 -1000002 isClass FarRef 0 0
-src at 28046 28064
+src at 27989 28007
 lines 0 1
 temps
 code 031112
 end
 method i
 cm 0 0 3 -1000002 isBlock FarRef 0 0
-src at 28067 28085
+src at 28010 28028
 lines 0 1
 temps
 code 031112
 end
 method i
 cm 1 0 4 0 isKindOf: FarRef 0 2
-src at 28088 28130
+src at 28031 28073
 lines 0 1
 temps aClass
 code 001c000005001a01091112
@@ -214374,7 +214415,7 @@ sym ==
 end
 method i
 cm 1 0 4 0 isMemberOf: FarRef 0 2
-src at 28133 28177
+src at 28076 28120
 lines 0 1
 temps aClass
 code 001c000005001a01091112
@@ -214383,7 +214424,7 @@ sym ==
 end
 method i
 cm 1 0 4 0 respondsTo: FarRef 0 2
-src at 28180 28238
+src at 28123 28181
 lines 0 1
 temps aSymbol
 code 001c000005000f01011112
@@ -214392,7 +214433,7 @@ sym canUnderstand:
 end
 method i
 cm 0 0 3 0 isBroken FarRef 0 1
-src at 28241 28275
+src at 28184 28218
 lines 0 1
 temps
 code 06010f00001112
@@ -214400,7 +214441,7 @@ sym isGone
 end
 method i
 cm 0 0 9 0 inspectorFields FarRef 0 33
-src at 28347 29004
+src at 28290 28947
 lines 0 10 10 2 29 3 58 4 77 5 99 6 115 7 131 8 152 9 172 10
 temps
 code 070004010f02010e04030704040506010f06000f07020f08020d0e04090704040a06010f0b00152e00040c143000040d0f07020f08020d0e040e0704040f06010f10000f07020f08020d0e04110704041206010f13000f14000f07020f08020d0e04150704041606020f07020f08020d0e04170704041806040f07020f08020d0e04190704041a0605171b0f1c010f07020f08020d0e041d0704041e0603021a1f090f07020f08020d0e04010704042006010f0b000f07020f08020d1112
@@ -214447,7 +214488,7 @@ str 726f6d707565
 end
 method i
 cm 0 0 4 0 isReleased FarRef 0 1
-src at 29007 29042
+src at 28950 28985
 lines 0 1
 temps
 code 0603021a00091112
@@ -214455,28 +214496,28 @@ sym ==
 end
 method i
 cm 0 0 3 0 farSetReleased FarRef 0 0
-src at 29045 29091
+src at 28988 29034
 lines 0 1
 temps
 code 020a030d06001112
 end
 method i
 cm 0 0 3 -6 farRoute FarRef 0 0
-src at 29279 29301
+src at 29222 29244
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 1 0 3 0 farSetRoute: FarRef 0 0
-src at 29304 29356
+src at 29247 29299
 lines 0 1
 temps aFarRef
 code 05000a040d06001112
 end
 method i
 cm 0 0 4 0 farNeedsRoute FarRef 0 2
-src at 29359 29418
+src at 29302 29361
 lines 0 1
 temps
 code 06040f00001511000606020f0101141200031112
@@ -214485,7 +214526,7 @@ sym ~~
 end
 method i
 cm 0 0 4 0 farInflightCount FarRef 0 2
-src at 29513 29557
+src at 29456 29500
 lines 0 1
 temps
 code 060517000f01011112
@@ -214501,14 +214542,14 @@ sym ifNil:
 end
 method i
 cm 0 0 3 0 farRouting FarRef 0 0
-src at 29560 29601
+src at 29503 29544
 lines 0 1
 temps
 code 020a060d06001112
 end
 method i
 cm 2 1 6 0 farDeliver:arguments: FarRef 0 22
-src at 29706 30359
+src at 29649 30302
 lines 0 3 31 4 73 5 89 6 116 7 124 8 138 9 149 10
 temps selector args p
 code 0603021a0009151d00070107020f030004040f05010f06011101141e00010d06040f0700154500060517080f0901040a1a0b0615410006040f0c000f0d0014420003144600031557000604050005010f0e021101145800010d0606021a00091566000114730006010500050106020f0f0311010d071017110f12010d06010500050106020f0f0309020d05020f130017140f15010d05021112
@@ -214578,7 +214619,7 @@ sym whenDone:
 end
 method i
 cm 0 0 4 0 release FarRef 0 1
-src at 30429 30477
+src at 30372 30420
 lines 0 1
 temps
 code 060106000f00010d06001112
@@ -214586,7 +214627,7 @@ sym release:
 end
 method i
 cm 1 0 5 0 whenBroken: FarRef 0 1
-src at 30480 30553
+src at 30423 30496
 lines 0 1
 temps aBlock
 code 0601060005000f00020d06001112
@@ -214594,7 +214635,7 @@ sym whenBroken:do:
 end
 method i
 cm 1 0 5 0 printOn: FarRef 0 12
-src at 30556 30841
+src at 30499 30784
 lines 0 2 42 3 62 4 83 5
 temps aStream
 code 05000e04000f01010d0e06020f02010d0e04030f01010d0e06010f04000f05000f02010d04060f07010d06010f0800153c00050004090f0101143d00010d0603021a0a091551000500040b0f0101145200010d06001112
@@ -214613,7 +214654,7 @@ str 2072656c6561736564
 end
 method i
 cm 0 1 5 0 printString FarRef 0 7
-src at 30844 30933
+src at 30787 30876
 lines 0 1
 temps s
 code 0700070104020f03010f040109000d0005000f05010d05000f06001112
@@ -214627,7 +214668,7 @@ sym contents
 end
 method i
 cm 0 0 3 0 displayString FarRef 0 1
-src at 30936 30971
+src at 30879 30914
 lines 0 1
 temps
 code 000f00001112
@@ -214635,7 +214676,7 @@ sym printString
 end
 method i
 cm 0 0 4 0 printNl FarRef 0 3
-src at 30974 31029
+src at 30917 30972
 lines 0 1
 temps
 code 0700000f01000f02010d06001112
@@ -214645,7 +214686,7 @@ sym showCr:
 end
 method i
 cm 0 0 4 0 displayNl FarRef 0 3
-src at 31032 31089
+src at 30975 31032
 lines 0 1
 temps
 code 0700000f01000f02010d06001112
@@ -214655,7 +214696,7 @@ sym showCr:
 end
 method i
 cm 2 0 5 0 forward:arguments: FarRef 0 1
-src at 31092 31174
+src at 31035 31117
 lines 0 1
 temps aSelector args
 code 00050005010f00021112
@@ -214664,7 +214705,7 @@ end
 endclass
 eval
 cm 0 0 4 0 doit UndefinedObject 0 3
-src at 31183 31211
+src at 31126 31154
 lines 0 637
 temps
 code 070007010f020111

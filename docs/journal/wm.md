@@ -400,3 +400,21 @@ See the final list in the epic's report:
 - the kill policy through XRes;
 - the `x11` and `wm` fuzz targets in the weekly campaign;
 - X over TCP from bare metal under QEMU.
+
+## Flaky `wmhostile` test: a map raced a destroy on another connection (2026-12-31)
+
+`WmHostileTest>>testWindowsPerClientAndInAll` failed with "key not found" on `wm clients at: b3`
+after an unrelated kernel change (PR #634), every time on that branch and never on master.
+
+- **Cause**: the test destroyed `a1` (first connection) and mapped `b3` (second connection) before
+  one `settle`. The simulated server serves each connection in its own process, in no fixed order
+  across connections, as a real X server may. When the MapRequest of `b3` reached the manager
+  before the DestroyNotify of `a1`, the manager still had five clients and refused `b3`, which by
+  design stays unmapped (refused once, noted once). Then `a1` went, leaving four clients and no `b3`.
+  The order only depended on where the time slices fell, so any change in instruction counts could
+  flip it.
+- **Fix (test only)**: settle after the destroy, then map `b3`. This is what the test means by "room
+  again once one goes". The manager's behaviour is the intended one.
+- **Check**: with the old test the branch failed 6 times out of 6. A probe in the test showed
+  clients `a2 a3 b1 b2` and no `b3`. With the fix, the branch passes 4 times out of 4 and master
+  passes too.

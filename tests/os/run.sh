@@ -325,7 +325,8 @@ case drivers/ in "$only"*)
 esac
 
 # runs $1 on 4 processors without the virtual clock and checks it like a script ($2: expected
-# output without .txt); then that threads ran on two other processors at least
+# output without .txt); then, unless $3 is "local", that threads ran on two other processors at
+# least ("local": a program of one VM, whose processes share one processor)
 smp_run() {
   {
     timeout "${OS_TIMEOUT:-600}" os/qemu.sh --script "$1" --append "fb=640x480 ${OS_APPEND:-}" -- -smp 4 -m 3G </dev/null 2>"$tmp/qemu.err"
@@ -333,7 +334,7 @@ smp_run() {
   } | tr -d '\r' >"$tmp/out"
   status=$(cat "$tmp/status")
   busy=$(grep '^st-os: processors:' "$tmp/out" | grep -o '[0-9]* runs' | grep -vc '^0 runs')
-  if [ "$busy" -lt 2 ]; then
+  if [ "${3:-}" != local ] && [ "$busy" -lt 2 ]; then
     echo "FAIL smp/$(basename "$2"): threads ran on $busy other processors"
     grep '^st-os: processors' "$tmp/out"
     fail=1
@@ -388,6 +389,8 @@ case smp/ in "$only"*)
       smp_run "tests/stl/$p.st" "tests/stl/$p"
     fi
   done
+  # the processes of one VM preempted on 4 processors (no child VM: no other processor busy)
+  smp_run tests/stl/99-vmworld-channels.st tests/stl/99-vmworld-channels local
   ;;
 esac
 
