@@ -308,6 +308,7 @@ case smp/ in "$only"*)
     echo "ok   smp/preempt: $dropped per-thread values dropped"
   else
     echo "FAIL smp/preempt: no per-thread value dropped"
+    grep '^st-os: \(per-thread\|processors\)' "$tmp/preempt.out"
     fail=1
   fi
   # the disk and the network card on 4 processors: their interrupts go to another processor

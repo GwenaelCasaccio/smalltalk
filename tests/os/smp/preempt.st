@@ -14,6 +14,11 @@ Eval [
   r := (1 to: 3) collect: [:i | | v | v := VmWorld pooled. v -> (v evaluateLater: '| s | s := 0. 1 to: 200000 do: [:j | s := s + (j \\ 13)]. s')].
   (r collect: [:a | a value value]) printNl.
   (loops allSatisfy: [:x | x isAlive]) printNl.
+  "one long slice (a whole collection at once over 200000 objects: about 0.1 to 1 s) while the
+   loops wait for a thread: the monitor takes that worker for stuck and brings a relief thread,
+   which leaves once the worker is back, its per-thread values dropped, whatever the speed of
+   the machine (otherwise a relief thread came only from slices that happened to be slow)"
+  (w evaluate: '| a | a := (1 to: 200000) collect: [:i | Array new: 2]. Smalltalk gcAtOnce. a size') printNl.
   loops do: [:x | x kill].
   r do: [:a | a key kill].
   w kill.
