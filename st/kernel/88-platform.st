@@ -21,6 +21,9 @@ Object subclass: Platform [
   "réflecteur des sessions répliquées proposé par défaut ; natif : un réflecteur Smalltalk sur cette
    machine (Reflector new listenOn: 7400) ; la page : celui du relais"
   reflectorAddress [ ^'localhost:7400' ]
+  "PEM files of the system's TLS trust anchors, the first readable one is used (TlsAnchorSet class
+   >> system answers nil when there is none: verify by pins or given anchors)"
+  tlsAnchorPaths [ ^#() ]
   "moyen du presse-papiers du système (voir SystemClipboard)"
   clipboardBackend [ ^self subclassResponsibility ]
   "mounted volumes shown as places by the file manager (paths of folders): none by default"
@@ -149,6 +152,8 @@ Platform subclass: WebPlatform [
   templatePlacement [ ^'det' ]
   runsPrograms [ ^false ]
   reflectorAddress [ ^'reflector:' ]
+  "the page has no system anchors (a browser does not lend its own to the VM): pins or given anchors"
+  tlsAnchorPaths [ ^#() ]
   clipboardBackend [ ^#osc52 ]
   preferencesDirectory [ ^'/.st' ]
   "avant l'écriture de l'image de la page (99-zzwarmup.st) : caches du rendu natif remplis aux
