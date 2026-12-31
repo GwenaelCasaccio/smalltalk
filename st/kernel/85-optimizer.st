@@ -428,6 +428,12 @@ StBytecodes subclass: Optimizer [
   "x : Semaphore de l'optimiseur, SmallInteger seuil (0 coupe), CompiledMethod (laissée à
    l'interpréteur), nil ; rend la prochaine méthode chaude"
   Optimizer class >> control: x [ ^self mirror optimizerControl: x ]
+  "these methods translated by the method JIT at their next activation, without waiting for the
+   threshold (#631: a driver's hot path, entered a few times per interrupt, would stay interpreted
+   for thousands of interrupts); root only, nothing on a runtime that does not know the request"
+  Optimizer class >> translateSoon: methods [
+    [methods do: [:m | self control: {m. 1}]] on: StructureError do: [:e | nil]
+  ]
   "priorité 7, au-dessus des processus ordinaires et du compositeur du bureau : sinon un calcul qui ne
    rend jamais la main ne serait jamais optimisé (un seul fil : pas de compilation à côté, comme
    dans une JVM). Le travail est borné : chaque traduction n'entre qu'une fois dans la file ; une

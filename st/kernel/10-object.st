@@ -384,10 +384,11 @@ Object subclass: StructureMirror [
    chaude entre dans la file, SmallInteger = seuil (une traduction entre dans la file à sa 4 seuil-ième
    activation ; 0 coupe), nil = rien ; rend la prochaine méthode de la file, ou nil ; CompiledMethod =
    traduite seulement après au moins 1 000 activations ; Array d'une CompiledMethod traduite
-   sans profil d'envois = retraduite à sa prochaine activation, avec un profil. Seulement la racine"
+   sans profil d'envois = retraduite à sa prochaine activation, avec un profil ; {CompiledMethod. 1}
+   = translated at its next activation if not yet (#631). Seulement la racine"
   optimizerControl: x [
     <primitive: #structureMirrorOptimizerControl>
-    ^StructureError new signal: 'optimizer control refused (root mirror; Semaphore, SmallInteger >= 0, CompiledMethod, {CompiledMethod} or nil)'
+    ^StructureError new signal: 'optimizer control refused (root mirror; Semaphore, SmallInteger >= 0, CompiledMethod, {CompiledMethod}, {CompiledMethod. 1} or nil)'
   ]
   StructureMirror class >> unsafeWriteCount [ <primitive: #structureMirrorUnsafeWriteCount> ^0 ]
   isRoot [ ^self == System ]

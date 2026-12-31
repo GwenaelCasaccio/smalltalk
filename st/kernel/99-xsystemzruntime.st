@@ -9268,6 +9268,15 @@ Object subclass: SysRuntime [
       (((self isInt: m) and: [(self intVal: m) < -1]) not and: [(Lisp at: ''stjit-threshold'') > 0])
         ifTrue: [self oopAtPut: x i: self mJit v: (self stInt: (self max: (Lisp at: ''stjit-threshold'') b: 1000))].
       ^self primReturn: argc v: (Lisp at: ''st-nil'')].
+    "an Array of a CompiledMethod and 1 (#631): translated by the method JIT at its next
+     activation if it still counts its activations (a driver''s hot methods reach the threshold
+     only after thousands of passes); nothing if it is translated, refused or without the JIT"
+    (argc = 1 and: [(rcv = (Lisp at: ''st-smirror'')) and: [((Lisp at: ''st-smirror'') ~= 0) and: [(self isPtr: x) and: [((self oopClass: x) = (Lisp at: ''cls-array'')) and: [(self oopSize: x) = 2]]]]]) ifTrue: [
+      i := self oopAt: x i: 0.
+      ((self isPtr: i) and: [((self oopClass: i) = (Lisp at: ''cls-method'')) and: [((self oopAt: x i: 1) = (self stInt: 1)) and: [(Lisp at: ''stjit-threshold'') > 0]]]) ifTrue: [
+        m := self oopAt: i i: self mJit.
+        ((m = (Lisp at: ''st-nil'')) or: [(self isInt: m) and: [(self intVal: m) > 1]]) ifTrue: [self oopAtPut: i i: self mJit v: (self stInt: 1)]].
+      ^self primReturn: argc v: (Lisp at: ''st-nil'')].
     "un Array d''une CompiledMethod traduite sans profil d''envois (traduction gardée dans l''image, faite
      avant le profil) : retraduite à sa prochaine activation (pas au seuil : elle est chaude), avec un profil, pour que l''optimiseur puisse la
      lire (épique #413, étape 2) ; l''ancien code reste pour les activations en cours"

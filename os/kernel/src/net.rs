@@ -771,7 +771,7 @@ pub fn device(op: u64, name: &str, b: &[u8]) -> Option<R> {
             net.pump();
             (0, Vec::new())
         }
-        (fs::WRITE_FILE, "netif") if b.starts_with(b"rx ") || b.starts_with(b"tx ") => {
+        (fs::WRITE_FILE, "netif") if b.starts_with(b"rx ") || b.starts_with(b"tx ") || b.starts_with(b"rxb ") || b.starts_with(b"txb ") => {
             let Some(Card::Netif(d)) = net.stack.as_mut().map(|s| &mut s.dev) else {
                 return Some(err(fs::EINVAL));
             };
