@@ -122,6 +122,11 @@ fn kernel_files() -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
+/// VM memory of the kernel harnesses, in cells (512 MB, paid only where touched): the Smalltalk heap
+/// that `stt-main!` sets up (`om-init!`, 128 MB maximum) takes it twice (old space, then the area of
+/// the nursery and of the GC tables), the runtime's own `malloc` memory the rest.
+pub const ST_HEAP_CELLS: u64 = 1 << 26;
+
 /// Runtime compilé et image du noyau, construits au premier appel (`heap_cells` : mémoire Lisp, la
 /// même pour tous les tests du binaire ; `boot_fs` : système de fichiers pendant le chargement du
 /// noyau).

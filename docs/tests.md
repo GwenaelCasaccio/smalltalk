@@ -39,6 +39,10 @@ bureau) :
 Dans le dépôt, les fichiers `tests/sunit/*.st` sont lancés par `cargo test --test smalltalk
 smalltalk_suites` (`SUNIT_ONLY=nom` : quelques fichiers ; `SUNIT_VERBOSE=1` : rapport de chacun).
 
+The harnesses run on `MemFs` and a virtual clock, with a Smalltalk heap that starts at 16 MB and
+grows up to 128 MB (`stt-main!`; VM memory `ST_HEAP_CELLS` in `tests/common/mod.rs`). Tests that
+depend on the maximum read it from `Smalltalk gcStats at: #heapMaxBytes` rather than hard-coding it.
+
 ### Dans le bureau
 
 L'application « Recette (tests) » (F10, Applications, `R`) montre les tests dans un arbre, les lance
