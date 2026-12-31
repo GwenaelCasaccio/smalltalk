@@ -145,9 +145,12 @@ jobs:
       - name: comparaison à bench/baseline.txt (seuil 3 %)
         run: ./bench/check.sh 2>&1 | tee bench-check.txt
       # Are We Fast Yet in VM instructions (epic #654, step 7): st-interp and st-jit1, two
-      # iterations per process, against bench/awfy-baseline.txt (same 3 % threshold); about 30 s
-      - name: AWFY ratchet (bench/awfy-baseline.txt, 3 % threshold)
+      # iterations per process, against bench/awfy-baseline.txt (same 3 % threshold); about 30 s.
+      # Informational, never blocking (user decision): a key above its reference shows in the
+      # job summary and as a failed step, but the job and the CI verdict stay green
+      - name: AWFY ratchet (bench/awfy-baseline.txt, 3 % threshold, informational)
         if: always()
+        continue-on-error: true
         run: python3 -I bench/compare.py --no-build --ratchet 2>&1 | tee awfy-ratchet.txt
       # multicœur (épique #224, étape 0 : #225) : temps réel, rapport sans seuil (référence des étapes suivantes)
       # sans seuil, donc rien à décider sur une PR : seulement sur master et pour une version

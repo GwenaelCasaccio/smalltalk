@@ -169,7 +169,7 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
 - `./bench/run.sh [name…]`: one bench.
 - Wall time across configurations and against Pharo: `./bench/compare.py [-b bench|awfy|micro|system,…] [-i st-interp,st-jit,st-opt,pharo,…] [-n iterations] [-r runs]` (AWFY ports in `bench/awfy/`, micro-benchmarks in `bench/micro/`, report, JSON and SVG in `target/bench-compare/`; Pharo installed into `target/` by `./bench/pharo-setup.sh`; `docs/benchmarks.md`).
   - Noise protocol: compare times only as ratios within one interleaved invocation (`-r 2` or more); the VM instruction counts are the arbiter.
-  - `./bench/compare.py --ratchet [--update]`: AWFY VM instructions against `bench/awfy-baseline.txt` (3 %, CI job `bench`).
+  - `./bench/compare.py --ratchet [--update]`: AWFY VM instructions against `bench/awfy-baseline.txt` (3 %; an informational, non-blocking step of CI job `bench`, shown in its summary).
 - Other scripts:
   - interpreter: `./bench/interp.sh` (cost per category), `./bench/cycles.sh` (`perf stat`), `./bench/native.sh` (`perf record`; `ST_FUNCTIONS=f`), `st --st-jit 0 --st-opt 0 --opstats f.st`;
   - `./bench/handlers.sh`;

@@ -138,3 +138,5 @@ Ces échecs étaient des délais en temps virtuel trop courts pour cette variant
   as artifacts. Details: [benchmarks.md](benchmarks.md), guide `docs/benchmarks.md`.
 - Job `bench` of `ci.yml`: a step `bench/compare.py --ratchet` compares the AWFY benchmarks'
   VM instruction counts (`st-interp`, `st-jit1`) with `bench/awfy-baseline.txt` (3 %); about 30 s.
+  Informational only (`continue-on-error: true`, user decision): its result is in the job summary
+  and never fails the job or the PR.

@@ -862,6 +862,9 @@ differ (per AWFY iteration, two configurations), `check.sh --update` rewrites it
   4 jobs, load average 10 on 16 threads) agreed on all 39 keys.
 - Cost: 19 s (8 jobs) and 30 s (4 jobs) on the dev machine, cold images included; on a 4-vCPU CI
   runner, expect under a minute. Added as a step of the existing `bench` job (no new machine).
+- Not blocking (user decision, 2026-12-31): the step has `continue-on-error: true`, so a key over
+  its reference is reported (failed step, job summary) without failing the job or the PR; the
+  blocking ratchet stays `bench/check.sh`.
 
 **Weekly workflow.** `.github/workflows/benchmarks.yml`, weekly and `workflow_dispatch`, outside
 the verdict, four matrix jobs on `ubuntu-latest` (`awfy`, `micro`, `system`, `startup`); actions

@@ -236,7 +236,9 @@ above its reference by more than `BENCH_THRESHOLD` % (3) fails; `--update` rewri
 an intended change. One uncounted launch per configuration writes a private image first (the
 counts depend on the image, not on load or machine), then the processes run in parallel (`-j`,
 one per thread). It is a step of the CI job `bench`, after `bench/check.sh`: about 20 to 30 s on
-the dev machine, two cold images included.
+the dev machine, two cold images included. The step is informational and never blocks a PR
+(`continue-on-error`): a key above its reference shows as a failed step and in the job summary,
+while the job and the CI verdict stay green; `bench/check.sh` remains the blocking ratchet.
 
 **Weekly workflow.** `.github/workflows/benchmarks.yml` (Saturday 03:00 UTC, and by hand with the
 iteration and run counts as inputs) runs four jobs on `ubuntu-latest`, outside the CI verdict:
