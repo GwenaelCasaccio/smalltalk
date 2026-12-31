@@ -50,7 +50,7 @@ TestCase subclass: FileManagerTest [
     (self expect: (self shows: 'Name')) to beTrue.
     (self expect: (self shows: 'Permissions')) to beTrue.
     (self expect: (self shows: '▸ alpha')) to beTrue.
-    (self expect: (self shows: 'txt file')) to beTrue.
+    (self expect: (self shows: 'plain text')) to beTrue.
     (self expect: (self shows: '4 items')) to beTrue.
     (self expect: (self shows: '.hidden')) to beFalse
   ]

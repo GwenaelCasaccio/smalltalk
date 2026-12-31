@@ -993,6 +993,103 @@ Eval [
     budget: 400_000_000,
 };
 
+const MIMEDATA: Target = Target {
+    name: "mimedata",
+    // shared-mime-info data (st/kernel/86-filekinds.st, epic #573 step 9): globs2 and magic only raise
+    // FileKindError; an accepted magic matches its own input and stays within 64 KiB
+    driver: r#"
+Eval [
+  | nl h |
+  nl := String with: (Character value: 10).
+  h := 'MIME-Magic' , (String with: (Character value: 0)) , nl.
+  Fuzz seeds: {'50:text/plain:*.txt' , nl , '80:text/x-readme:README*:cs' , nl.
+    h , '[50:image/png]' , nl , '>0=' , (String with: (Character value: 0) with: (Character value: 4)) , 'PNG!' , nl , '1>4=' , (String with: (Character value: 0) with: (Character value: 1)) , 'x&' , (String with: (Character value: 255)) , '+8' , nl}.
+  Fuzz run: [:in | | bad g m |
+    bad := nil.
+    g := [MimeGlobs parse: in] on: FileKindError do: [:x | nil].
+    g isNil ifFalse: [#('a.txt' 'README' 'x.tar.gz' '') do: [:n | | t | t := g typeOf: n. (t isNil or: [MimeGlobs isType: t]) ifFalse: [bad := 'not a type: ' , t printString]]].
+    m := [MimeMagic parse: in] on: FileKindError do: [:x | nil].
+    m isNil ifFalse: [
+      m extent > MimeMagic maxExtent ifTrue: [bad := 'extent beyond 64 KiB'].
+      [m typeOfHead: in. m typeOfHead: ''] on: Error do: [:x | bad := 'matching raised ' , x class name]].
+    bad]
+]
+"#,
+    lisp: &["wd-"],
+    dictionary: &[
+        b"MIME-Magic\x00\n",
+        b"[50:",
+        b"text/plain",
+        b"]\n",
+        b">0=",
+        b"\x00\x04",
+        b"&",
+        b"~2",
+        b"~4",
+        b"+",
+        b":cs",
+        b"*.",
+        b"\n",
+    ],
+    max_len: 2048,
+    budget: 400_000_000,
+};
+
+const DESKTOPENTRY: Target = Target {
+    name: "desktopentry",
+    // desktop entries, mimeapps.list and mimeinfo.cache (st/kernel/86-filekinds.st, step 9): only
+    // DesktopEntryError; an accepted entry's argument vectors are non-empty, start with its program
+    // and carry the files given
+    driver: r#"
+Eval [
+  Fuzz seeds: {'[Desktop Entry]
+Type=Application
+Name=Viewer
+Exec=view "a b" --name=%c %f
+MimeType=image/png;text/plain;
+'. '[Default Applications]
+text/plain=a.desktop;b\;c.desktop;
+[Removed Associations]
+text/plain=b.desktop
+'}.
+  Fuzz run: [:in | | bad e g |
+    bad := nil.
+    e := [DesktopEntry id: 'f.desktop' text: in path: '/f.desktop'] on: DesktopEntryError do: [:x | nil].
+    e isNil ifFalse: [
+      [(e argvsFor: #('/p' '/q')) do: [:argv |
+          argv isEmpty ifTrue: [bad := 'empty argv'].
+          (argv anySatisfy: [:a | a isString not]) ifTrue: [bad := 'not a string']]]
+        on: Error do: [:x | bad := 'argvsFor: raised ' , x class name]].
+    g := [KeyFile parse: in maxBytes: 65536] on: DesktopEntryError do: [:x | nil].
+    g isNil ifFalse: [
+      [(MimeApps lists: {g} caches: {g} applicationDirs: #()) idsFor: 'text/plain']
+        on: Error do: [:x | bad := 'idsFor: raised ' , x class name]].
+    bad]
+]
+"#,
+    lisp: &["wd-"],
+    dictionary: &[
+        b"[Desktop Entry]\n",
+        b"Type=Application\n",
+        b"Name=",
+        b"Exec=",
+        b"MimeType=",
+        b"Hidden=true",
+        b"%f",
+        b"%F",
+        b"%U",
+        b"%i",
+        b"%%",
+        b"\"",
+        b"\\",
+        b";",
+        b"[Default Applications]\n",
+        b"\n",
+    ],
+    max_len: 2048,
+    budget: 400_000_000,
+};
+
 const PLACES: Target = Target {
     name: "places",
     // places files of the file manager (st/kernel/94-filemanager.st, epic #573 step 6): the settings
@@ -2343,6 +2440,8 @@ fn target_named(n: &str) -> &'static Target {
         "ics" => &ICS,
         "places" => &PLACES,
         "trashinfo" => &TRASHINFO,
+        "mimedata" => &MIMEDATA,
+        "desktopentry" => &DESKTOPENTRY,
         "shell" => &SHELL,
         "font" => &FONT,
         "reflector" => &REFLECTOR,
@@ -2359,7 +2458,7 @@ fn target_named(n: &str) -> &'static Target {
         "x11" => &X11,
         "wm" => &WM,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places trashinfo shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places trashinfo mimedata desktopentry shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm)"
         ),
     }
 }
@@ -2530,6 +2629,22 @@ fn ics_smoke() {
 fn places_smoke() {
     let (e, found) = campaign(&PLACES, 1, 300, 900);
     let r = report(&PLACES, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn mimedata_smoke() {
+    let (e, found) = campaign(&MIMEDATA, 1, 300, 900);
+    let r = report(&MIMEDATA, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn desktopentry_smoke() {
+    let (e, found) = campaign(&DESKTOPENTRY, 1, 300, 900);
+    let r = report(&DESKTOPENTRY, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

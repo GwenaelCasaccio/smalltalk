@@ -34,7 +34,7 @@
       '99-xtypesextracted'))
   #('Système' 'fichiers, plateforme, images, programmes, FFI, RPC'
     #('Compilateur' 'Noyau')
-    #('85-files' '86-files2' '86-iojob' '86-iojobs' '86-iomanager' '86-trash' '88-ffi' '88-image' '88-imageheap' '88-imageverify' '88-imagezcommand'
+    #('85-files' '86-files2' '86-iojob' '86-iojobs' '86-iomanager' '86-trash' '86-filekinds' '88-ffi' '88-image' '88-imageheap' '88-imageverify' '88-imagezcommand'
       '88-imagezmigrate' '88-imagezrecompile' '88-imagezsemantic' '88-imagezsnapshot' '88-imagezzbuild' '88-jobs' '88-open' '88-platform'
       '88-rpc' '88-rpcprims'))
   #('Shell' 'shell et commandes'

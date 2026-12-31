@@ -146,10 +146,14 @@ TestCase subclass: InventoryTest [
    platforms; #stateClassVariables 24 -> 25: FileClipboard Current, the file clipboard of a domain (a
    DomainLocal; step 7);
    #serviceMethods 932 -> 941: step 8's search and trash place (IoSearchJob reads chunks and lists
-   folders through Fs, the trash parser and listing, the restore and delete jobs forget descriptions)"
+   folders through Fs, the trash parser and listing, the restore and delete jobs forget descriptions);
+   #serviceMethods 941 -> 951: step 9's file kinds (FileKind, MimeApps and DesktopEntry read the
+   host's shared-mime-info and desktop entries through Fs, Platform gives the XDG folders and
+   launches entries as Jobs); #stateClassVariables 25 -> 26: FileKind Current, the MIME database of a
+   domain (a DomainLocal; step 9)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 941) #(#stateMethods 18)
-       #(#writtenClassVariables 210) #(#stateClassVariables 25) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 951) #(#stateMethods 18)
+       #(#writtenClassVariables 210) #(#stateClassVariables 26) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
     | s |

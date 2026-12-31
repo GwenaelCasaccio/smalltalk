@@ -33,6 +33,12 @@ Every operation is a job: it shows in the jobs panel (the top bar's ` Jobs ` ind
 - **Clipboard.** Copied paths also go to the system's clipboard as text, one a line. Pasting a list of paths copied by another program (absolute paths or `file://` URIs) copies them. A cut is moved only by a window of the same domain; elsewhere it is pasted as a copy.
 - **Drag and drop.** Drag the selection onto a folder of the same view to **move** it there; drop it on another pane, window or application to **copy** it. Files dropped from the host system are copied into the shown folder.
 
+### Kinds and applications
+
+The Kind column and the glyph before each name come from the file's **name**, through the host's shared-mime-info (`globs2`); the listing never reads contents. Properties also looks at the first bytes (shared-mime-info's `magic`) when the name says nothing, and shows the MIME type. Without shared-mime-info (macOS, the web page, a light vat that cannot read `/usr/share`), a small built-in table of common extensions is used.
+
+**Fichier › Launch with…** lists the internal tools that claim the file, then the host's applications for its kind (desktop entries, the default first, as `mimeapps.list` and `mimeinfo.cache` say); the chosen one opens the selection. A host application is started directly (never through a shell), one process a file when its `Exec` line takes one file; one that runs in a terminal, or without a graphical session, is refused with a message.
+
 ### Search
 
 **Ctrl-F** (Go › Search…) searches under the shown folder: a **name** (a glob when it has `*`, `?` or `[`, otherwise a part of the name), **containing** (text in the files), **match case**. Results stream into the view as they are found, named by their path under the folder; the status line says `N items found (searching…)` until the end. Any navigation, or F5, leaves the search; Ctrl-F proposes the last criteria again. A search is a job (`IoSearchJob`): pause or cancel it in the jobs panel. There is no index: the tree is walked, links are not followed, a binary file (a NUL in its first 64 KiB) is not searched for text, and at most 10 000 results are kept.

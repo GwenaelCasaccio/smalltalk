@@ -325,10 +325,13 @@ Widget subclass: FileListView [
     self emit: #moved with: self selectedEntry
   ]
   "--- text of an entry"
+  "the kind from the name (FileKind, shared-mime-info's globs): the listing never reads contents"
   kindOf: e [
-    | n i |
+    | n i t |
     e isLink ifTrue: [^'link'].
     e isDirectory ifTrue: [^'folder'].
+    t := [FileKind current typeOfName: e name] on: Error do: [:x | x return: nil].
+    t isNil ifFalse: [^FileKind describe: t].
     n := e label.
     i := n size.
     [i > 1 and: [(n at: i) ~= $.]] whileTrue: [i := i - 1].
@@ -342,7 +345,11 @@ Widget subclass: FileListView [
     ^(Date fromDays: s // 86400) isoString , ' ' , (two value: t // 3600) , ':' , (two value: t \\ 3600 // 60)
   ]
   sizeOf: e [ ^e isDirectory ifTrue: [''] ifFalse: [IoJob sizeString: e size] ]
-  glyphOf: e [ e isDirectory ifTrue: [^'▸ ']. e isLink ifTrue: [^'↪ ']. ^'  ' ]
+  glyphOf: e [
+    e isDirectory ifTrue: [^'▸ '].
+    e isLink ifTrue: [^'↪ '].
+    ^FileKind glyphOf: (FileKind categoryOf: ([FileKind current typeOfName: e name] on: Error do: [:x | x return: nil]))
+  ]
   "--- drawing"
   drawOn: c [
     | t |
@@ -709,7 +716,7 @@ Dialog subclass: FilePropertiesDialog [
     one
       ifTrue: [
         r add: 'Name: ' , e label.
-        r add: 'Kind: ' , (FileListView new kindOf: e).
+        r add: 'Kind: ' , (FileManager kindTextOf: e).
         r add: 'Location: ' , (Fs dirname: e path).
         r add: 'Modified: ' , (FileListView new dateOf: e).
         r add: 'Owner: ' , e owner , ', group ' , e group.
@@ -807,6 +814,9 @@ Application subclass: FileManager [
     ((a name: #editLocation label: 'Location…' do: [:app | app editLocation]) category: 'Go'; yourself).
     "step 8: search (initial S in Go), the trash place (Undelete U, Wipe the trash W in Fichier)"
     ((a name: #search label: 'Search…' do: [:app | app openSearch]) category: 'Go'; shortcutText: 'Ctrl-F'; yourself).
+    "Launch with… (initial L in Fichier: Open has the O)"
+    ((a name: #launchWith label: 'Launch with…' do: [:app | app launchWith]) category: 'Fichier'; yourself)
+      enabled: [:app | app hasSelection].
     ((a name: #restoreSelection label: 'Undelete' do: [:app | app restoreSelection]) category: 'Fichier'; yourself)
       enabled: [:app | app isTrash and: [app hasSelection]].
     ((a name: #emptyTrash label: 'Wipe the trash…' do: [:app | app emptyTrash]) category: 'Fichier'; yourself)
@@ -1017,6 +1027,17 @@ Application subclass: FileManager [
   "--- open: an internal tool that claims the file (Application class >> opensDocument:), else the
    system's application through Platform (refused without a graphical session, in a vat that may
    not run programs, and on the web page)"
+  "the kind of an entry from its name, else its first bytes (shared-mime-info's magic): words and type"
+  FileManager class >> kindTextOf: e [
+    | t |
+    t := [FileKind current typeOf: e] on: Error do: [:x | x return: nil].
+    ^t isNil ifTrue: [FileListView new kindOf: e] ifFalse: [(FileKind describe: t) , ' (' , t , ')']
+  ]
+  "the internal tools that claim a file"
+  FileManager class >> toolsFor: aPath [
+    ^(Application registry collect: [:d | d appClass]) select: [:c |
+      c notNil and: [[c opensDocument: aPath] on: Error do: [:e | e return: false]]]
+  ]
   FileManager class >> toolFor: aPath [
     Application registry do: [:d | | c |
       c := d appClass.
@@ -1031,6 +1052,45 @@ Application subclass: FileManager [
     app := desktop launch: tool.
     (app isKindOf: Application) ifFalse: [^app].
     app isAsync ifTrue: [app post: [app openDocument: aPath]] ifFalse: [app openDocument: aPath].
+    ^app
+  ]
+  "--- launch with (step 9): the internal tools that claim the file, then the host's applications
+   for its kind (desktop entries, the default first); the choice opens it"
+  choicesFor: aPath [
+    | r e t |
+    r := OrderedCollection new.
+    (FileManager toolsFor: aPath) do: [:c | r add: c].
+    e := [FileEntry path: aPath] on: Error do: [:x | x return: nil].
+    t := e isNil ifTrue: [nil] ifFalse: [[FileKind current typeOf: e] on: Error do: [:x | x return: nil]].
+    ([FileKind current applicationsFor: t] on: Error do: [:x | x return: #()]) do: [:a | r add: a].
+    ^r asArray
+  ]
+  labelOfChoice: c [ ^(c isKindOf: DesktopEntry) ifTrue: [c name] ifFalse: [c appName , ' (internal)'] ]
+  launchWith [
+    | ps list d |
+    ps := self selectionPaths.
+    (ps isEmpty or: [self mainWindow isNil]) ifTrue: [^nil].
+    list := ListView new.
+    list items: (self choicesFor: ps first).
+    list displayBlock: [:c | self labelOfChoice: c].
+    list items isEmpty ifFalse: [list selection: 1].
+    d := Dialog title: 'Launch ' , (Fs basename: ps first) , ' with' body: list.
+    d addButton: 'Launch' do: [list selectedItem].
+    d addButton: 'Annuler' do: [nil].
+    list onOpen: [:x | d close: list selectedItem].
+    self mainWindow openDialog: d then: [:c | c isNil ifFalse: [self open: ps with: c]].
+    ^d
+  ]
+  open: paths with: aChoice [
+    | app |
+    (aChoice isKindOf: DesktopEntry) ifTrue: [
+      ^[Platform current launch: aChoice files: paths] on: Error do: [:e |
+        self notify: aChoice name , ': ' , (e messageText ifNil: ['cannot be launched']) severity: #error.
+        e return: nil]].
+    desktop isNil ifTrue: [^nil].
+    app := desktop launch: aChoice.
+    (app isKindOf: Application) ifFalse: [^app].
+    paths do: [:p | app isAsync ifTrue: [app post: [app openDocument: p]] ifFalse: [app openDocument: p]].
     ^app
   ]
   openNative: aPath [
@@ -1603,7 +1663,7 @@ IoTreeJob extend [
 Eval [ Application register: FileManager ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Association Attr Breadcrumb Checkbox ConfirmDialog Constraint Date Delay Dialog Dictionary DomainLocal
-  Error FileEntry FileError FileWatcher FormDialog Fs Horizontal IdentitySet Input InputDialog IoCopyJob IoDeleteJob IoJob IoManager
+"requires: Application Array Association Attr Breadcrumb Checkbox ConfirmDialog DesktopEntry Dialog Constraint Date Delay Dialog Dictionary DomainLocal
+  Error FileEntry FileError FileKind FileWatcher FormDialog Fs Horizontal IdentitySet Input InputDialog IoCopyJob IoDeleteJob IoJob IoManager
   Integer IoMkdirJob IoMoveJob IoNewFileJob IoRenameJob IoRestoreJob IoScanJob IoScanResult IoSearchJob IoTrashDeleteJob IoTrashJob IoTreeJob IoUndoJob Key Label ListView Object
   OrderedCollection Platform PollFileEvents Processor Rect Set String TextView Trash Utf8 Vertical Widget WriteStream Character"
