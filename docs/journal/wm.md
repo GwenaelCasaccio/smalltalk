@@ -196,3 +196,207 @@ Not done in this step (left for later): the Alt-Tab switcher drawn by `PixelLook
 Tests: `tests/sunit/wmmove.st`, 8 tests with synthetic pointer and key input on the simulated server: a title drag and snapping to an edge, Escape cancelling a drag, a resize through increments and minimum and maximum sizes with the size in the title, the aspect ratio, raise with a transient, Alt-Tab and Alt-Shift-Tab with Caps Lock and Num Lock on and Alt-F9, the grab released when the client dies mid-drag, Tab moved to another keycode by a `MappingNotify`; the screen equals a full repaint after the moves, the resize and the shortcuts.
 
 By hand on the containerised Xvfb (input from `xdotool`): an `xterm` dragged by its title (it snapped to the `xeyes` frame), another resized from its corner in its character increments, Alt-Tab moving the focus between the two `xterm`s (`xeyes` takes no input and is skipped), Alt-F4 closing one through `WM_DELETE_WINDOW`.
+
+## Step 5 (#553), the rest: switcher, keyboard moves, window menu, layers (2026-12-30)
+
+`st/kernel/95-wmpopup.st` (`WmPopup`: the switcher and the window menu), additions to `95-wm.st` and `95-wmmove.st`; `GrabKeyboard`/`UngrabKeyboard` (31/32) in `X11Connection` and in the simulated server (an active keyboard grab takes every key event; released when its client or its window goes), and `keyDown:mods:`/`keyUp:mods:` there to hold a modifier.
+
+- **Switcher**: Alt-Tab grabs the keyboard and shows an override-redirect window listing the shown windows **by most recent focus** (`focusOrder`, then the others from the top of the stack), painted by `PixelLook` `#menu` (the desktop's drop-down) into a `Form`; each Tab moves the choice, Shift-Tab (or `ISO_Left_Tab`) back, letting go of Alt raises and focuses it, Escape closes it and keeps the focus. The keyboard grab is what lets the manager see Alt being let go; when another client holds the keyboard, Alt-Tab switches at once without a popup. A client that goes while it is listed closes the switcher.
+- **Keyboard move and resize**: Alt-F7 and Alt-F8 (and the window menu) start a drag driven by the arrow keys under a keyboard grab: 10 pixels per press, 1 with Ctrl; a resize goes by the client's increments when it has some, through its size hints, with the size in the title; Return keeps, Escape goes back. No `WarpPointer`: the pointer is not involved.
+- **Window menu**: a right click on the title tab (or Alt-Space for the focused window) opens it at the pointer, kept on the screen: Move, Resize, Hide, Zoom, Always on top, Below others, Close, with their shortcuts written as the desktop writes them (`'Close (Alt-F4)'`, drawn as `◆F4` by the GEM menu) and a check mark on the current layer. An entry is chosen by the first letter of its label (the initials are all different), by Up/Down and Return, or by the pointer (released over a row); a press outside or Escape closes it. It holds a pointer grab and a keyboard grab, both released on every way out (`closePopup`, also called by `guard:about:` on any error and when its client goes).
+- **Double click** on the title zooms and back: two presses of button 1 on the same title within `doubleClickMs` (400 ms of the server's clock) and 4 pixels; the second press does not start a drag.
+- **Resizing from the sides**: the 1-pixel side columns resize the width only (`#leftSide`, `#rightSide`), with the `#resizeH` pointer.
+- **Raise on click** is a setting (`raiseOnClick:`, default true); when off, a click in a client focuses it without raising it (also when the replayed click reaches the frame), and the title still raises.
+- **Layers**: each client has a layer (`#below`, `#normal`, `#above`); the stacking keeps them in order (`raise:` puts a frame on top of its layer, `lower:` at its bottom, a new window on top of the normal layer); the server is told with one `ConfigureWindow` per move (below the frame that ends above it, with a sibling, or on top). Transients of the same layer follow their parent. Step 6 drives the layers from `_NET_WM_STATE_ABOVE`/`_BELOW`.
+
+Tests: `tests/sunit/wmmove.st`, 17 tests (9 new): Alt-Tab in focus order with Alt held and let go, with Caps Lock and Num Lock (the old test, now with Alt held); the switcher's rows, choice moves, Shift-Tab, the popup's pixels on the screen equal to its `Form`, Escape keeping the focus and the screen back as before; Alt-Tab without the keyboard switching at once; the switcher closed when a listed client goes, with nothing logged; keyboard move with Ctrl steps and Return, keyboard resize by increments down to the minimum and Escape back, the screen equal to a full repaint; the window menu by letter (Always on top, then a raised window stays under it), its check mark, a press outside, the pointer on Close (`WM_DELETE_WINDOW` sent), every grab released; double click zoom and back, and two clicks apart that are not one; resizing from both sides; raise on click off; layers kept in order, a new window under the one above.
+
+## Step 6 (#554): EWMH (2026-12-30)
+
+`st/kernel/95-wmnet.st` (named after the `_NET_` atoms; it must load after `95-wmframe.st`, whose `WmFrameStyle` it subclasses): `WmBareStyle`, `WmProperties` (the property decoders, class side), and the EWMH part of `WindowManager` and `WmClient`.
+
+- **Root**: `_NET_SUPPORTED`; `_NET_SUPPORTING_WM_CHECK` on the root and on the manager's own selection window, which carries `_NET_WM_NAME` `Smalltalk`; `_NET_CLIENT_LIST` in mapping order (docks after the framed clients) and `_NET_CLIENT_LIST_STACKING` bottom to top, rewritten on every change of the stacking; `_NET_ACTIVE_WINDOW` on every focus change; `_NET_WORKAREA`. `stop` deletes the check and active-window properties.
+- **Window types**: dock and desktop windows are not framed nor clients: they are mapped where they ask, kept in `docks`, their struts shrink the work area; normal frames are put under the lowest dock (`insert:at:` stacks below it rather than on top), fullscreen ones above everything (layer rank 3). Splash and notification windows are undecorated; notifications go in the `#above` layer. The first known type in the list counts (an unknown `_KDE_…` first is skipped); a transient without a type is a dialog.
+- **Undecorated** (`_MOTIF_WM_HINTS` decorations 0, splash, notification) **and fullscreen** clients use `WmBareStyle` (all offsets 0): the frame is still there (placement, stacking, save-set) but has no `Form` and paints nothing. A change of style (`restyle:`) moves the client within its frame and writes `_NET_FRAME_EXTENTS` again. Every geometry computation now asks `styleOf: c` instead of the manager's one style.
+- **States**: `_NET_WM_STATE` add/remove/toggle with two states per message; the manager writes the property back after every change. Fullscreen: the whole screen, bare, above the docks; maximized vertically/horizontally: the work area in that direction through the size hints; the geometry before is kept (`restore`) and given back when the last of these states goes; the zoom box now toggles both maximized states (so a zoomed window follows the work area when a dock comes or goes). Hidden follows iconify and deiconify both ways. Above and below are the layers of step 5. Demands attention is set by focus stealing prevention and cleared when the window gets the focus; modal, skip taskbar and pager, sticky are kept for the panel (step 7) and workspaces (step 8).
+- **Messages**: `_NET_ACTIVE_WINDOW` (source 2, a pager or the user: always; source 1, an application: only if its time is not older than the focused window's `_NET_WM_USER_TIME`, else demands attention), `_NET_CLOSE_WINDOW`, `_NET_WM_STATE`, `_NET_MOVERESIZE_WINDOW` (gravity and the x/y/width/height presence bits, through the hints and the size limit), `_NET_WM_MOVERESIZE` (the eight edges, move, keyboard move and size, cancel: client-side-decorated windows move and resize through the drags of step 5, which gained the top edges), `_NET_RESTACK_WINDOW` (above or below), `_NET_REQUEST_FRAME_EXTENTS` (answered for a window not managed yet, with the decorated extents).
+- **Focus stealing prevention**: a window mapped with `_NET_WM_USER_TIME` 0, or with a time older than the focused window's, is not focused and demands attention.
+- **Ping**: `_NET_WM_PING` is sent on focus and before a close; a client that has not answered after `Desktop unresponsiveMicros` (the desktop's own limit, 3 s) is not responding: its title says so (`_NET_WM_VISIBLE_NAME` is written while the shown title differs), and its close box (or Alt-F4, `_NET_CLOSE_WINDOW`) goes straight to the confirmed kill: `KillClient`, and `kill -KILL` of its `_NET_WM_PID` when `WM_CLIENT_MACHINE` is this host (`Platform>>killProcess:`, a `Job` running kill(1) on `NativePlatform`; no primitive). The event loop now waits at most a second for an event and checks the pings between events.
+- **Limits**: every property is read with a maximum length (`_NET_WM_ICON` 256 KB, 1024 pixels a side; type 64 bytes, state 128, struts 48, Motif 20, machine 256); struts are bounded and the work area never loses more than a quarter of the screen per side; `_NET_MOVERESIZE_WINDOW` sizes are bounded by `maxClientWidth`/`maxClientHeight` (four screens, at most 16384), because a frame's `Form` is the size of the whole frame (found by the test: a width of 2^32 − 1 made the manager paint a 65 537-pixel-wide frame until the test timed out; reworking the `Form` into title and bar bands is listed for step 10). A malformed value (an icon claiming 2^31 pixels, more pixels than the property holds, an unknown `_NET_WM_STATE` action, a `_NET_WM_MOVERESIZE` direction out of range) is ignored for that client and logged once per client and property.
+- `_NET_WM_ICON`: the icon nearest the title height, scaled to it with the nearest pixel onto the desk colour (alpha ≥ 128 opaque, else desk: no blending); kept as a `Form` for the panel of step 7.
+
+Tests: `tests/sunit/wmewmh.st`, one parameterized test per row of the coverage table (21 rows, `WmEwmhRow` named after the row), each also checking that nothing but `malformed` lines was logged and that no grab is left: supported and check window; client lists in both orders, after a raise and a destroy; active window from a pager; a dock not framed, the work area, a zoomed window inside it and under the dock, given back when the dock goes; UTF-8 names and the visible name while not responding; dialog, splash (frame = client), notification (above, undecorated) with an unknown type first; fullscreen above a dock with zero extents, and back; maximized vertically then horizontally, the zoom box removing both; hidden both ways; above and below by message; flags kept and written back, a bad action logged once; frame extents of a managed and an unmanaged window; pid and machine (another host: no kill by pid); user time 0, older user time, an application's late activation, attention cleared by focus; icons (the nearest of two, scaled; 2^31 pixels and a short property ignored and logged); close by message; move/resize by message with a 2^32 − 1 width bounded; `_NET_WM_MOVERESIZE` move and top-left resize with the pointer, cancel without a drag, a bad direction; restack; Motif hints before and after mapping; ping answered and not, the not-responding title and the kill offered. The `x11` fuzz target also runs the strut, Motif and icon decoders (`WmProperties`) on every input.
+
+## Step 7 (#555): the desktop as an X client, and its menu bar and Dock as the panel (2026-12-30)
+
+- **`X11Display`** (`st/kernel/95-wmdisplay.st`): a `DisplaySimulator` subclass, like `FramebufferDisplay` on the bare machine. It keeps the screen image (so `remoteChecksum` and every checksum oracle of the native GUI hold unchanged) and also sends each `damage` and `scroll` rectangle to an X window with `PutImage` (`X11Connection>>putForm:rect:gc:on:x:y:`, split under the request limit); an `Expose` is answered from the image. X events become the helper's events: keys through the keyboard mapping (Shift column, Caps Lock on letters) and a bounded keysym table (`X11Display keyOf:`: the named keys, Latin-1, Unicode keysyms without surrogates; anything else is dropped), buttons 1-3, wheel buttons 4-7 as notches, motion, `ConfigureNotify` as `{#size …}` (the image keeps its pixels), focus, `WM_DELETE_WINDOW` and a lost connection as `close`. It announces protocol version 1, what it implements (no lift, cursor shapes, input method, dropped files, system windows, accessibility); `DisplaySession`'s guards do the rest. Only the desktop's own process and the display's event process write to the connection, which has its lock.
+- **Desktop window**: with `desktop: true` the window covers the screen and has `_NET_WM_WINDOW_TYPE_DESKTOP`; our manager keeps it unframed under every frame (it already did for desktop windows in step 6), and a click gives it the keyboard focus. `X11Display>>strut:` writes `_NET_WM_STRUT(_PARTIAL)`; the manager now reads a dock's struts again when they change after mapping (`dockPropertyChanged:of:`), since the desktop knows its cell size only after the window is open.
+- **`X11Panel`** (`st/kernel/95-wmpanel.st`): an EWMH pager on its own connection. It follows `_NET_CLIENT_LIST` and `_NET_ACTIVE_WINDOW` on the root and the name (visible name first), `_NET_WM_STATE` (hidden, demands attention, skip taskbar), `WM_HINTS` urgency and window type of each listed window; docks and desktop windows are not listed. It gives `Desktop` its Dock tiles (the application icon; running, front, minimized with the title; `!` for urgency) and a submenu "X11 applications" of the Window menu; a click activates (and restores) a window, a right click offers Minimize and Close. It acts only by the messages any pager sends (`_NET_ACTIVE_WINDOW` with source 2, `WM_CHANGE_STATE` iconic, `_NET_CLOSE_WINDOW`), so it works with any EWMH manager, and the desktop never calls into the manager's process. Bounds: 256 windows, titles of 400 bytes; reads on a window that vanished keep what was read.
+- **Desktop hooks** (three lines in `93-desktopmonolithe.st`, behind `propertyAt: #panel`, nil outside X): `dockTiles`, `dockMouse:`, `windowMenuEntries`. `Desktop class >> openOn:prepare:` gives the desktop to a block before it runs. `92-widgets.st` is unchanged.
+- **Entry point**: `st --gui=x11` (`Desktop openX11`): the desktop on `$DISPLAY` as the panel; `Desktop openX11: ':1' panel: false` opens it in an ordinary window. `NativePlatform>>displayTransport:` is unchanged (the helper stays the default for `--gui=native`): choosing X11 there would make the system package depend on the window manager's.
+- **Not done in this step**: detached Smalltalk windows as managed X windows (they need protocol version 7's system windows; with version 1 the desktop keeps them inside), the `_NET_WM_ICON` of native windows in their Dock tile (the tile draws only named icons: the panel shows the application icon), launching native programs from the launcher.
+
+Checked by hand under Xvfb (an Alpine container with `Xvfb :7`, its socket directory mounted): the manager and `st --gui=x11`'s `Desktop openX11:` on the same display, then `xterm` and `xeyes`: `_NET_CLIENT_LIST` lists both and the desktop window, the desktop window is 1024 × 768 under both frames, `_NET_WORKAREA` is 0, 17, 961, 751 (the menu bar row and the 63-pixel Dock column), nothing in the manager's log.
+
+Tests: `tests/sunit/x11display.st` (8): keysym table (named, Latin-1, Unicode, unknown, surrogates, out of range, non-integers); the window holds the image after a full show, a band and a scroll (server window checksum = `remoteChecksum` = `DisplaySimulator checksumOf:` the shown `Form`); `Expose` repainted from the image; pointer, buttons, wheel, keys with Shift, Ctrl, Caps Lock, a modifier alone, a named key; resize by `ConfigureNotify` and close by `WM_DELETE_WINDOW`; the server going away closes the session; desktop mode covers the screen, takes the focus on a click, writes its strut; the Monolithe desktop painted over X (window checksum = the painter's form, before and after opening a window). `tests/sunit/wmpanel.st` (7): native windows listed in order with their tiles and Window menu entries, a renamed window, activation from the menu; minimize and restore from the Dock; urgency from `WM_HINTS` and from a refused activation, skip taskbar; close from the Dock, a destroyed client, a client whose connection drops, a message to a vanished window; a 1000-byte title and a forged 300-window client list cut to the bounds; the desktop window under the manager (not framed, under the frames, its strut gives the work area, a zoomed window stays inside); the desktop's Dock shows native tiles, a click on one activates it, and the Window menu lists them.
+
+## Step 8 (#556): workspaces and tiling (2026-12-30)
+
+`st/kernel/95-wmtile.st`: `WmWorkspace`, `WmLayout`, and the workspace and tiling part of `WindowManager`.
+
+- **Workspaces** (EWMH virtual desktops): `_NET_NUMBER_OF_DESKTOPS` (4 by default, 1 to 16), `_NET_CURRENT_DESKTOP`, `_NET_DESKTOP_NAMES`, `_NET_WM_DESKTOP` on every client (written when it is managed, read back from a window that asks for a workspace before mapping, or from a restarted manager); `16rFFFFFFFF` is sticky. A switch maps the frames of the new workspace before unmapping the old ones and gives the focus to the most recently focused window there; `WM_STATE` stays Normal for windows on hidden workspaces, as EWMH asks. Pagers switch with `_NET_CURRENT_DESKTOP`, move windows with `_NET_WM_DESKTOP` (a value out of range is logged once and ignored) and change the count with `_NET_NUMBER_OF_DESKTOPS` (windows of removed workspaces go to the last one kept). Activating a window on another workspace switches there. `_NET_WORKAREA` now has one rectangle per workspace. The Alt-Tab switcher, focus fallback and keyboard focus moves see only the shown workspace.
+- **Tiling with the desktop's `Tile`**: the insertion and removal algorithms that lived in `Desktop>>tileInsert:after:` and `tileRemove:` moved to `Tile class >> insert:after:into:in:` and `remove:from:` (the desktop calls them; nothing forked), so the manager's tree is the desktop's: a new window goes next to the most recently focused tiled one, splitting it along its longer side, weights included. `Tile>>layoutIn:` gives each leaf its rectangle (`WmClient>>bounds:`); the manager then fits the client into the tile as its size hints allow (`sizeHints constrainWidth:height:`): increments and maximum sizes leave a gap rather than being broken. Floating: dialogs and transients, other window types, fixed-size windows (minimum = maximum), fullscreen, maximized, modal, sticky and minimized windows; a window that stops being tileable (fullscreen, minimized, moved away) gets back its geometry from before tiling, and a window that goes leaves its tile to the others. A tiled window keeps its tile against `ConfigureRequest` (answered by a synthetic `ConfigureNotify`). Mode per workspace.
+- **Keyboard**: Ctrl-Alt-Left/Right switch workspace, Ctrl-Alt-Shift-Left/Right send the focused window there, Super-T toggles tiling, Super-R turns the split around the focused window, Super-arrows move the focus to the nearest window in that direction (by frame centres, so it works floating too).
+- **Panel**: `X11Panel` follows `_NET_CURRENT_DESKTOP`, `_NET_NUMBER_OF_DESKTOPS` and each window's `_NET_WM_DESKTOP`; its Dock shows the windows of the shown workspace and the sticky ones, and the desktop's Window menu has a "Workspaces" submenu (the current one marked) that switches by `_NET_CURRENT_DESKTOP`.
+- **Restart**: the layout is kept on the root in `_ST_WM_LAYOUT` (`WmLayout`: version, current workspace, count, then per workspace its mode and its tree in preorder). A new manager reads it before announcing anything (the first version announced the defaults first and so overwrote it: found by the restart test), restores the workspaces, adopts the windows, then rebuilds each tree from the windows still there and on that workspace (each window once). Decoding is bounded (4096 values, depth 16, 2 to 64 children, weights 1 to 1 000 000, no trailing values) and raises only `X11Error`; a malformed layout is logged and the defaults are used.
+
+Tests: `tests/sunit/wmtile.st` (9): switching maps and unmaps the right frames, the screen checksum after switching away and back equals the one before, focus follows, a pager's switch and an out-of-range one, Ctrl-Alt-arrows; sticky windows, a window moved by message and by Ctrl-Alt-Shift-Right, a window that asks for a workspace before mapping, a bad workspace logged once, fewer workspaces moving windows, an invalid count; the panel's workspace menu switching and filtering its Dock; the tiles of three windows equal to `Tile`'s on the same insertions (tree shape, weights and every frame rectangle), after Super-R, against a ConfigureRequest, after a window goes, Super-Up, and back to floating with the screen checksum of before tiling; dialogs, transients, fixed-size, utility and sticky windows float, fullscreen and minimizing leave and rejoin; increments and base sizes leave gaps smaller than one increment; the layout (3 workspaces, tiling, a rotated split, a window on workspace 3) restored by a new manager with the same frames; twelve malformed layouts ignored and logged; the decoder's bounds at the limit and one above. `testCleanExitAndDeathGiveClientsBack` (two managers painting their first frames) now has 30 s.
+
+## Step 9 (#557): running for real (2026-12-30)
+
+- **`st wm [--replace] [--display D] [--desktop]`** (`WindowManager class >> cliRun:`, `src/bin/st.rs`): takes the display (`$DISPLAY` by default), prints `st wm: managing D`, then the manager's log as it grows, and how it ended (replaced, connection closed); `--desktop` also runs `Desktop openX11` as the panel in the same process, for `exec st wm --desktop` in `~/.xinitrc`. Errors (another manager, no display, an unsupported visual) are printed; the exit code stays 0 (an exit code needs a `Sys` op the manager has no other use for).
+- **`tests/x11/run.sh`** and **`tests/x11/check.st`**: Xvfb on a free display (`:90` up), `st wm`, `xterm -T term-x11` and `xeyes` (or `xlogo`), then the check script as another X client, 17 checks: the manager announced; both clients managed; the xterm reparented, its frame the client plus `_NET_FRAME_EXTENTS`, the client at the extents; the active window a managed client holding the input focus; the title band's pixels (`GetImage` of the frame's top rows) with the checksum of the `WmFrame` the check paints itself for the same title, state and width; a dock with a strut: the work area leaves it, it is not framed; four workspaces, a pager switch hides the frames and switching back shows them; a client that advertises `_NET_WM_PING` and never answers it (an `X11TestClient` on the real server) is managed, a `_NET_CLOSE_WINDOW` makes it "not responding" in `_NET_WM_VISIBLE_NAME` within the unresponsive limit, and it is forgotten when its connection goes; the other client is still there. A time limit for the whole run (`X11_TIME_LIMIT`, 110 s); on failure the manager's log and `xprop` of the root and of every managed window. `X11_DOCKER_IMAGE` runs Xvfb and the clients in a container instead (no X server packages on the host), `X11_RECORD=1` re-records `tests/x11/demo.xrec` through `record.st` (not done here: the transcript recorded in step 2 still replays).
+- **CI**: one more step in the existing `ffi` job (which already builds `st` and has Xvfb): `x11-utils x11-apps xterm` added to its packages, then `tests/x11/run.sh`. No new machine.
+- Run locally in a container (Alpine with Xvfb, xterm, xeyes, xprop) through `X11_DOCKER_IMAGE`: 17 checks pass in about 40 s (wall clock, most of it the first frames being painted without the JIT's warm code).
+- Not done: a GTK 4 client with a header bar (the `ffi` job has GTK 4 but no demo program; the client-side-decoration path is covered by `_NET_WM_MOVERESIZE` and Motif tests on the simulator), macOS (XQuartz).
+
+## Step 10 (#558): hostile clients (2026-12-30)
+
+The threat model is in the guide (`docs/wm.md`, "Hostile clients"). X11 gives every client full access to every other client's windows, so the manager protects only itself and the user's control of the screen: consistent state, bounded memory and work, its own windows never managed, errors kept to their event, no amplification (no kill of a process named by a client's property without the conditions below).
+
+What changed:
+- **Frame memory**: `WmFrame` kept a `Form` of the whole frame, interior included, so one client asking for a 16384 × 16384 window cost the manager 1 GB. It now keeps the title band, the resize bar and a 64-row ink strip reused for the sides (`piecesIn:do:` sends them; the interior is the frame window's background). `form` still composes the whole frame for tests and tools. A 16384-wide frame now costs about 2 MB (`pixelBytes`). The incremental-equals-full-repaint checks of `wmframe.st` pass unchanged, both on the `Form` and on the simulated screen.
+- **Sizes**: `manage:`, `configureRequest:`, `_NET_MOVERESIZE_WINDOW`, `_NET_WM_STATE` (restore) and the keyboard and pointer resizes applied the client's size hints alone and bypassed `constrain:width:height:` (4 screens, at most 16384). All of them now go through it. Positions are kept within ±16000 (`maxPosition`) in `layout:`.
+- **Admission**: at most `maxClients` (512) managed windows, `maxWindowsPerOwner` (64) per X client by resource-id base, and `maxDocks` (16). A refused window stays unmapped and is noted once per client.
+- **Budget**: `messageBudget` (200) client messages and configure requests per window per second; beyond it the rest of the second is ignored and noted once. The clock is `Delay millisecondClock`, virtual in the tests.
+- **Coalescing**: a title or `_NET_WM_ICON` change is queued (`repaint:of:`) and read when the queue is empty, or after `repaintEvery` (64) events in a flood. 300 title changes cost at most 6 reads (`testTitleFloodIsCoalesced`). Size hints, protocols and the other properties stay synchronous, because a following request must see them.
+- **The manager's own windows**: X lets any client map or configure any window. A `MapRequest` or `ConfigureRequest` for a window of the manager's resource-id base (a frame, a popup, the owner window) is ignored. Before, a client that unmapped and mapped a frame made the manager frame its own frame, and a `ConfigureWindow` on a frame was passed through as for an unmanaged window.
+- **Races** (found by `testRacesLeaveNoOrphans`, which failed before the fix): a client that maps, unmaps and maps again in one burst. The manager framed it, withdrew it on the synthetic `UnmapNotify`, and framed it again on the second `MapRequest`. Then the real `UnmapNotify` arrived, caused by giving the window back while it was mapped, and withdrew the new client. A real `UnmapNotify` now counts only when the client's current frame reports it. A window destroyed before its `MapRequest` is handled (`BadWindow`/`BadDrawable` on the first replies) is no longer noted: `wm.st testVanishingClientIsContained` now expects an empty log.
+- **Kill by pid**: `_NET_WM_PID` is the client's word. `pidToKill:` gives a pid only when all of these hold: the client is local; it is unresponsive (it ignored a ping, which is what EWMH gives the pid for); the pid is above 1; and no window of another X client claims the same pid (noted when one does). Before, any local client whose close box was confirmed could name any pid.
+- Limits are class methods (`self class maxClients`…), so `tests/sunit/wmhostile.st` lowers them in a subclass (`WmTightManager`).
+
+Tests: `tests/sunit/wmhostile.st`, 10 tests:
+- the default limits;
+- windows per client and in all, with room again after one goes;
+- docks;
+- the budget and its next second;
+- a title flood;
+- sizes, positions and `_NET_MOVERESIZE_WINDOW` with extreme values;
+- frame memory at 16384 × 16384;
+- the frame configured, unmapped and mapped by another client;
+- messages of every kind about ids 0, the root, a frame, `0xFFFFFFFF` and an unknown id;
+- a burst of races, then the connection closed;
+- the kill policy.
+
+Fuzzing: a new target `wm` in `tests/fuzz.rs` (smoke test `wm_smoke`, 12 executions, about 130 s, nearly all of it loading the driver and painting the first frames without any JIT). An input is a stream of up to 60 actions from three connections:
+- windows of any size created, mapped, unmapped and destroyed;
+- 18 properties with arbitrary formats, types and values (atoms of states and types, extreme cardinals, other windows' ids);
+- configure requests with any value;
+- 12 kinds of client messages about any window;
+- a connection closed and opened again;
+- shortcuts, Alt held and let go, pointer moves and clicks;
+- synthetic `UnmapNotify`, and settling at any point.
+
+After each input it checks that:
+- the manager runs;
+- every mapped window of its own is a client's frame or its popup;
+- every client sits in its frame;
+- the log holds only expected notes (an error caught by the guard would show only there);
+- once the input's connections are closed, no client is left.
+
+The server and the manager are made once per VM and reused, because taking the screen costs more than an input (560 M instructions per input before, mostly grabbing the shortcuts). A finding makes them again. The fuzz harness's VM loop now waits on a parked VM (`wait_parked`), as the executor does: this target is the first whose processes all wait on each other. Nothing was found in the smoke campaign. The weekly `fuzz.yml` matrix does not list `x11` or `wm` (it predates them), and no longer campaign was run locally.
+
+Not done:
+- a per-connection limit on root messages that are not about a window (a pager switching workspaces in a loop costs a remap each time);
+- XRes (`XResQueryClientIds`), which would give the real pid of a client and make the kill policy exact;
+- X Security (untrusted clients).
+
+## Step 11 (#559): the guide and two studies (2026-12-30)
+
+The guide `docs/wm.md` is now complete. It has:
+- what the manager gives;
+- a file map;
+- running it (`st wm`, Xephyr, `tests/x11/run.sh`);
+- the manager, shortcuts, workspaces and tiling;
+- the desktop as an X client and panel, and the EWMH table;
+- the threat model with its limits;
+- "Elsewhere" (Wayland, bare metal, the web), and the limitations;
+- the X11 library, the simulator, and the tests.
+
+`docs/bureau.md` and `docs/ihm-native.md` point to it, and AGENTS.md has one row for it in the repository map.
+
+### Measurements used by both studies
+
+Taken with `st` (JIT on, release build, this machine, wall clock, `Delay millisecondClock`; one run each, so orders of magnitude):
+
+| Operation | Cost |
+|---|---|
+| `Form draw:atX:y:` of 1920 × 1080 (a full-screen copy, primitive) | 25 ms |
+| `Form copyRect:` of 1920 × 1080 | 16 ms |
+| `Form bits` into a `String` for `PutImage`, 1920 × 1080 | 8 ms |
+| `DisplaySimulator checksumOf:` 1920 × 1080 (Smalltalk loop) | 3.5 s |
+| one 32-byte X request encoded by `X11Writer` (first 1000, JIT warming) | 0.7 ms |
+| one X event decoded by `X11Event decode:` | 0.1 ms |
+| a WmFrame 800 × 600, first paint (title text rendered) | 279 ms |
+| the same, a title change | 44 ms |
+| the same, a resize (bar images cached by size) | 2 ms |
+| pixels kept by a frame, 800 × 600 | 87 KB (was 1.9 MB with a whole-frame `Form`) |
+| pixels kept by a frame, 16384 × 16384 | 1.8 MB (was 1 GB) |
+| `tests/x11/run.sh` on Xvfb in a container (17 checks, the manager's first frames included) | 40 s |
+
+The fuzz VM, which runs neither JIT, takes about 3.4 s per input of the `wm` target and 86 s to load the driver, take the screen and paint the first frames.
+
+### Study: Wayland
+
+**What a Wayland window manager is.** On Wayland the window manager is the compositor. Clients draw into buffers they share with it: `wl_shm` memory passed as file descriptors, or `dmabuf` GPU buffers. The compositor composites them into the screen at every frame, and owns input: libinput over evdev, then routes keyboard and pointer to clients. Window management (xdg-shell: toplevel, popups, move, resize, maximize) is a protocol of its own. Server-side decorations are optional (`xdg-decoration`), and GTK and other toolkits draw their own.
+
+**What the system lacks.**
+
+1. **File descriptors over a Unix socket** (`sendmsg`/`recvmsg` with `SCM_RIGHTS`). Every buffer, keymap and clipboard transfer goes through them. The VM has no such `Sys` op (`src/fs.rs`: sockets carry bytes only). Adding one is a new op for `RealFs`, with a refusal on `MemFs` and the web. It is generic, not an acceleration primitive.
+2. **Mapping shared memory** (`mmap` of a client's fd) and reading it as a `Form` without a copy. The VM's memory is its own address space. A client buffer would have to be copied into the heap at every damage: 16 ms for a full 1920 × 1080 `copyRect:`-sized copy (above), 25 ms to composite it. One full-screen client at 60 Hz needs 16.7 ms per frame for everything. So compositing in Smalltalk reaches about 20 to 40 full-screen frames a second, and less with several windows. Damage tracking (most frames change little) makes typical use workable but not smooth scrolling or video.
+3. **Output and input**: DRM/KMS (mode setting, page flips, vblank) and libinput, as FFI through the remote helper (`ffi/`), or running nested in an X or Wayland session as a client. The display helper `st-display` already gives a window and input. A nested compositor could be a Smalltalk program that composites into that window: it works, but it is only a development tool.
+4. **The protocol itself** is simpler than X11: 32-bit words, objects, XML-described interfaces that could be compiled into Smalltalk classes like the grammars tool does. It needs `wl_display`, `wl_registry`, `wl_compositor`, `wl_shm`, `wl_seat` (keyboard with an xkb keymap passed as an fd, pointer), `xdg_wm_base`, `wl_output`, and `wl_data_device` for the clipboard.
+
+**Cost.** It is an epic of about the same size as this one:
+- the protocol and an object generator;
+- fd passing and shm (one `Sys` op, Linux only);
+- a nested compositor on `st-display`;
+- xdg-shell window management reusing `WmFrame`, `Tile` and the shortcuts;
+- XWayland for X clients, which then needs this X11 manager to manage them (as other compositors do: an X window manager inside the compositor).
+
+The hard limits are compositing speed in Smalltalk (point 2) and the lack of GPU buffers (dmabuf needs EGL/GBM, out of reach without FFI). **Conclusion**: not now. Wayland sessions run X applications through XWayland, but that cannot host this manager, which needs a real X server. The cheapest Wayland path for the desktop is the display helper (GTK 4 runs on Wayland natively), which already works. A Smalltalk compositor is worth it only with zero-copy buffers and a faster blit than the `Form` primitives give today.
+
+### Study: bare metal
+
+**What exists** (`docs/os.md`):
+- the Monolithe desktop full screen on the frame buffer (`FramebufferDisplay`, a `DisplaySimulator` in the VM);
+- PS/2 keyboard and mouse decoded in Smalltalk;
+- an e1000 card with TCP/IP;
+- no Unix process, hence no native application to manage.
+
+**What applies.**
+
+1. **There is nothing to manage locally.** Every window is a Smalltalk view, and the desktop is already their window manager. The manager's ideas run there already, because they come from the desktop: `Tile`, the frames' `PixelLook` decorations, the shortcuts. What the manager adds (ICCCM, EWMH, reparenting) only makes sense with foreign applications.
+2. **X over the network works.** The library speaks TCP (`host:N`, port 6000 + N) with MIT-MAGIC-COOKIE-1, and nothing in it is host-specific. A bare-metal machine can therefore:
+   - show its desktop on another machine's X server (`Desktop openX11: 'host:0' panel: false`), a "Smalltalk terminal" with no local screen;
+   - manage another machine's X display (`WindowManager on: (X11Connection openDisplay: 'host:0')`), which turns that machine into an X terminal whose windows are managed by the bare-metal Smalltalk.
+
+   Neither was run here: bare metal needs QEMU, and the kernel's TCP stack has not been tried with an X server. The cost is the X traffic. A full-screen `PutImage` of 1920 × 1080 is 8 MB, at least 0.7 s on a 100 Mbit/s link and about 70 ms on 1 Gbit/s, so a remote desktop must send damage only, which `X11Display` does.
+3. **An X server written in Smalltalk on bare metal**, so that foreign X applications run against it, makes no sense without the applications. Bare metal runs no foreign code. The simulated server (`88-x11server.st`) is in fact a small X server, enough for this manager and its tests. Pointed at the frame buffer, it would be one, but no client could connect except over TCP from another machine.
+4. `BareMetalPlatform x11DisplayName` is nil, so `st wm` and `--gui=x11` say there is no display. Using a remote display takes an explicit `--display host:0`.
+
+**Conclusion**: on bare metal the desktop stays the window manager. The useful reach of this epic there is the X11 library over TCP, which is the remote display and the remote management of an X terminal, and it needs no new code. The follow-up is to try it under QEMU with an X server on the host (`-netdev user` with a forward to the host's X port), with xauth.
+
+### Proposed follow-ups
+
+See the final list in the epic's report:
+- multi-monitor (RandR);
+- clipboard and drag and drop with X selections and XDND;
+- `_NET_WM_SYNC_REQUEST`;
+- native icons in the Dock;
+- Smalltalk system windows as X windows (`X11Display` protocol version 7);
+- launching native programs from the launcher;
+- `NativePlatform` choosing `X11Display` when `st-display` is absent;
+- the kill policy through XRes;
+- the `x11` and `wm` fuzz targets in the weekly campaign;
+- X over TCP from bare metal under QEMU.

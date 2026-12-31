@@ -119,7 +119,7 @@ Object subclass: X11SimClient [
 Object subclass: X11ServerSimulator [
   | listener path clients windows root atoms atomNames selections focus focusRevert width height
     pointerX pointerY buttons grab implicitGrab passiveGrabs keyGrabs frozen keymap modmap time
-    pixmaps gcs fonts cursors log nextClient maxPropertyBytes lock |
+    pixmaps gcs fonts cursors log nextClient maxPropertyBytes lock keyboardGrab |
   "a simulated screen of w × h pixels on a Unix socket"
   X11ServerSimulator class >> listenOn: aPath width: w height: h [ ^self basicNew setPath: aPath width: w height: h ]
   X11ServerSimulator class >> rootId [ ^16r100 ]
@@ -176,6 +176,8 @@ Object subclass: X11ServerSimulator [
   log [ ^log ]
   "the active pointer grab {client. window. mask} or nil"
   grab [ ^grab ]
+  "the active keyboard grab {client. window} (nil: none)"
+  keyboardGrab [ ^keyboardGrab ]
   pointer [ ^{pointerX. pointerY} ]
   close [
     listener close.
@@ -303,6 +305,12 @@ Object subclass: X11ServerSimulator [
     op = 28 ifTrue: [^self grabButton: r client: c].
     op = 29 ifTrue: [ | w m | w := self windowFor: r u32. m := r u16.
       ^passiveGrabs := self prune: passiveGrabs where: [:g | g first == c and: [(g at: 2) == w and: [(d = 0 or: [(g at: 3) = d]) and: [m = 16r8000 or: [(g at: 4) = m]]]]]].
+    op = 31 ifTrue: [ | w | w := self windowFor: r u32.
+      (keyboardGrab notNil and: [keyboardGrab first ~~ c]) ifTrue: [^self reply: c data: 1 body: ''].
+      w isViewable ifFalse: [^self reply: c data: 3 body: ''].
+      keyboardGrab := {c. w}.
+      ^self reply: c data: 0 body: ''].
+    op = 32 ifTrue: [(keyboardGrab notNil and: [keyboardGrab first == c]) ifTrue: [keyboardGrab := nil]. ^self].
     op = 33 ifTrue: [^self grabKey: r keycode: nil client: c].
     op = 34 ifTrue: [ | w m | w := self windowFor: r u32. m := r u16.
       ^keyGrabs := self prune: keyGrabs where: [:g | g first == c and: [(g at: 2) == w and: [(d = 0 or: [(g at: 3) = d]) and: [m = 16r8000 or: [(g at: 4) = m]]]]]].
@@ -384,6 +392,7 @@ Object subclass: X11ServerSimulator [
     keyGrabs := self prune: keyGrabs where: [:g | (g at: 2) == w].
     (grab notNil and: [(grab at: 2) == w]) ifTrue: [grab := nil. frozen := nil].
     (implicitGrab notNil and: [(implicitGrab at: 2) == w]) ifTrue: [implicitGrab := nil].
+    (keyboardGrab notNil and: [(keyboardGrab at: 2) == w]) ifTrue: [keyboardGrab := nil].
     focus = w id ifTrue: [self revertFocusFrom: w]
   ]
   changeSaveSet: w mode: m client: c [
@@ -683,6 +692,7 @@ Object subclass: X11ServerSimulator [
     mine do: [:w | ((windows includesKey: w id) and: [w parent owner ~~ c]) ifTrue: [self destroy: w]].
     (grab notNil and: [grab first == c]) ifTrue: [grab := nil. frozen := nil].
     (implicitGrab notNil and: [implicitGrab first == c]) ifTrue: [implicitGrab := nil].
+    (keyboardGrab notNil and: [keyboardGrab first == c]) ifTrue: [keyboardGrab := nil].
     passiveGrabs := self prune: passiveGrabs where: [:g | g first == c].
     keyGrabs := self prune: keyGrabs where: [:g | g first == c].
     selections keys asArray do: [:k | ((selections at: k) at: 2) == c ifTrue: [selections removeKey: k]].
@@ -791,10 +801,16 @@ Object subclass: X11ServerSimulator [
       self keyEvent: #KeyPress keysym: keysym mods: mods.
       self keyEvent: #KeyRelease keysym: keysym mods: mods]
   ]
+  "a key held down, and let go (modifiers such as Alt held while other keys are pressed)"
+  keyDown: keysym mods: mods [ self critical: [self keyEvent: #KeyPress keysym: keysym mods: mods] ]
+  keyUp: keysym mods: mods [ self critical: [self keyEvent: #KeyRelease keysym: keysym mods: mods] ]
   keyEvent: type keysym: keysym mods: mods [
     | kc target bit |
     kc := self keycodeOf: keysym.
     kc = 0 ifTrue: [^self].
+    "an active keyboard grab takes every key event"
+    (keyboardGrab notNil and: [keyboardGrab first isAlive]) ifTrue: [
+      ^self sendKey: type code: kc mods: mods window: (keyboardGrab at: 2) client: keyboardGrab first].
     target := focus <= 1 ifTrue: [self windowAt: pointerX y: pointerY] ifFalse: [self window: focus].
     target isNil ifTrue: [^self].
     (self pathTo: target) do: [:w |
@@ -836,10 +852,10 @@ X11Error subclass: X11SimRequestError [
 "A scriptable test application: a top-level window with ICCCM properties, that answers
  WM_DELETE_WINDOW (or not) and records the events it receives"
 Object subclass: X11TestClient [
-  | connection window events process ignoresDelete deleted atomsCache |
+  | connection window events process ignoresDelete deleted atomsCache ignoresPing |
   X11TestClient class >> on: aConnection [ ^self basicNew setConnection: aConnection ]
   X11TestClient class >> openUnix: aPath [ ^self on: (X11Connection openUnix: aPath) ]
-  setConnection: c [ connection := c. events := OrderedCollection new. ignoresDelete := false. deleted := false ]
+  setConnection: c [ connection := c. events := OrderedCollection new. ignoresDelete := false. deleted := false. ignoresPing := false ]
   connection [ ^connection ]
   window [ ^window ]
   events [ ^events ]
@@ -847,6 +863,22 @@ Object subclass: X11TestClient [
   "do not answer WM_DELETE_WINDOW"
   ignoreDelete [ ignoresDelete := true ]
   wasDeleted [ ^deleted ]
+  "do not answer _NET_WM_PING (a hung application)"
+  ignorePing [ ignoresPing := true ]
+  answerPing [ ignoresPing := false ]
+  "any property: atom and type by name, format 8 (a String) or 32 (integers)"
+  set: aName type: typeName format: f data: d [
+    connection changeProperty: window atom: (self atom: aName) type: (typeName isInteger ifTrue: [typeName] ifFalse: [self atom: typeName]) format: f data: d
+  ]
+  "a client message to the root, as EWMH asks (SubstructureNotify and SubstructureRedirect)"
+  sendRoot: typeName data: values [ ^self sendRoot: typeName window: window data: values ]
+  sendRoot: typeName window: w data: values [
+    | wr |
+    wr := X11Writer new.
+    1 to: 5 do: [:i | wr u32: (i <= values size ifTrue: [values at: i] ifFalse: [0])].
+    connection sendEvent: (X11Event type: #ClientMessage fields: {#format -> 32. #window -> w. #messageType -> (self atom: typeName). #data -> wr contents})
+      to: connection root mask: (X11Values eventMask: #(#substructureRedirect #substructureNotify)) propagate: false
+  ]
   "a top-level window (not mapped yet): WM_NAME, WM_CLASS, WM_PROTOCOLS"
   createTitle: aString x: x y: y width: w height: h [
     window := connection createWindowIn: connection root x: x y: y width: w height: h border: 0
@@ -891,6 +923,8 @@ Object subclass: X11TestClient [
     | e |
     [(e := connection nextEvent) notNil] whileTrue: [
       events add: e.
+      (e type == #ClientMessage and: [ignoresPing not and: [e data32 first = (self atom: '_NET_WM_PING')]]) ifTrue: [
+        self sendRoot: 'WM_PROTOCOLS' window: connection root data: e data32].
       (e type == #ClientMessage and: [ignoresDelete not]) ifTrue: [ | d |
         d := e data32.
         (d first = (self atom: 'WM_DELETE_WINDOW')) ifTrue: [deleted := true. connection destroyWindow: window. connection close]]]

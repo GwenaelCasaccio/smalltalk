@@ -1141,7 +1141,12 @@ fn drive<F: Feed + 'static>(t: &Target, feed: F) -> F {
         let crashed = loop {
             match catch_unwind(AssertUnwindSafe(|| vm.run_slice(1_000_000))) {
                 Ok(Ok(Status::Halted)) => break None,
-                Ok(Ok(_)) => {
+                Ok(Ok(st)) => {
+                    // every process waits (target wm: a simulated server, clients and the manager on
+                    // sockets and delays): the virtual clock moves on to the next deadline
+                    if st == Status::Parked {
+                        vm.wait_parked(vm.park_timeout());
+                    }
                     // avant la première entrée, le compte comprend le chargement du pilote (compilé par
                     // le compilateur Smalltalk, épique #299) : un budget à part, plus large
                     let n = vm.fuzz_instructions();
@@ -1955,7 +1960,8 @@ const X11: Target = Target {
     // X11 protocol (st/kernel/88-x11.st, epic #560): an input is read as a connection setup answer,
     // an Xauthority file, a transcript, a stream of server messages (events and errors decoded with
     // every field read, replies through every reply decoder) and as property values (text, lists,
-    // WM_HINTS, WM_NORMAL_HINTS and their size constraints); only X11Error is allowed
+    // WM_HINTS, WM_NORMAL_HINTS and their size constraints, the window manager's EWMH struts, Motif
+    // hints and _NET_WM_ICON); only X11Error is allowed
     driver: r#"
 Object subclass: FzX11 [
   FzX11 class >> quiet: aBlock [ ^aBlock on: X11Error do: [:e | e return: nil] ]
@@ -1988,7 +1994,12 @@ Object subclass: FzX11 [
       s minSize. s maxSize. s isFixedSize.
       #(#(1 1) #(100 50) #(5000 3000) #(0 0)) do: [:wh | | c |
         c := s constrainWidth: wh first height: (wh at: 2).
-        (c allSatisfy: [:v | v isInteger and: [v >= 1]]) ifFalse: [^'size hints gave ' , c printString]]].
+        (c allSatisfy: [:v | v isInteger and: [v >= 1]]) ifFalse: [^'size hints gave ' , c printString]].
+      "EWMH and Motif properties of the window manager (95-wmnet.st)"
+      (WmProperties strut: p cardinals partial: p cardinals) ifNotNil: [:st | st size = 4 ifFalse: [^'strut ' , st printString]].
+      WmProperties isUndecorated: p cardinals.
+      self quiet: [(WmProperties icon: p cardinals side: 7 desk: 16r808080) ifNotNil: [:f |
+        (f width = 7 and: [f height = 7]) ifFalse: [^'icon of ' , f width printString]]]].
     ^nil
   ]
 ]
@@ -2017,6 +2028,220 @@ Eval [
     ],
     max_len: 2048,
     budget: 200_000_000,
+};
+
+const WM: Target = Target {
+    name: "wm",
+    // the window manager against hostile clients (epic #560, step 10): an input is a stream of client
+    // actions on the simulated X server, played by three connections before and while the manager
+    // handles its events: windows created (any size), mapped, unmapped, destroyed; properties of
+    // every kind the manager reads with arbitrary values; configure requests; root and client
+    // messages about any window (clients, frames, the root, ids that do not exist); a connection
+    // closed and opened again; shortcuts, keys held, pointer moves and clicks. Afterwards the
+    // manager still runs, every mapped window it created is the frame of one of its clients (or its
+    // popup), every client sits in its frame, and its log holds only expected notes (no error other
+    // than an X11 one: its guard keeps any error to the event, so a doesNotUnderstand would only show
+    // there); once the input's connections are closed, no client is left. The server and the manager
+    // are made once per VM (taking the screen costs more than an input) and kept between inputs; a
+    // finding makes them again for the next one
+    driver: r#"
+Object subclass: FzWm [
+  | srv wm conns wins r |
+  World := nil.
+  FzWm class >> check: in [
+    | v |
+    World isNil ifTrue: [ | srv wm |
+      srv := X11ServerSimulator listenOn: '/tmp/fzwm' width: 160 height: 100.
+      wm := WindowManager on: (X11Connection openUnix: srv path).
+      wm takeScreen: false.
+      World := {srv. wm}].
+    v := [self new check: in world: World] on: Error do: [:e | 'error ' , e class name , ': ' , (e messageText ifNil: [''])].
+    v isNil ifFalse: [self reset].
+    ^v
+  ]
+  FzWm class >> reset [
+    World isNil ifTrue: [^self].
+    [(World at: 2) connection close. World first close] on: Error do: [:e | e return: nil].
+    World := nil
+  ]
+  FzWm class >> props [
+    ^#('WM_NAME' '_NET_WM_NAME' 'WM_NORMAL_HINTS' 'WM_HINTS' 'WM_TRANSIENT_FOR' 'WM_PROTOCOLS' '_NET_WM_STATE'
+       '_NET_WM_WINDOW_TYPE' '_NET_WM_STRUT' '_NET_WM_STRUT_PARTIAL' '_MOTIF_WM_HINTS' '_NET_WM_ICON' '_NET_WM_DESKTOP'
+       '_NET_WM_USER_TIME' '_NET_WM_PID' 'WM_CLIENT_MACHINE' '_ST_WM_LAYOUT' '_NET_NUMBER_OF_DESKTOPS')
+  ]
+  FzWm class >> messages [
+    ^#('_NET_ACTIVE_WINDOW' '_NET_CLOSE_WINDOW' '_NET_WM_STATE' '_NET_MOVERESIZE_WINDOW' '_NET_WM_MOVERESIZE'
+       '_NET_WM_DESKTOP' '_NET_CURRENT_DESKTOP' '_NET_NUMBER_OF_DESKTOPS' '_NET_RESTACK_WINDOW'
+       '_NET_REQUEST_FRAME_EXTENTS' 'WM_CHANGE_STATE' 'WM_PROTOCOLS')
+  ]
+  FzWm class >> atomValues [
+    ^#('_NET_WM_WINDOW_TYPE_DOCK' '_NET_WM_WINDOW_TYPE_DIALOG' '_NET_WM_WINDOW_TYPE_DESKTOP' '_NET_WM_WINDOW_TYPE_SPLASH'
+       '_NET_WM_STATE_FULLSCREEN' '_NET_WM_STATE_MAXIMIZED_VERT' '_NET_WM_STATE_MAXIMIZED_HORZ' '_NET_WM_STATE_HIDDEN'
+       '_NET_WM_STATE_STICKY' '_NET_WM_STATE_ABOVE' 'WM_DELETE_WINDOW' 'WM_TAKE_FOCUS' '_NET_WM_PING')
+  ]
+  FzWm class >> keys [
+    ^#('Alt-Tab' 'Alt-Shift-Tab' 'Alt-F4' 'Alt-F9' 'Alt-F10' 'Alt-F7' 'Alt-F8' 'Alt-Space' 'Ctrl-Alt-Right'
+       'Ctrl-Alt-Shift-Left' 'Super-T' 'Super-R' 'Super-Left' 'Super-Down' 'Escape' 'Return' 'Left' 'Down')
+  ]
+  "the notes the manager may write about hostile clients"
+  FzWm class >> expected: aNote [
+    ^#('malformed' 'over budget' 'too many' 'pid ' 'X11' 'x11') anySatisfy: [:p | aNote startsWith: p]
+  ]
+  byte [ ^r atEnd ifTrue: [0] ifFalse: [r next value] ]
+  value [
+    | b |
+    b := self byte.
+    b < 240 ifTrue: [^b].
+    ^{16rFFFFFFFF. 16r80000000. 16r7FFFFFFF. 0. 1. 16rFFFF. 65535 * 65536. 2. 3. 4. 255. 256. 16r400000. 16r100. 16r200001. 1024}
+      at: b - 239
+  ]
+  "a window: one of the clients' windows, a frame, the root or an id that does not exist"
+  target [
+    | b live |
+    b := self byte.
+    live := wins reject: [:w | w first isClosed].
+    b < 200 ifTrue: [live isEmpty ifTrue: [^0]. ^(live at: b \\ live size + 1) at: 2].
+    b < 220 ifTrue: [ | cs | cs := wm clients asArray. cs isEmpty ifTrue: [^0]. ^(cs at: b \\ cs size + 1) frame].
+    ^{0. 16r100. 16rFFFFFFFF. 16r1FFFFF. 16r400000. 16r7FFFFFFF} at: b \\ 6 + 1
+  ]
+  win [ | live | live := wins reject: [:w | w first isClosed]. live isEmpty ifTrue: [^nil]. ^live at: self byte \\ live size + 1 ]
+  text [ | n | n := self byte \\ 24. ^String fromCodePoints: ((1 to: n) collect: [:i | 'aeiou rst.ÉéA' at: self byte \\ 13 + 1]) ]
+  check: in world: aWorld [
+    | v |
+    r := ReadStream on: in.
+    srv := aWorld first. wm := aWorld at: 2.
+    v := [self play] ensure: [conns isNil ifFalse: [conns do: [:c | c close]]].
+    v isNil ifFalse: [^v].
+    ^self cleared
+  ]
+  "the input's clients are gone: none is left, nothing of theirs is shown"
+  cleared [
+    | tries |
+    tries := 0.
+    [wm processEvents. wm clients isEmpty or: [tries >= 40]] whileFalse: [(Delay forMilliseconds: 5) wait. tries := tries + 1].
+    wm clients isEmpty ifFalse: [^'clients left after their connections closed: ' , wm clients keys asArray printString].
+    ^self verdict
+  ]
+  "what an earlier input left: keys and buttons held, the log, another workspace"
+  play [
+    | ops |
+    srv keyUp: 16rFFE9 mods: 8.
+    1 to: 3 do: [:b | srv release: b].
+    wm processEvents.
+    [wm log isEmpty] whileFalse: [wm log removeFirst].
+    wm setWorkspaceCount: 4. wm switchToDesk: 0. wm processEvents.
+    conns := (1 to: 3) collect: [:i | X11Connection openUnix: srv path].
+    wins := OrderedCollection new.
+    ops := 0.
+    [r atEnd or: [ops >= 60]] whileFalse: [ops := ops + 1. self step: self byte \\ 12].
+    self settle. self settle.
+    ^self verdict
+  ]
+  settle [
+    conns do: [:c | c isClosed ifFalse: [[c sync] on: X11Error do: [:e | e return: nil]]].
+    wm processEvents
+  ]
+  conn [ ^conns at: self byte \\ 3 + 1 ]
+  step: op [
+    | w c |
+    op = 0 ifTrue: [
+      wins size < 8 ifTrue: [
+        c := self conn.
+        w := c createWindowIn: c root x: self byte - 128 y: self byte - 128 width: self byte * 3 + 1 height: self byte * 2 + 1 border: self byte \\ 3
+          attributes: {#eventMask -> (X11Values eventMask: #(#structureNotify #propertyChange))}.
+        wins add: {c. w}].
+      ^self].
+    w := self win.
+    op = 1 ifTrue: [w isNil ifFalse: [w first mapWindow: (w at: 2)]. ^self].
+    op = 2 ifTrue: [w isNil ifFalse: [w first unmapWindow: (w at: 2)]. ^self].
+    op = 3 ifTrue: [w isNil ifFalse: [w first destroyWindow: (w at: 2)]. ^self].
+    op = 4 ifTrue: [w isNil ifFalse: [self property: w]. ^self].
+    op = 5 ifTrue: [w isNil ifFalse: [
+      w first configure: (w at: 2) values: {#x -> (self value bitAnd: 16rFFFF). #y -> (self value bitAnd: 16rFFFF).
+        #width -> ((self value bitAnd: 16rFFF) max: 1). #height -> ((self value bitAnd: 16rFFF) max: 1). #stackMode -> (self byte \\ 5)}]. ^self].
+    op = 6 ifTrue: [^self message].
+    op = 7 ifTrue: [ | k | k := self byte \\ 3 + 1.
+      (conns at: k) close.
+      conns at: k put: (X11Connection openUnix: srv path). ^self].
+    op = 8 ifTrue: [^self key].
+    op = 9 ifTrue: [
+      srv pointerX: self byte \\ 170 y: self byte \\ 110.
+      self byte \\ 2 = 0 ifTrue: [srv press: self byte \\ 3 + 1] ifFalse: [srv release: self byte \\ 3 + 1]. ^self].
+    op = 10 ifTrue: [^self settle].
+    w isNil ifFalse: [w first sendEvent: (X11Event type: #UnmapNotify fields: {#event -> w first root. #window -> (w at: 2). #fromConfigure -> false})
+      to: w first root mask: (X11Values eventMask: #(#substructureRedirect #substructureNotify)) propagate: false]
+  ]
+  property: w [
+    | c name n f data type |
+    c := w first.
+    name := self class props at: self byte \\ self class props size + 1.
+    f := #(8 32 32 16) at: self byte \\ 4 + 1.
+    type := #(31 6 4 33 41 35) at: self byte \\ 6 + 1.
+    n := self byte \\ 20.
+    data := f = 8
+      ifTrue: [self text , (String new: n withAll: (Character value: self byte))]
+      ifFalse: [(1 to: n) collect: [:i | self byte < 64
+        ifTrue: [c internAtom: (self class atomValues at: self byte \\ self class atomValues size + 1)]
+        ifFalse: [f = 16 ifTrue: [self value bitAnd: 16rFFFF] ifFalse: [self value]]]].
+    c changeProperty: (w at: 2) atom: (c internAtom: name) type: type format: f data: data
+  ]
+  message [
+    | c t wr |
+    c := self conn.
+    t := self class messages at: self byte \\ self class messages size + 1.
+    wr := X11Writer new.
+    5 timesRepeat: [wr u32: (self byte < 64 ifTrue: [c internAtom: (self class atomValues at: self byte \\ self class atomValues size + 1)] ifFalse: [self value])].
+    c sendEvent: (X11Event type: #ClientMessage fields: {#format -> 32. #window -> self target. #messageType -> (c internAtom: t). #data -> wr contents})
+      to: c root mask: (X11Values eventMask: #(#substructureRedirect #substructureNotify)) propagate: false
+  ]
+  key [
+    | b chord |
+    b := self byte.
+    b >= 250 ifTrue: [^b = 250 ifTrue: [srv keyDown: 16rFFE9 mods: 0] ifFalse: [srv keyUp: 16rFFE9 mods: 8]].
+    chord := self keyChord: (self class keys at: b \\ self class keys size + 1).
+    chord isNil ifFalse: [srv key: (chord at: 2) mods: chord first]
+  ]
+  keyChord: aName [
+    aName = 'Escape' ifTrue: [^{0. 16rFF1B}].
+    aName = 'Return' ifTrue: [^{0. 16rFF0D}].
+    aName = 'Left' ifTrue: [^{0. 16rFF51}].
+    aName = 'Down' ifTrue: [^{0. 16rFF54}].
+    ^WindowManager chordOf: aName
+  ]
+  verdict [
+    | base bad |
+    wm isRunning ifFalse: [^'the manager stopped'].
+    bad := wm log detect: [:l | (self class expected: l) not] ifNone: [nil].
+    bad isNil ifFalse: [^'note: ' , bad].
+    base := wm connection setup resourceBase.
+    srv root children do: [:x |
+      ((wm ownerOf: x id) = base and: [x isMapped]) ifTrue: [
+        ((wm clients anySatisfy: [:c | c frame = x id]) or: [wm popup notNil and: [wm popup window = x id]])
+          ifFalse: [^'a mapped window of the manager without a client: ' , x id printString]]].
+    wm clients do: [:c | | sw |
+      sw := srv window: c window.
+      sw isNil ifTrue: [^'a client whose window is gone: ' , c window printString].
+      sw parent id = c frame ifFalse: [^'a client outside its frame: ' , c window printString]].
+    ^nil
+  ]
+]
+Eval [
+  | seeds |
+  seeds := {
+    #(0 0 10 10 30 20 1 1 0 10 0 1 50 50 40 30 1 0 10 8 0 8 2 10).
+    #(0 1 0 0 60 40 0 1 0 4 0 7 1 5 10 1 0 10 6 0 0 0 9 9 9 9 9 10 8 6 10).
+    #(0 2 0 0 20 20 0 1 0 4 0 2 1 9 65 10 0 2 0 0 40 40 0 1 1 10 3 0 10 9 20 20 0 1 10).
+    #(0 0 0 0 9 9 0 1 0 1 0 3 0 0 0 1 0 10 7 0 10 11 0 10)} collect: [:a | String fromCodePoints: a].
+  "the server and the manager, fonts and frames painted once, outside the budget of the inputs"
+  FzWm check: seeds first.
+  Fuzz seeds: seeds.
+  Fuzz run: [:in | FzWm check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[b"\x00", b"\x01", b"\x0a", b"\x06", b"\x04", b"\xf0", b"\xfa", b"\xfb"],
+    max_len: 256,
+    budget: 400_000_000,
 };
 
 fn target_named(n: &str) -> &'static Target {
@@ -2051,8 +2276,9 @@ fn target_named(n: &str) -> &'static Target {
         "irlink" => &IR_LINK,
         "lir" => &LIR,
         "x11" => &X11,
+        "wm" => &WM,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm)"
         ),
     }
 }
@@ -2231,6 +2457,14 @@ fn font_smoke() {
 fn x11_smoke() {
     let (e, found) = campaign(&X11, 1, 300, 600);
     let r = report(&X11, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn wm_smoke() {
+    let (e, found) = campaign(&WM, 1, 12, 600);
+    let r = report(&WM, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

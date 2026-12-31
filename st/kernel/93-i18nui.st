@@ -188,7 +188,7 @@ Eval [
     #(doIt 'Faire' 'Do it') #(printIt 'Afficher' 'Print it') #(inspectIt 'Inspecter' 'Inspect it')
     #(profileIt 'Profiler' 'Profile it') #(windowMenu 'Fenêtre' 'Window') #(tileMenu 'Paver (F2)' 'Tile (F2)')
     #(fullScreenMenu 'Plein écran (F3)' 'Full screen (F3)') #(nextWindowMenu 'Fenêtre suivante (F8)' 'Next window (F8)')
-    #(tearOff '» Détacher' '» Tear off') #(minimizeMenu 'Réduire en tuile' 'Minimize to tile') #(detachMenu 'Détacher en fenêtre du système' 'Detach to a system window') #(keepMenu 'Garder dans le bureau' 'Keep in the desktop') #(infoMenu 'Infos' 'Info') #(hideMenu 'Cacher' 'Hide') #(newWindowMenu 'Nouvelle fenêtre' 'New window') #(hostVat 'hôte' 'host') #(memory 'Mém' 'Mem') #(processes ' processus' ' processes')
+    #(tearOff '» Détacher' '» Tear off') #(minimizeMenu 'Réduire en tuile' 'Minimize to tile') #(x11Windows 'Applications X11' 'X11 applications') #(x11Workspaces 'Espaces de travail' 'Workspaces') #(detachMenu 'Détacher en fenêtre du système' 'Detach to a system window') #(keepMenu 'Garder dans le bureau' 'Keep in the desktop') #(infoMenu 'Infos' 'Info') #(hideMenu 'Cacher' 'Hide') #(newWindowMenu 'Nouvelle fenêtre' 'New window') #(hostVat 'hôte' 'host') #(memory 'Mém' 'Mem') #(processes ' processus' ' processes')
   ) do: [:t | I18n register: ('ui.' , t first asString) asSymbol english: (t at: 3) french: (t at: 2)]
 ]
 

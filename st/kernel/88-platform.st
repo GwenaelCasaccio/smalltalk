@@ -53,6 +53,9 @@ Object subclass: Platform [
   x11AuthorityPath [ ^nil ]
   x11SocketDirectory [ ^nil ]
   hostName [ ^nil ]
+  "end a process of this host by its id (the window manager's kill of a client that does not answer,
+   confirmed by the user); false when the platform cannot"
+  killProcess: pid [ ^false ]
   printOn: aStream [ aStream nextPutAll: 'Platform('; print: self name; nextPut: $) ]
 ]
 
@@ -93,6 +96,12 @@ Platform subclass: NativePlatform [
     #('/proc/sys/kernel/hostname' '/etc/hostname') do: [:p |
       (Fs exists: p) ifTrue: [ | h | h := (Fs read: p) trimSeparators. h isEmpty ifFalse: [^h]]].
     ^nil
+  ]
+  "kill(1), as a program: no primitive for it"
+  killProcess: pid [
+    (pid isInteger and: [pid > 1]) ifFalse: [^false].
+    (Job open: {'kill'. '-KILL'. pid printString}) wait.
+    ^true
   ]
 ]
 

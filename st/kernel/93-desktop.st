@@ -443,6 +443,45 @@ Object subclass: Tile [
   | parent window orientation kids weights |
   Tile class >> leaf: aWindow [ ^self basicNew setWindow: aWindow ]
   Tile class >> split: o [ ^self basicNew setSplit: o ]
+  "the root of the tree after inserting w next to the leaf of prev (or of the root), splitting it
+   along its longer side within area (the desktop's cells or the window manager's pixels)"
+  Tile class >> insert: w after: prev into: root in: area [
+    | leaf old o split p i r |
+    leaf := Tile leaf: w.
+    root isNil ifTrue: [^leaf].
+    old := prev isNil ifTrue: [nil] ifFalse: [root leafFor: prev].
+    old isNil ifTrue: [old := root].
+    r := old rectIn: area.
+    o := r width >= (r height * 2) ifTrue: [#horizontal] ifFalse: [#vertical].
+    p := old parent.
+    (p notNil and: [p orientation == o]) ifTrue: [
+      i := p indexOf: old.
+      p add: leaf weight: (p weights at: i) at: i + 1.
+      ^root].
+    split := Tile split: o.
+    p isNil
+      ifTrue: [r := split]
+      ifFalse: [i := p indexOf: old. p kids at: i put: split. split parent: p. r := root].
+    split add: old weight: 1 at: 1.
+    split add: leaf weight: 1 at: 2.
+    ^r
+  ]
+  "the root of the tree without the leaf of w (a split left with one child is replaced by it)"
+  Tile class >> remove: w from: root [
+    | leaf p only gp i |
+    root isNil ifTrue: [^nil].
+    leaf := root leafFor: w.
+    leaf isNil ifTrue: [^root].
+    p := leaf parent.
+    p isNil ifTrue: [^nil].
+    p removeKid: leaf.
+    p kids size = 1 ifFalse: [^root].
+    only := p kids first.
+    gp := p parent.
+    gp isNil ifTrue: [only parent: nil. ^only].
+    i := gp indexOf: p. gp kids at: i put: only. only parent: gp.
+    ^root
+  ]
   setWindow: w [ window := w ]
   setSplit: o [ orientation := o. kids := OrderedCollection new. weights := OrderedCollection new ]
   isLeaf [ ^window notNil ]
@@ -769,10 +808,13 @@ View subclass: Desktop [
     dev := NativeCellDevice open.
     ^[self openOn: dev] ensure: [dev close]
   ]
-  Desktop class >> openOn: aDevice [
+  Desktop class >> openOn: aDevice [ ^self openOn: aDevice prepare: nil ]
+  "aBlock (or nil) gets the desktop before it runs"
+  Desktop class >> openOn: aDevice prepare: aBlock [
     | d h |
     d := self on: (Screen width: aDevice columns height: aDevice rows).
     d device: aDevice.
+    aBlock isNil ifFalse: [aBlock value: d].
     h := LowSpaceWatcher when: [:level :pct |
       d notify: (LowSpaceWatcher messageFor: pct level: level) severity: (level >= 2 ifTrue: [#error] ifFalse: [#warning]) ms: 10000].
     ^[d run] ensure: [LowSpaceWatcher remove: h]
@@ -1192,40 +1234,8 @@ View subclass: Desktop [
   toggleMode [ self mode: (mode == #floating ifTrue: [#tiling] ifFalse: [#floating]) ]
   toggleZoom [ self isCompositor ifFalse: [^self syncUI: [self toggleZoom]]. zoomed := zoomed not. self relayout ]
   "insère w dans l'arbre à côté de la fenêtre prev (découpe selon sa plus grande dimension)"
-  tileInsert: w after: prev [
-    | leaf old o split p i |
-    leaf := Tile leaf: w.
-    tiles isNil ifTrue: [^tiles := leaf].
-    old := prev isNil ifTrue: [nil] ifFalse: [tiles leafFor: prev].
-    old isNil ifTrue: [old := tiles].
-    o := (old rectIn: self area) width >= ((old rectIn: self area) height * 2)
-      ifTrue: [#horizontal] ifFalse: [#vertical].
-    p := old parent.
-    (p notNil and: [p orientation == o]) ifTrue: [
-      i := p indexOf: old.
-      ^p add: leaf weight: (p weights at: i) at: i + 1].
-    split := Tile split: o.
-    p isNil
-      ifTrue: [tiles := split]
-      ifFalse: [i := p indexOf: old. p kids at: i put: split. split parent: p].
-    split add: old weight: 1 at: 1.
-    split add: leaf weight: 1 at: 2
-  ]
-  tileRemove: w [
-    | leaf p only gp i |
-    tiles isNil ifTrue: [^self].
-    leaf := tiles leafFor: w.
-    leaf isNil ifTrue: [^self].
-    p := leaf parent.
-    p isNil ifTrue: [^tiles := nil].
-    p removeKid: leaf.
-    p kids size = 1 ifTrue: [
-      only := p kids first.
-      gp := p parent.
-      gp isNil
-        ifTrue: [tiles := only. only parent: nil]
-        ifFalse: [i := gp indexOf: p. gp kids at: i put: only. only parent: gp]]
-  ]
+  tileInsert: w after: prev [ tiles := Tile insert: w after: prev into: tiles in: self area ]
+  tileRemove: w [ tiles := Tile remove: w from: tiles ]
   "échange deux fenêtres dans le pavage"
   swapTiles: w1 with: w2 [
     | a b |

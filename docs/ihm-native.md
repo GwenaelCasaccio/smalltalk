@@ -6,6 +6,8 @@ verticaux), de GEM (barre des menus, cases de fermeture et de plein écran, rayu
 1 bit) et de BeOS (onglet jaune du titre). Les mêmes applications, les mêmes vues : le look change,
 pas le code. Plan et maquettes : `design/ihm-native/` ; journal : `docs/journal/ihm-native.md`.
 
+The same frames, painted by the same `PixelLook` decorations, frame native X applications in the Smalltalk window manager, and the desktop can draw itself straight into an X window without `st-display` (`st --gui=x11`, `X11Display`): see [wm.md](wm.md).
+
 ## Ouvrir
 
 | Où | Comment |

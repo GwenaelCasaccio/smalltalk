@@ -30,6 +30,8 @@ Object subclass: WmFrameStyle [
   ]
   theme [ ^theme ]
   look [ ^look ]
+  "no frame at all (WmBareStyle: undecorated and fullscreen clients)"
+  isBare [ ^false ]
   "client offsets in the frame"
   left [ ^sideWidth ]
   top [ ^titleHeight + 1 ]
@@ -77,15 +79,21 @@ Object subclass: WmFrameStyle [
   ]
 ]
 
-"One frame: its client, its Form, its state (active, hovered and pressed box)"
+"One frame: its client, the pixels that can be seen, its state (active, hovered and pressed box).
+ Only the bands around the client are kept (step 10): the title band (title row and the line under
+ it) and the resize bar, plus an ink strip reused for the sides, so the memory is proportional to
+ the frame's width, never to its area (a client can ask for 16384 x 16384). The interior is the
+ frame window's background (the desk), under the client. form composes the whole frame, for
+ tests and tools."
 Object subclass: WmFrame [
-  | style window width height title active hover pressed form |
+  | style window width height title active hover pressed topBand bottomBand side |
   WmFrame class >> style: aStyle window: anId [ ^self basicNew setStyle: aStyle window: anId ]
+  "rows of the ink strip sent for the sides"
+  WmFrame class >> sideRows [ ^64 ]
   setStyle: aStyle window: anId [ style := aStyle. window := anId. title := ''. active := false. width := 0. height := 0 ]
   style [ ^style ]
-  style: aStyle [ style := aStyle. form := nil ]
+  style: aStyle [ style := aStyle. topBand := nil. bottomBand := nil. side := nil ]
   window [ ^window ]
-  form [ ^form ]
   width [ ^width ]
   height [ ^height ]
   title [ ^title ]
@@ -95,10 +103,33 @@ Object subclass: WmFrame [
   tabWidth [ ^style tabWidthFor: title frameWidth: width ]
   zoom [ ^style canZoom: width ]
   tabRect [ ^Rect x: 0 y: 0 width: width height: style titleHeight ]
+  bounds [ ^Rect x: 0 y: 0 width: width height: height ]
+  "painted (a bare frame never is)"
+  hasPixels [ ^topBand notNil ]
+  "bytes kept for this frame's pixels"
+  pixelBytes [
+    ^{topBand. bottomBand. side} inject: 0 into: [:n :f | f isNil ifTrue: [n] ifFalse: [n + (f width * f height * 4)]]
+  ]
+  "the whole frame as one Form (the interior the desk): for tests and tools, never kept"
+  form [
+    | f c ink mid |
+    topBand isNil ifTrue: [^nil].
+    f := Form width: width height: height color: style desk.
+    c := PixelCanvas on: f.
+    c draw: topBand atX: 0 y: 0.
+    ink := style ink.
+    mid := height - style top - style bottom max: 0.
+    c fill: (Rect x: 0 y: style top width: style left height: mid) color: ink.
+    c fill: (Rect x: width - style right y: style top width: style right height: mid) color: ink.
+    bottomBand isNil ifFalse: [c draw: bottomBand atX: 0 y: height - style bottom].
+    ^f
+  ]
   "--- changes; each answers the rectangle to send (nil: nothing changed)"
   width: w height: h [
-    (w = width and: [h = height and: [form notNil]]) ifTrue: [^nil].
+    (w = width and: [h = height and: [topBand notNil or: [style isBare]]]) ifTrue: [^nil].
     width := w max: 1. height := h max: 1.
+    "a bare frame is covered by its client: nothing to paint or keep"
+    style isBare ifTrue: [topBand := nil. bottomBand := nil. side := nil. ^nil].
     ^self paintAll
   ]
   title: aString [
@@ -118,13 +149,14 @@ Object subclass: WmFrame [
   pressed: aBox [ aBox = pressed ifTrue: [^nil]. pressed := aBox. ^self paintTab ]
   "the box at a point of the frame (only an active tab has boxes)"
   boxAtX: x y: y [
-    active ifFalse: [^nil].
+    (active not or: [style isBare]) ifTrue: [^nil].
     (style boxesIn: self tabWidth zoom: self zoom) do: [:b | ((b at: 2) containsX: x y: y) ifTrue: [^b first]].
     ^nil
   ]
   "where the pointer is: #title, a box name, #resize (bottom bar), #side or #client"
   partAtX: x y: y [
     | b |
+    style isBare ifTrue: [^#client].
     y < style titleHeight ifTrue: [
       b := self boxAtX: x y: y.
       b notNil ifTrue: [^b].
@@ -135,26 +167,25 @@ Object subclass: WmFrame [
   ]
   "--- painting"
   paintAll [
-    | c desk ink cy |
-    (form isNil or: [form width ~= width or: [form height ~= height]])
-      ifTrue: [form := Form width: width height: height color: style desk].
-    c := PixelCanvas on: form.
-    desk := style desk. ink := style ink.
-    c fill: form bounds color: desk.
+    | c th sw |
+    th := style top min: height.
+    (topBand isNil or: [topBand width ~= width or: [topBand height ~= th]])
+      ifTrue: [topBand := Form width: width height: th color: style desk].
+    c := PixelCanvas on: topBand.
+    c fill: topBand bounds color: style desk.
     self drawTabOn: c.
-    cy := style titleHeight.
-    "the 1-pixel line under the title row and the sides, around the client"
-    c fill: (Rect x: 0 y: cy width: width height: 1) color: ink.
-    c fill: (Rect x: 0 y: cy width: style left height: (height - cy - style bottom max: 0)) color: ink.
-    c fill: (Rect x: width - style right y: cy width: style right height: (height - cy - style bottom max: 0)) color: ink.
-    height >= style bottom ifTrue: [
-      c draw: (style look imageOf: #wframe width: width height: style bottom data: {#bottom. active} paper: desk)
-        atX: 0 y: height - style bottom].
-    ^form bounds
+    "the 1-pixel line under the title row"
+    c fill: (Rect x: 0 y: style titleHeight width: width height: 1) color: style ink.
+    bottomBand := height >= style bottom
+      ifTrue: [style look imageOf: #wframe width: width height: style bottom data: {#bottom. active} paper: style desk]
+      ifFalse: [nil].
+    sw := style left max: style right.
+    (side isNil or: [side width ~= sw]) ifTrue: [side := Form width: (sw max: 1) height: self class sideRows color: style ink].
+    ^self bounds
   ]
   paintTab [
-    form isNil ifTrue: [^nil].
-    self drawTabOn: (PixelCanvas on: form).
+    topBand isNil ifTrue: [^nil].
+    self drawTabOn: (PixelCanvas on: topBand).
     ^self tabRect
   ]
   drawTabOn: c [
@@ -172,13 +203,40 @@ Object subclass: WmFrame [
   ]
   invert: r on: c [
     | bits stride |
-    bits := form bits. stride := form width * 4.
+    bits := topBand bits. stride := topBand width * 4.
     r top to: r bottom - 1 do: [:y |
       r left to: r right - 1 do: [:x | | i |
         i := y * stride + (x * 4) + 1.
         bits at: i put: 255 - (bits at: i).
         bits at: i + 1 put: 255 - (bits at: i + 1).
         bits at: i + 2 put: 255 - (bits at: i + 2)]]
+  ]
+  "--- sending: the pieces of a rectangle of the frame that have pixels of their own, each as
+   aBlock value: aForm value: its rectangle value: x value: y (where it goes in the frame); the
+   interior is left to the frame window's background"
+  piecesIn: aRect do: aBlock [
+    | r mid sh |
+    topBand isNil ifTrue: [^self].
+    r := aRect intersect: self bounds.
+    r isEmpty ifTrue: [^self].
+    self piece: topBand at: 0 in: r do: aBlock.
+    (bottomBand notNil and: [height - style bottom >= topBand height])
+      ifTrue: [self piece: bottomBand at: height - style bottom in: r do: aBlock].
+    mid := height - topBand height - (bottomBand isNil ifTrue: [0] ifFalse: [style bottom]).
+    mid <= 0 ifTrue: [^self].
+    sh := self class sideRows.
+    {Rect x: 0 y: topBand height width: style left height: mid.
+     Rect x: width - style right y: topBand height width: style right height: mid} do: [:strip | | s |
+      s := strip intersect: r.
+      (s isEmpty or: [s width <= 0]) ifFalse: [
+        s top to: s bottom - 1 by: sh do: [:y |
+          aBlock value: side value: (Rect x: 0 y: 0 width: s width height: (sh min: s bottom - y)) value: s left value: y]]]
+  ]
+  piece: aForm at: y0 in: r do: aBlock [
+    | s |
+    s := r intersect: (Rect x: 0 y: y0 width: aForm width height: aForm height).
+    s isEmpty ifTrue: [^self].
+    aBlock value: aForm value: (Rect x: s left y: s top - y0 width: s width height: s height) value: s left value: s top
   ]
   printOn: aStream [ aStream nextPutAll: 'WmFrame('; print: window; space; print: title; nextPut: $) ]
 ]
