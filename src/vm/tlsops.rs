@@ -25,8 +25,9 @@ pub(crate) struct TlsTable {
     identities: BTreeMap<u64, Arc<Identity>>,
     /// anchor sets and their number of certificates (`TLS_ANCHORS`)
     anchors: BTreeMap<u64, (Arc<rustls::RootCertStore>, usize)>,
-    /// sessions, identities and anchor sets share the numbers
+    /// sessions, identities and anchor sets share the numbers (`tls_number`)
     next: u64,
+    secret: Option<[u8; 32]>,
 }
 
 impl TlsTable {
@@ -162,16 +163,26 @@ impl Vm {
         }
     }
 
-    /// A new number (sessions, identities, anchors): random first value, then increasing.
+    /// A new number (sessions, identities, anchors): 48 bits from a keyed hash, so that a number
+    /// cannot be guessed from another (they are capabilities: a light vat that holds no session or
+    /// identity cannot name one of the host's). The key comes from the `Fs`'s randomness once
+    /// per VM (deterministic in the harness).
     fn tls_number(&mut self, seed: &[u8; 32]) -> u64 {
-        if self.tls.next == 0 {
-            // a random first number: an object of an image saved by another run does not name an
-            // object of this one by chance
-            let h = crate::sha256::digest(seed);
-            self.tls.next = (u64::from(u16::from_le_bytes([h[0], h[1]])) + 1) << 16;
+        if self.tls.secret.is_none() {
+            self.tls.secret = Some(self.tls_seed().unwrap_or(*seed));
         }
-        self.tls.next += 1;
-        self.tls.next
+        let secret = self.tls.secret.unwrap_or_default();
+        loop {
+            self.tls.next += 1;
+            let mut m = secret.to_vec();
+            m.extend_from_slice(&self.tls.next.to_le_bytes());
+            let h = crate::sha256::digest(&m);
+            let n = u64::from_le_bytes([h[0], h[1], h[2], h[3], h[4], h[5], 0, 0]);
+            let used = self.tls.sessions.contains_key(&n) || self.tls.identities.contains_key(&n) || self.tls.anchors.contains_key(&n);
+            if n > (1 << 32) && !used {
+                return n;
+            }
+        }
     }
 
     /// 32 random bytes from the `Fs`.

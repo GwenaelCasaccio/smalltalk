@@ -230,3 +230,30 @@ same scenarios.
   certificates, policy and configuration errors, `TlsServer` dispatching two protocols on one
   simulated TCP listener). `tests/sunit/tls.st` updated: a raw `client` session now names its
   trust (`first-use`).
+
+## Step 5 (#593): authority (2026-12-31)
+- **Decision**: no new authority kind. The TLS ops stay computation over what the caller holds,
+  and they reach the VM through `Fs primSys:` like every system call, so a process port (or a
+  test double under `Fs useCapability:during:`) sees each of them (op and options) and can refuse
+  (`-1`: `TlsError #refused`) or simulate them.
+- **The VM's numbers are capabilities**: sessions, identities and anchor sets are now numbered by
+  a keyed hash (48 bits above 2^32, the key drawn once per VM from the `Fs`), not by a counter: a
+  light vat that was given no identity cannot name the host's by guessing a nearby number (all
+  three share one VM table).
+- **Light vats** (`FileAccess`, `85-files.st`): ops 97-106 are allowed, except that every
+  `cert=`/`key=` of `TLS_NEW` and `TLS_IDENTITY load` must be under a root (readable), and those of
+  `TLS_IDENTITY save` under a writable root. Before this step a light vat could not use TLS at all
+  (unknown ops were refused). A refusal is `TlsError #refused` with the text `tls: refused`: no
+  path leaks into the vat. Opening the socket still needs `allowNetwork:`.
+- **Attenuation**: `TlsIdentity restrictedTo: #client|#server [alpn: list]` gives a
+  `TlsIdentityFacet`, usable only for that role and only in sessions whose ALPN list is within the
+  given protocols; it answers the fingerprint, SPKI pin and chain but neither the identity nor its
+  number. `TlsConfig` asks every identity `handleFor:alpn:`.
+- Anchor sets stay values (their PEM): a vat gets the anchors it is given; reading the system's
+  file needs read access to it.
+- Not done: a sealed container is not tested specifically (its file access is its own `Fs`, the
+  ops are not in the primitive tables of `vmw-sealed-denied?`).
+- Tests: `tests/sunit/tlsauthority.st` (7: a vat wraps a stream it was given; loads keys under its
+  roots only, by both option forms, cannot save a key outside them, may generate one; serves with
+  a given identity; numbers near a valid one name nothing; facets refuse the wrong role and wider
+  ALPN lists; a port refuses the TLS ops; a port records the handshake's ops and options).

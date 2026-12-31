@@ -40,7 +40,7 @@ Object subclass: TlsIdentity [
   TlsIdentity class >> generate: options [
     | st |
     st := TlsStream sys: 105 a: 'generate ' , options b: nil.
-    st < 0 ifTrue: [^TlsError reason: #badConfiguration text: (TlsStream errorText: st)].
+    st < 0 ifTrue: [^TlsStream fail: st].
     ^self new setHandle: st
   ]
   TlsIdentity class >> namesText: names [
@@ -70,7 +70,7 @@ Object subclass: TlsIdentity [
     (handle notNil and: [(self info: 'fingerprint') = fingerprint]) ifTrue: [^handle].
     certPath isNil ifTrue: [^TlsError reason: #identityLost text: 'tls: identity lost (generated, never saved: see saveCertificate:key:)'].
     st := TlsStream sys: 105 a: 'load cert=' , (TlsConfig word: certPath) , ' key=' , (TlsConfig word: keyPath) b: nil.
-    st < 0 ifTrue: [^TlsError reason: #badConfiguration text: (TlsStream errorText: st)].
+    st < 0 ifTrue: [^TlsStream fail: st].
     handle := st.
     (fingerprint notNil and: [(self info: 'fingerprint') ~= fingerprint]) ifTrue: [
       ^TlsError reason: #identityLost text: 'tls: the files of the identity changed'].
@@ -97,13 +97,40 @@ Object subclass: TlsIdentity [
     | st cp kp |
     cp := TlsStream absolute: c. kp := TlsStream absolute: k.
     st := TlsStream sys: 105 a: 'save ' , self handle printString , ' cert=' , (TlsConfig word: cp) , ' key=' , (TlsConfig word: kp) b: nil.
-    st < 0 ifTrue: [^TlsError reason: #badConfiguration text: (TlsStream errorText: st)].
+    st < 0 ifTrue: [^TlsStream fail: st].
     certPath := cp. keyPath := kp
   ]
   certificatePath [ ^certPath ]
+  "the number of the identity for a session of aRole ('client' or 'server') agreeing on protocols
+   alpnList (a facet may refuse)"
+  handleFor: aRole alpn: alpnList [ ^self handle ]
+  "a facet of this identity usable only for aRole (#client or #server), and only for sessions
+   offering exactly protocols among alpnList (nil: any)"
+  restrictedTo: aRole [ ^self restrictedTo: aRole alpn: nil ]
+  restrictedTo: aRole alpn: alpnList [ ^TlsIdentityFacet on: self role: aRole alpn: alpnList ]
   "the VM forgets the key (the files stay)"
   release [ handle isNil ifFalse: [TlsStream sys: 105 a: 'drop ' , handle printString b: nil. handle := nil] ]
   printOn: aStream [ aStream nextPutAll: 'TlsIdentity('; nextPutAll: (fingerprint isNil ifTrue: ['?'] ifFalse: [fingerprint copyFrom: 1 to: 16]); nextPut: $) ]
+]
+
+"An attenuated TlsIdentity: it presents the identity's certificate only in sessions of one role,
+ and with application protocols among a list; it gives neither the identity nor its number"
+Object subclass: TlsIdentityFacet [
+  | identity role alpn |
+  TlsIdentityFacet class >> on: anIdentity role: aRole alpn: alpnList [ ^self new setIdentity: anIdentity role: aRole alpn: alpnList ]
+  TlsIdentityFacet class >> dbStorable [ ^false ]
+  setIdentity: anIdentity role: aRole alpn: alpnList [ identity := anIdentity. role := aRole. alpn := alpnList ]
+  handleFor: aRole alpn: alpnList [
+    (role notNil and: [role asString ~= aRole]) ifTrue: [^TlsError reason: #refused text: 'tls: identity restricted to the ' , role , ' side'].
+    (alpn notNil and: [(alpnList isNil or: [alpnList isEmpty]) or: [(alpnList allSatisfy: [:p | alpn includes: p]) not]])
+      ifTrue: [^TlsError reason: #refused text: 'tls: identity restricted to the protocols ' , alpn printString].
+    ^identity handleFor: aRole alpn: alpnList
+  ]
+  fingerprint [ ^identity fingerprint ]
+  spkiPin [ ^identity spkiPin ]
+  chainPem [ ^identity chainPem ]
+  restrictedTo: aRole alpn: alpnList [ ^TlsIdentityFacet on: self role: aRole alpn: alpnList ]
+  printOn: aStream [ aStream nextPutAll: 'TlsIdentityFacet('; print: role; nextPut: $) ]
 ]
 
 "Trust anchors (certificate authorities), a value: their PEM text; the VM parses them once per
@@ -114,6 +141,7 @@ Object subclass: TlsAnchorSet [
   TlsAnchorSet class >> fromFile: aPath [
     | st |
     st := TlsStream sys: 11 a: (TlsStream absolute: aPath) b: nil.
+    st = -1 ifTrue: [^TlsStream fail: st].
     st < 0 ifTrue: [^TlsError reason: #badConfiguration text: 'tls: anchors: ' , aPath , ': ' , (TlsStream errorText: st)].
     ^self fromPem: TlsStream fetch
   ]
@@ -138,7 +166,7 @@ Object subclass: TlsAnchorSet [
     (handle notNil and: [(TlsStream sys: 106 a: 'info ' , handle printString , ' count' b: nil) > 0
       and: [TlsStream fetch = count printString]]) ifTrue: [^handle].
     st := TlsStream sys: 106 a: 'add' b: pem.
-    st < 0 ifTrue: [^TlsError reason: #badConfiguration text: (TlsStream errorText: st)].
+    st < 0 ifTrue: [^TlsStream fail: st].
     handle := st.
     count := TlsStream fetch substrings first asInteger.
     ^handle
@@ -297,11 +325,11 @@ Object subclass: TlsConfig [
       ifTrue: [
         trust isNil ifTrue: [^TlsError reason: #badConfiguration text: 'tls: a client needs a trust'].
         'client name=' , (TlsConfig word: serverName) , (trust optionsPrefixed: '' for: hostKey)
-          , (identity isNil ifTrue: [''] ifFalse: [' identity=' , identity handle printString])
+          , (identity isNil ifTrue: [''] ifFalse: [' identity=' , (identity handleFor: 'client' alpn: alpn) printString])
           , (noSni ifTrue: [' no-sni'] ifFalse: [''])]
       ifFalse: [
         identity isNil ifTrue: [^TlsError reason: #badConfiguration text: 'tls: a server needs an identity'].
-        'server identity=' , identity handle printString , self sniText , self clientAuthText].
+        'server identity=' , (identity handleFor: 'server' alpn: alpn) printString , self sniText , self clientAuthText].
     (alpn isNil or: [alpn isEmpty]) ifFalse: [t := t , ' alpn=' , (TlsTrust join: (alpn collect: [:a | TlsConfig word: a]))].
     policy isNil ifFalse: [t := t , ' policy=' , (TlsConfig word: policy)].
     provider isNil ifFalse: [t := t , ' provider=' , (TlsConfig word: provider)].
@@ -309,7 +337,7 @@ Object subclass: TlsConfig [
   ]
   sniText [
     names isEmpty ifTrue: [^''].
-    ^' sni=' , (TlsTrust join: (names collect: [:a | (TlsConfig word: a key) , ':' , a value handle printString]))
+    ^' sni=' , (TlsTrust join: (names collect: [:a | (TlsConfig word: a key) , ':' , (a value handleFor: 'server' alpn: alpn) printString]))
   ]
   clientAuthText [
     clientTrust isNil ifTrue: [^''].
@@ -324,6 +352,12 @@ Object subclass: TlsStream [
   TlsStream class >> sys: op a: a b: b [ ^Fs primSys: op a: a b: b ]
   TlsStream class >> fetch [ ^Fs primFetch ]
   TlsStream class >> absolute: aPath [ ^Fs absolute: aPath ]
+  "the TlsError of a failed op: refused by the process's port or file access (-1: EPERM, no
+   detail, no path), else the VM's message"
+  TlsStream class >> fail: st [
+    st = -1 ifTrue: [^TlsError reason: #refused text: 'tls: refused'].
+    ^TlsError reason: #badConfiguration text: (self errorText: st)
+  ]
   "message of a failed op (text given by the VM, else the code)"
   TlsStream class >> errorText: st [
     | t |
@@ -346,7 +380,7 @@ Object subclass: TlsStream [
     stream := aByteStream. config := aTlsConfig.
     buf := ''. pos := 1. closed := false. pendingIn := ''. eofSent := false.
     st := TlsStream sys: 97 a: aTlsConfig optionsText b: ''.
-    st < 0 ifTrue: [^TlsError reason: #badConfiguration text: (TlsStream errorText: st)].
+    st < 0 ifTrue: [^TlsStream fail: st].
     session := st. ids := st printString.
     "a host not known yet is checked after the handshake, before any data leaves"
     verified := (aTlsConfig isClient and: [aTlsConfig trust knownHosts notNil

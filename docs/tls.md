@@ -82,6 +82,17 @@ server serve.
   object database and Wire refuses it.
 - `TlsAnchorSet fromFile:`, `fromPem:`, `of: identities`, `system`. No anchors are bundled.
 
+## Authority
+- The TLS ops are computation: a light vat may put TLS on a stream it holds. Opening the socket
+  still needs network access (`FileAccess allowNetwork:`).
+- Loading or saving a key names files: a light vat needs them under its roots (readable, or
+  writable to save). A refusal is `TlsError #refused`, without the path.
+- Holding a `TlsIdentity` is the authority to sign with its key. Give a facet to restrict it:
+  `id restrictedTo: #server alpn: #('st-chat/1')`. The VM's numbers of sessions and identities are
+  sparse: they cannot be guessed.
+- A process port sees every TLS op (op numbers 97–106 and their options) and can refuse or record
+  it.
+
 ## Connection information
 `fingerprint`, `spkiPin` (the server's certificate: the peer's for a client, ours for a server),
 `peerFingerprint`, `peerSpki`, `peerCertificateChain`, `protocolVersion`, `cipherSuite`, `alpn`,
