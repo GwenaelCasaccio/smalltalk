@@ -118,3 +118,6 @@ OS (`smp/`) with "Index value 59 out of range: only 32 elements" (and once a han
   in the harness the test below reports lost channels (a lookup that made a second one).
 - **Test**: `tests/stl/99-vmworld-channels.st` does that under several short time slices and checks
   that every lookup gives a channel, the one its creator got, with no error.
+  On the bare-metal OS it runs in the `smp/` part of `tests/os/run.sh` as a "local" program: one
+  VM whose processes share a processor, so the check that threads ran on other processors does not
+  apply to it.
