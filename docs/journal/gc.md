@@ -678,8 +678,13 @@ Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VE
   `15-gcbig.txt` prints the new maximum.
   `iojob.st testHugeCopyIntoASink` bounds the live bytes after a full collection instead of the heap
   size, which now grows toward four times the live bytes up to 128 MB whatever the copy retains.
-  `15-gcpromotefrag.st` counts compactions from before the holes are freed: under
-  `ST_GC_YOUNG=65536` the collection that frees them already compacts.
+  `15-gcpromotefrag.st` frees pieces of half a young object (not 1 KB) and preallocates the array
+  of its plugs: under `ST_GC_YOUNG=65536`, any young object bigger than the free pieces (such as a
+  growing collection's array) makes the minor collections compact, by the rule above, which spoilt
+  the setup. `optimizerssa.st testIrTranslationSurvivesMovingCollections` allocates arrays of 500
+  slots (was 2,000): at 16 KB they were over `young-max` under `ST_GC_YOUNG=65536`, went straight to
+  the old space and, with 128 MB of room, never caused the moving collection the test needs (64 MB
+  did); 4 KB arrays are young in every configuration.
 - **Test**: `tests/stl/15-gcpromotefrag.st`, sized from `gcStats`: fills the heap to its maximum
   with 1 KB objects, frees every other one (half of the heap free, in 1 KB pieces), takes every free
   block of `young-max` bytes or more, frees two holes of almost two young objects, then six live
