@@ -33,6 +33,22 @@ Every operation is a job: it shows in the jobs panel (the top bar's ` Jobs ` ind
 - **Clipboard.** Copied paths also go to the system's clipboard as text, one a line. Pasting a list of paths copied by another program (absolute paths or `file://` URIs) copies them. A cut is moved only by a window of the same domain; elsewhere it is pasted as a copy.
 - **Drag and drop.** Drag the selection onto a folder of the same view to **move** it there; drop it on another pane, window or application to **copy** it. Files dropped from the host system are copied into the shown folder.
 
+### Search
+
+**Ctrl-F** (Go › Search…) searches under the shown folder: a **name** (a glob when it has `*`, `?` or `[`, otherwise a part of the name), **containing** (text in the files), **match case**. Results stream into the view as they are found, named by their path under the folder; the status line says `N items found (searching…)` until the end. Any navigation, or F5, leaves the search; Ctrl-F proposes the last criteria again. A search is a job (`IoSearchJob`): pause or cancel it in the jobs panel. There is no index: the tree is walked, links are not followed, a binary file (a NUL in its first 64 KiB) is not searched for text, and at most 10 000 results are kept.
+
+### The trash
+
+The **Trash** place lists the trashed items with their **origin** and **deletion date** in place of kind and modification time.
+
+| Keys | Menu | What |
+|---|---|---|
+| | Fichier › Undelete | put the selection back where it was (the folder is made again if needed; a name taken there is a conflict, asked in the jobs panel) |
+| Shift-Delete | Fichier › Delete forever… | remove the selection from the trash for good, after a confirmation |
+| | Fichier › Wipe the trash… | remove everything in the trash, after a confirmation |
+
+A trash description (`.trashinfo`, or the macOS index `~/.st/trash-macos`) is written by other programs: a broken one (no `[Trash Info]` group, a relative path, a `..` segment, a bad `%` escape, over 16 KiB) gives an item of **unknown origin**, which cannot be restored but can be deleted.
+
 ## For developers: the I/O manager
 
 - `IoManager default` (one per domain): `submit:` a job, `run:`, `waitFor:`, `jobs`, `history`, `undo`, `observe:in:`. A job is created by the submitter's process and runs with its authority (vat, `FileAccess`).

@@ -232,7 +232,7 @@ FileEntry class extend [
  typed prefix (type-ahead, reset after a second), Backspace goes up (onUp:). A click selects, a
  click on the selected entry opens it."
 Widget subclass: FileListView [
-  | entries mode cursor top marks onOpen onUp typed typedAt sortKey descending onCommand onDrop cutPaths |
+  | entries mode cursor top marks onOpen onUp typed typedAt sortKey descending onCommand onDrop cutPaths origins |
   initView [
     super initView.
     entries := #(). mode := #details. cursor := 1. top := 0. marks := Set new. typed := ''.
@@ -271,6 +271,22 @@ Widget subclass: FileListView [
   onCommand: aBlock [ onCommand := aBlock ]
   "files dropped on the view: [:paths :folderOrNil :aDragSession | …] (the folder under the pointer)"
   onDrop: aBlock [ onDrop := aBlock ]
+  "the trash place: name -> TrashItem; the Kind and Modified columns become Origin and Deleted"
+  origins: aDictionaryOrNil [ origins := aDictionaryOrNil. self invalidate ]
+  origins [ ^origins ]
+  originOf: e [
+    | i |
+    i := origins at: e label ifAbsent: [nil].
+    ^(i isNil or: [i path isNil]) ifTrue: ['unknown origin'] ifFalse: [Fs dirname: i path]
+  ]
+  deletedOf: e [
+    | i d |
+    i := origins at: e label ifAbsent: [nil].
+    (i isNil or: [i date isNil]) ifTrue: [^''].
+    d := i date copy.
+    d at: 11 put: $ .
+    ^d copyFrom: 1 to: 16
+  ]
   "paths cut to the clipboard: drawn dimmed"
   cutPaths: aSet [ cutPaths := aSet. self invalidate ]
   cutPaths [ ^cutPaths ]
@@ -341,7 +357,7 @@ Widget subclass: FileListView [
    when the name would get fewer than 20 cells"
   columnsFor: w [
     | ws keep rest |
-    ws := #(0 10 12 16 11).
+    ws := origins isNil ifTrue: [#(0 10 12 16 11)] ifFalse: [#(0 10 24 16 11)].
     keep := 5.
     [rest := (2 to: keep) inject: 0 into: [:a :k | a + (ws at: k) + 1].
      keep > 1 and: [w - rest < 20]] whileTrue: [keep := keep - 1].
@@ -349,7 +365,7 @@ Widget subclass: FileListView [
   ]
   drawHeaderOn: c [
     | x titles keys |
-    titles := #('Name' 'Size' 'Kind' 'Modified' 'Permissions').
+    titles := origins isNil ifTrue: [#('Name' 'Size' 'Kind' 'Modified' 'Permissions')] ifFalse: [#('Name' 'Size' 'Origin' 'Deleted' 'Permissions')].
     keys := #(#name #size nil #modified nil).
     x := 0.
     (self columnsFor: c width) do: [:col | | s i |
@@ -373,7 +389,9 @@ Widget subclass: FileListView [
     a := self attrFor: i.
     (a = self theme normal or: [a = (self theme normal + Attr dim)]) ifFalse: [c fill: (Rect x: 0 y: y width: c width height: 1) attr: a].
     mode == #list ifTrue: [^c text: (self glyphOf: e) , e label x: 0 y: y width: c width attr: a].
-    cells := {(self glyphOf: e) , e label. self sizeOf: e. self kindOf: e. self dateOf: e. e modeString}.
+    cells := origins isNil
+      ifTrue: [{(self glyphOf: e) , e label. self sizeOf: e. self kindOf: e. self dateOf: e. e modeString}]
+      ifFalse: [{(self glyphOf: e) , e label. self sizeOf: e. self originOf: e. self deletedOf: e. e modeString}].
     x := 0.
     (self columnsFor: c width) do: [:col | | s w |
       s := cells at: col first. w := col last.
@@ -747,7 +765,7 @@ Dialog subclass: FilePropertiesDialog [
 "The file manager application (browsing)"
 Application subclass: FileManager [
   | dir history historyIndex listing generation entries hidden mode sortKey descending placesView crumb location content status
-    watcher watchSource refreshQueued views bookmarks loaded watched pane dual panes submitted pendingSelect lastMessage |
+    watcher watchSource refreshQueued views bookmarks loaded watched pane dual panes submitted pendingSelect lastMessage search searchCriteria trashItems |
   FileManager class >> appName [ ^'Files' ]
   FileManager class >> appInitial [ ^$Z ]
   FileManager class >> appDescription [ ^'browse folders: places, location, details, list and icons' ]
@@ -787,6 +805,12 @@ Application subclass: FileManager [
     ((a name: #goUp label: 'Up' do: [:app | app up]) category: 'Go'; yourself).
     ((a name: #goHome label: 'Home' do: [:app | app home]) category: 'Go'; yourself).
     ((a name: #editLocation label: 'Location…' do: [:app | app editLocation]) category: 'Go'; yourself).
+    "step 8: search (initial S in Go), the trash place (Undelete U, Wipe the trash W in Fichier)"
+    ((a name: #search label: 'Search…' do: [:app | app openSearch]) category: 'Go'; shortcutText: 'Ctrl-F'; yourself).
+    ((a name: #restoreSelection label: 'Undelete' do: [:app | app restoreSelection]) category: 'Fichier'; yourself)
+      enabled: [:app | app isTrash and: [app hasSelection]].
+    ((a name: #emptyTrash label: 'Wipe the trash…' do: [:app | app emptyTrash]) category: 'Fichier'; yourself)
+      enabled: [:app | app isTrash].
     ((a name: #viewDetails label: 'Details' do: [:app | app mode: #details]) category: 'View'; yourself).
     ((a name: #viewList label: 'List' do: [:app | app mode: #list]) category: 'View'; yourself).
     ((a name: #viewIcons label: 'Icons' do: [:app | app mode: #icons]) category: 'View'; yourself).
@@ -815,7 +839,8 @@ Application subclass: FileManager [
     k bind: 'F2' to: #rename.
     k bind: 'F3' to: #togglePanes.
     k bind: 'F6' to: #moveToOther.
-    k bind: 'Shift-F7' to: #newFile
+    k bind: 'Shift-F7' to: #newFile.
+    k bind: 'Ctrl-F' to: #search
   ]
   "--- start"
   start [
@@ -938,6 +963,7 @@ Application subclass: FileManager [
     p := (Fs absolute: aPath) primNormalizePath.
     (self canSee: p) ifFalse: [^self notify: p , ': not granted to Files' severity: #error].
     ([Fs isDirectory: p] on: FileError do: [:e | e return: false]) ifFalse: [^self notify: p , ': not a folder' severity: #error].
+    self stopSearch.
     aBoolean ifTrue: [
       [history size > historyIndex] whileTrue: [history removeLast].
       (history notEmpty and: [history last = p]) ifFalse: [history add: p].
@@ -1059,6 +1085,10 @@ Application subclass: FileManager [
   list [
     | g l me |
     listing isNil ifFalse: [listing cancel].
+    self stopSearch.
+    self isTrash ifTrue: [^self listTrash].
+    trashItems := nil.
+    content origins: nil.
     generation := generation + 1.
     g := generation.
     loaded := false.
@@ -1160,10 +1190,120 @@ Application subclass: FileManager [
     touched := aJob touchedDirectories.
     (dir notNil and: [touched includes: dir]) ifTrue: [self list].
     (dual == true and: [pane dir notNil and: [touched includes: pane dir]]) ifTrue: [pane list].
-    (submitted includes: aJob) ifTrue: [submitted remove: aJob. self reportEnd: aJob]
+    (submitted includes: aJob) ifTrue: [submitted remove: aJob. self searchEnded: aJob. self reportEnd: aJob]
   ]
   "files dropped on the window are copied into the shown folder (Desktop>>dropFiles:atX:y:)"
   dropDirectory [ ^dir ]
+
+  "--- search (step 8): an IoSearchJob from the shown folder; its matches stream into the view, named
+   by their path under the folder; leaving (a navigation, F5) lists the folder again"
+  search [ ^search ]
+  isSearching [ ^search notNil ]
+  searchCriteria [ ^searchCriteria ]
+  stopSearch [
+    search isNil ifTrue: [^self].
+    search isFinished ifFalse: [search cancel].
+    search := nil
+  ]
+  openSearch [
+    | d c |
+    self mainWindow isNil ifTrue: [^nil].
+    c := searchCriteria ifNil: [Dictionary new].
+    d := FormDialog title: 'Search in ' , (Fs basename: dir).
+    d add: #name label: 'Name' field: (Input new text: (c at: #name ifAbsent: ['']); yourself).
+    d add: #text label: 'Containing' field: (Input new text: (c at: #text ifAbsent: ['']); yourself).
+    d add: #case label: 'Case' field: (Checkbox label: 'match case' value: (c at: #case ifAbsent: [false])).
+    self mainWindow openDialog: d then: [:v | self searchFor: v].
+    ^d
+  ]
+  "criteria: #name (a glob or a substring), #text (contents), #case"
+  searchFor: aDictionary [
+    | j g me root |
+    self stopSearch.
+    listing isNil ifFalse: [listing cancel].
+    searchCriteria := aDictionary.
+    root := dir.
+    j := IoSearchJob in: root.
+    j name: (aDictionary at: #name ifAbsent: [nil]).
+    j containing: (aDictionary at: #text ifAbsent: [nil]).
+    j caseSensitive: (aDictionary at: #case ifAbsent: [false]) == true.
+    j onError: #skip.
+    generation := generation + 1.
+    g := generation.
+    me := self.
+    entries := OrderedCollection new.
+    content entries: #().
+    content origins: nil.
+    loaded := false.
+    j onMatch: [:e | me post: [g = generation ifTrue: [me addFound: e under: root]]].
+    search := j.
+    self updateStatus.
+    ^self submit: j
+  ]
+  addFound: anEntry under: root [
+    entries add: anEntry.
+    content growing: entries.
+    self updateStatus
+  ]
+  searchEnded: aJob [
+    aJob == search ifFalse: [^self].
+    loaded := true.
+    self updateStatus
+  ]
+
+  "--- the trash place (step 8, on the host): its items with their origin and deletion date; Undelete
+   restores (conflicts through the usual question), Delete forever and Wipe the trash remove for
+   good, all as jobs"
+  trashDir [ ^self access isNil ifTrue: [[Trash filesDir] on: Error do: [:e | e return: nil]] ifFalse: [nil] ]
+  isTrash [ ^dir notNil and: [dir = self trashDir] ]
+  trashItems [ ^trashItems ]
+  listTrash [
+    | g me p |
+    generation := generation + 1.
+    g := generation.
+    loaded := false.
+    entries := #().
+    content entries: #().
+    me := self.
+    p := [| items es |
+      items := [Trash items] on: Error do: [:e | e return: #()].
+      es := OrderedCollection new.
+      items do: [:i | | f |
+        f := [Fs statAll: i trashPath] on: FileError do: [:e | e return: nil].
+        f isNil ifFalse: [es add: (FileEntry basicNew setPath: i trashPath label: i name fields: f)]].
+      me post: [g = generation ifTrue: [me trashListed: es asArray items: items]]] newProcess.
+    p priority: Processor userSchedulingPriority; name: 'trash listing'.
+    self updateStatus.
+    p resume
+  ]
+  trashListed: anArray items: items [
+    | d |
+    d := Dictionary new.
+    items do: [:i | d at: i name put: i].
+    trashItems := d.
+    entries := anArray.
+    loaded := true.
+    content origins: d.
+    content entries: anArray.
+    self updateStatus
+  ]
+  selectedTrashItems [ ^(self activeView selection collect: [:e | trashItems at: e label ifAbsent: [nil]]) reject: [:x | x isNil] ]
+  restoreSelection [
+    | items |
+    self isTrash ifFalse: [^nil].
+    items := self selectedTrashItems.
+    items isEmpty ifTrue: [^nil].
+    ^self submit: (IoRestoreJob items: items asArray)
+  ]
+  emptyTrash [
+    | d |
+    (self isTrash and: [self mainWindow notNil]) ifFalse: [^nil].
+    d := ConfirmDialog text: 'Remove everything in the trash forever? This cannot be undone.' title: 'Wipe the trash'
+      buttons: {'Wipe' -> true. 'Cancel' -> false}.
+    d severity: #warning.
+    self mainWindow openDialog: d then: [:ok | ok == true ifTrue: [self submit: IoTrashDeleteJob emptyTrash]].
+    ^d
+  ]
 
   "--- operations (step 7): every one is a job of the domain's I/O manager"
   "the focused content view (the second pane's when it has the focus) and its folder"
@@ -1239,6 +1379,7 @@ Application subclass: FileManager [
   ]
   trashSelection [
     | ps |
+    self isTrash ifTrue: [^self notify: 'Already in the trash: Shift-Delete removes for good' severity: #info].
     ps := self selectionPaths.
     ps isEmpty ifTrue: [^nil].
     ^self submit: (IoTrashJob sources: ps)
@@ -1253,7 +1394,10 @@ Application subclass: FileManager [
       title: 'Delete forever'
       buttons: {'Delete' -> true. 'Cancel' -> false}.
     d severity: #warning.
-    self mainWindow openDialog: d then: [:ok | ok == true ifTrue: [self submit: (IoDeleteJob sources: ps)]].
+    self mainWindow openDialog: d then: [:ok | ok == true ifTrue: [
+      self submit: (self isTrash
+        ifTrue: [IoTrashDeleteJob items: self selectedTrashItems asArray]
+        ifFalse: [IoDeleteJob sources: ps])]].
     ^d
   ]
   "the properties dialog; its sizes come from a scan job, shown every 200 ms while it runs"
@@ -1368,7 +1512,8 @@ Application subclass: FileManager [
     sel := content selection.
     w := WriteStream on: String new.
     w print: n; nextPutAll: (n = 1 ifTrue: [' item'] ifFalse: [' items']).
-    loaded == true ifFalse: [w nextPutAll: ' (listing…)'].
+    search notNil ifTrue: [w nextPutAll: ' found'].
+    loaded == true ifFalse: [w nextPutAll: (search notNil ifTrue: [' (searching…)'] ifFalse: [' (listing…)'])].
     sel isEmpty ifFalse: [
       w nextPutAll: ', '; print: sel size; nextPutAll: ' selected ('.
       w nextPutAll: (IoJob sizeString: (sel inject: 0 into: [:a :e | a + (e isDirectory ifTrue: [0] ifFalse: [e size])])); nextPut: $)].
@@ -1458,7 +1603,7 @@ IoTreeJob extend [
 Eval [ Application register: FileManager ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Association Attr Breadcrumb ConfirmDialog Constraint Date Delay Dialog Dictionary DomainLocal
-  Error FileEntry FileError FileWatcher Fs Horizontal IdentitySet Input InputDialog IoCopyJob IoDeleteJob IoJob IoManager
-  Integer IoMkdirJob IoMoveJob IoNewFileJob IoRenameJob IoScanJob IoScanResult IoTrashJob IoTreeJob IoUndoJob Key Label ListView Object
+"requires: Application Array Association Attr Breadcrumb Checkbox ConfirmDialog Constraint Date Delay Dialog Dictionary DomainLocal
+  Error FileEntry FileError FileWatcher FormDialog Fs Horizontal IdentitySet Input InputDialog IoCopyJob IoDeleteJob IoJob IoManager
+  Integer IoMkdirJob IoMoveJob IoNewFileJob IoRenameJob IoRestoreJob IoScanJob IoScanResult IoSearchJob IoTrashDeleteJob IoTrashJob IoTreeJob IoUndoJob Key Label ListView Object
   OrderedCollection Platform PollFileEvents Processor Rect Set String TextView Trash Utf8 Vertical Widget WriteStream Character"

@@ -956,6 +956,43 @@ Eval [
     budget: 400_000_000,
 };
 
+const TRASHINFO: Target = Target {
+    name: "trashinfo",
+    // trash descriptions (st/kernel/86-trash.st, epic #573 step 8): a .trashinfo and the macOS index
+    // only raise TrashInfoError; an accepted path is absolute, without NUL nor . or .. segments
+    driver: r#"
+Eval [
+  Fuzz seeds: {'[Trash Info]' , (String with: (Character value: 10)) , 'Path=/home/u/a%20b' , (String with: (Character value: 10)) , 'DeletionDate=2026-12-31T10:20:30' , (String with: (Character value: 10)).
+    'a' , (String with: (Character value: 9)) , '/x/a' , (String with: (Character value: 9)) , '2026-12-31T10:20:30'}.
+  Fuzz run: [:in | | bad r d |
+    bad := nil.
+    r := [TrashInfo parse: in] on: TrashInfoError do: [:x | nil].
+    (r notNil and: [(r first isEmpty or: [r first first ~= $/]) or: [(r first includes: (Character value: 0)) or: [(r first splitOn: $/) anySatisfy: [:s | s = '..']]]])
+      ifTrue: [bad := 'accepted a bad path: ' , r first printString].
+    d := [TrashInfo parseIndex: in] on: TrashInfoError do: [:x | nil].
+    (d notNil and: [d anySatisfy: [:f | (f at: 2) isEmpty or: [(f at: 2) first ~= $/]]]) ifTrue: [bad := 'index accepted a relative path'].
+    bad]
+]
+"#,
+    lisp: &["wd-"],
+    dictionary: &[
+        b"[Trash Info]\n",
+        b"Path=",
+        b"DeletionDate=",
+        b"2026-12-31T10:20:30",
+        b"%2E%2E",
+        b"%00",
+        b"%",
+        b"/../",
+        b"\t",
+        b"\n",
+        b"\r\n",
+        b"[",
+    ],
+    max_len: 2048,
+    budget: 400_000_000,
+};
+
 const PLACES: Target = Target {
     name: "places",
     // places files of the file manager (st/kernel/94-filemanager.st, epic #573 step 6): the settings
@@ -2305,6 +2342,7 @@ fn target_named(n: &str) -> &'static Target {
         "calendar" => &CALENDAR,
         "ics" => &ICS,
         "places" => &PLACES,
+        "trashinfo" => &TRASHINFO,
         "shell" => &SHELL,
         "font" => &FONT,
         "reflector" => &REFLECTOR,
@@ -2321,7 +2359,7 @@ fn target_named(n: &str) -> &'static Target {
         "x11" => &X11,
         "wm" => &WM,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places trashinfo shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm)"
         ),
     }
 }
@@ -2492,6 +2530,14 @@ fn ics_smoke() {
 fn places_smoke() {
     let (e, found) = campaign(&PLACES, 1, 300, 900);
     let r = report(&PLACES, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn trashinfo_smoke() {
+    let (e, found) = campaign(&TRASHINFO, 1, 300, 900);
+    let r = report(&TRASHINFO, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

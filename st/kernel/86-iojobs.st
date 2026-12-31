@@ -552,6 +552,164 @@ IoTreeJob subclass: IoNewFileJob [
   ]
 ]
 
+"Trashed items back where they were (the inverse of a trash job): a move from the trash, with the
+ usual conflicts when something is there (replace, skip, keep both, merge folders); the folder is
+ made when it is gone; the description is forgotten once the item left the trash. An item of
+ unknown origin is an EINVAL error. Not undoable (trash it again)."
+IoTreeJob subclass: IoRestoreJob [
+  | items |
+  IoRestoreJob class >> items: trashItems [ ^(self sources: (trashItems collect: [:i | i trashPath])) setItems: trashItems ]
+  setItems: anArray [ items := anArray asArray ]
+  items [ ^items ]
+  verb [ ^'Restore' ]
+  prescan [ progress itemsTotal: items size ]
+  work [
+    items do: [:i | | f |
+      i path isNil
+        ifTrue: [self check: [22] path: i trashPath ifSkipped: [nil]]
+        ifFalse: [
+          f := self attempt: [self stat: i trashPath] path: i trashPath ifSkipped: [nil].
+          f isNil ifFalse: [
+            self makeParentsOf: i path.
+            self moveItem: i trashPath fields: f to: i path record: false.
+            (self exists: i trashPath) ifFalse: [Trash forget: i]]]].
+    result := items
+  ]
+  makeParentsOf: aPath [
+    | made q |
+    made := OrderedCollection new.
+    q := Fs dirname: aPath.
+    [q ~= '/' and: [(self exists: q) not]] whileTrue: [made addFirst: q. q := Fs dirname: q].
+    made do: [:d | self attempt: [self call: 7 a: d b: nil] path: d ifSkipped: [nil]]
+  ]
+  touchedDirectories [
+    | r |
+    r := Set with: Trash filesDir.
+    items do: [:i | i path isNil ifFalse: [r add: (Fs dirname: i path)]].
+    ^r
+  ]
+]
+
+"Trashed items removed for good, with their descriptions (all of them: emptying the trash)"
+IoDeleteJob subclass: IoTrashDeleteJob [
+  | items |
+  IoTrashDeleteJob class >> items: trashItems [ ^(self sources: (trashItems collect: [:i | i trashPath])) setItems: trashItems ]
+  IoTrashDeleteJob class >> emptyTrash [ ^self items: Trash items ]
+  setItems: anArray [ items := anArray asArray ]
+  verb [ ^'Delete from the trash' ]
+  defaultTitle [ ^items size = 1 ifTrue: [self verb , ' ' , items first name] ifFalse: ['Empty the trash (' , items size printString , ' items)'] ]
+  work [
+    items do: [:i | | f |
+      f := self attempt: [self lstatOrNil: i trashPath] path: i trashPath ifSkipped: [nil].
+      f isNil ifFalse: [self deleteItem: i trashPath fields: f].
+      (self exists: i trashPath) ifFalse: [Trash forget: i]]
+  ]
+  touchedDirectories [ ^Set with: Trash filesDir ]
+]
+
+"A search under a folder: by name (a glob when it has * ? or [, else a substring), case-insensitive
+ unless caseSensitive: true, kind (#file #directory #link), size and modification time ranges, and
+ the content (a substring read in chunks of 64 KiB with READ_AT, at most contentLimit bytes a file;
+ a file with a NUL in its first chunk is binary and skipped). Links are not followed. Each match, a
+ FileEntry, is kept and given to onMatch: as it is found (in the job's process); at most maxResults
+ (then truncated is true). No index: the tree is walked, a checkpoint per folder and every 256
+ entries, so a search is cancelled or paused like any job."
+IoTreeJob subclass: IoSearchJob [
+  | pattern caseSensitive kind minSize maxSize after before text matches onMatch maxResults truncated contentLimit binary |
+  IoSearchJob class >> in: aDir [ ^(self sources: {aDir}) initSearch ]
+  initSearch [
+    caseSensitive := false. matches := OrderedCollection new. maxResults := 10000. truncated := false.
+    contentLimit := 1073741824
+  ]
+  verb [ ^'Search' ]
+  name: aString [ pattern := (aString isNil or: [aString isEmpty]) ifTrue: [nil] ifFalse: [aString] ]
+  caseSensitive: aBoolean [ caseSensitive := aBoolean ]
+  kind: aSymbol [ kind := aSymbol ]
+  minSize: n [ minSize := n ]
+  maxSize: n [ maxSize := n ]
+  "modification time, seconds (the stat's unit)"
+  after: t [ after := t ]
+  before: t [ before := t ]
+  containing: aString [ text := (aString isNil or: [aString isEmpty]) ifTrue: [nil] ifFalse: [aString] ]
+  maxResults: n [ maxResults := n max: 1 ]
+  contentLimit: n [ contentLimit := n ]
+  "search binary files too (by default a NUL in the first chunk skips the file)"
+  binary: aBoolean [ binary := aBoolean ]
+  onMatch: aBlock [ onMatch := aBlock ]
+  matches [ ^matches ]
+  truncated [ ^truncated ]
+  root [ ^sources first ]
+  prescan [ progress itemsTotal: 0 ]
+  work [
+    | f |
+    f := self attempt: [self stat: self root] path: self root ifSkipped: [nil].
+    (f notNil and: [self isDir: f]) ifTrue: [self searchIn: self root].
+    result := matches asArray
+  ]
+  searchIn: aDir [
+    | raw |
+    truncated ifTrue: [^self].
+    self checkpoint.
+    raw := self attempt: [self listing: aDir] path: aDir ifSkipped: [nil].
+    raw isNil ifTrue: [^self].
+    self entriesIn: raw do: [:n :g |
+      truncated ifFalse: [
+        progress addItems: 1.
+        (self matches: n fields: g in: aDir) ifTrue: [self found: n fields: g in: aDir].
+        (self isDir: g) ifTrue: [self searchIn: (Fs join: aDir with: n)]]]
+  ]
+  "a match, labelled by its path under the root"
+  found: n fields: g in: aDir [
+    | e p r |
+    p := Fs join: aDir with: n.
+    r := self root.
+    e := FileEntry basicNew setPath: p label: (p copyFrom: (r = '/' ifTrue: [2] ifFalse: [r size + 2]) to: p size) fields: g.
+    matches add: e.
+    matches size >= maxResults ifTrue: [truncated := true].
+    onMatch isNil ifFalse: [[onMatch value: e] on: Error do: [:x | nil]]
+  ]
+  "--- criteria, cheapest first"
+  matches: n fields: g in: aDir [
+    | k |
+    (pattern isNil or: [self nameMatches: n]) ifFalse: [^false].
+    k := (g at: 2) = 1 ifTrue: [#directory] ifFalse: [(g at: 2) = 2 ifTrue: [#link] ifFalse: [#file]].
+    (kind isNil or: [kind == k]) ifFalse: [^false].
+    (minSize notNil and: [k ~~ #file or: [(g at: 5) < minSize]]) ifTrue: [^false].
+    (maxSize notNil and: [k ~~ #file or: [(g at: 5) > maxSize]]) ifTrue: [^false].
+    (after notNil and: [(g at: 6) < after]) ifTrue: [^false].
+    (before notNil and: [(g at: 6) > before]) ifTrue: [^false].
+    text isNil ifTrue: [^true].
+    k == #file ifFalse: [^false].
+    ^self file: (Fs join: aDir with: n) size: (g at: 5) contains: text
+  ]
+  nameMatches: n [
+    | p s |
+    p := caseSensitive ifTrue: [pattern] ifFalse: [pattern asLowercase].
+    s := caseSensitive ifTrue: [n] ifFalse: [n asLowercase].
+    (p anySatisfy: [:c | '*?[' includes: c]) ifTrue: [^Glob match: p name: s].
+    ^(s indexOfSubstring: p) > 0
+  ]
+  "chunks of 64 KiB, the end of the previous chunk kept so a match across two is found; memory
+   bounded by the chunk whatever the file's size"
+  file: aPath size: size contains: aString [
+    | pos tail needle n |
+    needle := caseSensitive ifTrue: [aString] ifFalse: [aString asLowercase].
+    pos := 0. tail := ''.
+    n := 65536.
+    [pos < (size min: contentLimit)] whileTrue: [| chunk hay |
+      self checkpoint.
+      chunk := self attempt: [self data: 44 a: aPath b: pos printString , ' ' , (n min: size - pos) printString] path: aPath ifSkipped: [nil].
+      (chunk isNil or: [chunk isEmpty]) ifTrue: [^false].
+      (pos = 0 and: [binary ~~ true and: [chunk includes: (Character value: 0)]]) ifTrue: [^false].
+      hay := tail , (caseSensitive ifTrue: [chunk] ifFalse: [chunk asLowercase]).
+      (hay indexOfSubstring: needle) > 0 ifTrue: [^true].
+      tail := hay size >= needle size ifTrue: [hay copyFrom: hay size - needle size + 2 to: hay size] ifFalse: [hay].
+      pos := pos + chunk size].
+    ^false
+  ]
+  touchedDirectories [ ^#() ]
+]
+
 "Totals of trees (size, counts, largest files): the prescan alone. Result: an IoScanResult."
 IoTreeJob subclass: IoScanJob [
   | current |
@@ -730,5 +888,5 @@ Command subclass: IoCommand [
 Eval [ Smalltalk at: 'io' put: IoCommand new ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Command Dictionary FileError Fs IoError IoJob IoManager IoQuestion Object OrderedCollection Set Smalltalk
-  Trash"
+"requires: Array Character Command Dictionary Error FileEntry FileError Fs Glob IoError IoJob IoManager IoQuestion Object
+  OrderedCollection Set Smalltalk Trash"

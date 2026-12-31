@@ -144,9 +144,11 @@ TestCase subclass: InventoryTest [
    properties and its scan process, clipboard, drops, the second pane's listing, open through
    Platform, free names) name Fs, Platform and Processor, and Platform >> openNative: on both
    platforms; #stateClassVariables 24 -> 25: FileClipboard Current, the file clipboard of a domain (a
-   DomainLocal; step 7)"
+   DomainLocal; step 7);
+   #serviceMethods 932 -> 941: step 8's search and trash place (IoSearchJob reads chunks and lists
+   folders through Fs, the trash parser and listing, the restore and delete jobs forget descriptions)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 932) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 941) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 25) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
