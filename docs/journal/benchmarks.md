@@ -251,3 +251,113 @@ constraints, Json one parse, CD 2 aircraft over 200 frames, Havlak 1 (one iterat
   instructions per call). The float fast path will show here.
 - The Profiler (`Profiler spyOn:`) does not finish on Havlak's loop search (deep recursion of
   `doDFS:`): its sampling walks the whole stack; not investigated.
+
+## Step 4: mechanism micro-benchmarks (#648)
+
+**What.** `bench/micro/micro.st`: 44 micro-benchmarks (`MicroBenchmark` subclasses, AWFY harness
+form, portable Smalltalk) isolating sends by receiver-class count, `self`/`super` sends,
+`perform:`, `doesNotUnderstand:`, blocks, non-local return, `ensure:`, `on:do:` with and without a
+signal, allocation (small, arrays, `shallowCopy`, survivors, 32 KB), SmallInteger, bit operations,
+LargeInteger overflow, floats (`float-arith`, `float-compare`, `float-mixed`: they measure the
+float fast path being done on branch `float-fast-path`), collections, strings and the three ways
+of testing nil. Each verifies a checksum. `bench/compare.py`: groups for `-b` (`awfy`, `micro`),
+`awfy-ops` printed by the harness so that the report gives ns and VM instructions per operation,
+`--st PATH` (run another build) and `--baseline DIR` (time and instruction ratios against an
+earlier run's `summary.csv`), for before/after comparisons.
+
+**Table.** Commit b02a3a32 + this step, `compare.py --no-build -n 4 -b micro -i
+st-interp,st-jit,st-opt`, load average 8 to 13 on 16 threads: the times are only indicative (the
+`loop` row went from 210 to 579 ns between two runs of the same build), the instructions exact.
+Steady state, per operation, the loop turn included.
+
+| mechanism | st-interp ns | st-jit ns | st-opt ns | st-interp instr | st-jit instr | st-opt instr | interp / jit instr |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| loop | 579 | 57 | 57 | 576 | 71 | 71 | 8.13 |
+| send-mono | 499 | 307 | 323 | 862 | 373 | 373 | 2.31 |
+| send-poly2 | 1 252 | 580 | 698 | 1 271 | 608 | 764 | 2.09 |
+| send-poly4 | 1 468 | 420 | 579 | 1 271 | 608 | 796 | 2.09 |
+| send-mega16 | 808 | 529 | 970 | 1 271 | 608 | 708 | 2.09 |
+| send-self | 2 162 | 1 066 | 860 | 1 681 | 1 101 | 931 | 1.53 |
+| send-super | 1 102 | 1 264 | 875 | 1 687 | 1 095 | 1 131 | 1.54 |
+| perform | 1 334 | 318 | 403 | 1 112 | 522 | 522 | 2.13 |
+| dnu | 6 661 | 3 667 | 5 153 | 2 092 | 1 583 | 1 732 | 1.32 |
+| block-value | 866 | 540 | 757 | 1 377 | 904 | 940 | 1.52 |
+| block-value2 | 1 103 | 587 | 651 | 1 550 | 925 | 961 | 1.68 |
+| block-create | 1 477 | 1 138 | 876 | 1 696 | 1 079 | 1 115 | 1.57 |
+| block-outer-write | 946 | 592 | 736 | 1 535 | 925 | 961 | 1.66 |
+| nlr | 2 028 | 1 865 | 511 | 2 927 | 2 400 | 848 | 1.22 |
+| ensure | 3 204 | 3 069 | 2 507 | 4 234 | 3 009 | 3 117 | 1.41 |
+| on-do | 3 955 | 2 361 | 3 094 | 4 195 | 2 926 | 3 034 | 1.43 |
+| signal | 31 934 | 28 353 | 25 541 | 41 426 | 23 894 | 24 474 | 1.73 |
+| alloc-small | 4 266 | 1 922 | 6 390 | 3 186 | 2 267 | 2 341 | 1.41 |
+| alloc-array | 6 731 | 2 349 | 2 070 | 2 364 | 1 520 | 1 557 | 1.56 |
+| shallow-copy | 5 932 | 4 001 | 1 643 | 1 757 | 974 | 974 | 1.80 |
+| alloc-survivor | 5 280 | 4 331 | 4 761 | 4 273 | 2 670 | 2 745 | 1.60 |
+| alloc-large | 5 384 | 14 376 | 10 195 | 2 462 | 2 429 | 2 468 | 1.01 |
+| int-arith | 683 | 99 | 90 | 889 | 154 | 154 | 5.78 |
+| bit-ops | 1 969 | 419 | 403 | 2 926 | 642 | 642 | 4.56 |
+| large-int | 11 458 | 12 285 | 33 406 | 13 424 | 10 965 | 25 923 | 1.22 |
+| float-arith | 3 892 | 1 065 | 1 088 | 1 762 | 1 022 | 1 022 | 1.72 |
+| float-compare | 1 132 | 398 | 657 | 1 249 | 524 | 524 | 2.38 |
+| float-mixed | 24 032 | 6 956 | 14 090 | 12 164 | 8 558 | 6 507 | 1.42 |
+| array-at-put | 1 731 | 302 | 432 | 1 875 | 506 | 506 | 3.71 |
+| ordered-coll | 4 109 | 2 902 | 2 058 | 5 727 | 3 201 | 2 724 | 1.79 |
+| dict-symbol | 15 855 | 6 370 | 8 354 | 14 322 | 7 641 | 8 183 | 1.87 |
+| dict-int | 11 338 | 10 125 | 16 259 | 11 574 | 5 730 | 8 504 | 2.02 |
+| dict-string | 11 030 | 6 473 | 26 945 | 13 552 | 6 925 | 9 955 | 1.96 |
+| set | 9 005 | 15 657 | 8 620 | 12 756 | 6 839 | 8 929 | 1.87 |
+| inject | 3 027 | 1 518 | 2 317 | 2 841 | 1 837 | 1 910 | 1.55 |
+| do-collect-select | 1 918 | 1 415 | 1 663 | 2 687 | 1 607 | 1 661 | 1.67 |
+| string-concat | 5 983 | 4 550 | 3 410 | 6 600 | 4 295 | 3 123 | 1.54 |
+| write-stream | 4 721 | 2 460 | 2 551 | 5 032 | 2 664 | 2 265 | 1.89 |
+| print-string | 2 067 | 1 603 | 1 957 | 2 494 | 1 631 | 1 667 | 1.53 |
+| as-symbol | 6 883 | 4 843 | 2 879 | 3 153 | 2 362 | 2 248 | 1.33 |
+| string-compare | 2 086 | 738 | 451 | 1 220 | 501 | 501 | 2.43 |
+| ifnil | 4 512 | 9 261 | 3 973 | 6 797 | 5 266 | 4 207 | 1.29 |
+| isnil-iftrue | 701 | 801 | 758 | 1 436 | 710 | 710 | 2.02 |
+| eqnil-iftrue | 2 006 | 280 | 124 | 1 034 | 158 | 158 | 6.55 |
+
+**Where the method JIT gains least** (ratio of VM instructions, interpreter / JIT; the times agree
+in direction but are noisy):
+1. `alloc-large` 1.01: allocating a 32 KB array is the runtime's work (zeroing, old-space
+   allocation), the JIT can only save the send; in wall time the JIT is even slower (noise or
+   GC placement).
+2. `large-int` 1.22: LargeInteger arithmetic is primitives and fallbacks written in Smalltalk
+   (13 400 VM instructions for one overflowing addition and its way back).
+3. `nlr` 1.22: a non-local return unwinds through heap contexts in the runtime, identical in
+   both; the optimizer gains 2.8× when it inlines the block (`st-opt` 848).
+4. `dnu` 1.32 and `signal` 1.73: `doesNotUnderstand:` builds a `Message` and does a second lookup;
+   a signal walks the handler chain in Smalltalk (41 000 VM instructions, 32 µs per signal and
+   handling).
+5. `ifnil` 1.29: `ifNil:ifNotNil:` is a real send with two block arguments here (6 800 VM
+   instructions against 1 436 for `isNil ifTrue:ifFalse:` and 1 034 for the inlined
+   `== nil ifTrue:ifFalse:`); Pharo's compiler inlines it.
+Also low: `ensure` 1.41, `on-do` 1.43, `as-symbol` 1.33, `alloc-small` 1.41 (`Class>>new`,
+`basicNew`, `initialize` are sends the JIT keeps).
+
+**Other observations.**
+- **No polymorphic inline cache**: in the JIT a monomorphic send costs 373 VM instructions per
+  turn and a send at 2, 4 or 16 receiver classes 608, the same for all three degrees (the
+  interpreter: 862 against 1 271, again flat). The cost of polymorphism is a step, not a slope:
+  the JIT's send site caches one class, and everything else goes to the global lookup cache.
+- **The optimizer is worse than the JIT alone on several mechanisms**: `large-int` (25 923 VM
+  instructions against 10 965), `dict-int` (8 504 against 5 730), `dict-string`, `set`, the
+  polymorphic sends (764 to 796 against 608), `dnu`. Same family as #493 and step 2.
+- **Mixed arithmetic is seven times dearer than float arithmetic**: `float-mixed` (`2 * f * 0.25
+  + 1`) costs 12 164 VM instructions against 1 762 for `float-arith` (`f * 0.5 + 1.0`): an
+  integer receiver with a float argument (and a float with an integer) fails the primitive and
+  goes through the coercion fallback.
+- `loop`: an inlined `1 to: n do: [sum := sum + 1]` turn costs 576 VM instructions in the
+  interpreter and 71 in the JIT.
+
+**Leads** (not implemented here):
+- **Inline `ifNil:`, `ifNotNil:`, `ifNil:ifNotNil:`, `ifNotNil:ifNil:` in the compiler** when
+  their arguments are literal blocks, as Pharo does (a compiler change, generic, no primitive):
+  5× on the mechanism, and SOM-style code (AWFY's List, Towers, Havlak, CD) uses them in its
+  inner loops. Semantic change to decide: a class that redefines `ifNil:` would no longer be
+  called (Pharo accepts this).
+- **Polymorphic inline caches in the method JIT** (a few classes per send site before falling
+  back to the global cache): generic, the step from 373 to 608 VM instructions per send.
+- **Mixed SmallInteger/Float arithmetic in the float fast path** (being implemented separately):
+  `float-mixed` shows the coercion path is the dearest case.
+- **The optimizer's regressions** on `large-int` and the dictionaries belong to #493 / #69.

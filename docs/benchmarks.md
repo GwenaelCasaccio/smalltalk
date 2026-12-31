@@ -18,7 +18,13 @@ beside it.
 ./bench/compare.py                              # every benchmark, st-interp, st-jit, st-opt, 20 iterations
 ./bench/compare.py -b bounce,sieve -i st-interp,st-jit1 -n 30 -r 3
 ./bench/compare.py --cpus 2,4                   # pin with taskset (also $BENCH_CPUS)
+./bench/compare.py -b micro -n 4                # the mechanism micro-benchmarks (ns per operation)
+./bench/compare.py --st OTHER/target/release/st -o target/after --baseline target/before
+                                                # another build, compared with an earlier run
 ```
+
+`-b` takes benchmark names and groups: `awfy` (the default: every AWFY benchmark but Havlak) and
+`micro`.
 
 It builds `st` (`--no-build` skips it), launches one process per benchmark × implementation × run,
 and writes to `target/bench-compare/` (`-o DIR`):
@@ -93,6 +99,38 @@ is a real send in our compiler).
 To add a benchmark: write `bench/awfy/NAME.st` with an `AwfyNAME` subclass of `AwfyBenchmark`,
 then add it to `BENCHMARKS` in `compare.py` with an inner iteration count that makes one
 iteration last tens of milliseconds in `st-interp`.
+
+## Mechanism micro-benchmarks
+
+`bench/micro/micro.st` (step 4 of the epic) holds 44 micro-benchmarks in the same harness, each
+isolating one mechanism: sends by number of receiver classes (`send-mono`, `send-poly2`,
+`send-poly4`, `send-mega16`), sends to `self` and `super`, `perform:`, `doesNotUnderstand:`;
+blocks (`value`, `value:value:`, creation of a closure, a block writing an outer temporary,
+non-local return, `ensure:`, `on:do:` without and with a signal); allocation (small objects,
+arrays, `shallowCopy`, survivors of young collections, 32 KB arrays); arithmetic (SmallInteger,
+bit operations, overflow to LargeInteger and back, floats, float comparison, mixed integer and
+float); collections (`Array at:put:`, `OrderedCollection` as a queue, `Dictionary` with symbol,
+integer and string keys, `Set`, `inject:into:`, `do:`/`collect:`/`select:`); strings
+(concatenation, `WriteStream`, `printString`, `asSymbol`, comparison); and the nil tests
+(`ifNil:ifNotNil:`, a real send in our compiler, against `isNil ifTrue:` and the inlined
+`== nil ifTrue:`). `loop` is the empty loop of the same shape: subtract it by eye.
+
+A micro-benchmark answers `ops`, its operations per inner iteration (10 000, or 1 000 for the
+expensive ones); the harness prints it (`awfy-ops NAME N`) and the report gives **ns and VM
+instructions per operation**, with a 5-inner-iteration default (`MICRO_INNER`). The source is
+portable Smalltalk (no pragma, no kernel-specific selector) so that Pharo can run it in step 3.
+
+**Before and after a change** (for example the float fast path, which `float-arith`,
+`float-compare`, `float-mixed`, `mandelbrot`, `nbody` and `cd` measure): run the old build into
+one directory, the new into another with `--baseline`:
+
+```sh
+./bench/compare.py --st ../master/target/release/st -b micro,mandelbrot,nbody,cd -o target/before
+./bench/compare.py -b micro,mandelbrot,nbody,cd -o target/after --baseline target/before
+```
+
+The report then has a table of time and instruction ratios per benchmark and implementation (the
+instruction ratio is exact; the time ratio needs a quiet machine or several runs).
 
 ## Reading the report
 

@@ -10,7 +10,9 @@
  (wall-clock microseconds from Delay clock, which is real time outside the test harnesses, and
  the deterministic VM instruction count: the Cranelift JIT of the VM does not change it, the
  method JIT and the optimizer do, and their own translation work is counted), then
- awfy-done NAME, or awfy-failed NAME when a result does not verify. Class names carry the Awfy
+ awfy-done NAME, or awfy-failed NAME when a result does not verify. A benchmark that answers
+ #ops (the mechanism micro-benchmarks of bench/micro) first prints awfy-ops NAME N, its operations
+ per inner iteration. Class names carry the Awfy
  prefix so that no kernel class is replaced."
 
 Object subclass: AwfyBenchmark [
@@ -32,6 +34,7 @@ Object subclass: AwfyRun [
   AwfyRun class >> instructions [ ^Fs sys: 74 a: '' b: nil ]
   AwfyRun class >> run: aSymbol iterations: n inner: inner [ | bench t0 t1 i0 i1 |
     bench := (Smalltalk at: aSymbol) new.
+    (bench respondsTo: #ops) ifTrue: [Transcript showCr: 'awfy-ops ', aSymbol, ' ', bench ops printString].
     1 to: n do: [:k |
       i0 := self instructions. t0 := Delay clock.
       (bench innerBenchmarkLoop: inner) ifFalse: [

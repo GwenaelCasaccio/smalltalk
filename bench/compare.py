@@ -62,6 +62,80 @@ PER_ITERATION = {"mandelbrot", "nbody", "cd", "deltablue", "havlak"}
 HEAVY = {"havlak"}
 HEAVY_MAX_ITERATIONS = 3
 
+# Mechanism micro-benchmarks (bench/micro/micro.st, step 4 of the epic): name -> class. Each
+# answers #ops, the operations of one inner iteration (printed by the harness as awfy-ops); their
+# times are reported per operation, in ns. Inner iterations: MICRO_INNER.
+MICRO_DIR = os.path.join(ROOT, "bench", "micro")
+MICRO = {
+    "loop": "MicroLoop",
+    "send-mono": "MicroSendMono",
+    "send-poly2": "MicroSendPoly2",
+    "send-poly4": "MicroSendPoly4",
+    "send-mega16": "MicroSendMega16",
+    "send-self": "MicroSendSelf",
+    "send-super": "MicroSendSuper",
+    "perform": "MicroPerform",
+    "dnu": "MicroDoesNotUnderstand",
+    "block-value": "MicroBlockValue",
+    "block-value2": "MicroBlockValue2",
+    "block-create": "MicroBlockCreate",
+    "block-outer-write": "MicroBlockOuterWrite",
+    "nlr": "MicroNonLocalReturn",
+    "ensure": "MicroEnsure",
+    "on-do": "MicroOnDo",
+    "signal": "MicroSignal",
+    "alloc-small": "MicroAllocSmall",
+    "alloc-array": "MicroAllocArray",
+    "shallow-copy": "MicroShallowCopy",
+    "alloc-survivor": "MicroAllocSurvivor",
+    "alloc-large": "MicroAllocLarge",
+    "int-arith": "MicroIntArith",
+    "bit-ops": "MicroBitOps",
+    "large-int": "MicroLargeInt",
+    "float-arith": "MicroFloatArith",
+    "float-compare": "MicroFloatCompare",
+    "float-mixed": "MicroFloatMixed",
+    "array-at-put": "MicroArrayAtPut",
+    "ordered-coll": "MicroOrderedCollection",
+    "dict-symbol": "MicroDictSymbol",
+    "dict-int": "MicroDictInt",
+    "dict-string": "MicroDictString",
+    "set": "MicroSet",
+    "inject": "MicroInject",
+    "do-collect-select": "MicroDoCollectSelect",
+    "string-concat": "MicroStringConcat",
+    "write-stream": "MicroWriteStream",
+    "print-string": "MicroPrintString",
+    "as-symbol": "MicroAsSymbol",
+    "string-compare": "MicroStringCompare",
+    "ifnil": "MicroIfNil",
+    "isnil-iftrue": "MicroIsNilIfTrue",
+    "eqnil-iftrue": "MicroEqNilIfTrue",
+}
+MICRO_INNER = 5
+
+# Groups accepted by -b besides benchmark names.
+GROUPS = {
+    "awfy": [b for b in BENCHMARKS if b not in HEAVY],
+    "micro": list(MICRO),
+}
+
+
+def bench_class(bench):
+    return MICRO[bench] if bench in MICRO else BENCHMARKS[bench][0]
+
+
+def bench_inner(bench):
+    return MICRO_INNER if bench in MICRO else BENCHMARKS[bench][1]
+
+
+def bench_files(bench, tmp):
+    """Files loaded before the Eval that runs the benchmark (tmp: a directory for generated ones)."""
+    harness = [os.path.join(AWFY, "harness.st")]
+    if bench in MICRO:
+        return harness + [os.path.join(MICRO_DIR, "micro.st")]
+    return harness + [os.path.join(AWFY, "core.st"), os.path.join(AWFY, bench + ".st")]
+
 # name -> (st options, extra environment, description)
 IMPLEMENTATIONS = {
     "st-vm-interp": (["--no-jit", "--st-jit", "0", "--st-opt", "0"], {}, "no JIT at all: the VM interprets the bytecode interpreter"),
@@ -75,10 +149,11 @@ IMPLEMENTATIONS = {
 DEFAULT_IMPLS = "st-interp,st-jit,st-opt"
 
 ITERATION = re.compile(r"^awfy-iteration (\S+) (\d+) (\d+) (\d+)$")
+OPS = re.compile(r"^awfy-ops (\S+) (\d+)$")
 
 
 def run_one(bench, impl, iterations, inner, cpus, timeout):
-    cls, _ = BENCHMARKS[bench]
+    cls = bench_class(bench)
     opts, env_extra, _ = IMPLEMENTATIONS[impl]
     env = dict(os.environ, ST_NO_WARMUP="1", **env_extra)
     with tempfile.TemporaryDirectory() as tmp:
@@ -86,7 +161,7 @@ def run_one(bench, impl, iterations, inner, cpus, timeout):
         with open(main, "w") as f:
             f.write(f"Eval [ AwfyRun run: #{cls} iterations: {iterations} inner: {inner} ]\n")
         timefile = os.path.join(tmp, "time")
-        cmd = [ST] + opts + [os.path.join(AWFY, "harness.st"), os.path.join(AWFY, "core.st"), os.path.join(AWFY, bench + ".st"), main]
+        cmd = [ST] + opts + bench_files(bench, tmp) + [main]
         if os.path.exists("/usr/bin/time"):
             cmd = ["/usr/bin/time", "-o", timefile, "-f", "%e %M"] + cmd
         if cpus:
@@ -102,26 +177,30 @@ def run_one(bench, impl, iterations, inner, cpus, timeout):
             fields = open(timefile).read().split()
             if len(fields) >= 2 and fields[-1].isdigit():
                 rss = int(fields[-1])
-    rows = []
+    rows, ops = [], 1
     for line in p.stdout.splitlines():
         m = ITERATION.match(line.strip())
         if m:
             rows.append((int(m.group(2)), int(m.group(3)), int(m.group(4))))
+        m = OPS.match(line.strip())
+        if m:
+            ops = int(m.group(2))
     if p.returncode != 0 or "awfy-done" not in p.stdout or len(rows) != iterations:
         tail = (p.stdout + p.stderr).strip().splitlines()[-3:]
         return None, "failed: " + " | ".join(tail)
-    return {"rows": rows, "wall": wall, "rss_kb": rss}, None
+    return {"rows": rows, "wall": wall, "rss_kb": rss, "ops": ops}, None
 
 
-def summarize(runs, inner):
-    """Steady state = the second half of the iterations of each run."""
+def summarize(runs, divisor):
+    """Steady state = the second half of the iterations of each run. Times and instructions are
+    divided by divisor: the inner iterations, or the operations of a micro-benchmark."""
     steady, steady_instr, first, startup = [], [], [], []
     for r in runs:
         rows = r["rows"]
         half = rows[len(rows) // 2:]
-        steady += [us / inner for _, us, _ in half]
-        steady_instr += [ins / inner for _, _, ins in half]
-        first.append(rows[0][1] / inner)
+        steady += [us / divisor for _, us, _ in half]
+        steady_instr += [ins / divisor for _, _, ins in half]
+        first.append(rows[0][1] / divisor)
         startup.append(r["wall"] - sum(us for _, us, _ in rows) / 1e6)
     q = statistics.quantiles(steady, n=4) if len(steady) >= 2 else [steady[0]] * 3
     med = statistics.median(steady)
@@ -135,6 +214,12 @@ def summarize(runs, inner):
         "startup_s": statistics.median(startup),
         "rss_mb": statistics.median(rss) / 1024 if rss else None,
     }
+
+
+def divisor_of(bench, inner, runs):
+    if bench in MICRO:
+        return inner * runs[0]["ops"]
+    return 1 if bench in PER_ITERATION else inner
 
 
 def machine():
@@ -161,46 +246,86 @@ def fmt_ms(us):
     return f"{us / 1000:.2f}"
 
 
-def report(path, summary, benches, impls, ref, args, info):
+def ratio_table(f, summary, benches, impls, ref, fmt, key="steady_us"):
+    f.write("| benchmark | " + " | ".join(impls) + " |\n|---|" + "---:|" * len(impls) + "\n")
+    for b in benches:
+        base = summary.get((b, ref))
+        cells = []
+        for i in impls:
+            s = summary.get((b, i))
+            if not s:
+                cells.append("—")
+                continue
+            ratio = f" ({s[key] / base[key]:.2f}×)" if base and i != ref and base[key] else ""
+            cells.append(fmt(s[key]) + ratio)
+        f.write(f"| {b} | " + " | ".join(cells) + " |\n")
+    ratios = {}
+    for i in impls:
+        rs = [summary[(b, i)][key] / summary[(b, ref)][key] for b in benches
+              if (b, i) in summary and (b, ref) in summary and summary[(b, ref)][key] and summary[(b, i)][key]]
+        if rs:
+            ratios[i] = statistics.geometric_mean(rs)
+    f.write("| geometric mean | " + " | ".join(f"{ratios[i]:.2f}×" if i in ratios else "—" for i in impls) + " |\n\n")
+
+
+def report(path, summary, benches, impls, ref, args, info, baseline):
+    awfy = [b for b in benches if b not in MICRO]
+    micro = [b for b in benches if b in MICRO]
     with open(path, "w") as f:
         f.write("# Benchmark comparison\n\n")
         f.write(", ".join(f"{k}: {v}" for k, v in info.items()) + "\n\n")
         f.write(f"{args.iterations} iterations per run, {args.runs} run(s), steady state = median of the second half; "
-                f"times in ms per inner iteration (per iteration for " + ", ".join(sorted(PER_ITERATION)) + f"); ratio = time / time of {ref} (lower is faster).\n\n")
-        f.write("| benchmark | " + " | ".join(impls) + " |\n|---|" + "---:|" * len(impls) + "\n")
-        for b in benches:
-            base = summary.get((b, ref))
-            cells = []
-            for i in impls:
-                s = summary.get((b, i))
-                if not s:
-                    cells.append("—")
-                    continue
-                ratio = f" ({s['steady_us'] / base['steady_us']:.2f}×)" if base and i != ref else ""
-                cells.append(fmt_ms(s["steady_us"]) + ratio)
-            f.write(f"| {b} | " + " | ".join(cells) + " |\n")
-        ratios = {}
-        for i in impls:
-            rs = [summary[(b, i)]["steady_us"] / summary[(b, ref)]["steady_us"] for b in benches if (b, i) in summary and (b, ref) in summary]
-            if rs:
-                ratios[i] = statistics.geometric_mean(rs)
-        f.write("| geometric mean | " + " | ".join(f"{ratios[i]:.2f}×" if i in ratios else "—" for i in impls) + " |\n\n")
-        f.write("Details: first iteration (ms), spread (interquartile range / median), VM instructions per inner "
-                "iteration (millions), start-up and exit outside the iterations (s), peak RSS (MB).\n\n")
+                f"ratio = value / value of {ref} (lower is faster).\n\n")
+        if awfy:
+            f.write("## Are We Fast Yet\n\nTimes in ms per inner iteration (per iteration for "
+                    + ", ".join(sorted(PER_ITERATION)) + ").\n\n")
+            ratio_table(f, summary, awfy, impls, ref, fmt_ms)
+        if micro:
+            f.write("## Mechanism micro-benchmarks\n\nTime per operation in ns (the loop turn included: see `loop`).\n\n")
+            ratio_table(f, summary, micro, impls, ref, lambda us: f"{us * 1000:.1f}")
+            f.write("VM instructions per operation (deterministic).\n\n")
+            ratio_table(f, summary, micro, impls, ref, lambda ins: f"{ins:.0f}", key="instr")
+        if baseline:
+            f.write(f"## Against the baseline {args.baseline}\n\nSteady time and VM instructions of this run / those of the baseline "
+                    "(same benchmark and implementation; below 1 is faster now).\n\n")
+            f.write("| benchmark | implementation | time now | time ratio | instr ratio |\n|---|---|---:|---:|---:|\n")
+            for b in benches:
+                for i in impls:
+                    s, o = summary.get((b, i)), baseline.get((b, i))
+                    if s and o and o["steady_us"] and o["instr"]:
+                        unit = f"{s['steady_us'] * 1000:.1f} ns" if b in MICRO else f"{fmt_ms(s['steady_us'])} ms"
+                        f.write(f"| {b} | {i} | {unit} | {s['steady_us'] / o['steady_us']:.2f} | {s['instr'] / o['instr']:.2f} |\n")
+            f.write("\n")
+        f.write("Details: steady, min and first iteration (ms per unit; µs per operation for micro-benchmarks), spread "
+                "(interquartile range / median), VM instructions per unit (millions; units for micro-benchmarks), "
+                "start-up and exit outside the iterations (s), peak RSS (MB).\n\n")
         f.write("| benchmark | implementation | steady | min | first | spread | Minstr | start-up | RSS |\n|---|---|---:|---:|---:|---:|---:|---:|---:|\n")
         for b in benches:
             for i in impls:
                 s = summary.get((b, i))
                 if s:
                     rss = f"{s['rss_mb']:.0f}" if s["rss_mb"] else "—"
-                    f.write(f"| {b} | {i} | {fmt_ms(s['steady_us'])} | {fmt_ms(s['min_us'])} | {fmt_ms(s['first_us'])} | "
-                            f"{s['spread_pct']:.0f} % | {s['instr'] / 1e6:.2f} | {s['startup_s']:.2f} | {rss} |\n")
+                    instr = f"{s['instr']:.0f}" if b in MICRO else f"{s['instr'] / 1e6:.2f}"
+                    t = (lambda us: f"{us:.3f}") if b in MICRO else fmt_ms
+                    f.write(f"| {b} | {i} | {t(s['steady_us'])} | {t(s['min_us'])} | {t(s['first_us'])} | "
+                            f"{s['spread_pct']:.0f} % | {instr} | {s['startup_s']:.2f} | {rss} |\n")
+
+
+def read_summary(directory):
+    """summary.csv of an earlier run (--baseline): (benchmark, implementation) -> numbers."""
+    out = {}
+    with open(os.path.join(directory, "summary.csv"), newline="") as f:
+        for row in csv.DictReader(f):
+            out[(row["benchmark"], row["implementation"])] = {k: float(v) for k, v in row.items()
+                                                              if k not in ("benchmark", "implementation") and v != ""}
+    return out
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("-b", "--bench", default=",".join(b for b in BENCHMARKS if b not in HEAVY),
-                    help="comma-separated benchmarks (default: all but " + ",".join(sorted(HEAVY)) + ")")
+    ap.add_argument("-b", "--bench", default="awfy",
+                    help="comma-separated benchmarks or groups: awfy (every AWFY benchmark but " + ",".join(sorted(HEAVY))
+                    + ", the default), micro")
     ap.add_argument("-i", "--impl", default=DEFAULT_IMPLS, help="comma-separated implementations")
     ap.add_argument("-n", "--iterations", type=int, default=20, help="iterations per process (20)")
     ap.add_argument("-r", "--runs", type=int, default=1, help="processes per benchmark x implementation (1)")
@@ -210,36 +335,48 @@ def main():
     ap.add_argument("--timeout", type=int, default=170, help="seconds per process (170)")
     ap.add_argument("-o", "--out", default=os.path.join(ROOT, "target", "bench-compare"))
     ap.add_argument("--no-build", action="store_true", help="do not run cargo build --release --bin st")
+    ap.add_argument("--st", help="st binary to run (default target/release/st; implies --no-build), e.g. a build of another branch")
+    ap.add_argument("--baseline", help="directory of an earlier run: report time and instruction ratios against its summary.csv")
     ap.add_argument("--list", action="store_true")
     args = ap.parse_args()
     if args.list:
         for b, (c, n) in BENCHMARKS.items():
-            print(f"bench {b:12} {c:16} inner {n}" + (" (heavy: only with -b)" if b in HEAVY else ""))
+            print(f"bench {b:18} {c:24} inner {n}" + (" (heavy: only with -b)" if b in HEAVY else ""))
+        for b, c in MICRO.items():
+            print(f"micro {b:18} {c:24} inner {MICRO_INNER}")
         for i, (o, e, d) in IMPLEMENTATIONS.items():
             print(f"impl  {i:12} {' '.join(o + [k + '=' + v for k, v in e.items()]):40} {d}")
         return 0
-    benches = [b for b in args.bench.split(",") if b]
+    benches = []
+    for b in args.bench.split(","):
+        for x in GROUPS.get(b, [b] if b else []):
+            if x not in BENCHMARKS and x not in MICRO:
+                sys.exit(f"unknown benchmark {x} (--list)")
+            if x not in benches:
+                benches.append(x)
     impls = [i for i in args.impl.split(",") if i]
-    for b in benches:
-        if b not in BENCHMARKS:
-            sys.exit(f"unknown benchmark {b} (--list)")
     for i in impls:
         if i not in IMPLEMENTATIONS:
             sys.exit(f"unknown implementation {i} (--list)")
     ref = args.ref or impls[0]
+    if args.st:
+        global ST
+        ST = os.path.abspath(args.st)
+        args.no_build = True
+    baseline = read_summary(args.baseline) if args.baseline else None
     if not args.no_build:
         subprocess.run(["cargo", "build", "-q", "--release", "--bin", "st"], cwd=ROOT, check=True)
     os.makedirs(args.out, exist_ok=True)
     info = machine()
     # one uncounted launch per implementation fills the image and native code caches
     for i in impls:
-        run_one(benches[0], i, 1, BENCHMARKS[benches[0]][1], args.cpus, args.timeout)
+        run_one(benches[0], i, 1, bench_inner(benches[0]), args.cpus, args.timeout)
     summary, status = {}, 0
     with open(os.path.join(args.out, "results.csv"), "w", newline="") as raw:
         w = csv.writer(raw)
         w.writerow(["benchmark", "implementation", "run", "iteration", "inner", "microseconds", "vm_instructions", "process_s", "rss_kb"])
         for b in benches:
-            inner = args.inner or BENCHMARKS[b][1]
+            inner = args.inner or bench_inner(b)
             iterations = min(args.iterations, HEAVY_MAX_ITERATIONS) if b in HEAVY else args.iterations
             for i in impls:
                 runs = []
@@ -253,17 +390,21 @@ def main():
                     for k, us, ins in res["rows"]:
                         w.writerow([b, i, r + 1, k, inner, us, ins, f"{res['wall']:.3f}", res["rss_kb"] or ""])
                 if runs:
-                    s = summarize(runs, 1 if b in PER_ITERATION else inner)
+                    s = summarize(runs, divisor_of(b, inner, runs))
                     summary[(b, i)] = s
-                    print(f"{b:12} {i:12} steady {fmt_ms(s['steady_us']):>9} ms  first {fmt_ms(s['first_us']):>9} ms  "
-                          f"spread {s['spread_pct']:4.0f} %  {s['instr'] / 1e6:8.2f} Minstr", flush=True)
+                    if b in MICRO:
+                        print(f"{b:18} {i:12} steady {s['steady_us'] * 1000:9.1f} ns/op  first {s['first_us'] * 1000:9.1f} ns/op  "
+                              f"spread {s['spread_pct']:4.0f} %  {s['instr']:8.0f} instr/op", flush=True)
+                    else:
+                        print(f"{b:18} {i:12} steady {fmt_ms(s['steady_us']):>9} ms  first {fmt_ms(s['first_us']):>9} ms  "
+                              f"spread {s['spread_pct']:4.0f} %  {s['instr'] / 1e6:8.2f} Minstr", flush=True)
     with open(os.path.join(args.out, "summary.csv"), "w", newline="") as f:
         w = csv.writer(f)
         keys = ["steady_us", "min_us", "spread_pct", "first_us", "instr", "startup_s", "rss_mb"]
         w.writerow(["benchmark", "implementation"] + keys)
         for (b, i), s in summary.items():
             w.writerow([b, i] + [s[k] if s[k] is not None else "" for k in keys])
-    report(os.path.join(args.out, "report.md"), summary, benches, impls, ref, args, info)
+    report(os.path.join(args.out, "report.md"), summary, benches, impls, ref, args, info, baseline)
     print(f"report: {os.path.join(args.out, 'report.md')}")
     return status
 
