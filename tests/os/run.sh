@@ -261,6 +261,9 @@ case drivers/ in "$only"*)
   check drivers/2-pci-uart tests/os/drivers/2-pci-uart $status
   run_script tests/os/drivers/3-refused.st -- -serial null
   check drivers/3-refused tests/os/drivers/3-refused $?
+  # a driver in a light vat, supervised (#621)
+  run_script tests/os/drivers/8-supervised.st -- -serial null
+  check drivers/8-supervised tests/os/drivers/8-supervised $?
   # the hand-over (#617): PS/2 left to Smalltalk, then kept by the Rust driver (rustdrv=ps2)
   run_script tests/os/drivers/5-handover.st -- -serial null
   check drivers/5-handover tests/os/drivers/5-handover $?

@@ -634,7 +634,12 @@ Object subclass: SimulatedInterruptLine [
 Object subclass: Ps2Controller [
   | ports lines keyboardBytes mouseBytes mouseOk |
   Current := nil.
-  Ps2Controller class >> sharedVariables [ ^#(#Current) ]
+  Direct := false.
+  Ps2Controller class >> sharedVariables [ ^#(#Current #Direct) ]
+  "measurements (os/bench-input.sh --direct): the desktop runs the driver in its own process,
+   decoding there, as before #621, instead of in a supervised light vat"
+  Ps2Controller class >> direct: aBoolean [ Direct := aBoolean ]
+  Ps2Controller class >> isDirect [ ^Direct == true ]
   "the driver's process: above the desktop's compositor (6), since the keyboard and the mouse
    hold only a few bytes while the controller's one is not taken"
   Ps2Controller class >> priority [ ^7 ]
@@ -707,6 +712,18 @@ Object subclass: Ps2Controller [
   ]
   release [ lines release. Current == self ifTrue: [Current := nil] ]
   printOn: aStream [ aStream nextPutAll: 'Ps2Controller on '; print: lines ]
+  "the machine's controller driven in a light vat of its own, supervised (#621): each byte to
+   keyBlock or mouseBlock, called in the driver's process (in the vat: they should only hand the
+   byte over, a SharedQueue for instance); at each restart the controller is set up again"
+  Ps2Controller class >> supervisedKeyboard: keyBlock mouse: mouseBlock [
+    ^(DriverSupervisor
+      name: 'ps2'
+      grant: [ | c | c := self current. c isNil ifTrue: [HardwareError signal: 'no PS/2 controller']. {c}]
+      run: [:objs | objs first runKeyboard: keyBlock mouse: mouseBlock while: [true]])
+        priority: self priority;
+        fallback: [Transcript showCr: 'PS/2 driver: too many failures, stopped'];
+        yourself
+  ]
 ]
 
 "An i8042 controller with a keyboard and a mouse in Smalltalk, for the driver's tests: the
@@ -887,4 +904,93 @@ Object subclass: SimulatedCmos [
   ]
   "a period of the periodic interrupt"
   tick [ (((regs at: 16r0B + 1) bitAnd: 16r40) ~= 0 and: [flagged not]) ifTrue: [flagged := true. line raise] ]
+]
+
+"A driver run isolated and supervised (#621). At each start the host makes the driver's narrow
+ objects afresh (grant: a block answering them: IoPorts, InterruptLine, MmioRegion, DmaBuffer;
+ the device set up anew), then runs the driver's loop (run: a block given those objects) in a
+ process of a light vat of its own: out of the vat's turns, so it may wait for interrupts; with
+ the vat's refusals (no system calls, no globals: only what its objects allow) and quotas. When
+ the loop fails (an error) or ends, the objects are released (cleanup:, by default release sent
+ to those that answer it) and the driver is started again, with fresh objects, unless it failed
+ more than maxRestarts times within ms milliseconds: then the supervisor gives up and runs its
+ fallback (the kernel's Rust driver taken back, where the hand-over allows it, or a message).
+ history keeps each end: its time, and the error's text or #normal."
+Object subclass: DriverSupervisor [
+  | name grant body cleanup fallback maxRestarts window priority vat process objects history stopped done failure gaveUp monitor started |
+  DriverSupervisor class >> name: aString grant: grantBlock run: runBlock [
+    ^self new setName: aString grant: grantBlock run: runBlock
+  ]
+  setName: aString grant: g run: r [
+    name := aString. grant := g. body := r.
+    cleanup := [:objs | objs do: [:o | (o respondsTo: #release) ifTrue: [o release]]].
+    fallback := [].
+    maxRestarts := 3. window := 10000. priority := Processor userSchedulingPriority.
+    history := OrderedCollection new. stopped := true. gaveUp := false. started := 0.
+    done := Semaphore new
+  ]
+  name [ ^name ]
+  "at most n restarts within ms milliseconds, then the fallback"
+  maxRestarts: n inMs: ms [ maxRestarts := n. window := ms ]
+  cleanup: aBlock [ cleanup := aBlock ]
+  fallback: aBlock [ fallback := aBlock ]
+  priority: n [ priority := n ]
+  history [ ^history copy ]
+  restarts [ ^(started - 1) max: 0 ]
+  isRunning [ ^stopped not and: [gaveUp not] ]
+  gaveUp [ ^gaveUp ]
+  vat [ ^vat ]
+  "the driver's process (in its vat)"
+  process [ ^process ]
+  start [
+    stopped ifFalse: [^self].
+    stopped := false. gaveUp := false. done := Semaphore new.
+    self launch.
+    monitor := [self watch] forkAt: (priority + 1 min: 8)
+  ]
+  "one run: fresh objects (a failure there counts like the driver's), a new vat, its process"
+  launch [
+    | objs |
+    started := started + 1.
+    failure := nil.
+    objs := [grant value] on: Error do: [:e | failure := e messageText. nil].
+    objs isNil ifTrue: [^done signal].
+    objects := objs.
+    vat := Vat light: name.
+    vat maxProcesses: 4.
+    process := vat newProcess: [
+      [[body value: objs] on: Error do: [:e | failure := e messageText]] ensure: [done signal]].
+    process priority: priority.
+    process name: name , ' driver'.
+    process resume
+  ]
+  "the supervisor's loop: each end of the driver noted, then a restart or giving up"
+  watch [
+    [done wait.
+     stopped] whileFalse: [ | now recent |
+      now := Delay millisecondClock.
+      history add: now -> (failure ifNil: [#normal]).
+      self finishRun.
+      recent := history count: [:a | now - a key <= window].
+      recent > maxRestarts
+        ifTrue: [gaveUp := true. stopped := true. fallback value]
+        ifFalse: [self launch]]
+  ]
+  "the vat stopped, the objects released"
+  finishRun [
+    vat isNil ifFalse: [vat stop. vat := nil].
+    objects isNil ifFalse: [[cleanup value: objects] on: Error do: [:e | nil]. objects := nil].
+    process := nil
+  ]
+  "stops the driver (its vat and process), releases its objects"
+  stop [
+    stopped ifTrue: [^self].
+    stopped := true.
+    done signal.
+    self finishRun
+  ]
+  printOn: aStream [
+    aStream nextPutAll: 'DriverSupervisor '; nextPutAll: name;
+      nextPutAll: (gaveUp ifTrue: [' (gave up)'] ifFalse: [stopped ifTrue: [' (stopped)'] ifFalse: [' (running)']])
+  ]
 ]

@@ -198,13 +198,27 @@ DisplaySimulator subclass: FramebufferDisplay [
   "the keyboard and mouse: from the Smalltalk driver (Ps2Controller, woken by their interrupts),
    or with the kernel's Rust driver (rustdrv=ps2) from /dev/kbd and /dev/mouse every 10 ms"
   inputLoop [
-    | kbd mouse ps2 |
+    | kbd mouse bytes wake sup |
     kbd := Fs exists: '/dev/kbd'. mouse := Fs exists: '/dev/mouse'.
     (kbd or: [mouse]) ifFalse: [
-      (ps2 := Ps2Controller current) isNil ifTrue: [^self].
-      "above the compositor: the devices hold a few bytes only"
-      Processor activeProcess priority: Ps2Controller priority.
-      ^ps2 runKeyboard: [:b | self scanCode: b] mouse: [:b | self mouseByte: b] while: [closed not]].
+      Ps2Controller current isNil ifTrue: [^self].
+      Ps2Controller isDirect ifTrue: [
+        Processor activeProcess priority: Ps2Controller priority.
+        ^Ps2Controller current runKeyboard: [:b | self scanCode: b] mouse: [:b | self mouseByte: b] while: [closed not]].
+      "the driver in its own light vat, supervised (#621), above the compositor (the devices hold
+       a few bytes only); it only hands the bytes over (mouse bytes + 256), decoded here at the
+       compositor's priority: decoding never delays the driver"
+      bytes := SharedQueue new.
+      wake := Semaphore new.
+      sup := Ps2Controller
+        supervisedKeyboard: [:b | bytes nextPut: b. wake signal]
+        mouse: [:b | bytes nextPut: b + 256. wake signal].
+      Processor activeProcess priority: Ps2Controller priority - 1.
+      sup start.
+      [closed] whileFalse: [ | b |
+        wake waitTimeoutMs: 100.
+        [(b := bytes tryNext) notNil] whileTrue: [b < 256 ifTrue: [self scanCode: b] ifFalse: [self mouseByte: b - 256]]].
+      ^sup stop].
     [closed] whileFalse: [
       kbd ifTrue: [(Fs read: '/dev/kbd') do: [:c | self scanCode: c value]].
       mouse ifTrue: [(Fs read: '/dev/mouse') do: [:c | self mouseByte: c value]].
