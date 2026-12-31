@@ -2378,6 +2378,17 @@ impl MemFs {
                 }
                 self.files.insert(dest, c);
             }
+            // modes and times of the folder and everything under it follow it
+            let prefix = format!("{from}/");
+            let under = |k: &String| k.as_str() == from || k.starts_with(&prefix);
+            for k in self.modes.keys().filter(|k| under(k)).cloned().collect::<Vec<_>>() {
+                let v = self.modes.remove(&k).unwrap();
+                self.modes.insert(format!("{to}{}", &k[from.len()..]), v);
+            }
+            for k in self.mtimes.keys().filter(|k| under(k)).cloned().collect::<Vec<_>>() {
+                let v = self.mtimes.remove(&k).unwrap();
+                self.mtimes.insert(format!("{to}{}", &k[from.len()..]), v);
+            }
         } else {
             // un lien à la destination est remplacé, comme par rename(2)
             self.links.remove(to);
@@ -4002,6 +4013,18 @@ mod tests {
         assert_eq!(f.call(READLINK, b"/d/a", b"").0, -EINVAL);
         assert_eq!(s(f.call(READDIR, b"/d", b"")).1, "a\0l\0new\0");
         assert_eq!(f.call(UNLINK, b"/d/l", b"").0, 0);
+        // a folder renamed keeps the modes and times of everything under it
+        f.call(MKDIR, b"/d/sub", b"");
+        f.call(WRITE_FILE, b"/d/sub/x", b"x");
+        assert_eq!(f.call(CHMOD, b"/d/sub/x", b"384").0, 0);
+        assert_eq!(f.call(CHMOD, b"/d/sub", b"448").0, 0);
+        let t = f.call(STAT_MTIME, b"/d/sub/x", b"").0;
+        assert_eq!(f.call(RENAME, b"/d/sub", b"/d/moved").0, 0);
+        assert_eq!(f.call(STAT_MODE, b"/d/moved/x", b"").0, 0o600);
+        assert_eq!(f.call(STAT_MODE, b"/d/moved", b"").0, 0o700);
+        assert_eq!(f.call(STAT_MTIME, b"/d/moved/x", b"").0, t);
+        assert_eq!(f.call(UNLINK, b"/d/moved/x", b"").0, 0);
+        assert_eq!(f.call(RMDIR, b"/d/moved", b"").0, 0);
         assert_eq!(f.call(STAT_KIND, b"/d/l", b"").0, -ENOENT);
         let (total, free) = {
             let t = s(f.call(DISK, b"/", b"")).1;

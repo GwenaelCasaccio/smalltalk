@@ -16,6 +16,7 @@ Sommaire :
 - [Transcript](#transcript)
 - [Shell](#shell)
 - [Éditeur de texte](#éditeur-de-texte)
+- [Files (file manager) and the jobs panel](#files-file-manager-and-the-jobs-panel)
 - [Plans et agenda](#plans-et-agenda)
 - [Discussion](#discussion)
 - [Objets (base)](#objets-base)
@@ -462,6 +463,16 @@ Entrée reprend l'indentation de la ligne précédente (Maj-Entrée ne le fait p
 - La recherche est sensible à la casse, sur une seule ligne et sans expressions régulières.
 - Sur un gros fichier, la vérification des types à l'enregistrement est désactivée. Une modification du fichier qui garde la même taille dans la même seconde ne se voit pas.
 - Le presse-papiers est celui du système quand il y en a un (voir [Presse-papiers](#presse-papiers)).
+
+## Files (file manager) and the jobs panel
+
+**What**: a file manager (launcher **Files**, initial Z) in a light vat: places, a breadcrumb, details / list / icons views, two panes, search (Ctrl-F), the trash, file kinds and *Launch with…*, archives (*Extract here*, *Compress…*). Every long operation (copy, move, delete, trash, search, extraction…) is a **job** of the domain's I/O manager: it runs in the background, can be paused or cancelled, asks on conflicts and errors, and can be undone (Ctrl-Z, refused with the reason when something changed since).
+
+**Jobs panel**: the top bar shows ` Jobs ` (with a count while jobs run); a click opens the panel: each job with its progress, speed and remaining time, Pause / Cancel, and the questions it waits for (replace, skip, keep both, for all). A drop of host files on a window is a copy job too.
+
+**Limits**: no index for search (the tree is walked), archives limited to 10 000 entries, 1 GiB out and a ratio of 200; the folder is refreshed from file system events through the remote FFI helper, or by polling where there is none.
+
+Full guide: [files.md](files.md).
 
 ## Plans et agenda
 

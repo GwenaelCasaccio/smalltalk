@@ -12,12 +12,13 @@ Eval [ | seen keep more r unit max base |
   LowSpaceWatcher interrupting: false.
   "chaînes de 400 Ko (rien à marquer dedans : pas d'emballement, étape 5) ; 80 % du maximum
    vivants : niveau 1"
-  "(le noyau occupe déjà une part : base)"
+  "(le noyau occupe déjà une part : base; 41 % of the 64 MB once the file manager epic's kernel
+   files are in, so the bound is 50: the levels below are computed from base)"
   max := Smalltalk gcStats at: #heapMaxBytes.
   unit := 400024.
   Smalltalk gc.
   base := LowSpaceWatcher occupancy.
-  (base between: 1 and: 40) printNl.
+  (base between: 1 and: 50) printNl.
   keep := (1 to: max * (80 - base) // 100 // unit) collect: [:i | String new: 400000].
   Smalltalk gc.
   Processor yield.

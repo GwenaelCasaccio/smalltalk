@@ -138,14 +138,30 @@ TestCase subclass: InventoryTest [
    #serviceMethods 911 -> 918: the file system events of 94-filewatcher.st (watcher and polling
    processes, stamps and names of the folder, the helper's transport; step 12) and NativePlatform >>
    ffiTransport;
-   918 -> 919 (TLS step 3): TlsAnchorSet class >> system asks Platform current for the files of the
-   system's trust anchors; 919 -> 920 (TLS step 8): Node >> connect:config:timeoutMs: opens its
+   #stateClassVariables 23 -> 24 (2026-12-31): GioFileEvents SharedSource, the file events helper
+   shared by the watchers of a domain (a DomainLocal; step 12 follow-up);
+   #serviceMethods 918 -> 932: the file manager's operations (step 7: rename, new folder and file,
+   properties and its scan process, clipboard, drops, the second pane's listing, open through
+   Platform, free names) name Fs, Platform and Processor, and Platform >> openNative: on both
+   platforms; #stateClassVariables 24 -> 25: FileClipboard Current, the file clipboard of a domain (a
+   DomainLocal; step 7);
+   #serviceMethods 932 -> 941: step 8's search and trash place (IoSearchJob reads chunks and lists
+   folders through Fs, the trash parser and listing, the restore and delete jobs forget descriptions);
+   #serviceMethods 941 -> 951: step 9's file kinds (FileKind, MimeApps and DesktopEntry read the
+   host's shared-mime-info and desktop entries through Fs, Platform gives the XDG folders and
+   launches entries as Jobs); #stateClassVariables 25 -> 26: FileKind Current, the MIME database of a
+   domain (a DomainLocal; step 9);
+   #serviceMethods 951 -> 963: step 10's archive jobs (extraction and compression read and write
+   through the job's Fs calls, the Archive menu);
+   #serviceMethods 963 -> 964: step 11's io extract: says the refused entries on the Transcript;
+   964 -> 966 (TLS, merged meanwhile): step 3's TlsAnchorSet class >> system asks Platform current for
+   the files of the system's trust anchors; step 8's Node >> connect:config:timeoutMs: opens its
    Socket itself to put a TlsStream over it;
-   920 -> 922 (2026-12-31, Wayland step 1, epic #616): Descriptor class >> sys:b: (op FD through
+   966 -> 968 (2026-12-31, Wayland step 1, epic #616): Descriptor class >> sys:b: (op FD through
    Socket) and Descriptor class >> fetch (Fs primFetch), the two entry points of passed descriptors"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 922) #(#stateMethods 18)
-       #(#writtenClassVariables 210) #(#stateClassVariables 23) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 968) #(#stateMethods 18)
+       #(#writtenClassVariables 210) #(#stateClassVariables 26) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
     | s |
