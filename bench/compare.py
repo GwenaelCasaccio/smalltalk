@@ -8,8 +8,9 @@ Runs a matrix benchmark x implementation x run, parses one line per iteration, a
   OUT/report.md    Markdown tables, normalized against a reference implementation
 OUT defaults to target/bench-compare.
 
-Implementations are named configurations: the st ones below; other languages come in a later
-step of the epic. Only the standard library is used (run it with python3 -I).
+Implementations are named configurations: the st ones below, and pharo (Pharo 12 running AWFY's
+own Smalltalk code, installed into target/ by bench/pharo-setup.sh), the reference of the
+cross-language table. Only the standard library is used (run it with python3 -I).
 
   ./bench/compare.py                                   # default matrix
   ./bench/compare.py -b bounce,sieve -i st-interp,st-jit -n 30 -r 3
@@ -180,7 +181,16 @@ IMPLEMENTATIONS = {
     "st-opt": ([], {}, "binary defaults: method JIT and adaptive optimizer"),
     "st-opt1": (["--st-jit", "1", "--st-opt", "1"], {}, "method JIT and optimizer at threshold 1"),
     "st-jit-cold": (["--st-opt", "0"], {"ST_NO_NATIVE_CACHE": "1"}, "st-jit without the native code cache of regions"),
+    "pharo": (None, {}, "Pharo 12 (OpenSmalltalk-VM, Cog JIT), AWFY's Smalltalk code through its own harness (bench/pharo-setup.sh)"),
 }
+# Other languages: AWFY's own code through AWFY's harness; Pharo also runs bench/micro/micro.st,
+# translated by bench/pharo_fileout.py. No VM instructions, no system workloads.
+FOREIGN = {"pharo"}
+PHARO = os.path.join(ROOT, "target", "pharo")
+PHARO_NAMES = {"bounce": "Bounce", "list": "List", "permute": "Permute", "queens": "Queens", "sieve": "Sieve",
+               "storage": "Storage", "towers": "Towers", "mandelbrot": "Mandelbrot", "nbody": "NBody", "richards": "Richards",
+               "deltablue": "DeltaBlue", "json": "Json", "cd": "CD", "havlak": "Havlak"}
+AWFY_ITERATION = re.compile(r"^(\w+): iterations=1 runtime: (\d+)us$")
 DEFAULT_IMPLS = "st-interp,st-jit,st-opt"
 
 ITERATION = re.compile(r"^awfy-iteration (\S+) (\d+) (\d+) (\d+)$")
@@ -193,7 +203,46 @@ PERF_EVENTS = "cycles,instructions,branch-misses,cache-misses"
 LOAD_WARN = float(os.environ.get("BENCH_LOAD_WARN", "0.5"))
 
 
+PHARO_MICRO_RUNNER = """| bench t0 t1 out |
+out := Stdio stdout.
+bench := {cls} new.
+out nextPutAll: 'awfy-ops {cls} ', bench ops printString; lf; flush.
+1 to: {iterations} do: [:k |
+  t0 := Time microsecondClockValue.
+  (bench innerBenchmarkLoop: {inner}) ifFalse: [
+    out nextPutAll: 'awfy-failed {cls}'; lf; flush. Smalltalk snapshot: false andQuit: true].
+  t1 := Time microsecondClockValue.
+  out nextPutAll: 'awfy-iteration {cls} ', k printString, ' ', (t1 - t0) printString, ' 0'; lf; flush].
+out nextPutAll: 'awfy-done {cls}'; lf; flush.
+Smalltalk snapshot: false andQuit: true"""
+
+
+def foreign_command(impl, bench, iterations, inner, tmp):
+    """Command and directory of another language: AWFY's code with AWFY's harness, or for Pharo
+    our micro-benchmarks translated to a chunk-format script that prints our harness's lines."""
+    if impl == "pharo":
+        d = os.path.join(PHARO, "awfy")
+        if not os.path.exists(os.path.join(d, "AWFY_Pharo.image")):
+            raise SystemExit("pharo: run bench/pharo-setup.sh first")
+        vm = [os.path.join(PHARO, "vm", "pharo"), "--headless", "AWFY_Pharo.image"]
+        if bench in MICRO:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            sys.dont_write_bytecode = True
+            import pharo_fileout
+            texts = [(open(os.path.join(AWFY, "harness.st")).read(), {"AwfyBenchmark"}),
+                     (open(os.path.join(MICRO_DIR, "micro.st")).read(), None)]
+            script = os.path.join(tmp, "micro.st")
+            with open(script, "w") as f:
+                f.write(pharo_fileout.pharo_script(texts, "AwfyMicro"))
+                f.write(pharo_fileout.chunk(PHARO_MICRO_RUNNER.format(cls=MICRO[bench], iterations=iterations, inner=inner)))
+            return vm + ["st", script], d
+        return vm + ["run.st", PHARO_NAMES[bench], str(iterations), str(inner)], d
+    raise KeyError(impl)
+
+
 def run_one(bench, impl, iterations, inner, cpus, timeout, perf=False, jit_stats=False):
+    if impl in FOREIGN:
+        return run_foreign(bench, impl, iterations, inner, cpus, timeout, perf)
     cls = bench_class(bench)
     opts, env_extra, _ = IMPLEMENTATIONS[impl]
     env = dict(os.environ, ST_NO_WARMUP="1", **env_extra)
@@ -242,6 +291,48 @@ def run_one(bench, impl, iterations, inner, cpus, timeout, perf=False, jit_stats
         return None, "failed: " + " | ".join(tail)
     return {"rows": rows, "wall": wall, "rss_kb": rss, "ops": ops, "stats": stats, "load": (load_before, load_after),
             "perf": counters, "vm_jit": parse_jit_stats(p.stderr) if jit_stats else None}, None
+
+
+def run_foreign(bench, impl, iterations, inner, cpus, timeout, perf):
+    """AWFY's harness prints `Name: iterations=1 runtime: Nus` per iteration and `Total Runtime`
+    at the end; a failed verification raises an error and never prints the latter."""
+    with tempfile.TemporaryDirectory() as tmp:
+        cmd, cwd = foreign_command(impl, bench, iterations, inner, tmp)
+        timefile, perffile = os.path.join(tmp, "time"), os.path.join(tmp, "perf")
+        if os.path.exists("/usr/bin/time"):
+            cmd = ["/usr/bin/time", "-o", timefile, "-f", "%e %M"] + cmd
+        if cpus:
+            cmd = ["taskset", "-c", cpus] + cmd
+        if perf:
+            cmd = ["perf", "stat", "-x,", "-o", perffile, "-e", PERF_EVENTS, "--"] + cmd
+        load_before = load1()
+        t0 = time.monotonic()
+        try:
+            p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return None, "timeout"
+        wall = time.monotonic() - t0
+        load_after = load1()
+        counters = parse_perf(perffile) if perf and os.path.exists(perffile) else None
+        rss = None
+        if os.path.exists(timefile):
+            fields = open(timefile).read().split()
+            if len(fields) >= 2 and fields[-1].isdigit():
+                rss = int(fields[-1])
+    rows, ops = [], 1
+    for line in p.stdout.splitlines():
+        m = AWFY_ITERATION.match(line.strip()) or ITERATION.match(line.strip())
+        if m:
+            rows.append((len(rows) + 1, int(m.group(2) if m.re is AWFY_ITERATION else m.group(3)), 0))
+        m = OPS.match(line.strip())
+        if m:
+            ops = int(m.group(2))
+    done = "awfy-done" in p.stdout if bench in MICRO else "Total Runtime" in p.stdout
+    if p.returncode != 0 or not done or len(rows) != iterations:
+        tail = (p.stdout + p.stderr).strip().splitlines()[-3:]
+        return None, "failed: " + " | ".join(tail)
+    return {"rows": rows, "wall": wall, "rss_kb": rss, "ops": ops, "stats": [], "load": (load_before, load_after),
+            "perf": counters, "vm_jit": None}, None
 
 
 def load1():
@@ -375,7 +466,7 @@ def ratio_table(f, summary, benches, impls, ref, fmt, key="steady_us"):
         cells = []
         for i in impls:
             s = summary.get((b, i))
-            if not s:
+            if not s or not s[key]:
                 cells.append("—")
                 continue
             ratio = f" ({s[key] / base[key]:.2f}×)" if base and i != ref and base[key] else ""
@@ -394,25 +485,29 @@ def report(path, summary, benches, impls, ref, args, info, baseline):
     awfy = [b for b in benches if b not in MICRO and b not in SYSTEM]
     micro = [b for b in benches if b in MICRO]
     system = [b for b in benches if b in SYSTEM]
+    # other languages run only AWFY: the other sections are relative to the first st configuration
+    lref = ref if ref not in FOREIGN else next((i for i in impls if i not in FOREIGN), ref)
+    limpls = [i for i in impls if i not in FOREIGN]
     with open(path, "w") as f:
         f.write("# Benchmark comparison\n\n")
         f.write(", ".join(f"{k}: {v}" for k, v in info.items()) + "\n\n")
         f.write(f"{args.iterations} iterations per run, {args.runs} run(s), steady state = median of the second half; "
-                f"ratio = value / value of {ref} (lower is faster).\n\n")
+                f"ratio = value / value of {ref} (lower is faster)"
+                + (f"; {lref} for the sections other languages do not run" if lref != ref else "") + ".\n\n")
         if awfy:
             f.write("## Are We Fast Yet\n\nTimes in ms per inner iteration (per iteration for "
                     + ", ".join(sorted(PER_ITERATION)) + ").\n\n")
             ratio_table(f, summary, awfy, impls, ref, fmt_ms)
         if system:
             f.write("## System workloads\n\nTime of one execution of the bench's Eval, in ms.\n\n")
-            ratio_table(f, summary, system, impls, ref, fmt_ms)
+            ratio_table(f, summary, system, limpls, lref, fmt_ms)
             f.write("VM instructions per execution, millions (deterministic).\n\n")
-            ratio_table(f, summary, system, impls, ref, lambda ins: f"{ins / 1e6:.2f}", key="instr")
+            ratio_table(f, summary, system, limpls, lref, lambda ins: f"{ins / 1e6:.2f}", key="instr")
         if micro:
             f.write("## Mechanism micro-benchmarks\n\nTime per operation in ns (the loop turn included: see `loop`).\n\n")
             ratio_table(f, summary, micro, impls, ref, lambda us: f"{us * 1000:.1f}")
             f.write("VM instructions per operation (deterministic).\n\n")
-            ratio_table(f, summary, micro, impls, ref, lambda ins: f"{ins:.0f}", key="instr")
+            ratio_table(f, summary, micro, limpls, lref, lambda ins: f"{ins:.0f}", key="instr")
         if baseline:
             f.write(f"## Against the baseline {args.baseline}\n\nSteady time and VM instructions of this run / those of the baseline "
                     "(same benchmark and implementation; below 1 is faster now).\n\n")
@@ -492,7 +587,7 @@ def report(path, summary, benches, impls, ref, args, info, baseline):
                 s = summary.get((b, i))
                 if s:
                     rss = f"{s['rss_mb']:.0f}" if s["rss_mb"] else "—"
-                    instr = f"{s['instr']:.0f}" if b in MICRO else f"{s['instr'] / 1e6:.2f}"
+                    instr = "—" if not s["instr"] else f"{s['instr']:.0f}" if b in MICRO else f"{s['instr'] / 1e6:.2f}"
                     t = (lambda us: f"{us:.3f}") if b in MICRO else fmt_ms
                     f.write(f"| {b} | {i} | {t(s['steady_us'])} | {t(s['min_us'])} | {t(s['first_us'])} | "
                             f"{s['spread_pct']:.0f} % | {instr} | {s['startup_s']:.2f} | {rss} | "
@@ -688,7 +783,7 @@ def main():
         for b, d in SYSTEM.items():
             print(f"system {b:17} bench/{b}.st: {d}")
         for i, (o, e, d) in IMPLEMENTATIONS.items():
-            print(f"impl  {i:12} {' '.join(o + [k + '=' + v for k, v in e.items()]):40} {d}")
+            print(f"impl  {i:12} {' '.join((o or []) + [k + '=' + v for k, v in e.items()]):40} {d}")
         return 0
     benches = []
     for b in args.bench.split(","):
@@ -701,7 +796,7 @@ def main():
     for i in impls:
         if i not in IMPLEMENTATIONS:
             sys.exit(f"unknown implementation {i} (--list)")
-    ref = args.ref or impls[0]
+    ref = args.ref or ("pharo" if "pharo" in impls else impls[0])
     if args.st:
         global ST
         ST = os.path.abspath(args.st)
@@ -711,12 +806,13 @@ def main():
         subprocess.run(["cargo", "build", "-q", "--release", "--bin", "st"], cwd=ROOT, check=True)
     os.makedirs(args.out, exist_ok=True)
     if args.startup:
-        startup(impls, args.startup, args.out, args.cpus)
+        startup([i for i in impls if i not in FOREIGN], args.startup, args.out, args.cpus)
         return 0
     info = machine()
     # one uncounted launch per implementation fills the image and native code caches
     for i in impls:
-        run_one(benches[0], i, 1, bench_inner(benches[0]), args.cpus, args.timeout)
+        if i not in FOREIGN or benches[0] not in SYSTEM:
+            run_one(benches[0], i, 1, bench_inner(benches[0]), args.cpus, args.timeout)
     summary, status = {}, 0
     allruns = {}
     with open(os.path.join(args.out, "results.csv"), "w", newline="") as raw:
@@ -731,6 +827,8 @@ def main():
             # of the machine's load hits all implementations alike
             for r in range(args.runs):
                 for i in impls:
+                    if i in FOREIGN and b in SYSTEM:
+                        continue
                     res, err = run_one(b, i, iterations, inner, args.cpus, timeout, args.perf, args.jit_stats)
                     if err:
                         print(f"{b:12} {i:12} {err}", file=sys.stderr)
@@ -749,10 +847,11 @@ def main():
                     busy = " BUSY" if s["load"] is not None and s["load"] > LOAD_WARN * (os.cpu_count() or 1) else ""
                     if b in MICRO:
                         print(f"{b:18} {i:12} steady {s['steady_us'] * 1000:9.1f} ns/op  first {s['first_us'] * 1000:9.1f} ns/op  "
-                              f"spread {s['spread_pct']:4.0f} %  {s['instr']:8.0f} instr/op{busy}", flush=True)
+                              f"spread {s['spread_pct']:4.0f} %  " + (f"{s['instr']:8.0f} instr/op" if s["instr"] else "") + busy, flush=True)
                     else:
+                        instr = f"{s['instr'] / 1e6:8.2f} Minstr" if s["instr"] else ""
                         print(f"{b:18} {i:12} steady {fmt_ms(s['steady_us']):>9} ms  first {fmt_ms(s['first_us']):>9} ms  "
-                              f"spread {s['spread_pct']:4.0f} %  {s['instr'] / 1e6:8.2f} Minstr{busy}", flush=True)
+                              f"spread {s['spread_pct']:4.0f} %  {instr}{busy}", flush=True)
     with open(os.path.join(args.out, "summary.csv"), "w", newline="") as f:
         w = csv.writer(f)
         keys = ["steady_us", "min_us", "spread_pct", "first_us", "instr", "startup_s", "rss_mb", "repeat_pct", "load"]

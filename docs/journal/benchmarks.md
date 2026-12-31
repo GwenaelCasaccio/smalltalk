@@ -717,3 +717,128 @@ percent of these runs; the method JIT doubles to quadruples the VM instructions 
   retranslations of the same method. Not investigated further here.
 - **Machine instructions per VM instruction** (about 8 in `st-interp`): the VM-level cost of the
   interpreter's dispatch, to compare with Pharo's interpreter in step 3.
+
+## Step 3: Pharo, the reference (#647)
+
+**What.** `bench/pharo-setup.sh` downloads into `target/` (nothing committed) a headless Pharo 12
+for Linux x86_64 from files.pharo.org (VM `pharo-vm-Linux-x86_64-stable.zip`, v10.3.13, commit
+b3d41c1 of 2026-11-24; image `pharoImage-x86_64.zip`, Pharo 12.0 build 7d5f14c), checked against
+pinned SHA-256 sums, fetches AWFY at the pinned commit `18be3568`, and builds `AWFY_Pharo.image`
+with AWFY's own `build-image-pharo.st` (AWFY's SomLoader tests pass, 0 failures). `compare.py`
+gains the implementation `pharo`, the default reference when present:
+- AWFY benchmarks: AWFY's Smalltalk code and harness (`run.st NAME ITERATIONS INNER`), same
+  iteration and inner counts as ours, result verified by AWFY's harness;
+- micro-benchmarks: our `bench/micro/micro.st` translated by `bench/pharo_fileout.py` (bracket
+  syntax to chunk format, ~100 lines) with a runner printing our harness lines; all 44 compile
+  and verify unchanged in Pharo, which confirms the portability goal of step 4;
+- system workloads: ours only.
+Only Pharo: PyPy, LuaJIT and AWFY's Python or JavaScript code are not approved.
+
+**AWFY** (`-n 10 -r 2 -i pharo,st-interp,st-jit,st-opt`, interleaved, load 8 to 18 on 16 threads:
+36 of 52 cells busy; ratios to Pharo, which the noise protocol makes comparable within an
+invocation):
+
+| benchmark | pharo | st-interp | st-jit | st-opt |
+|---|---:|---:|---:|---:|
+| bounce | 0.15 | 12.63 (85.82×) | 8.60 (58.41×) | 10.13 (68.84×) |
+| list | 0.28 | 20.33 (72.72×) | 16.11 (57.60×) | 10.17 (36.37×) |
+| permute | 0.42 | 31.97 (75.54×) | 14.30 (33.80×) | 12.13 (28.65×) |
+| queens | 0.15 | 14.18 (97.35×) | 6.44 (44.19×) | 7.79 (53.48×) |
+| sieve | 0.12 | 8.37 (71.09×) | 2.39 (20.25×) | 1.45 (12.30×) |
+| storage | 0.40 | 53.25 (133.17×) | 14.37 (35.93×) | 14.34 (35.87×) |
+| towers | 0.27 | 42.68 (156.54×) | 27.90 (102.32×) | 29.61 (108.61×) |
+| mandelbrot | 3.99 | 340.63 (85.32×) | 243.18 (60.91×) | 247.75 (62.05×) |
+| nbody | 2.48 | 248.39 (100.28×) | 133.60 (53.94×) | 177.12 (71.51×) |
+| richards | 6.70 | 494.07 (73.79×) | 432.51 (64.60×) | 534.33 (79.80×) |
+| deltablue | 0.59 | 84.84 (142.59×) | 45.51 (76.48×) | 71.09 (119.47×) |
+| json | 14.61 | 727.44 (49.80×) | 491.93 (33.68×) | 625.17 (42.80×) |
+| cd | 6.32 | 839.36 (132.91×) | 479.77 (75.97×) | 625.47 (99.04×) |
+| geometric mean | 1.00× | 93.29× | 50.94× | 53.97× |
+
+
+**We are about 50 times slower than Pharo** with the method JIT (geometric mean 51× `st-jit`,
+54× `st-opt`) and about 90 times with the interpreter alone. Closest: Sieve (12× under
+`st-opt`), Permute, Json, Storage (28 to 43×); furthest: Towers (102 to 109×), DeltaBlue and CD
+(76 to 119×). Pharo starts in 0.1 s with 69 MB peak RSS; we start in 0.4 to 1.8 s (outside the
+iterations) with 220 to 300 MB. Pharo's warm-up is short: its first iteration is within 1.4× of
+steady except DeltaBlue (3.7×).
+
+**Micro-benchmarks** (`-n 4 -b micro`, ns per operation including the loop turn, load up to 19.8:
+every cell busy, so read factors, not digits):
+
+| benchmark | pharo | st-interp | st-jit | st-opt |
+|---|---:|---:|---:|---:|
+| loop | 5.9 | 779.5 (132.80×) | 90.7 (15.45×) | 74.8 (12.75×) |
+| send-mono | 12.2 | 1524.0 (125.12×) | 344.5 (28.28×) | 638.9 (52.46×) |
+| send-poly2 | 31.1 | 2560.0 (82.37×) | 1106.7 (35.61×) | 1362.2 (43.83×) |
+| send-poly4 | 30.8 | 2328.2 (75.49×) | 513.6 (16.66×) | 1396.7 (45.29×) |
+| send-mega16 | 122.9 | 6852.4 (55.76×) | 616.8 (5.02×) | 687.4 (5.59×) |
+| send-self | 9.9 | 9275.4 (935.96×) | 2120.7 (213.99×) | 935.5 (94.40×) |
+| send-super | 16.3 | 1562.3 (95.67×) | 893.9 (54.74×) | 1043.2 (63.88×) |
+| perform | 16.3 | 1060.2 (65.20×) | 518.6 (31.89×) | 471.6 (29.00×) |
+| dnu | 103.4 | 5794.6 (56.04×) | 6421.5 (62.10×) | 2544.0 (24.60×) |
+| block-value | 4.8 | 1221.0 (254.90×) | 749.0 (156.37×) | 624.4 (130.35×) |
+| block-value2 | 21.6 | 1553.3 (72.05×) | 874.6 (40.57×) | 1367.9 (63.45×) |
+| block-create | 91.2 | 2453.7 (26.90×) | 1428.4 (15.66×) | 1091.2 (11.96×) |
+| block-outer-write | 9.2 | 2478.6 (269.42×) | 739.1 (80.34×) | 774.8 (84.21×) |
+| nlr | 370.8 | 3238.3 (8.73×) | 2427.3 (6.55×) | 677.8 (1.83×) |
+| ensure | 29.0 | 4976.2 (171.65×) | 3953.7 (136.38×) | 5975.5 (206.12×) |
+| on-do | 10.3 | 3683.7 (357.99×) | 4286.7 (416.59×) | 3432.1 (333.54×) |
+| signal | 3451.5 | 39290.7 (11.38×) | 32270.2 (9.35×) | 26238.4 (7.60×) |
+| alloc-small | 38.5 | 5526.3 (143.50×) | 2488.1 (64.61×) | 2829.1 (73.46×) |
+| alloc-array | 15.1 | 3172.5 (210.24×) | 2915.7 (193.22×) | 3826.1 (253.55×) |
+| shallow-copy | 22.0 | 2306.9 (104.81×) | 1826.7 (82.99×) | 1187.9 (53.97×) |
+| alloc-survivor | 32.3 | 8666.6 (268.15×) | 2768.7 (85.66×) | 2762.3 (85.47×) |
+| alloc-large | 9458.8 | 5569.2 (0.59×) | 6373.0 (0.67×) | 6187.8 (0.65×) |
+| int-arith | 21.3 | 697.4 (32.77×) | 96.9 (4.56×) | 102.6 (4.82×) |
+| bit-ops | 18.4 | 2562.6 (139.12×) | 471.9 (25.62×) | 489.3 (26.56×) |
+| large-int | 736.5 | 13233.2 (17.97×) | 11269.3 (15.30×) | 44990.6 (61.09×) |
+| float-arith | 20.4 | 2033.6 (99.88×) | 1299.8 (63.84×) | 886.4 (43.53×) |
+| float-compare | 14.9 | 1184.4 (79.28×) | 718.2 (48.07×) | 433.9 (29.04×) |
+| float-mixed | 57.3 | 21730.9 (379.12×) | 18757.1 (327.23×) | 16745.6 (292.14×) |
+| array-at-put | 16.0 | 1425.3 (88.86×) | 355.9 (22.19×) | 410.2 (25.58×) |
+| ordered-coll | 117.3 | 7290.3 (62.17×) | 4136.8 (35.28×) | 2751.1 (23.46×) |
+| dict-symbol | 722.3 | 16500.9 (22.85×) | 8607.0 (11.92×) | 11483.3 (15.90×) |
+| dict-int | 203.7 | 13635.6 (66.96×) | 5381.1 (26.42×) | 18326.5 (89.99×) |
+| dict-string | 1034.2 | 20590.5 (19.91×) | 7495.3 (7.25×) | 16188.8 (15.65×) |
+| set | 151.5 | 14561.8 (96.11×) | 5732.3 (37.83×) | 29196.2 (192.70×) |
+| inject | 18.6 | 5925.6 (318.07×) | 5339.6 (286.61×) | 1615.3 (86.70×) |
+| do-collect-select | 16.7 | 2282.4 (136.86×) | 988.8 (59.29×) | 1205.1 (72.26×) |
+| string-concat | 133.4 | 14209.6 (106.50×) | 4560.1 (34.18×) | 3868.4 (28.99×) |
+| write-stream | 118.8 | 5281.6 (44.44×) | 2774.1 (23.34×) | 3122.9 (26.28×) |
+| print-string | 333.4 | 2867.1 (8.60×) | 1468.0 (4.40×) | 1466.5 (4.40×) |
+| as-symbol | 398.3 | 2995.0 (7.52×) | 2370.9 (5.95×) | 2745.7 (6.89×) |
+| string-compare | 53.6 | 983.6 (18.36×) | 390.4 (7.29×) | 403.2 (7.53×) |
+| ifnil | 4.8 | 4026.6 (838.87×) | 3784.0 (788.33×) | 3265.3 (680.28×) |
+| isnil-iftrue | 7.1 | 584.6 (82.93×) | 286.4 (40.62×) | 322.8 (45.79×) |
+| eqnil-iftrue | 4.8 | 701.1 (146.07×) | 140.8 (29.33×) | 75.3 (15.69×) |
+| geometric mean | 1.00× | 72.59× | 33.62× | 34.67× |
+
+
+- **The empty loop turn is already 13 to 15 times Pharo's** (75 to 90 ns against 5.9) under the
+  JIT, 130× in the interpreter: every other row carries it.
+- **Largest gaps, with the JIT**: `ifNil:` (790×: a real send and a block in our compiler,
+  inlined by Pharo's), `on:do:` (417×) and `ensure:` (136×; Pharo marks the context, we install
+  a handler at about 3 000 VM instructions), `float-mixed` (327×), `inject:into:` (287×),
+  `alloc-array` (193×), `block-value` (156×), `send-self` (214×, noisy).
+- **Smallest**: `alloc-large` (we are faster: 0.67×), `int-arith` (4.6×), `print-string` (4.4×),
+  `send-mega16` (5×: Pharo's megamorphic sends are slow too), `as-symbol` (6×), `nlr` (6.6×,
+  1.8× under `st-opt`), `string-compare` and `dict-string` (7×), `signal` (9×). These spend their
+  time in runtime code (primitives, hashing, lookup) rather than in the execution model.
+
+**Leads** (generic, none implemented):
+1. **Inline `ifNil:` / `ifNotNil:` / `ifNil:ifNotNil:`** with literal blocks in the compiler, as
+   Pharo does (step 4 already measured 4.7× against `== nil ifTrue:`). Largest single gap; also
+   lowers the VM instruction count of system code.
+2. **Cheap `on:do:` and `ensure:`**: mark the context and search handlers when an exception is
+   signalled (Pharo's model), instead of installing a handler per entry. 136 to 417× gaps; both are
+   pervasive in system code (files, transactions, desktop).
+3. **The loop turn and block evaluation** (`loop`, `block-value`, `inject`, `do-collect-select`):
+   15 to 290×. The per-iteration cost of `to:do:` and of `value` on a closure under the JIT is the
+   base of everything; worth a look at the translated code of the `loop` micro-benchmark first.
+4. **Mixed int/float arithmetic**: the float fast path (separate branch, `float-fast-path`) is
+   expected to move `float-mixed`, `float-arith`, Mandelbrot and NBody; rerun these rows against
+   this report with `--baseline target/bench-pharo-micro`.
+
+**Not done.** Pharo has no "interpreter only" configuration in `compare.py` (its VM would need
+another build, the StackVM). Havlak is not in the Pharo table (heavy; run it with `-b havlak`).

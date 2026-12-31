@@ -21,6 +21,8 @@ beside it.
 ./bench/compare.py -b micro -n 4                # the mechanism micro-benchmarks (ns per operation)
 ./bench/compare.py --st OTHER/target/release/st -o target/after --baseline target/before
                                                 # another build, compared with an earlier run
+./bench/pharo-setup.sh                          # once: Pharo and AWFY's Smalltalk code into target/
+./bench/compare.py -i pharo,st-interp,st-jit,st-opt   # against Pharo (the reference when present)
 ./bench/compare.py -b richards,sheet -r 3 --perf --jit-stats
                                                 # interleaved runs, hardware counters, JIT work
 ```
@@ -55,11 +57,26 @@ local runs under about 2 minutes: select benchmarks with `-b` rather than runnin
 | `st-opt` | (none) | the binary's defaults: method JIT and adaptive optimizer |
 | `st-opt1` | `--st-jit 1 --st-opt 1` | method JIT and optimizer at threshold 1 |
 | `st-jit-cold` | `--st-opt 0`, `ST_NO_NATIVE_CACHE=1` | `st-jit` without the native code cache of VM regions |
+| `pharo` | `bench/pharo-setup.sh` | Pharo 12 on OpenSmalltalk-VM (Cog JIT): AWFY's own Smalltalk code, and our micro-benchmarks |
 
 Every run sets `ST_NO_WARMUP=1` (the image without the native display caches, as `bench/run.sh`).
 Before the matrix, one uncounted launch per implementation fills the image cache and the native code
-cache. Other languages come with step 3 of the epic; Pharo is the first one and the reference of
-the cross-language table.
+cache.
+
+**Pharo** is the first other language and the reference of the cross-language table: when `pharo`
+is among the implementations, ratios divide by it (`--ref` overrides). `bench/pharo-setup.sh`
+downloads into `target/pharo/` a headless Pharo 12 VM and image for Linux x86_64 (checked against
+pinned SHA-256 sums; files.pharo.org's "stable" archives move, so the script stops when a sum
+changes) and AWFY at the pinned commit into `target/awfy-src/`, then builds
+`target/pharo/awfy/AWFY_Pharo.image` with AWFY's own `build-image-pharo.st` (its SomLoader loads
+the SOM sources). Nothing of it is committed.
+
+- AWFY benchmarks run AWFY's code with AWFY's harness (`run.st NAME ITERATIONS INNER`), with the
+  same iteration and inner-iteration counts as ours, so the work per iteration is the same.
+- Micro-benchmarks run our `bench/micro/micro.st`, translated by `bench/pharo_fileout.py` (bracket
+  class syntax to a chunk-format script) and timed by a runner that prints our harness's lines.
+- System workloads exist only for us; their tables stay relative to the first `st` configuration.
+  Pharo has no VM instruction count: its cells show "—".
 
 ## Benchmarks
 
@@ -125,7 +142,7 @@ integer and string keys, `Set`, `inject:into:`, `do:`/`collect:`/`select:`); str
 A micro-benchmark answers `ops`, its operations per inner iteration (10 000, or 1 000 for the
 expensive ones); the harness prints it (`awfy-ops NAME N`) and the report gives **ns and VM
 instructions per operation**, with a 5-inner-iteration default (`MICRO_INNER`). The source is
-portable Smalltalk (no pragma, no kernel-specific selector) so that Pharo can run it in step 3.
+portable Smalltalk (no pragma, no kernel-specific selector), and Pharo runs the same source.
 
 **Before and after a change** (for example the float fast path, which `float-arith`,
 `float-compare`, `float-mixed`, `mandelbrot`, `nbody` and `cd` measure): run the old build into
