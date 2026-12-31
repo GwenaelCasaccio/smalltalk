@@ -395,21 +395,27 @@ fn run_until_screen(vm: &mut vm::Vm, cols: u16, rows: u16, ready: impl Fn(&str) 
 fn workspace_defines_a_class_and_a_method() {
     // chaque évaluation n'est tapée qu'une fois le résultat de la précédente affiché : tapée
     // d'avance, elle serait refusée tant que la précédente tourne (« Évaluation en cours »), et la
-    // durée des évaluations (démarrage du bureau, historique des classes) dépend du rythme
+    // durée des évaluations (démarrage du bureau, historique des classes) dépend du rythme.
+    // The Enter that starts the next line is sent with the next evaluation, not typed ahead
+    // with Ctrl-P: held while the evaluation runs, it would replace the selected result about a
+    // millisecond after it is drawn, and whether the screen is sampled in between depended on
+    // the rhythm (the test failed once TLS and the file manager steps 4-5 were both in the kernel)
     let mut first = tool('W');
     first.extend(typed("Object subclass: #Zork"));
-    first.extend([ctrl('p'), KEY_ENTER]);
+    first.push(ctrl('p'));
     let mut vm = make_vm(&[Step::Gui], first, 80, 20);
     // une touche programmée très tard garde l'entrée ouverte (sa fin quitterait le bureau)
     vm.feed_keys_at(u64::MAX / 2, [0]);
     run_until_screen(&mut vm, 80, 20, |s| s.contains("Object subclass: #Zork Zork"));
-    let mut second = typed("Zork compile: 'hi [ ^#hello ]'");
-    second.extend([ctrl('p'), KEY_ENTER]);
+    let mut second = vec![KEY_ENTER];
+    second.extend(typed("Zork compile: 'hi [ ^#hello ]'"));
+    second.push(ctrl('p'));
     vm.feed_keys(second);
     run_until_screen(&mut vm, 80, 20, |s| {
         s.lines().any(|l| l.contains("hello ]' ") && !l.contains("hello ]' ║"))
     });
-    let mut third = typed("Zork new hi");
+    let mut third = vec![KEY_ENTER];
+    third.extend(typed("Zork new hi"));
     third.push(ctrl('p'));
     vm.feed_keys(third);
     run_until_screen(&mut vm, 80, 20, |s| s.contains("Zork new hi #hello"));

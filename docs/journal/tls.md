@@ -154,3 +154,11 @@ Ed25519 handshakes.
   the fix found nothing more (15,137 runs: each run builds a session, and a server one a certificate).
 - Not done here: TLS through `NET_*` on bare metal (step 6) and in the browser (step 7) — the session
   ops are there, untested under QEMU and in the page.
+- After the rebase on the file manager steps 4-5, `tests/tui.rs`
+  `workspace_defines_a_class_and_a_method` failed: it typed `Ctrl-P` and the next `Enter` together.
+  The `Enter` is held while the evaluation runs (about 2.4 G instructions), then replaces the
+  selected result about 1 ms (100 k instructions) after it is drawn; the harness samples the screen
+  every 2 M instructions, so seeing the `… Zork` frame depended on the rhythm. When it was missed,
+  the desktop went idle with no timer, the virtual clock jumped to the far "keep input open" key, and
+  the end of input quit the desktop. The test now sends each `Enter` with the next evaluation (same
+  checks); it passes under six timing perturbations that made the old one fail or pass.
