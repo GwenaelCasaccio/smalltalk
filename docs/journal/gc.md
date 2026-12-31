@@ -676,6 +676,10 @@ Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VE
   `15-gcfallbackcopy.st` (a copy of half the maximum), `88-vatmemory.st` (an array of almost the
   whole maximum), `23-bigstring.st` (a string larger than the maximum: 100 MB now fit);
   `15-gcbig.txt` prints the new maximum.
+  `iojob.st testHugeCopyIntoASink` bounds the live bytes after a full collection instead of the heap
+  size, which now grows toward four times the live bytes up to 128 MB whatever the copy retains.
+  `15-gcpromotefrag.st` counts compactions from before the holes are freed: under
+  `ST_GC_YOUNG=65536` the collection that frees them already compacts.
 - **Test**: `tests/stl/15-gcpromotefrag.st`, sized from `gcStats`: fills the heap to its maximum
   with 1 KB objects, frees every other one (half of the heap free, in 1 KB pieces), takes every free
   block of `young-max` bytes or more, frees two holes of almost two young objects, then six live

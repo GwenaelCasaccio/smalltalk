@@ -32,7 +32,9 @@ Eval [ | ym stats pairs seps holes plugs young n c0 big |
   [big := Smalltalk gcStats at: #oldLargestFreeBytes. big > ym and: [plugs size < 5000]]
     whileTrue: [plugs add: (ByteArray new: big - 24)].
   ((Smalltalk gcStats at: #oldLargestFreeBytes) <= ym) printNl.
-  "the two holes free: the only blocks that take a young object"
+  "the two holes free: the only blocks that take a young object. Compactions counted from here: with
+   a small eden (ST_GC_YOUNG) the collection that frees them may already need one"
+  c0 := Smalltalk gcStats at: #compactions.
   holes := nil.
   Smalltalk gcAtOnce.
   stats := Smalltalk gcStats.
@@ -40,7 +42,6 @@ Eval [ | ym stats pairs seps holes plugs young n c0 big |
   ((stats at: #oldLargestFreeBytes) >= (2 * ym - 64)) printNl.
   ((stats at: #freeBytes) > (8 * ym)) printNl.
   "six live young objects of young-max bytes: the two holes take two of them"
-  c0 := stats at: #compactions.
   young := (1 to: 6) collect: [:i | ByteArray new: ym - 24].
   Smalltalk gcAtOnce.
   young size printNl.
