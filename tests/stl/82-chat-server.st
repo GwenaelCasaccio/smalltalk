@@ -27,8 +27,11 @@ Eval [
   (upTo value: a value: SChannel) members printNl.
   b := login value: 'bob' value: 'secret2' value: false.
   (upTo value: b value: SWelcome) channels printNl.
-  "présence : liste complète pour bob, seulement son arrivée pour alice"
-  (upTo value: b value: SPresence) online printNl.
+  "présence : liste complète pour bob, seulement son arrivée pour alice. Bob can get alice's
+   arrival first: it is broadcast presenceDelay ms after her login, to every session registered
+   by then, and bob's session is registered before his full list is sent"
+  [(pr := upTo value: b value: SPresence) isFull] whileFalse.
+  pr online printNl.
   "l'arrivée de bob (selon le rythme, alice reçoit avant la sienne seule, ou les deux ensemble)"
   [(pr := upTo value: a value: SPresence) isFull or: [(pr arrived includes: 'bob') not]] whileTrue.
   {pr arrived includes: 'bob'. pr departed. pr online} printNl.

@@ -417,3 +417,13 @@ same scenarios.
 - Typing: the chat's new methods (`ChatClient` known hosts, migration, `tlsConnect`,
   `tlsRefused:`, `spkiPin`; `ChatServer>>spkiPin`) are declared in `DiscussionTypes`, which brings
   the Discussion package back over its 40 % floor (41 %, 253/614).
+- Then `82-chat-server.st` failed on the aarch64 JIT job (bob's first `SPresence` was not his full
+  list). That was an order assumption in the test, not a server bug. Alice's arrival is broadcast
+  `presenceDelay` ms after her login to every session registered by then, and bob's session is
+  registered before his full list is sent, so bob can get her arrival first. Clients take both
+  orders, because a repeated arrival changes nothing. The test now skips presence deltas until
+  bob's full list.
+- In the same change, `TlsStream>>send:` now writes the whole string under `exclusive:`, not each
+  op 100 on its own. Two processes writing on one stream, such as the server's presence broadcast
+  and a session's replies to the same client, can therefore never interleave the bytes of their
+  frames when a string is taken in several parts.

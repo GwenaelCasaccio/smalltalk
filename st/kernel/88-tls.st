@@ -612,23 +612,23 @@ Object subclass: TlsStream [
     (l notEmpty and: [l last value = 13]) ifTrue: [l := l copyFrom: 1 to: l size - 1].
     ^l
   ]
-  "--- writing: the session takes what fits, the rest after the ciphertext went to the stream"
+  "--- writing: the session takes what fits, the rest after the ciphertext went to the stream.
+   The whole string is written under exclusive:, so two processes writing on one stream (a
+   server's broadcast and a session's reply) never interleave their bytes"
   send: aString [
-    | off st rest |
     closed ifTrue: [^TlsError reason: #closed text: 'send: tls stream closed'].
     verified ifFalse: [self waitConnected].
-    off := 0.
-    [off < aString size] whileTrue: [
-      rest := off = 0 ifTrue: [aString] ifFalse: [aString copyFrom: off + 1 to: aString size].
-      st := self exclusive: [| k |
-        k := closed ifTrue: [-1] ifFalse: [TlsStream sys: 100 a: ids b: rest].
-        k >= 0 ifTrue: [self pump].
-        k].
-      st < 0 ifTrue: [
-        closed ifTrue: [^TlsError reason: #closed text: 'send: tls stream closed'].
-        ^TlsError reason: (self reason ifNil: [#closed]) text: 'send: ' , (TlsStream errorText: st)].
-      off := off + st].
-    ^aString
+    ^self exclusive: [| off st rest |
+      off := 0.
+      [off < aString size] whileTrue: [
+        rest := off = 0 ifTrue: [aString] ifFalse: [aString copyFrom: off + 1 to: aString size].
+        st := closed ifTrue: [-1] ifFalse: [TlsStream sys: 100 a: ids b: rest].
+        st < 0 ifTrue: [
+          closed ifTrue: [^TlsError reason: #closed text: 'send: tls stream closed'].
+          ^TlsError reason: (self reason ifNil: [#closed]) text: 'send: ' , (TlsStream errorText: st)].
+        off := off + st.
+        self pump].
+      aString]
   ]
   sendLine: aString [ ^self send: aString , (String with: (Character value: 10)) ]
   "close_notify to the peer, then the wrapped stream is closed and the session forgotten"
