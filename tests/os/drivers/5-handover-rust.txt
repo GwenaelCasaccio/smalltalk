@@ -1,3 +1,5 @@
+driver e1000: smalltalk
+driver fb: smalltalk
 driver ps2: rust
 driver rtc: smalltalk
 PS/2 left to Smalltalk: false

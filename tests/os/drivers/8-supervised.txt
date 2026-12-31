@@ -1,0 +1,12 @@
+DriverSupervisor com2 (running)
+in its vat: true
+echo by interrupts: ping
+Hardware system there: hardware access needs a capability that allows system calls
+a direct system call there: -1
+line 3: claimed
+restarted: 1 after port 8 outside the range 2F8-2FF
+echo again: ping
+ended normally, restarted: #normal
+gave up after 3 ends, fallback run: true
+DriverSupervisor com2 (gave up), line 3: free
+stopped: DriverSupervisor com2 (stopped), line 3: free

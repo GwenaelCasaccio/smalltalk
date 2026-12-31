@@ -4,7 +4,15 @@
                  WRITE_AT 'port bytes' writes one; the kernel's own ports are refused
    /dev/irqN     an interrupt line: each read claims it and answers the interrupts since the
                  last read; each interrupt is a VM event tagged iN (Job addWaiter:key:), delivered
-                 outside the handler, never during a primitive; writing 'release' gives it back
+                 outside the handler, never during a primitive; writing 'release' gives it back;
+                 a level-triggered line is masked at each interrupt until 'ack' is written (#620);
+                 'level' asks for that on any line, 'share' (before the first read) lets a driver
+                 hold the line of a kernel device
+   /dev/irqs     the lines, 'N STATE TRIGGER' each (kernel, free, claimed, held; edge, level)
+   /dev/pci      the PCI configuration space (#622): a read lists the functions; READ_AT 'address
+                 width' reads a register, WRITE_AT 'address bytes' writes one of a free
+                 function (command, status, interrupt line, capabilities); ports 16rCF8-16rCFF
+                 are the kernel's
    /dev/mem      the memory-mapped registers of PCI devices: READ_AT 'address width' (1, 2, 4 or
                  8 bytes, aligned), WRITE_AT 'address bytes', only inside the memory BARs of the
                  devices the kernel does not drive; a read lists them ('base size' lines)
@@ -41,7 +49,7 @@ Object subclass: Hardware [
   read: op a: a b: b [
     | st |
     st := Fs primSys: op a: a b: b cap: cap.
-    st < 0 ifTrue: [^HardwareError signal: a , ': ' , (self errorText: st)].
+    st < 0 ifTrue: [^HardwareError signal: a , ': ' , ((st = -2 and: [a = '/dev/pci']) ifTrue: ['no such function'] ifFalse: [self errorText: st])].
     ^Fs primFetch
   ]
   "ports base to base + n - 1"
@@ -54,8 +62,23 @@ Object subclass: Hardware [
     (n between: 0 and: 15) ifFalse: [^HardwareError signal: 'no such interrupt line'].
     ^InterruptLine new setHardware: self number: n
   ]
-  "the PCI bus through its configuration ports (mechanism 1, 16rCF8 and 16rCFC)"
-  pci [ ^PciBus on: (self ports: 16rCF8 size: 8) ]
+  "the PCI configuration space, through /dev/pci (#622)"
+  pci [ ^PciBus on: self ]
+  "a configuration register (address: bus << 16 | device << 11 | function << 8 | register) of
+   1, 2 or 4 bytes"
+  pciRead: address width: w [
+    | b v |
+    b := self read: 44 a: '/dev/pci' b: address printString , ' ' , w printString.
+    v := 0.
+    b size to: 1 by: -1 do: [:i | v := (v bitShift: 8) + (b at: i) value].
+    ^v
+  ]
+  pciWrite: address width: w value: v [
+    | st |
+    st := self sys: 96 a: '/dev/pci' b: address printString , ' ' , (self bytesOf: v width: w).
+    st < 0 ifTrue: [^HardwareError signal: 'PCI register ' , (address printString: 16) , ': ' , (self errorText: st)].
+    ^v
+  ]
   "one port of width 1, 2 or 4 bytes"
   inPort: p width: w [
     | b v |
@@ -130,6 +153,31 @@ Object subclass: Hardware [
   ]
   dmaRelease: k [ self sys: 12 a: '/dev/dma' , k printString b: 'release' ]
   releaseLine: n [ self sys: 12 a: '/dev/irq' , n printString b: 'release' ]
+  acknowledgeLine: n [ self sys: 12 a: '/dev/irq' , n printString b: 'ack' ]
+  "the lines as the kernel sees them: an Array of #(number state trigger) per line, state
+   'kernel', 'free', 'claimed' or 'held' (masked until acknowledged), 'shared' after it for a
+   kernel device's line held by Smalltalk too, trigger 'edge' or 'level'"
+  lineStates [ ^((self read: 11 a: '/dev/irqs' b: '') splitLines reject: [:l | l isEmpty]) asArray collect: [:l | l substrings] ]
+  lineState: n [ ^(self lineStates detect: [:f | f first asInteger = n]) asArray ]
+  "line n of a kernel device (its disk's or network card's), shared with a Smalltalk driver:
+   the kernel's handlers run first, then the line is held until the Smalltalk driver
+   acknowledges, so the kernel's device waits for it meanwhile (#620)"
+  sharedIrq: n [
+    | st |
+    (n between: 0 and: 15) ifFalse: [^HardwareError signal: 'no such interrupt line'].
+    st := self sys: 12 a: '/dev/irq' , n printString b: 'share'.
+    st < 0 ifTrue: [^HardwareError signal: 'line ' , n printString , ' is not a kernel device''s'].
+    ^self irq: n
+  ]
+  "the interrupt line of aPciFunction (the one the firmware wrote in its configuration space;
+   the I/O APIC's routing follows the MADT's overrides); nil if it has none"
+  irqOf: aPciFunction [
+    | n |
+    aPciFunction interruptPin = 0 ifTrue: [^nil].
+    n := aPciFunction interruptLine.
+    (n between: 0 and: 15) ifFalse: [^nil].
+    ^self irq: n
+  ]
   "the devices a kernel driver can leave to Smalltalk: name -> #rust (the kernel drives it,
    rustdrv=NAME) or #smalltalk (its ports and lines are served to Smalltalk drivers)"
   drivers [
@@ -218,6 +266,9 @@ Object subclass: DmaBuffer [
   isWritable [ ^writable ]
   "the address the device reads and writes"
   deviceAddress [ ^address + offset ]
+  "its kernel file (/dev/dmaK) and where it starts there, for the packet file's copies"
+  fileNumber [ ^number ]
+  fileOffset [ ^offset ]
   check: pos count: n [
     (pos isInteger and: [n isInteger and: [pos >= 0 and: [n >= 0 and: [pos + n <= size]]]])
       ifFalse: [^HardwareError signal: 'bytes ' , pos printString , '+' , n printString , ' outside the buffer of ' , size printString]
@@ -245,15 +296,53 @@ Object subclass: DmaBuffer [
   ]
 ]
 
-"An interrupt line: its interrupts wake the processes that wait for it"
+"An interrupt line: its interrupts wake the processes that wait for it. A level-triggered line
+ (a PCI device's, #620) is masked by the kernel at each interrupt, since the device keeps it
+ asserted until its driver silences it; the driver then acknowledges (acknowledge) and the line
+ is let through again. On an edge-triggered line acknowledge does nothing, so a driver can always
+ call it. Several drivers may hold one line (PCI lines are shared): each holder sees every
+ interrupt of the line (each checks its own device, as shared handlers do), and the line is let
+ through again once every holder that saw an interrupt acknowledged it."
 Object subclass: InterruptLine [
-  | hw number key sem |
-  setHardware: h number: n [ hw := h. number := n. key := 'i' , n printString. sem := Semaphore new ]
+  | hw number key sem pending owed |
+  Holders := nil.
+  Guard := nil.
+  InterruptLine class >> sharedVariables [ ^#(#Holders #Guard) ]
+  "line number -> the InterruptLines that hold it"
+  InterruptLine class >> holders [ Holders isNil ifTrue: [Holders := Dictionary new]. ^Holders ]
+  InterruptLine class >> guard [ Guard isNil ifTrue: [Guard := Semaphore forMutualExclusion]. ^Guard ]
+  setHardware: h number: n [
+    hw := h. number := n. key := 'i' , n printString. sem := Semaphore new. pending := 0. owed := false
+  ]
   number [ ^number ]
   waitKey [ ^key ]
   wake [ sem signal ]
-  "claims the line; the interrupts since the last call"
-  count [ ^hw interruptsOf: number ]
+  "the holders of this line (this one included)"
+  sharers [ ^self class holders at: number ifAbsent: [#()] ]
+  addPending: k [ pending := pending + k. owed := true ]
+  isOwed [ ^owed ]
+  "claims the line (HardwareError if the kernel refuses it); the interrupts since the last call
+   (every holder of the line sees them)"
+  count [
+    ^self class guard critical: [ | k |
+      k := hw interruptsOf: number.
+      (self sharers includes: self) ifFalse: [(self class holders at: number ifAbsentPut: [OrderedCollection new]) add: self].
+      k > 0 ifTrue: [self sharers do: [:l | l addPending: k]].
+      k := pending.
+      pending := 0.
+      k]
+  ]
+  "the device is silenced: the line, held by the kernel since its last interrupt if it is
+   level-triggered, is let through again once every holder acknowledged"
+  acknowledge [
+    self class guard critical: [
+      owed := false.
+      (self sharers allSatisfy: [:l | l isOwed not]) ifTrue: [hw acknowledgeLine: number]]
+  ]
+  "whether the kernel holds the line at each interrupt until acknowledged"
+  isLevelTriggered [ ^(hw lineState: number) last = 'level' ]
+  "#free, #claimed, #held (masked by the kernel until acknowledged) or #kernel"
+  state [ ^(hw lineState: number) at: 2 ]
   "waits for at least one interrupt (counted since the last count or wait): their number, 0 after
    ms milliseconds without any"
   waitTimeoutMs: ms [
@@ -264,7 +353,17 @@ Object subclass: InterruptLine [
     Job removeWaiter: self key: key.
     ^n
   ]
-  release [ hw releaseLine: number ]
+  "gives the line up: the kernel takes it back once no holder is left"
+  release [
+    self class guard critical: [ | rest |
+      rest := self sharers reject: [:l | l == self].
+      rest isEmpty
+        ifTrue: [self class holders removeKey: number ifAbsent: [nil]. hw releaseLine: number]
+        ifFalse: [
+          self class holders at: number put: rest asOrderedCollection.
+          (owed and: [rest allSatisfy: [:l | l isOwed not]]) ifTrue: [hw acknowledgeLine: number]].
+      owed := false]
+  ]
   printOn: aStream [ aStream nextPutAll: 'InterruptLine '; print: number ]
 ]
 
@@ -292,54 +391,53 @@ Object subclass: InterruptSet [
     keys do: [:k | Job removeWaiter: self key: k].
     ^n
   ]
+  acknowledge [ lines do: [:l | l acknowledge] ]
   release [ lines do: [:l | l release] ]
   printOn: aStream [ aStream nextPutAll: 'InterruptSet '; print: (lines collect: [:l | l number]) ]
 ]
 
-"The PCI configuration space, walked from bus 0 through the bridges"
+"The PCI configuration space, through the kernel's /dev/pci (#622): the functions as the kernel
+ found them (bus 0 and behind bridges, each with its owner: kernel, bridge or free); any register
+ read, only some written (command and status, the interrupt line, capabilities from 16r40) and
+ only on free functions: the kernel's disk controller, network card and display, and bridges,
+ cannot be changed from Smalltalk"
 Object subclass: PciBus [
-  | ports |
-  PciBus class >> on: anIoPorts [ ^self new setPorts: anIoPorts ]
-  setPorts: p [ ports := p ]
-  configAt: bus device: dev function: fn register: reg [
-    ports longAt: 0 put: (((16r80000000 bitOr: (bus bitShift: 16)) bitOr: (dev bitShift: 11)) bitOr: ((fn bitShift: 8) bitOr: (reg bitAnd: 16rFC))).
-    ^ports longAt: 4
+  | hw |
+  PciBus class >> on: aHardware [ ^self new setHardware: aHardware ]
+  setHardware: h [ hw := h ]
+  address: bus device: dev function: fn register: reg [ ^(((bus bitShift: 16) bitOr: (dev bitShift: 11)) bitOr: (fn bitShift: 8)) bitOr: reg ]
+  configAt: bus device: dev function: fn register: reg width: w [
+    ^hw pciRead: (self address: bus device: dev function: fn register: reg) width: w
   ]
-  configAt: bus device: dev function: fn register: reg put: v [
-    ports longAt: 0 put: (((16r80000000 bitOr: (bus bitShift: 16)) bitOr: (dev bitShift: 11)) bitOr: ((fn bitShift: 8) bitOr: (reg bitAnd: 16rFC))).
-    ^ports longAt: 4 put: v
+  configAt: bus device: dev function: fn register: reg width: w put: v [
+    ^hw pciWrite: (self address: bus device: dev function: fn register: reg) width: w value: v
   ]
-  "every function present: PciFunctions"
+  configAt: bus device: dev function: fn register: reg [ ^self configAt: bus device: dev function: fn register: (reg bitAnd: 16rFC) width: 4 ]
+  configAt: bus device: dev function: fn register: reg put: v [ ^self configAt: bus device: dev function: fn register: (reg bitAnd: 16rFC) width: 4 put: v ]
+  "every function present: PciFunctions (the kernel's walk: bus 0, then behind each bridge)"
   functions [
-    | out buses seen |
-    out := OrderedCollection new.
-    buses := OrderedCollection with: 0.
-    seen := Set new.
-    [buses isEmpty] whileFalse: [ | bus |
-      bus := buses removeFirst.
-      (seen includes: bus) ifFalse: [
-        seen add: bus.
-        0 to: 31 do: [:dev | | id multi |
-          id := self configAt: bus device: dev function: 0 register: 0.
-          (id bitAnd: 16rFFFF) = 16rFFFF ifFalse: [
-            multi := ((self configAt: bus device: dev function: 0 register: 12) bitAnd: 16r800000) ~= 0.
-            0 to: (multi ifTrue: [7] ifFalse: [0]) do: [:fn | | f |
-              id := self configAt: bus device: dev function: fn register: 0.
-              (id bitAnd: 16rFFFF) = 16rFFFF ifFalse: [
-                f := PciFunction new setBus: self bus: bus device: dev function: fn.
-                out add: f.
-                f isBridge ifTrue: [buses add: f secondaryBus]]]]]]].
-    ^out asArray
+    ^((hw read: 11 a: '/dev/pci' b: '') splitLines reject: [:l | l isEmpty]) asArray collect: [:l | | f loc |
+      f := l substrings.
+      loc := String new: f first size.
+      1 to: loc size do: [:i | | c | c := f first at: i. loc at: i put: ((c = $: or: [c = $.]) ifTrue: [$ ] ifFalse: [c])].
+      loc := loc substrings collect: [:x | Integer readFrom: x radix: 16].
+      PciFunction new setBus: self bus: loc first device: (loc at: 2) function: (loc at: 3) owner: (f at: 4) asSymbol]
   ]
 ]
 
 Object subclass: PciFunction [
-  | pci bus device function |
-  setBus: p bus: b device: d function: f [ pci := p. bus := b. device := d. function := f ]
+  | pci bus device function owner |
+  setBus: p bus: b device: d function: f owner: o [ pci := p. bus := b. device := d. function := f. owner := o ]
   bus [ ^bus ]
   device [ ^device ]
   function [ ^function ]
+  "#kernel (a device the kernel drives), #bridge (host, ISA or PCI bridge) or #free; the
+   registers of the first two cannot be written"
+  owner [ ^owner ]
+  isFree [ ^owner == #free ]
   config: reg [ ^pci configAt: bus device: device function: function register: reg ]
+  config: reg width: w [ ^pci configAt: bus device: device function: function register: reg width: w ]
+  config: reg width: w put: v [ ^pci configAt: bus device: device function: function register: reg width: w put: v ]
   vendorId [ ^(self config: 0) bitAnd: 16rFFFF ]
   deviceId [ ^(self config: 0) bitShift: -16 ]
   classCode [ ^(self config: 8) bitShift: -24 ]
@@ -356,9 +454,13 @@ Object subclass: PciFunction [
     ((b bitShift: -1) bitAnd: 3) = 2 ifTrue: [^(b bitAnd: 16rFFFFFFF0) + ((self bar: i + 1) bitShift: 32)].
     ^b bitAnd: 16rFFFFFFF0
   ]
+  command [ ^self config: 4 width: 2 ]
+  command: v [ ^self config: 4 width: 2 put: v ]
   "memory decoding and bus mastering (DMA) on"
-  enableMemoryAndDma [ pci configAt: bus device: device function: function register: 4 put: (((self config: 4) bitAnd: 16rFFFF) bitOr: 6) ]
+  enableMemoryAndDma [ self command: (self command bitOr: 6) ]
   interruptLine [ ^(self config: 16r3C) bitAnd: 255 ]
+  "1 to 4 for INTA# to INTD#, 0 when the function has no interrupt"
+  interruptPin [ ^((self config: 16r3C) bitShift: -8) bitAnd: 255 ]
   hex: n digits: k [ | s | s := n printString: 16. ^(String new: (k - s size max: 0) withAll: $0) , s ]
   printOn: aStream [
     aStream
@@ -367,6 +469,84 @@ Object subclass: PciFunction [
       nextPutAll: (self hex: self vendorId digits: 4); nextPut: $:; nextPutAll: (self hex: self deviceId digits: 4);
       nextPutAll: ' class '; nextPutAll: (self hex: self classCode digits: 2); nextPutAll: (self hex: self subclassCode digits: 2)
   ]
+]
+
+"A PCI driver as the device manager binds it (#622): a name, which functions it drives (vendor and
+ device, or class and subclass, or any test), and how it runs: grant: makes its narrow objects
+ from the function and the hardware, run: is its loop (in a supervised light vat:
+ DriverSupervisor)"
+Object subclass: PciDriver [
+  | name match grant body cleanup priority |
+  PciDriver class >> name: aString vendor: v device: d [ ^self new setName: aString match: [:f | f vendorId = v and: [f deviceId = d]] ]
+  PciDriver class >> name: aString class: c subclass: sc [ ^self new setName: aString match: [:f | f classCode = c and: [f subclassCode = sc]] ]
+  PciDriver class >> name: aString match: aBlock [ ^self new setName: aString match: aBlock ]
+  setName: aString match: aBlock [ name := aString. match := aBlock ]
+  name [ ^name ]
+  matches: aPciFunction [ ^match value: aPciFunction ]
+  "grant: [:function :hardware | the driver's objects], run: [:objects | its loop]"
+  grant: g run: r [ grant := g. body := r ]
+  "the same, cleanup: [:objects | …] when the driver ends (a device doing DMA is stopped before
+   its buffers are released)"
+  grant: g run: r cleanup: c [ grant := g. body := r. cleanup := c ]
+  "the driver's process priority (the supervisor's default otherwise)"
+  priority: n [ priority := n ]
+  supervisorFor: aPciFunction on: aHardware [
+    | sup |
+    sup := DriverSupervisor
+      name: name , ' ' , (aPciFunction hex: aPciFunction bus digits: 2) , ':' , (aPciFunction hex: aPciFunction device digits: 2) , '.' , aPciFunction function printString
+      grant: [grant value: aPciFunction value: aHardware]
+      run: body.
+    cleanup isNil ifFalse: [sup cleanup: cleanup].
+    priority isNil ifFalse: [sup priority: priority].
+    ^sup
+  ]
+]
+
+"Where PCI drivers bind (#622): the drivers are registered, scan matches each free function with
+ the first driver that drives it and starts it, supervised, with the objects its grant: block
+ makes. The kernel's functions and bridges are never offered. report says which driver has which
+ function."
+Object subclass: DeviceManager [
+  | hw drivers bindings |
+  System := nil.
+  DeviceManager class >> sharedVariables [ ^#(#System) ]
+  DeviceManager class >> on: aHardware [ ^self new setHardware: aHardware ]
+  "the machine's manager: the drivers the system starts at boot (BareMetalPlatform startDrivers)"
+  DeviceManager class >> system [ System isNil ifTrue: [System := self on: Hardware system]. ^System ]
+  setHardware: h [ hw := h. drivers := OrderedCollection new. bindings := OrderedCollection new ]
+  register: aPciDriver [ drivers add: aPciDriver ]
+  "function -> supervisor, for the functions bound"
+  bindings [ ^bindings copy ]
+  supervisorOf: aPciFunction [
+    ^(bindings detect: [:a | a key bus = aPciFunction bus and: [a key device = aPciFunction device and: [a key function = aPciFunction function]]] ifNone: [^nil]) value
+  ]
+  isBound: f [ ^(self supervisorOf: f) notNil ]
+  "binds and starts a driver for every free function that one drives and none has yet: the
+   supervisors started"
+  scan [
+    | started |
+    started := OrderedCollection new.
+    hw pci functions do: [:f |
+      (f isFree and: [(self isBound: f) not]) ifTrue: [
+        (drivers detect: [:d | d matches: f] ifNone: [nil]) ifNotNil: [:d | | sup |
+          sup := d supervisorFor: f on: hw.
+          bindings add: f -> sup.
+          started add: sup.
+          sup start]]].
+    ^started asArray
+  ]
+  "a line per function: its place and identity, then the kernel, bridge, its driver or nothing"
+  report [
+    ^String new: 0 streamContents: [:s |
+      hw pci functions do: [:f | | sup |
+        s print: f; nextPutAll: ': '.
+        sup := self supervisorOf: f.
+        s nextPutAll: (f isFree
+          ifTrue: [sup isNil ifTrue: ['no driver'] ifFalse: [sup printString]]
+          ifFalse: [f owner asString]).
+        s nl]]
+  ]
+  stop [ bindings do: [:a | a value stop]. bindings := OrderedCollection new ]
 ]
 
 "A 16550 serial port (UART), driven from Smalltalk: ports base to base + 7 and its interrupt line
@@ -422,10 +602,12 @@ Object subclass: Uart16550 [
 
 "QEMU's educational PCI device (-device edu, 1234:11e8): registers in its memory BAR 0 (an
  identity register, a liveness check, a factorial unit) and a DMA engine between the machine's
- memory and its own 4 KiB buffer (at device address 16r40000). Polled: its interrupt line is
- level-triggered, which /dev/irqN does not serve."
+ memory and its own 4 KiB buffer (at device address 16r40000). With its interrupt line (#620,
+ level-triggered: interruptsOn:) the end of a factorial and of a DMA transfer raise it, the
+ driver waits for the line, reads the device's interrupt status (16r24), lowers it (16r64) and
+ acknowledges the line; without a line it polls its status registers."
 Object subclass: EduDevice [
-  | regs |
+  | regs line |
   EduDevice class >> vendor [ ^16r1234 ]
   EduDevice class >> device [ ^16r11E8 ]
   "the first edu function of aHardware's PCI bus, its memory and DMA on (nil if none)"
@@ -435,9 +617,40 @@ Object subclass: EduDevice [
     f enableMemoryAndDma.
     ^self on: (aHardware memoryOf: f bar: 0)
   ]
+  "the same, driven by its interrupt line"
+  EduDevice class >> withInterruptsIn: aHardware [
+    | f |
+    f := aHardware pci functions detect: [:x | x vendorId = self vendor and: [x deviceId = self device]] ifNone: [^nil].
+    f enableMemoryAndDma.
+    ^(self on: (aHardware memoryOf: f bar: 0)) interruptsOn: (aHardware irqOf: f)
+  ]
   EduDevice class >> on: aMmioRegion [ ^self new setRegs: aMmioRegion ]
   setRegs: r [ regs := r ]
   regs [ ^regs ]
+  line [ ^line ]
+  "waits for completions on anInterruptLine instead of polling"
+  interruptsOn: anInterruptLine [
+    line := anInterruptLine.
+    line count.
+    regs longAt: 16r20 put: 16r80
+  ]
+  "the device's interrupt status (bit 0: factorial done, bit 8: DMA done; others: raised by
+   raiseInterrupt:)"
+  interruptStatus [ ^regs longAt: 16r24 ]
+  "raises the device's interrupt with status bits (a test of the line)"
+  raiseInterrupt: bits [ regs longAt: 16r60 put: bits ]
+  "lowers the status bits: the device lets its line go once none is left"
+  lowerInterrupt: bits [ regs longAt: 16r64 put: bits ]
+  "waits for the device's interrupt (bounded), lowers what it reports and acknowledges the line:
+   the status seen"
+  waitInterrupt [
+    | st |
+    1 to: 50 do: [:i |
+      line waitTimeoutMs: 100.
+      st := self interruptStatus.
+      st = 0 ifFalse: [self lowerInterrupt: st. line acknowledge. ^st]].
+    ^HardwareError signal: 'edu: no interrupt'
+  ]
   "16r010000ED: version 1.0"
   identification [ ^regs longAt: 0 ]
   "the device answers the bitwise complement of what it is given"
@@ -445,7 +658,9 @@ Object subclass: EduDevice [
   "n factorial, computed by the device (32 bits)"
   factorial: n [
     regs longAt: 8 put: n.
-    [((regs longAt: 16r20) bitAnd: 1) = 0] whileFalse: [Processor yield].
+    line isNil
+      ifTrue: [[((regs longAt: 16r20) bitAnd: 1) = 0] whileFalse: [Processor yield]]
+      ifFalse: [self waitInterrupt].
     ^regs longAt: 8
   ]
   "copies n bytes by DMA, from the machine's memory at src to the device's at dst (toDevice
@@ -454,8 +669,11 @@ Object subclass: EduDevice [
     regs quadAt: 16r80 put: src.
     regs quadAt: 16r88 put: dst.
     regs quadAt: 16r90 put: n.
-    regs quadAt: 16r98 put: (toDevice ifTrue: [1] ifFalse: [3]).
-    [((regs quadAt: 16r98) bitAnd: 1) = 0] whileFalse: [Processor yield]
+    line isNil ifTrue: [
+      regs quadAt: 16r98 put: (toDevice ifTrue: [1] ifFalse: [3]).
+      ^[((regs quadAt: 16r98) bitAnd: 1) = 0] whileFalse: [Processor yield]].
+    regs quadAt: 16r98 put: (toDevice ifTrue: [5] ifFalse: [7]).
+    self waitInterrupt
   ]
   "aDmaBuffer's first n bytes to the device's buffer at offset"
   send: aDmaBuffer count: n at: offset [ self dma: n from: aDmaBuffer deviceAddress to: 16r40000 + offset toDevice: true ]
@@ -502,6 +720,7 @@ Object subclass: SimulatedInterruptLine [
   count [ | n | claimed := true. n := pending ifNil: [0]. pending := 0. ^n ]
   raise [ claimed == true ifTrue: [pending := (pending ifNil: [0]) + 1] ]
   waitTimeoutMs: ms [ | n | n := self count. n = 0 ifTrue: [(Delay forMilliseconds: ms) wait]. ^n ]
+  acknowledge [ ]
   release [ claimed := false. pending := 0 ]
 ]
 
@@ -515,7 +734,12 @@ Object subclass: SimulatedInterruptLine [
 Object subclass: Ps2Controller [
   | ports lines keyboardBytes mouseBytes mouseOk |
   Current := nil.
-  Ps2Controller class >> sharedVariables [ ^#(#Current) ]
+  Direct := false.
+  Ps2Controller class >> sharedVariables [ ^#(#Current #Direct) ]
+  "measurements (os/bench-input.sh --direct): the desktop runs the driver in its own process,
+   decoding there, as before #621, instead of in a supervised light vat"
+  Ps2Controller class >> direct: aBoolean [ Direct := aBoolean ]
+  Ps2Controller class >> isDirect [ ^Direct == true ]
   "the driver's process: above the desktop's compositor (6), since the keyboard and the mouse
    hold only a few bytes while the controller's one is not taken"
   Ps2Controller class >> priority [ ^7 ]
@@ -588,6 +812,18 @@ Object subclass: Ps2Controller [
   ]
   release [ lines release. Current == self ifTrue: [Current := nil] ]
   printOn: aStream [ aStream nextPutAll: 'Ps2Controller on '; print: lines ]
+  "the machine's controller driven in a light vat of its own, supervised (#621): each byte to
+   keyBlock or mouseBlock, called in the driver's process (in the vat: they should only hand the
+   byte over, a SharedQueue for instance); at each restart the controller is set up again"
+  Ps2Controller class >> supervisedKeyboard: keyBlock mouse: mouseBlock [
+    ^(DriverSupervisor
+      name: 'ps2'
+      grant: [ | c | c := self current. c isNil ifTrue: [HardwareError signal: 'no PS/2 controller']. {c}]
+      run: [:objs | objs first runKeyboard: keyBlock mouse: mouseBlock while: [true]])
+        priority: self priority;
+        fallback: [Transcript showCr: 'PS/2 driver: too many failures, stopped'];
+        yourself
+  ]
 ]
 
 "An i8042 controller with a keyboard and a mouse in Smalltalk, for the driver's tests: the
@@ -768,4 +1004,551 @@ Object subclass: SimulatedCmos [
   ]
   "a period of the periodic interrupt"
   tick [ (((regs at: 16r0B + 1) bitAnd: 16r40) ~= 0 and: [flagged not]) ifTrue: [flagged := true. line raise] ]
+]
+
+"A driver run isolated and supervised (#621). At each start the host makes the driver's narrow
+ objects afresh (grant: a block answering them: IoPorts, InterruptLine, MmioRegion, DmaBuffer;
+ the device set up anew), then runs the driver's loop (run: a block given those objects) in a
+ process of a light vat of its own: out of the vat's turns, so it may wait for interrupts; with
+ the vat's refusals (no system calls, no globals: only what its objects allow) and quotas. When
+ the loop fails (an error) or ends, the objects are released (cleanup:, by default release sent
+ to those that answer it) and the driver is started again, with fresh objects, unless it failed
+ more than maxRestarts times within ms milliseconds: then the supervisor gives up and runs its
+ fallback (the kernel's Rust driver taken back, where the hand-over allows it, or a message).
+ history keeps each end: its time, and the error's text or #normal."
+Object subclass: DriverSupervisor [
+  | name grant body cleanup fallback maxRestarts window priority vat process objects history stopped done failure gaveUp monitor started |
+  DriverSupervisor class >> name: aString grant: grantBlock run: runBlock [
+    ^self new setName: aString grant: grantBlock run: runBlock
+  ]
+  setName: aString grant: g run: r [
+    name := aString. grant := g. body := r.
+    cleanup := [:objs | objs do: [:o | (o respondsTo: #release) ifTrue: [o release]]].
+    fallback := [].
+    maxRestarts := 3. window := 10000. priority := Processor userSchedulingPriority.
+    history := OrderedCollection new. stopped := true. gaveUp := false. started := 0.
+    done := Semaphore new
+  ]
+  name [ ^name ]
+  "at most n restarts within ms milliseconds, then the fallback"
+  maxRestarts: n inMs: ms [ maxRestarts := n. window := ms ]
+  cleanup: aBlock [ cleanup := aBlock ]
+  fallback: aBlock [ fallback := aBlock ]
+  priority: n [ priority := n ]
+  history [ ^history copy ]
+  restarts [ ^(started - 1) max: 0 ]
+  isRunning [ ^stopped not and: [gaveUp not] ]
+  gaveUp [ ^gaveUp ]
+  vat [ ^vat ]
+  "the driver's process (in its vat)"
+  process [ ^process ]
+  start [
+    stopped ifFalse: [^self].
+    stopped := false. gaveUp := false. done := Semaphore new.
+    self launch.
+    monitor := [self watch] forkAt: (priority + 1 min: 8)
+  ]
+  "one run: fresh objects (a failure there counts like the driver's), a new vat, its process"
+  launch [
+    | objs |
+    started := started + 1.
+    failure := nil.
+    objs := [grant value] on: Error do: [:e | failure := e messageText. nil].
+    objs isNil ifTrue: [^done signal].
+    objects := objs.
+    vat := Vat light: name.
+    vat maxProcesses: 4.
+    process := vat newProcess: [
+      [[body value: objs] on: Error do: [:e | failure := e messageText]] ensure: [done signal]].
+    process priority: priority.
+    process name: name , ' driver'.
+    process resume
+  ]
+  "the supervisor's loop: each end of the driver noted, then a restart or giving up"
+  watch [
+    [done wait.
+     self awaitEnd.
+     stopped] whileFalse: [ | now recent |
+      now := Delay millisecondClock.
+      history add: now -> (failure ifNil: [#normal]).
+      self finishRun.
+      recent := history count: [:a | now - a key <= window].
+      recent > maxRestarts
+        ifTrue: [gaveUp := true. stopped := true. fallback value]
+        ifFalse: [self launch]]
+  ]
+  "the driver's process signals its end from its last unwind block, which the supervisor (above
+   it) preempts, and a process killed from outside unwinds in its killer's process: the
+   supervisor lets that unwinding finish (1 s at most) before it stops the vat, which would
+   otherwise terminate the process again in the middle of it"
+  awaitEnd [
+    1 to: 1000 do: [:i | (process isNil or: [process isTerminated]) ifTrue: [^self]. (Delay forMilliseconds: 1) wait]
+  ]
+  "the vat stopped, the objects released"
+  finishRun [
+    vat isNil ifFalse: [vat stop. vat := nil].
+    objects isNil ifFalse: [[cleanup value: objects] on: Error do: [:e | nil]. objects := nil].
+    process := nil
+  ]
+  "stops the driver (its vat and process), releases its objects"
+  stop [
+    stopped ifTrue: [^self].
+    stopped := true.
+    done signal.
+    self finishRun
+  ]
+  printOn: aStream [
+    aStream nextPutAll: 'DriverSupervisor '; nextPutAll: name;
+      nextPutAll: (gaveUp ifTrue: [' (gave up)'] ifFalse: [stopped ifTrue: [' (stopped)'] ifFalse: [' (running)']])
+  ]
+]
+
+"The Bochs display adapter (QEMU -vga std, VirtualBox VBoxVGA and VBoxSVGA; PCI 1234:1111 or
+ 80EE:BEEF), its mode set from Smalltalk (#623): the DISPI registers behind index port 16r1CE and
+ data port 16r1CF (the kernel's fb.rs sets the first mode at boot, then leaves the ports unless
+ rustdrv=fb). After a change the kernel is told to take the new mode (writing 'mode' to
+ /dev/fbinfo), which it checks: linear, 32 bits per pixel, inside the video memory. The pixels
+ stay a /dev/fb0 copy (a row per call) and the checksum the kernel's."
+Object subclass: BochsDisplay [
+  | hw ports |
+  "index 16r1CE and data 16r1CF, both 16 bits wide (so the range ends at 16r1D0)"
+  BochsDisplay class >> on: aHardware [ ^self new setHardware: aHardware ports: (aHardware ports: 16r1CE size: 3) ]
+  setHardware: h ports: p [ hw := h. ports := p ]
+  register: i [ ports wordAt: 0 put: i. ^ports wordAt: 1 ]
+  register: i put: v [ ports wordAt: 0 put: i. ports wordAt: 1 put: v. ^v ]
+  "16rB0C0 to 16rB0C5"
+  id [ ^self register: 0 ]
+  isPresent [ ^self id between: 16rB0C0 and: 16rB0C5 ]
+  "#(width height bitsPerPixel)"
+  mode [ ^{self register: 1. self register: 2. self register: 3} ]
+  isEnabled [ ^((self register: 4) bitAnd: 1) = 1 ]
+  "bytes of video memory (16 MiB when the adapter does not say)"
+  videoMemory [ | n | n := self register: 16rA. ^n = 0 ifTrue: [16r1000000] ifFalse: [n * 65536] ]
+  "w x h x 32, linear frame buffer; the kernel takes it (HardwareError if it refuses: the old
+   mode is set back)"
+  setWidth: w height: h [
+    | old |
+    ((w between: 320 and: 4096) and: [(h between: 200 and: 4096) and: [w * h * 4 <= self videoMemory]])
+      ifFalse: [^HardwareError signal: 'no such mode: ' , w printString , ' x ' , h printString].
+    old := self mode.
+    self program: w height: h.
+    (self mode = {w. h. 32} and: [(hw sys: 12 a: '/dev/fbinfo' b: 'mode') = 0]) ifTrue: [^self].
+    self program: old first height: (old at: 2).
+    hw sys: 12 a: '/dev/fbinfo' b: 'mode'.
+    ^HardwareError signal: 'the adapter or the kernel refused ' , w printString , ' x ' , h printString
+  ]
+  program: w height: h [
+    self register: 4 put: 0.
+    self register: 1 put: w.
+    self register: 2 put: h.
+    self register: 3 put: 32.
+    self register: 6 put: w.
+    self register: 8 put: 0.
+    self register: 9 put: 0.
+    self register: 4 put: 16r41
+  ]
+]
+
+"The kernel's packet file (/dev/netif, #624): the frames between a network driver in Smalltalk and
+ the kernel's TCP/IP stack while it is still the kernel's. Records of a 2-byte little-endian
+ length and a frame, both ways. Waited for like an interrupt line (pseudo-line 32: the stack has
+ frames to send), so a driver waits on its card's line and on this with one InterruptSet."
+Object subclass: PacketFile [
+  | hw |
+  PacketFile class >> on: aHardware [ ^self new setHardware: aHardware ]
+  setHardware: h [ hw := h ]
+  number [ ^32 ]
+  waitKey [ ^'i32' ]
+  "frames waiting to be sent"
+  count [ ^(hw sys: 4 a: '/dev/netif' b: '') max: 0 ]
+  acknowledge [ ]
+  release [ ]
+  "the card is up with this address (6 bytes): the kernel makes or keeps its stack on it"
+  up: macBytes [
+    | t st |
+    t := String new: 0 streamContents: [:s |
+      macBytes doWithIndex: [:b :i | i > 1 ifTrue: [s nextPut: $:]. s nextPutAll: (b < 16 ifTrue: ['0'] ifFalse: ['']) , (b printString: 16) asLowercase]].
+    st := hw sys: 12 a: '/dev/netif' b: 'up ' , t.
+    st < 0 ifTrue: [^HardwareError signal: '/dev/netif: ' , (hw errorText: st)]
+  ]
+  "frames received, as records, to the stack"
+  deliver: records [
+    | st |
+    records isEmpty ifTrue: [^self].
+    st := hw sys: 12 a: '/dev/netif' b: records.
+    st < 0 ifTrue: [^HardwareError signal: '/dev/netif: ' , (hw errorText: st)]
+  ]
+  "the frames the stack wants sent: an Array of Strings (records checked: 14 to 2048 bytes)"
+  take [
+    | b out pos |
+    b := hw read: 11 a: '/dev/netif' b: ''.
+    out := OrderedCollection new.
+    pos := 1.
+    [pos + 1 <= b size] whileTrue: [ | n |
+      n := (b at: pos) value + ((b at: pos + 1) value bitShift: 8).
+      ((n between: 14 and: 2048) and: [pos + 1 + n <= b size]) ifFalse: [^out asArray].
+      out add: (b copyFrom: pos + 2 to: pos + 1 + n).
+      pos := pos + 2 + n].
+    ^out asArray
+  ]
+  "the frames at these places (offset -> length pairs) of a DMA buffer, to the stack: the kernel
+   copies them (64 at most), the bytes never pass through Smalltalk"
+  receiveFrom: aDmaBuffer slots: pairs [
+    | s st |
+    pairs isEmpty ifTrue: [^self].
+    s := WriteStream on: (String new: 16 * pairs size).
+    s nextPutAll: 'rx '; print: aDmaBuffer fileNumber.
+    pairs do: [:a | s space; print: aDmaBuffer fileOffset + a key; nextPut: $:; print: a value].
+    st := hw sys: 12 a: '/dev/netif' b: s contents.
+    st < 0 ifTrue: [^HardwareError signal: '/dev/netif: ' , (hw errorText: st)]
+  ]
+  "up to n frames to send copied by the kernel into a DMA buffer at offset, offset + stride…:
+   their lengths (the frames not taken wait)"
+  sendInto: aDmaBuffer at: offset stride: stride count: n [
+    | st b |
+    (offset >= 0 and: [n >= 0 and: [offset + (stride * n) <= aDmaBuffer size]])
+      ifFalse: [^HardwareError signal: 'outside the DMA buffer'].
+    n = 0 ifTrue: [^#()].
+    st := hw sys: 12 a: '/dev/netif' b: 'tx ' , aDmaBuffer fileNumber printString , ' ' , (aDmaBuffer fileOffset + offset) printString , ' ' , stride printString , ' ' , n printString.
+    st < 0 ifTrue: [^HardwareError signal: '/dev/netif: ' , (hw errorText: st)].
+    st = 0 ifTrue: [^#()].
+    b := Fs primFetch.
+    ^(1 to: (st min: b size // 2)) collect: [:i | (b at: 2 * i - 1) value + ((b at: 2 * i) value bitShift: 8)]
+  ]
+  "the stack's address (A.B.C.D/N), nil while it has none"
+  address [ | a | a := hw read: 11 a: '/dev/netaddr' b: ''. ^a isEmpty ifTrue: [nil] ifFalse: [a asString] ]
+]
+
+"The Intel PRO/1000 card (82540EM, 8086:100E and its kin: QEMU's e1000, VirtualBox's PRO/1000
+ MT Desktop) driven from Smalltalk (#624), as e1000.rs drives it: registers in its BAR 0 (a
+ MmioRegion), two rings of 32 descriptors and their 2 KiB buffers in DmaBuffers, its
+ level-triggered line (acknowledged after ICR is read, which lowers it). Every descriptor field
+ the card writes (length, status, errors) is bounded by the ring and the buffers before use.
+ Frames go to and come from the kernel's stack through a PacketFile; the loop wakes on the line,
+ on frames to send, or every 100 ms. One DMA read takes a whole ring, one write gives back a run
+ of descriptors, one register write moves the tail."
+Object subclass: E1000Driver [
+  | regs line rxRing txRing rxBufs txBufs packets rxNext txNext mac received sent dropped polls busy rxAddrs txAddrs |
+  Current := nil.
+  E1000Driver class >> sharedVariables [ ^#(#Current) ]
+  "the driver the system runs (its counters), nil before"
+  E1000Driver class >> current [ ^Current ]
+  E1000Driver class >> models [ ^#(16r100E 16r100F 16r10D3 16r153A) ]
+  E1000Driver class >> ring [ ^32 ]
+  E1000Driver class >> buffer [ ^2048 ]
+  "as the device manager binds it: the objects made afresh at each start, the card stopped before
+   they are released"
+  E1000Driver class >> pciDriver [
+    ^(PciDriver name: 'e1000' match: [:f | f vendorId = 16r8086 and: [self models includes: f deviceId]])
+      grant: [:f :hw |
+        f enableMemoryAndDma.
+        {hw memoryOf: f bar: 0. hw irqOf: f. hw dmaBuffer: 16 * self ring. hw dmaBuffer: 16 * self ring.
+         hw dmaBuffer: self buffer * self ring. hw dmaBuffer: self buffer * self ring. PacketFile on: hw}]
+      run: [:objs | | d | d := self objects: objs. Current := d. d setUp; run]
+      cleanup: [:objs |
+        [(self objects: objs) stop] on: Error do: [:e | nil].
+        objs do: [:o | (o respondsTo: #release) ifTrue: [o release]]];
+      priority: 6;
+      yourself
+  ]
+  E1000Driver class >> objects: objs [ ^self new setObjects: objs ]
+  setObjects: objs [
+    regs := objs first. line := objs at: 2. rxRing := objs at: 3. txRing := objs at: 4.
+    rxBufs := objs at: 5. txBufs := objs at: 6. packets := objs at: 7.
+    rxNext := 0. txNext := 0. received := 0. sent := 0. dropped := 0. polls := 0. busy := 0
+  ]
+  "passes over the rings, and the microseconds spent in them"
+  polls [ ^polls ]
+  busyMicroseconds [ ^busy ]
+  mac [ ^mac ]
+  received [ ^received ]
+  sent [ ^sent ]
+  dropped [ ^dropped ]
+  le: v width: w [ | s | s := String new: w. 1 to: w do: [:i | s at: i put: (Character value: ((v bitShift: 8 - (8 * i)) bitAnd: 255))]. ^s ]
+  le16: v [ ^String with: (Character value: (v bitAnd: 255)) with: (Character value: (v bitShift: -8)) ]
+  "reset (bounded wait), link up, address, rings, receiver and transmitter on, interrupts on"
+  setUp [
+    | ctrl lo hi s |
+    regs longAt: 16rD8 put: 16rFFFFFFFF.
+    regs longAt: 0 put: ((regs longAt: 0) bitOr: (1 bitShift: 26)).
+    1 to: 1000 do: [:i | ((regs longAt: 0) bitAnd: (1 bitShift: 26)) = 0 ifTrue: [^self afterReset]].
+    ^HardwareError signal: 'e1000: the reset does not end'
+  ]
+  afterReset [
+    | ctrl lo hi s n |
+    regs longAt: 16rD8 put: 16rFFFFFFFF.
+    regs longAt: 16rC0.
+    ctrl := regs longAt: 0.
+    ctrl := (ctrl bitOr: (1 bitShift: 6) + (1 bitShift: 5)) bitAnd: (16rFFFFFFFF - ((1 bitShift: 3) + (1 bitShift: 31) + (1 bitShift: 7))).
+    regs longAt: 0 put: ctrl.
+    lo := regs longAt: 16r5400. hi := regs longAt: 16r5404.
+    mac := {lo bitAnd: 255. (lo bitShift: -8) bitAnd: 255. (lo bitShift: -16) bitAnd: 255. (lo bitShift: -24) bitAnd: 255. hi bitAnd: 255. (hi bitShift: -8) bitAnd: 255}.
+    regs longAt: 16r5404 put: (hi bitOr: (1 bitShift: 31)).
+    0 to: 127 do: [:i | regs longAt: 16r5200 + (4 * i) put: 0].
+    n := self class ring.
+    "the buffers' addresses as descriptors hold them, made once"
+    rxAddrs := (0 to: n - 1) collect: [:i | self le: rxBufs deviceAddress + (i * self class buffer) width: 8].
+    txAddrs := (0 to: n - 1) collect: [:i | self le: txBufs deviceAddress + (i * self class buffer) width: 8].
+    s := WriteStream on: String new.
+    rxAddrs do: [:a | s nextPutAll: a; nextPutAll: (String new: 8)].
+    rxRing bytesAt: 0 put: s contents.
+    s := WriteStream on: String new.
+    txAddrs do: [:a | s nextPutAll: a; nextPutAll: (self le: 16r100000000 width: 8)].
+    txRing bytesAt: 0 put: s contents.
+    regs longAt: 16r2800 put: (rxRing deviceAddress bitAnd: 16rFFFFFFFF).
+    regs longAt: 16r2804 put: (rxRing deviceAddress bitShift: -32).
+    regs longAt: 16r2808 put: 16 * n.
+    regs longAt: 16r2810 put: 0.
+    regs longAt: 16r2818 put: n - 1.
+    "receiver on, broadcast accepted, 2 KiB buffers, CRC stripped"
+    regs longAt: 16r100 put: (2 + (1 bitShift: 15)) + (1 bitShift: 26).
+    regs longAt: 16r3800 put: (txRing deviceAddress bitAnd: 16rFFFFFFFF).
+    regs longAt: 16r3804 put: (txRing deviceAddress bitShift: -32).
+    regs longAt: 16r3808 put: 16 * n.
+    regs longAt: 16r3810 put: 0.
+    regs longAt: 16r3818 put: 0.
+    "transmitter on, short packets padded, collision threshold and distance"
+    regs longAt: 16r400 put: ((2 + 8) + (16r0F bitShift: 4)) + (16r40 bitShift: 12).
+    regs longAt: 16r410 put: 16r0060200A.
+    line count.
+    "transmit descriptor written back, received frame (timer), link status change, receive overrun"
+    regs longAt: 16rD0 put: (((1 bitShift: 7) + (1 bitShift: 2)) + (1 bitShift: 6)) + 1.
+    packets up: mac
+  ]
+  linkUp [ ^((regs longAt: 8) bitAnd: 2) ~= 0 ]
+  "the card stopped (interrupts, receiver, transmitter, reset): it writes no buffer after this"
+  stop [
+    regs longAt: 16rD8 put: 16rFFFFFFFF.
+    regs longAt: 16r100 put: 0.
+    regs longAt: 16r400 put: 0.
+    regs longAt: 0 put: ((regs longAt: 0) bitOr: (1 bitShift: 26)).
+    1 to: 1000 do: [:i | ((regs longAt: 0) bitAnd: (1 bitShift: 26)) = 0 ifTrue: [^self]]
+  ]
+  "the loop: woken by the card's line or by frames to send (or every 100 ms)"
+  run [
+    | events |
+    events := InterruptSet withAll: {line. packets}.
+    [true] whileTrue: [
+      events waitTimeoutMs: 100.
+      self poll]
+  ]
+  "one pass: the cause read (the card lowers its line), the line acknowledged, frames moved"
+  poll [
+    | t |
+    t := Delay clock.
+    regs longAt: 16rC0.
+    line acknowledge.
+    self receive.
+    self transmit.
+    polls := polls + 1.
+    busy := busy + (Delay clock - t)
+  ]
+  "the frames the card wrote, to the stack (the kernel copies them from the buffers); their
+   descriptors given back"
+  receive [
+    | ring n first ok |
+    ring := rxRing bytesAt: 0 count: 16 * self class ring.
+    n := 0. first := rxNext.
+    ok := OrderedCollection new.
+    [n < self class ring and: [((ring at: rxNext * 16 + 13) value bitAnd: 1) = 1]] whileTrue: [ | off len status errors |
+      off := rxNext * 16.
+      len := (ring at: off + 9) value + ((ring at: off + 10) value bitShift: 8).
+      status := (ring at: off + 13) value.
+      errors := (ring at: off + 14) value.
+      ((status bitAnd: 2) = 2 and: [errors = 0 and: [len >= 14 and: [len <= self class buffer]]])
+        ifTrue: [ok add: rxNext * self class buffer -> len. received := received + 1]
+        ifFalse: [dropped := dropped + 1].
+      rxNext := (rxNext + 1) \\ self class ring.
+      n := n + 1].
+    n = 0 ifTrue: [^self].
+    self giveBack: first count: n.
+    regs longAt: 16r2818 put: (rxNext - 1) \\ self class ring.
+    packets receiveFrom: rxBufs slots: ok
+  ]
+  "n receive descriptors from first, cleared (their buffers' addresses kept), in one or two writes"
+  giveBack: first count: n [
+    | k s |
+    k := n min: self class ring - first.
+    s := WriteStream on: String new.
+    first to: first + k - 1 do: [:i | s nextPutAll: (rxAddrs at: i + 1); nextPutAll: (String new: 8)].
+    rxRing bytesAt: first * 16 put: s contents.
+    k < n ifTrue: [self giveBack: 0 count: n - k]
+  ]
+  "the stack's frames copied by the kernel into the buffers of the free transmit descriptors:
+   one the card finished (DD) followed by another it finished, so that the tail never reaches
+   the head (an empty ring for the card); in one or two runs (the ring's end). Frames that find
+   no descriptor wait in the kernel's queue"
+  transmit [
+    | ring free k |
+    (packets count) = 0 ifTrue: [^self].
+    ring := txRing bytesAt: 0 count: 16 * self class ring.
+    free := 0.
+    [free < (self class ring - 1)
+      and: [((ring at: ((txNext + free) \\ self class ring) * 16 + 13) value bitAnd: 1) = 1
+      and: [((ring at: ((txNext + free + 1) \\ self class ring) * 16 + 13) value bitAnd: 1) = 1]]]
+      whileTrue: [free := free + 1].
+    free = 0 ifTrue: [^self].
+    k := self sendRun: (free min: self class ring - txNext).
+    (txNext = 0 and: [free > k]) ifTrue: [k := k + (self sendRun: free - k)].
+    k > 0 ifTrue: [regs longAt: 16r3818 put: txNext]
+  ]
+  "up to n frames into the descriptors from txNext (no wrap): how many"
+  sendRun: n [
+    | lens s |
+    lens := packets sendInto: txBufs at: txNext * self class buffer stride: self class buffer count: n.
+    lens isEmpty ifTrue: [^0].
+    s := WriteStream on: (String new: 16 * lens size).
+    lens doWithIndex: [:len :i |
+      "address, length, no checksum offset, command: end of packet, CRC inserted, status reported"
+      s nextPutAll: (txAddrs at: txNext + i); nextPutAll: (self le16: len); nextPut: (Character value: 0); nextPut: (Character value: 11);
+        nextPutAll: (String new: 4)].
+    txRing bytesAt: txNext * 16 put: s contents.
+    txNext := (txNext + lens size) \\ self class ring.
+    sent := sent + lens size.
+    ^lens size
+  ]
+]
+
+"DMA memory for simulated devices: a String at a made-up device address, the DmaBuffer protocol
+ a driver uses (bounds checked the same way)."
+Object subclass: SimulatedDma [
+  | bytes address |
+  SimulatedDma class >> size: n address: a [ ^self new setSize: n address: a ]
+  setSize: n address: a [ bytes := String new: n. address := a ]
+  size [ ^bytes size ]
+  deviceAddress [ ^address ]
+  contains: a count: n [ ^a >= address and: [a + n <= (address + bytes size)] ]
+  check: pos count: n [
+    (pos >= 0 and: [n >= 0 and: [pos + n <= bytes size]]) ifFalse: [^HardwareError signal: 'outside the DMA buffer']
+  ]
+  bytesAt: pos count: n [ self check: pos count: n. ^bytes copyFrom: pos + 1 to: pos + n ]
+  bytesAt: pos put: aString [ self check: pos count: aString size. 1 to: aString size do: [:i | bytes at: pos + i put: (aString at: i)] ]
+  release [ ]
+]
+
+"A frame queue standing for the kernel's packet file, for simulated cards."
+Object subclass: SimulatedPacketFile [
+  | mac delivered toSend |
+  SimulatedPacketFile class >> new [ ^super new setUp ]
+  setUp [ delivered := OrderedCollection new. toSend := OrderedCollection new ]
+  number [ ^nil ]
+  waitKey [ ^nil ]
+  count [ ^toSend size ]
+  acknowledge [ ]
+  release [ ]
+  mac [ ^mac ]
+  up: bytes [ mac := bytes ]
+  delivered [ ^delivered ]
+  clear [ delivered := OrderedCollection new ]
+  send: aFrame [ toSend add: aFrame ]
+  deliver: records [
+    | pos |
+    pos := 1.
+    [pos < records size] whileTrue: [ | n |
+      n := (records at: pos) value + ((records at: pos + 1) value bitShift: 8).
+      delivered add: (records copyFrom: pos + 2 to: pos + 1 + n).
+      pos := pos + 2 + n]
+  ]
+  take [ | f | f := toSend asArray. toSend := OrderedCollection new. ^f ]
+  receiveFrom: aDma slots: pairs [ pairs do: [:a | delivered add: (aDma bytesAt: a key count: a value)] ]
+  sendInto: aDma at: offset stride: stride count: n [
+    | out |
+    out := OrderedCollection new.
+    [out size < n and: [toSend notEmpty]] whileTrue: [ | f |
+      f := toSend removeFirst.
+      aDma bytesAt: offset + (out size * stride) put: f.
+      out add: f size].
+    ^out asArray
+  ]
+  address [ ^nil ]
+]
+
+"The registers and DMA of an Intel PRO/1000 as E1000Driver uses them, simulated (#624): reset,
+ address, receive and transmit rings in SimulatedDma memory (descriptors read and written as
+ the card does), the cause register cleared by its read, the line raised for a received frame.
+ receive: puts a frame in the next free descriptor; hostile: writes any descriptor content (a
+ card or a hypervisor that cannot be trusted), wire: the frames sent."
+Object subclass: SimulatedE1000 [
+  | regs memory line wire mac |
+  SimulatedE1000 class >> new [ ^super new setUp ]
+  setUp [
+    regs := Dictionary new. memory := OrderedCollection new. wire := OrderedCollection new.
+    line := SimulatedInterruptLine new.
+    mac := #(16r52 16r54 16r00 16r12 16r34 16r56).
+    regs at: 16r5400 put: (((mac at: 1) + ((mac at: 2) bitShift: 8)) + ((mac at: 3) bitShift: 16)) + ((mac at: 4) bitShift: 24).
+    regs at: 16r5404 put: (mac at: 5) + ((mac at: 6) bitShift: 8).
+    regs at: 8 put: 2
+  ]
+  line [ ^line ]
+  wire [ ^wire ]
+  dma: n [ | b | b := SimulatedDma size: n address: 16r100000 * (memory size + 1). memory add: b. ^b ]
+  "the driver's objects, as E1000Driver class >> pciDriver grants them"
+  objects: packets [
+    ^{self. line. self dma: 16 * E1000Driver ring. self dma: 16 * E1000Driver ring.
+      self dma: E1000Driver buffer * E1000Driver ring. self dma: E1000Driver buffer * E1000Driver ring. packets}
+  ]
+  reg: r [ ^regs at: r ifAbsent: [0] ]
+  longAt: r [ | v | v := self reg: r. r = 16rC0 ifTrue: [regs at: 16rC0 put: 0]. ^v ]
+  longAt: r put: v [
+    (r = 0 and: [(v bitAnd: (1 bitShift: 26)) ~= 0]) ifTrue: [
+      "reset: the rings and enables forgotten, the address kept"
+      #(16r100 16r400 16r2810 16r2818 16r3810 16r3818 16rD0) do: [:k | regs removeKey: k ifAbsent: [nil]].
+      ^regs at: 0 put: v - (1 bitShift: 26)].
+    regs at: r put: v.
+    r = 16r3818 ifTrue: [self transmit].
+    ^v
+  ]
+  "the simulated memory holding n bytes at a device address, and the offset there"
+  at: a count: n [
+    memory do: [:b | (b contains: a count: n) ifTrue: [^b -> (a - b deviceAddress)]].
+    ^HardwareError signal: 'DMA outside the buffers: ' , (a printString: 16)
+  ]
+  read: a count: n [ | p | p := self at: a count: n. ^p key bytesAt: p value count: n ]
+  write: a bytes: s [ | p | p := self at: a count: s size. p key bytesAt: p value put: s ]
+  le: v width: w [ | s | s := String new: w. 1 to: w do: [:i | s at: i put: (Character value: ((v bitShift: 8 - (8 * i)) bitAnd: 255))]. ^s ]
+  uint: s [ | v | v := 0. s size to: 1 by: -1 do: [:i | v := (v bitShift: 8) + (s at: i) value]. ^v ]
+  ring: base [ ^((self reg: base + 4) bitShift: 32) + (self reg: base) ]
+  ringSize: base [ ^(self reg: base + 8) // 16 ]
+  "a frame from the wire: false when the card has no free descriptor (or is not receiving)"
+  receive: aFrame [
+    | head n desc |
+    ((self reg: 16r100) bitAnd: 2) = 0 ifTrue: [^false].
+    n := self ringSize: 16r2800.
+    head := self reg: 16r2810.
+    head = (self reg: 16r2818) ifTrue: [^false].
+    desc := self ring: 16r2800.
+    self write: (self uint: (self read: desc + (16 * head) count: 8)) bytes: aFrame.
+    self write: desc + (16 * head) + 8 bytes: (self le: aFrame size width: 2) , (String new: 2 withAll: (Character value: 0)) , (String with: (Character value: 3) with: (Character value: 0)) , (String new: 2 withAll: (Character value: 0)).
+    regs at: 16r2810 put: (head + 1) \\ n.
+    self cause: (1 bitShift: 7).
+    ^true
+  ]
+  "any length, status and errors in the next receive descriptor (the buffer address kept)"
+  hostileLength: len status: st errors: er [
+    | head desc |
+    head := self reg: 16r2810.
+    desc := self ring: 16r2800.
+    self write: desc + (16 * head) + 8 bytes: (self le: len width: 2) , (String new: 2 withAll: (Character value: 0)) , (String with: (Character value: st) with: (Character value: er)) , (String new: 2 withAll: (Character value: 0)).
+    regs at: 16r2810 put: (head + 1) \\ (self ringSize: 16r2800).
+    self cause: (1 bitShift: 7)
+  ]
+  cause: bit [
+    regs at: 16rC0 put: ((self reg: 16rC0) bitOr: bit).
+    ((self reg: 16rD0) bitAnd: bit) ~= 0 ifTrue: [line raise]
+  ]
+  "the descriptors from head to tail: their frames on the wire, done"
+  transmit [
+    | head tail n desc |
+    ((self reg: 16r400) bitAnd: 2) = 0 ifTrue: [^self].
+    n := self ringSize: 16r3800.
+    desc := self ring: 16r3800.
+    head := self reg: 16r3810. tail := self reg: 16r3818.
+    [head ~= tail] whileTrue: [ | d len |
+      d := self read: desc + (16 * head) count: 16.
+      len := self uint: (d copyFrom: 9 to: 10).
+      wire add: (self read: (self uint: (d copyFrom: 1 to: 8)) count: len).
+      self write: desc + (16 * head) + 12 bytes: (String with: (Character value: 1)).
+      head := (head + 1) \\ n].
+    regs at: 16r3810 put: head
+  ]
 ]

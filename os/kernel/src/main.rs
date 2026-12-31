@@ -14,7 +14,7 @@
 //!   none up (default 1024x768);
 //! - `keymap=NAME`: the keyboard layout (`us` by default, `fr`), as `ST_KEYMAP`;
 //! - `rustdrv=NAME[,NAME…]`, `rustdrv=all`: keep the Rust driver of a device that a Smalltalk
-//!   driver takes otherwise (`ps2`, `rtc`; `hw.rs`, #617).
+//!   driver takes otherwise (`ps2`, `rtc`, `fb`, `e1000`; `hw.rs`, #617).
 //!
 //! Devices reach Smalltalk as files under `/dev` (`devfs.rs`); the environment variable
 //! `ST_PLATFORM` is `bare-metal` (`BareMetalPlatform`, `os/st/`).
@@ -54,6 +54,7 @@ mod hw;
 mod ioapic;
 mod multiboot;
 mod net;
+mod netif;
 mod pci;
 mod power;
 mod ps2;

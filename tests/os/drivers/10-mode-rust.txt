@@ -1,0 +1,5 @@
+adapter left to Smalltalk: false
+port 462: refused by the kernel
+size (640 480 )
+desktop cells 91 x 28
+desktop on the screen: true

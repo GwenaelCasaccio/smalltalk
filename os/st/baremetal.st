@@ -32,6 +32,27 @@ Platform subclass: BareMetalPlatform [
   ]
 ]
 
+"The drivers the system starts at each boot (a late source of os/recipe.rs, before the script or
+ the REPL): the network card's when the kernel leaves it to Smalltalk (#624), bound by the
+ machine's DeviceManager and supervised; like the kernel's own driver did, the address (DHCP)
+ is waited for, 3 s at most. Nothing on a host (no /dev/drivers). A failure is reported, never
+ raised: the system boots without the driver."
+BareMetalPlatform class extend [
+  startDrivers [
+    | hw dm p end |
+    ((Fs exists: '/dev/drivers') and: [Fs exists: '/dev/netif']) ifFalse: [^self].
+    [hw := Hardware system.
+     (hw leavesToSmalltalk: 'e1000') ifFalse: [^self].
+     dm := DeviceManager system.
+     dm register: E1000Driver pciDriver.
+     dm scan.
+     p := PacketFile on: hw.
+     end := Delay millisecondClock + 3000.
+     [p address isNil and: [Delay millisecondClock < end]] whileTrue: [(Delay forMilliseconds: 10) wait]]
+      on: Error do: [:e | Transcript showCr: 'drivers: ' , e messageText]
+  ]
+]
+
 "ST_PLATFORM=bare-metal is set by the kernel"
 Platform class extend [
   current [
@@ -77,6 +98,17 @@ DisplaySimulator subclass: FramebufferDisplay [
   | pitch closed pointerX pointerY pointerShown buttons packet layout shiftDown ctrlDown altDown altGrDown capsLock extended |
   "rows written to the frame buffer per system call (at most this many bytes)"
   ChunkBytes := 262144.
+  "the helper whose screen is open"
+  Current := nil.
+  FramebufferDisplay class >> sharedVariables [ ^#(#Current) ]
+  "a new screen size (#623): the Bochs adapter programmed from Smalltalk (BochsDisplay), then the
+   helper's image and the frame buffer remade and the new size sent to the session as an event,
+   like a window resized; done in the helper's own process, between two messages"
+  FramebufferDisplay class >> setModeWidth: w height: h [
+    Current isNil ifTrue: [^DisplayError signal: 'no screen open'].
+    Current inject: {#mode. w. h}
+  ]
+  inject: anArray [ transport inbox nextPut: (Wire encode: anArray) ]
   FramebufferDisplay class >> serve: aTransport [ ^self serve: aTransport version: 1 ]
   "the pointer: X border, . inside"
   FramebufferDisplay class >> pointerShape [
@@ -96,12 +128,20 @@ DisplaySimulator subclass: FramebufferDisplay [
     k == #checksum ifTrue: [^self reply: {#checksum. self class checksumOf: image}].
     "version 1: no system windows"
     k == #openWindow ifTrue: [^self].
+    k == #mode ifTrue: [^self changeModeWidth: (msg at: 2) height: (msg at: 3)].
     super serve: msg.
     (k == #damage or: [k == #scroll]) ifTrue: [self flushTop: (msg at: 3) bottom: (msg at: 3) + (msg at: 5)]
   ]
   "the whole frame buffer, its size announced; the input devices read from then on"
+  "the adapter programmed, then the screen opened again and its size sent (the old one if the
+   adapter or the kernel refused the mode)"
+  changeModeWidth: w height: h [
+    [(BochsDisplay on: Hardware system) setWidth: w height: h] on: HardwareError do: [:e | nil].
+    self openScreen
+  ]
   openScreen [
     | info |
+    Current := self.
     info := (Fs read: '/dev/fbinfo') substrings collect: [:s | s asInteger].
     pitch := info at: 3.
     image := Form width: (info at: 1) height: (info at: 2).
@@ -198,13 +238,27 @@ DisplaySimulator subclass: FramebufferDisplay [
   "the keyboard and mouse: from the Smalltalk driver (Ps2Controller, woken by their interrupts),
    or with the kernel's Rust driver (rustdrv=ps2) from /dev/kbd and /dev/mouse every 10 ms"
   inputLoop [
-    | kbd mouse ps2 |
+    | kbd mouse bytes wake sup |
     kbd := Fs exists: '/dev/kbd'. mouse := Fs exists: '/dev/mouse'.
     (kbd or: [mouse]) ifFalse: [
-      (ps2 := Ps2Controller current) isNil ifTrue: [^self].
-      "above the compositor: the devices hold a few bytes only"
-      Processor activeProcess priority: Ps2Controller priority.
-      ^ps2 runKeyboard: [:b | self scanCode: b] mouse: [:b | self mouseByte: b] while: [closed not]].
+      Ps2Controller current isNil ifTrue: [^self].
+      Ps2Controller isDirect ifTrue: [
+        Processor activeProcess priority: Ps2Controller priority.
+        ^Ps2Controller current runKeyboard: [:b | self scanCode: b] mouse: [:b | self mouseByte: b] while: [closed not]].
+      "the driver in its own light vat, supervised (#621), above the compositor (the devices hold
+       a few bytes only); it only hands the bytes over (mouse bytes + 256), decoded here at the
+       compositor's priority: decoding never delays the driver"
+      bytes := SharedQueue new.
+      wake := Semaphore new.
+      sup := Ps2Controller
+        supervisedKeyboard: [:b | bytes nextPut: b. wake signal]
+        mouse: [:b | bytes nextPut: b + 256. wake signal].
+      Processor activeProcess priority: Ps2Controller priority - 1.
+      sup start.
+      [closed] whileFalse: [ | b |
+        wake waitTimeoutMs: 100.
+        [(b := bytes tryNext) notNil] whileTrue: [b < 256 ifTrue: [self scanCode: b] ifFalse: [self mouseByte: b - 256]]].
+      ^sup stop].
     [closed] whileFalse: [
       kbd ifTrue: [(Fs read: '/dev/kbd') do: [:c | self scanCode: c value]].
       mouse ifTrue: [(Fs read: '/dev/mouse') do: [:c | self mouseByte: c value]].

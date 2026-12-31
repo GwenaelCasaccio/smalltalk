@@ -93,6 +93,8 @@ pub fn boot_items(mode: &Mode) -> Vec<Vec<u8>> {
             st_string("st-os")
         ),
         "Smalltalk at: #ExtensionFiles put: {}.\n".to_string(),
+        // the drivers in Smalltalk the machine starts (#624; nothing on the host)
+        "BareMetalPlatform startDrivers.\n".to_string(),
     ];
     let mode_number = match mode {
         Mode::Repl => 1,

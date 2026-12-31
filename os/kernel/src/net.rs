@@ -11,6 +11,10 @@
 //!
 //! Addresses: DHCP by default; `ip=A.B.C.D/N`, `gw=A.B.C.D`, `dns=A.B.C.D` on the command line
 //! (a static address, no DHCP); `nonet` leaves the card alone. No TLS yet: `tls` is refused.
+//!
+//! The card: the Rust driver (`e1000.rs`) with `rustdrv=e1000`; otherwise the driver in Smalltalk
+//! (#624), which hands the frames over through the packet file (`netif.rs`): the stack is made
+//! when the driver says the card is up, and kept if the driver restarts.
 
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::format;
@@ -27,7 +31,92 @@ use vm::net::{self as vnet, MemNet, NetOps};
 use vm::sys::Mutex;
 
 use crate::cpu;
-use crate::e1000::E1000;
+use crate::e1000::{self, E1000};
+use crate::netif::{self, Netif};
+
+/// The stack's device: the Rust driver, or the packet file of the Smalltalk driver.
+enum Card {
+    Rust(E1000),
+    Netif(Netif),
+}
+
+enum CardRx<'a> {
+    Rust(e1000::Rx<'a>),
+    Netif(netif::Rx),
+}
+
+enum CardTx<'a> {
+    Rust(e1000::Tx<'a>),
+    Netif(netif::Tx<'a>),
+}
+
+impl smoltcp::phy::RxToken for CardRx<'_> {
+    fn consume<R, F: FnOnce(&[u8]) -> R>(self, f: F) -> R {
+        match self {
+            CardRx::Rust(t) => t.consume(f),
+            CardRx::Netif(t) => t.consume(f),
+        }
+    }
+}
+
+impl smoltcp::phy::TxToken for CardTx<'_> {
+    fn consume<R, F: FnOnce(&mut [u8]) -> R>(self, len: usize, f: F) -> R {
+        match self {
+            CardTx::Rust(t) => t.consume(len, f),
+            CardTx::Netif(t) => t.consume(len, f),
+        }
+    }
+}
+
+impl smoltcp::phy::Device for Card {
+    type RxToken<'a> = CardRx<'a>;
+    type TxToken<'a> = CardTx<'a>;
+
+    fn receive(&mut self, t: Instant) -> Option<(CardRx<'_>, CardTx<'_>)> {
+        match self {
+            Card::Rust(d) => d.receive(t).map(|(r, x)| (CardRx::Rust(r), CardTx::Rust(x))),
+            Card::Netif(d) => d.receive(t).map(|(r, x)| (CardRx::Netif(r), CardTx::Netif(x))),
+        }
+    }
+
+    fn transmit(&mut self, t: Instant) -> Option<CardTx<'_>> {
+        match self {
+            Card::Rust(d) => d.transmit(t).map(CardTx::Rust),
+            Card::Netif(d) => d.transmit(t).map(CardTx::Netif),
+        }
+    }
+
+    fn capabilities(&self) -> smoltcp::phy::DeviceCapabilities {
+        match self {
+            Card::Rust(d) => d.capabilities(),
+            Card::Netif(d) => d.capabilities(),
+        }
+    }
+}
+
+impl Card {
+    fn mac(&self) -> [u8; 6] {
+        match self {
+            Card::Rust(d) => d.mac,
+            Card::Netif(d) => d.mac,
+        }
+    }
+    fn counts(&self) -> (u64, u64) {
+        match self {
+            Card::Rust(d) => (d.received, d.sent),
+            Card::Netif(d) => (d.received, d.sent),
+        }
+    }
+}
+
+/// The addresses of the command line, kept for a stack made later (the Smalltalk driver's).
+#[derive(Clone)]
+struct Addresses {
+    fixed: Option<Ipv4Cidr>,
+    gw: Option<Ipv4Address>,
+    dns: Vec<IpAddress>,
+    seed: u64,
+}
 
 type R = (i64, Vec<u8>);
 
@@ -68,7 +157,7 @@ struct Listener {
 
 struct Stack {
     iface: Interface,
-    dev: E1000,
+    dev: Card,
     sockets: SocketSet<'static>,
     dhcp: Option<SocketHandle>,
     dns: SocketHandle,
@@ -86,6 +175,10 @@ pub struct Net {
     next: u64,
     notifier: Notifier,
     port_seed: u16,
+    /// The card left to the Smalltalk driver (#624): the addresses for its stack, made at `up`.
+    netif: Option<Addresses>,
+    /// An event for the driver already raised and not yet read.
+    netif_raised: bool,
 }
 
 static NET: Mutex<Option<Net>> = Mutex::new(None);
@@ -114,10 +207,25 @@ fn option<'a>(opts: &'a str, key: &str) -> Option<&'a str> {
     })
 }
 
+/// Whether the machine has an Intel PRO/1000 card (`e1000.rs`'s models).
+pub fn card_present() -> bool {
+    crate::pci::devices().any(|d| d.vendor == 0x8086 && matches!(d.device, 0x100E | 0x100F | 0x10D3 | 0x153A))
+}
+
 /// Sets up the card and its addresses (DHCP: waits for a lease at most 3 s); `None` without a
-/// card or with `nonet`. Gives the address it got.
+/// card or with `nonet`. Gives the address it got. Without `rustdrv=e1000` the card is left to
+/// the Smalltalk driver: the stack is made when it writes `up` to `/dev/netif`.
 pub fn init(has_word: impl Fn(&str) -> bool, word: impl Fn(&str) -> Option<String>, seed: u64) -> Option<String> {
-    let stack = if has_word("nonet") { None } else { E1000::init() };
+    let fixed = word("ip").and_then(|ip| {
+        let (a, n) = ip.split_once('/').unwrap_or((&ip, "24"));
+        Some(Ipv4Cidr::new(parse_ip(a)?, n.parse().ok().filter(|&n: &u8| n <= 32)?))
+    });
+    let addresses = Addresses {
+        fixed,
+        gw: word("gw").and_then(|g| parse_ip(&g)),
+        dns: word("dns").and_then(|d| parse_ip(&d)).map(IpAddress::Ipv4).into_iter().collect(),
+        seed,
+    };
     let mut net = Net {
         local: MemNet::default(),
         stack: None,
@@ -127,48 +235,39 @@ pub fn init(has_word: impl Fn(&str) -> bool, word: impl Fn(&str) -> Option<Strin
         next: EXTERNAL,
         notifier: Notifier::default(),
         port_seed: 49152 + (seed % 8192) as u16,
+        netif: None,
+        netif_raised: false,
     };
-    let Some(mut dev) = stack else {
+    if has_word("nonet") {
+        *NET.lock().unwrap() = Some(net);
+        return None;
+    }
+    if !crate::hw::rust_driver("e1000") {
+        let present = card_present();
+        if present {
+            net.netif = Some(addresses);
+        }
+        *NET.lock().unwrap() = Some(net);
+        return present.then(|| "left to Smalltalk (/dev/netif)".to_string());
+    }
+    let Some(dev) = E1000::init() else {
         *NET.lock().unwrap() = Some(net);
         return None;
     };
-    let mut cfg = Config::new(EthernetAddress(dev.mac).into());
-    cfg.random_seed = seed;
-    let iface = Interface::new(cfg, &mut dev, now());
-    let mut sockets = SocketSet::new(Vec::new());
-    let dns_servers: Vec<IpAddress> = word("dns").and_then(|d| parse_ip(&d)).map(IpAddress::Ipv4).into_iter().collect();
-    let dns = sockets.add(dns::Socket::new(&dns_servers, Vec::new()));
-    let mut stack = Stack {
-        iface,
-        dev,
-        sockets,
-        dhcp: None,
-        dns,
-        address: None,
-    };
-    let fixed = word("ip").and_then(|ip| {
-        let (a, n) = ip.split_once('/').unwrap_or((&ip, "24"));
-        Some(Ipv4Cidr::new(parse_ip(a)?, n.parse().ok().filter(|&n: &u8| n <= 32)?))
-    });
-    match fixed {
-        Some(cidr) => {
-            stack.set_address(cidr);
-            if let Some(gw) = word("gw").and_then(|g| parse_ip(&g)) {
-                let _ = stack.iface.routes_mut().add_default_ipv4_route(gw);
-            }
-        }
-        None => {
-            stack.dhcp = Some(stack.sockets.add(dhcpv4::Socket::new()));
-            let end = cpu::monotonic_ns() + 3_000_000_000;
-            while stack.address.is_none() && cpu::monotonic_ns() < end {
-                stack.poll();
-                cpu::wait_interrupt();
-            }
+    let mut stack = Stack::new(Card::Rust(dev), &addresses);
+    if stack.dhcp.is_some() {
+        let end = cpu::monotonic_ns() + 3_000_000_000;
+        while stack.address.is_none() && cpu::monotonic_ns() < end {
+            stack.poll();
+            cpu::wait_interrupt();
         }
     }
-    let mac = stack.dev.mac;
+    let mac = stack.dev.mac();
     let addr = stack.address.map_or_else(|| "no address yet".to_string(), |a| a.to_string());
-    let link = if stack.dev.link_up() { "up" } else { "down" };
+    let link = match &stack.dev {
+        Card::Rust(d) if d.link_up() => "up",
+        _ => "down",
+    };
     net.stack = Some(stack);
     *NET.lock().unwrap() = Some(net);
     Some(format!(
@@ -178,6 +277,33 @@ pub fn init(has_word: impl Fn(&str) -> bool, word: impl Fn(&str) -> Option<Strin
 }
 
 impl Stack {
+    /// The interface on `dev` with the command line's addresses, or DHCP.
+    fn new(mut dev: Card, a: &Addresses) -> Stack {
+        let mut cfg = Config::new(EthernetAddress(dev.mac()).into());
+        cfg.random_seed = a.seed;
+        let iface = Interface::new(cfg, &mut dev, now());
+        let mut sockets = SocketSet::new(Vec::new());
+        let dns = sockets.add(dns::Socket::new(&a.dns, Vec::new()));
+        let mut stack = Stack {
+            iface,
+            dev,
+            sockets,
+            dhcp: None,
+            dns,
+            address: None,
+        };
+        match a.fixed {
+            Some(cidr) => {
+                stack.set_address(cidr);
+                if let Some(gw) = a.gw {
+                    let _ = stack.iface.routes_mut().add_default_ipv4_route(gw);
+                }
+            }
+            None => stack.dhcp = Some(stack.sockets.add(dhcpv4::Socket::new())),
+        }
+        stack
+    }
+
     fn set_address(&mut self, cidr: Ipv4Cidr) {
         self.iface.update_ip_addrs(|a| {
             a.clear();
@@ -240,6 +366,14 @@ impl Net {
     fn pump(&mut self) -> bool {
         let Some(st) = self.stack.as_mut() else { return false };
         st.poll();
+        // frames for the Smalltalk driver: one event until it reads them
+        if let Card::Netif(d) = &st.dev
+            && d.has_sent()
+            && !self.netif_raised
+        {
+            self.netif_raised = true;
+            self.notifier.notify_tags(&[fs::irq_tag(netif::LINE)]);
+        }
         let mut changed = Vec::new();
         // listeners: a socket that left `Listen` has a connection; a new one listens
         for (&id, l) in self.listeners.iter_mut() {
@@ -579,6 +713,106 @@ impl NetOps for Net {
     }
 }
 
+/// The packet file's names, when the card is left to Smalltalk.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    let on = NET.lock().unwrap().as_ref().is_some_and(|n| n.netif.is_some());
+    ["netif", "netaddr"].into_iter().filter(move |_| on)
+}
+
+/// `/dev/netif` and `/dev/netaddr` (`netif.rs`).
+pub fn device(op: u64, name: &str, b: &[u8]) -> Option<R> {
+    if name != "netif" && name != "netaddr" {
+        return None;
+    }
+    let mut g = NET.lock().unwrap();
+    let net = g.as_mut()?;
+    let addresses = net.netif.clone()?;
+    Some(match (op, name) {
+        // the size of the packet file: frames waiting to be sent
+        (fs::STAT_SIZE, "netif") => match net.stack.as_ref().map(|s| &s.dev) {
+            Some(Card::Netif(d)) => (d.waiting() as i64, Vec::new()),
+            _ => (0, Vec::new()),
+        },
+        (fs::STAT_KIND | fs::LSTAT_KIND | fs::STAT_SIZE, _) => (0, Vec::new()),
+        (fs::READ_FILE, "netaddr") => {
+            let t = net
+                .stack
+                .as_ref()
+                .and_then(|s| s.address)
+                .map_or_else(String::new, |a| a.to_string());
+            (t.len() as i64, t.into_bytes())
+        }
+        (fs::READ_FILE, "netif") => {
+            net.netif_raised = false;
+            let out = match net.stack.as_mut().map(|s| &mut s.dev) {
+                Some(Card::Netif(d)) => d.take_sent(),
+                _ => Vec::new(),
+            };
+            (out.len() as i64, out)
+        }
+        (fs::WRITE_FILE, "netif") if b.starts_with(b"up ") => {
+            let Some(mac) = core::str::from_utf8(&b[3..]).ok().and_then(netif::parse_mac) else {
+                return Some(err(fs::EINVAL));
+            };
+            match &net.stack {
+                Some(st) if st.dev.mac() == mac => {}
+                _ => net.stack = Some(Stack::new(Card::Netif(Netif::new(mac)), &addresses)),
+            }
+            net.pump();
+            (0, Vec::new())
+        }
+        (fs::WRITE_FILE, "netif") if b.starts_with(b"rx ") || b.starts_with(b"tx ") => {
+            let Some(Card::Netif(d)) = net.stack.as_mut().map(|s| &mut s.dev) else {
+                return Some(err(fs::EINVAL));
+            };
+            match netif::parse_splice(b) {
+                Some(netif::Splice::Rx(k, items)) => {
+                    let mut frames = Vec::with_capacity(items.len());
+                    for (o, l) in items {
+                        // SAFETY: `with_dma` checked the range inside the buffer
+                        let Some(f) = crate::hw::with_dma(k, o, l, |p| unsafe { netif::read_volatile_bytes(p, l) }) else {
+                            return Some(err(fs::EINVAL));
+                        };
+                        frames.push(f);
+                    }
+                    let refs: Vec<&[u8]> = frames.iter().map(|f| f.as_slice()).collect();
+                    d.push_received(&refs);
+                    net.pump();
+                    (0, Vec::new())
+                }
+                Some(netif::Splice::Tx(k, off, stride, n)) => {
+                    if crate::hw::with_dma(k, off, stride.saturating_mul(n), |_| ()).is_none() {
+                        return Some(err(fs::EINVAL));
+                    }
+                    let mut lens = Vec::new();
+                    for i in 0..n {
+                        let Some(f) = d.pop_sent() else { break };
+                        // SAFETY: inside the range checked above (a frame is at most `stride`)
+                        crate::hw::with_dma(k, off + i * stride, f.len(), |p| unsafe { netif::write_volatile_bytes(p, &f) });
+                        lens.extend_from_slice(&(f.len() as u16).to_le_bytes());
+                    }
+                    net.netif_raised = false;
+                    net.pump();
+                    ((lens.len() / 2) as i64, lens)
+                }
+                None => err(fs::EINVAL),
+            }
+        }
+        (fs::WRITE_FILE, "netif") => {
+            let Some(frames) = netif::parse_frames(b) else {
+                return Some(err(fs::EINVAL));
+            };
+            match net.stack.as_mut().map(|s| &mut s.dev) {
+                Some(Card::Netif(d)) => d.push_received(&frames),
+                _ => return Some(err(fs::EINVAL)),
+            }
+            net.pump();
+            (0, Vec::new())
+        }
+        _ => err(fs::EPERM),
+    })
+}
+
 pub fn set_notifier(n: Notifier) {
     if let Some(net) = NET.lock().unwrap().as_mut() {
         net.local.set_notifier(n.clone());
@@ -634,10 +868,17 @@ pub fn idle() -> bool {
 pub fn stats() -> Option<String> {
     let g = NET.lock().unwrap();
     let st = g.as_ref()?.stack.as_ref()?;
+    let (received, sent) = st.dev.counts();
+    if let Card::Netif(d) = &st.dev {
+        return Some(format!(
+            "{received} frames received, {sent} sent through /dev/netif, {} dropped",
+            d.dropped
+        ));
+    }
     Some(format!(
         "{} frames received, {} sent, {} interrupts, {} polls on the device processor",
-        st.dev.received,
-        st.dev.sent,
+        received,
+        sent,
         crate::e1000::INTERRUPTS.load(core::sync::atomic::Ordering::Relaxed),
         POLLS_AWAY.load(core::sync::atomic::Ordering::Relaxed)
     ))

@@ -1,0 +1,26 @@
+driver: DriverSupervisor e1000 00:03.0 (running)
+address: 10.0.2.15/24
+line: claimed level
+THROUGH THE SMALLTALK DRIVER
+edu on the card's line: true
+10 factorial by interrupt: 3628800
+WHILE EDU SHARES THE LINE
+6 factorial by interrupt: 720
+restarted: 1, DriverSupervisor e1000 00:03.0 (running)
+AFTER A RESTART
+address kept: 10.0.2.15/24
+a frame of 13 bytes: true
+a frame of 2049 bytes: true
+a frame cut: true
+a byte after: true
+65 frames: true
+up with half an address: true
+a frame outside the buffer: true
+a short frame in a buffer: true
+no such buffer: true
+a malformed place: true
+a stride under 2048: true
+frames to send outside the buffer: true
+65 frames to send: true
+random frames taken: 1500
+AFTER RANDOM FRAMES

@@ -1,0 +1,30 @@
+00:00.0 8086:1237 class 0600: bridge
+00:01.0 8086:7000 class 0601: bridge
+00:01.1 8086:7010 class 0101: no driver
+00:01.3 8086:7113 class 0680: bridge
+00:02.0 1234:1111 class 0300: kernel
+00:03.0 8086:100E class 0200: kernel
+00:04.0 1B36:0001 class 0604: bridge
+01:01.0 1234:11E8 class 00FF: no driver
+started: 1
+started again: 0
+00:00.0 8086:1237 class 0600: bridge
+00:01.0 8086:7000 class 0601: bridge
+00:01.1 8086:7010 class 0101: no driver
+00:01.3 8086:7113 class 0680: bridge
+00:02.0 1234:1111 class 0300: kernel
+00:03.0 8086:100E class 0200: kernel
+00:04.0 1B36:0001 class 0604: bridge
+01:01.0 1234:11E8 class 00FF: DriverSupervisor edu 01:01.0 (running)
+7 factorial behind the bridge, by interrupt: 5040
+edu on bus 1, behind the bridge's bus 1
+its line 10, pin 1
+its interrupt line written back: 10
+the card's command register: PCI register 1804: refused by the kernel
+the card still on: true
+edu's BAR 0: PCI register 10810: refused by the kernel
+the bridge's buses: PCI register 2018: refused by the kernel
+unaligned: /dev/pci: invalid access
+no such function: /dev/pci: no such function
+port 16rCF8: /dev/port: refused by the kernel
+stopped: true

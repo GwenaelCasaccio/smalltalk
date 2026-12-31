@@ -2,7 +2,8 @@
 //! Smalltalk reaches the screen and the input devices (no new primitive):
 //! - `/dev/fb0`: the frame buffer, bytes B G R x row after row (`pitch` bytes each): written
 //!   with `WRITE_AT` (`position bytes`), read with `READ_AT`; its size is `pitch × height`;
-//! - `/dev/fbinfo`: `width height pitch`;
+//! - `/dev/fbinfo`: `width height pitch`; writing `mode` makes the kernel take the mode the Bochs
+//!   adapter is in after Smalltalk programmed it (#623, `fb::reread`);
 //! - `/dev/fbsum`: the checksum of the screen, the display helper's (FNV-1a 32 bits of the B G R
 //!   bytes of every pixel, `DisplaySimulator class>>checksumOf:`), computed here since Smalltalk
 //!   takes minutes for it without a JIT;
@@ -43,6 +44,7 @@ impl DevFs {
             v.extend(["kbd", "mouse"]);
         }
         v.extend(crate::hw::names());
+        v.extend(crate::net::names());
         v
     }
 
@@ -66,6 +68,9 @@ impl DevFs {
         if let Some(r) = crate::hw::call(op, name, b) {
             return r;
         }
+        if let Some(r) = crate::net::device(op, name, b) {
+            return r;
+        }
         if !Self::names().contains(&name) {
             return err(fs::ENOENT);
         }
@@ -76,6 +81,13 @@ impl DevFs {
             (fs::READ_FILE, "fbinfo") => {
                 let f = fb::get().expect("listed");
                 data(alloc::format!("{} {} {}", f.width, f.height, f.pitch).into_bytes())
+            }
+            // the Bochs adapter's mode changed from Smalltalk (#623): the frame buffer follows
+            (fs::WRITE_FILE, "fbinfo") if b == b"mode" => {
+                if crate::hw::rust_driver("fb") || !fb::reread() {
+                    return err(fs::EINVAL);
+                }
+                (0, Vec::new())
             }
             (fs::WRITE_FILE, "checksum") => {
                 self.sum = pixels_checksum(FNV_START, b);

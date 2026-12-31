@@ -59,6 +59,20 @@ pub fn cli() {
     unsafe { core::arch::asm!("cli", options(nomem, nostack)) }
 }
 
+/// Runs `f` with interrupts disabled on this processor, then restores the interrupt flag as it
+/// was (so it can be called from a handler, where they are already off).
+pub fn without_interrupts<R>(f: impl FnOnce() -> R) -> R {
+    let flags: u64;
+    // SAFETY: reads the flags register
+    unsafe { core::arch::asm!("pushfq", "pop {}", out(reg) flags, options(nomem, preserves_flags)) };
+    cli();
+    let r = f();
+    if flags & (1 << 9) != 0 {
+        sti();
+    }
+    r
+}
+
 /// Waits for the next interrupt (interrupts enabled first, atomically with `hlt`).
 pub fn wait_interrupt() {
     // SAFETY: `sti; hlt` cannot miss an interrupt between the two instructions
@@ -299,7 +313,8 @@ extern "C" fn isr_dispatch(f: &mut Frame) {
             crate::vmem::flush_point();
         }
         4 => serial::interrupt(),
-        n if crate::hw::claimed(n) => crate::hw::interrupt(n),
+        // a kernel device's line shared with a Smalltalk driver (#620): its handlers below first
+        n if crate::hw::claimed(n) && !crate::hw::kernel_device_line(n) => crate::hw::interrupt(n),
         1 | 12 if crate::ps2::present() => crate::ps2::interrupt(),
         n if Some(n) == crate::ahci::irq() || Some(n) == crate::e1000::irq() => {
             // a shared line: both handlers only acknowledge their own device
@@ -313,6 +328,9 @@ extern "C" fn isr_dispatch(f: &mut Frame) {
             if Some(n) == crate::e1000::irq() {
                 crate::e1000::interrupt();
                 crate::net::kick();
+            }
+            if crate::hw::claimed(n) {
+                crate::hw::interrupt(n);
             }
         }
         _ => {}
@@ -411,15 +429,19 @@ pub fn init(ps2: bool) {
 
 /// Lets interrupt line `irq` through (0-15): the I/O APIC's entry when it is in use, else the
 /// 8259's (a slave line also opens the cascade).
+/// Interrupts are off meanwhile: a handler masking a line (a level-triggered line of a Smalltalk
+/// driver, #620) cannot come between the read and the write of a mask register.
 pub fn unmask_irq(irq: u8) {
-    if crate::ioapic::active() {
-        crate::ioapic::set_masked(irq, false);
-    } else if irq < 8 {
-        outb(0x21, inb(0x21) & !(1 << irq));
-    } else if irq < 16 {
-        outb(0xA1, inb(0xA1) & !(1 << (irq - 8)));
-        outb(0x21, inb(0x21) & !(1 << 2));
-    }
+    without_interrupts(|| {
+        if crate::ioapic::active() {
+            crate::ioapic::set_masked(irq, false);
+        } else if irq < 8 {
+            outb(0x21, inb(0x21) & !(1 << irq));
+        } else if irq < 16 {
+            outb(0xA1, inb(0xA1) & !(1 << (irq - 8)));
+            outb(0x21, inb(0x21) & !(1 << 2));
+        }
+    })
 }
 
 /// Lets the interrupt line of the disk or the network card through: with the I/O APIC, to the
@@ -448,15 +470,31 @@ pub fn irq_stats() -> alloc::string::String {
     s
 }
 
-/// Masks interrupt line `irq` again (0-15).
+/// Masks interrupt line `irq` again (0-15); also from a handler.
 pub fn mask_irq(irq: u8) {
-    if crate::ioapic::active() {
-        crate::ioapic::set_masked(irq, true);
-    } else if irq < 8 {
-        outb(0x21, inb(0x21) | (1 << irq));
-    } else if irq < 16 {
-        outb(0xA1, inb(0xA1) | (1 << (irq - 8)));
+    without_interrupts(|| {
+        if crate::ioapic::active() {
+            crate::ioapic::set_masked(irq, true);
+        } else if irq < 8 {
+            outb(0x21, inb(0x21) | (1 << irq));
+        } else if irq < 16 {
+            outb(0xA1, inb(0xA1) | (1 << (irq - 8)));
+        }
+    })
+}
+
+/// Whether line `irq` is level-triggered: the I/O APIC's override from the MADT when it is in
+/// use, else the chipset's edge/level control registers (ELCR, ports 0x4D0-0x4D1, where the
+/// firmware marks the PCI lines).
+pub fn line_is_level(irq: u8) -> bool {
+    if irq >= 16 {
+        return false;
     }
+    if crate::ioapic::active() {
+        return crate::ioapic::is_level(irq);
+    }
+    let elcr = u16::from(inb(0x4D0)) | (u16::from(inb(0x4D1)) << 8);
+    elcr & (1 << irq) != 0
 }
 
 /// Monotonic nanoseconds since the calibration (time-stamp counter; the timer ticks before).

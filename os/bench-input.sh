@@ -2,22 +2,25 @@
 # Measures the keyboard and mouse path (#618) in QEMU with KVM, without the virtual clock:
 # os/bench-input.st, the host typing and moving the mouse through QEMU's monitor. Prints the
 # script's lines and the kernel's latency report.
-# Usage: os/bench-input.sh [--busy] [--append "WORDS"] [-- QEMU ARGS]   (rustdrv=ps2: the
-# kernel's Rust driver; irq-lazy: interrupts delivered at device calls and waits only)
+# Usage: os/bench-input.sh [--busy] [--direct] [--append "WORDS"] [-- QEMU ARGS]   (rustdrv=ps2:
+# the kernel's Rust driver; irq-lazy: interrupts delivered at device calls and waits only;
+# --direct: the Smalltalk driver in the desktop's input process, not in its supervised vat)
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 busy=false
+direct=false
 append=
 while [ $# -gt 0 ]; do
   case "$1" in
     --busy) busy=true; shift ;;
+    --direct) direct=true; shift ;;
     --append) append="$2"; shift 2 ;;
     --) shift; break ;;
     *) break ;;
   esac
 done
-{ echo "Eval [ Smalltalk at: #BenchInputBusy put: $busy ]"; cat os/bench-input.st; } >"$tmp/bench.st"
+{ echo "Eval [ Smalltalk at: #BenchInputBusy put: $busy. Ps2Controller direct: $direct ]"; cat os/bench-input.st; } >"$tmp/bench.st"
 mkfifo "$tmp/mon.in" "$tmp/mon.out"
 exec 4<>"$tmp/mon.in" 5<>"$tmp/mon.out"
 timeout 180 os/qemu.sh --script "$tmp/bench.st" --append "fb=640x480 $append" -- -monitor "pipe:$tmp/mon" "$@" </dev/null 2>/dev/null | tr -d '\r' >"$tmp/out" &

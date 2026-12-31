@@ -1,0 +1,8 @@
+edu on the card's line: true
+line: kernel
+/dev/irq11: refused by the kernel
+shared: claimed shared level
+10 factorial by interrupt: 3628800
+the card meanwhile: refused
+6 factorial by interrupt: 720
+given back: kernel
