@@ -21,7 +21,8 @@
 #   then the PCI walk and the 16550 driver on COM2 (a pipe: the host sends a line, reads the
 #   answer), what a driver without the capability cannot touch, and device memory and DMA
 #   buffers on QEMU's edu device (skipped without it), the hand-over of PS/2 to Smalltalk (#617) with
-#   and without rustdrv=ps2 and the PS/2 driver against a simulated controller;
+#   and without rustdrv=ps2 and the PS/2 driver against a simulated controller, the CMOS clock (#619)
+#   from a fixed date, with and without rustdrv=rtc;
 # - tools (tests/os/run.sh tools): the ISO booted by BIOS and by UEFI (OVMF), the REPL answering
 #   through GRUB; the kernel stopped by gdb at kernel_main through QEMU's gdb server; each part
 #   skipped (and said so) when its tools are missing: grub-mkrescue and xorriso, mtools and OVMF,
@@ -264,6 +265,11 @@ case drivers/ in "$only"*)
   check drivers/5-handover tests/os/drivers/5-handover $?
   OS_APPEND="${OS_APPEND:-} rustdrv=ps2" run_script tests/os/drivers/5-handover.st -- -serial null
   check drivers/5-handover-rust tests/os/drivers/5-handover-rust $?
+  # the CMOS clock (#619) from a known date following the machine, then kept (rustdrv=rtc)
+  run_script tests/os/drivers/6-rtc.st -- -serial null -rtc base=2020-02-03T04:05:06,clock=vm
+  check drivers/6-rtc tests/os/drivers/6-rtc $?
+  OS_APPEND="${OS_APPEND:-} rustdrv=rtc" run_script tests/os/drivers/6-rtc.st -- -serial null -rtc base=2020-02-03T04:05:06,clock=vm
+  check drivers/6-rtc-rust tests/os/drivers/6-rtc-rust $?
   # QEMU's educational device (its DMA reaches all of the 32-bit space: dma_mask)
   if qemu-system-x86_64 -device help 2>/dev/null | grep -q '"edu"'; then
     run_script tests/os/drivers/4-edu.st -- -serial null -device edu,dma_mask=0xffffffff

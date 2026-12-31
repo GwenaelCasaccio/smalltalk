@@ -4,9 +4,9 @@
  refused. Then the PS/2 driver against a controller simulated in Smalltalk (#618): its set-up,
  bytes of the keyboard and the mouse told apart, the lines raised, a port outside the controller."
 Eval [
-  | hw ps2 left dev c keys moves |
+  | hw ps2 left dev c keys moves ds |
   hw := Hardware system.
-  hw drivers keysAndValuesDo: [:k :v | Transcript showCr: 'driver ', k, ': ', v].
+  ds := hw drivers. (ds keys asSortedCollection: [:a :b | a <= b]) do: [:k | Transcript showCr: 'driver ', k, ': ', (ds at: k)].
   left := hw leavesToSmalltalk: 'ps2'.
   Transcript showCr: 'PS/2 left to Smalltalk: ', left printString.
   Transcript showCr: 'its status port: ', ([((hw ports: 16r64 size: 1) at: 0) isInteger printString] on: HardwareError do: [:e | e messageText]).

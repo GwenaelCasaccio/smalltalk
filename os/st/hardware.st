@@ -659,3 +659,113 @@ Object subclass: SimulatedPs2 [
     ^c
   ]
 ]
+
+"The CMOS real-time clock (MC146818 and its successors), driven from Smalltalk (#619): index port
+ 16r70 (offset 0), data port 16r71 (offset 1), line 8. The kernel reads it once at boot for the
+ wall clock, then leaves it (kernel word rustdrv=rtc keeps it refused). Dates are BCD or binary
+ and hours 12 or 24 as status register B says; the century is register 16r32 when the firmware
+ keeps it. The periodic interrupt (register A's rate, register B's bit 6) raises line 8, and
+ register C must be read after each one or the line stays high."
+Object subclass: CmosClock [
+  | ports line |
+  CmosClock class >> ports: anIoPorts irq: anInterruptLine [ ^self new setPorts: anIoPorts line: anInterruptLine ]
+  CmosClock class >> on: aHardware [ ^self ports: (aHardware ports: 16r70 size: 2) irq: (aHardware irq: 8) ]
+  setPorts: p line: l [ ports := p. line := l ]
+  "register r (0 to 127; the index keeps NMIs enabled, bit 7 clear, like rtc.rs)"
+  at: r [ ports at: 0 put: (r bitAnd: 127). ^ports at: 1 ]
+  at: r put: v [ ports at: 0 put: (r bitAnd: 127). ports at: 1 put: v. ^v ]
+  isUpdating [ ^((self at: 16r0A) bitAnd: 16r80) ~= 0 ]
+  "the registers of the date, read outside an update, twice equal: seconds, minutes, hours,
+   day, month, year, century (nil if none answered the same twice in 100 tries)"
+  rawDate [
+    | last |
+    1 to: 100 do: [:i | | r |
+      [self isUpdating] whileTrue.
+      r := #(16r00 16r02 16r04 16r07 16r08 16r09 16r32) collect: [:k | self at: k].
+      r = last ifTrue: [^r].
+      last := r].
+    ^nil
+  ]
+  isBcd [ ^((self at: 16r0B) bitAnd: 4) = 0 ]
+  is24Hours [ ^((self at: 16r0B) bitAnd: 2) ~= 0 ]
+  fromBcd: v [ ^self isBcd ifTrue: [(v bitAnd: 15) + ((v bitShift: -4) * 10)] ifFalse: [v] ]
+  toBcd: v [ ^self isBcd ifTrue: [(v \\ 10) + ((v // 10) bitShift: 4)] ifFalse: [v] ]
+  "#(year month day hour minute second), as rtc.rs reads them (century 20 when none is kept)"
+  date [
+    | r h pm hour c |
+    r := self rawDate.
+    r isNil ifTrue: [^HardwareError signal: 'the clock does not settle'].
+    h := r at: 3. pm := (h bitAnd: 16r80) ~= 0.
+    hour := self fromBcd: (h bitAnd: 16r7F).
+    self is24Hours ifFalse: [hour := hour \\ 12. pm ifTrue: [hour := hour + 12]].
+    c := r at: 7.
+    c := (c = 0 or: [c = 16rFF]) ifTrue: [20] ifFalse: [self fromBcd: c].
+    ^{c * 100 + (self fromBcd: (r at: 6)). self fromBcd: (r at: 5). self fromBcd: (r at: 4). hour. self fromBcd: (r at: 2). self fromBcd: r first}
+  ]
+  "sets the clock (24-hour clock kept as the firmware set it: hours converted when it is 12)"
+  setDate: anArray [
+    | b year hour |
+    year := anArray first.
+    hour := anArray at: 4.
+    b := self at: 16r0B.
+    "updates stopped while the registers change"
+    self at: 16r0B put: (b bitOr: 16r80).
+    hour := self is24Hours
+      ifTrue: [self toBcd: hour]
+      ifFalse: [(self toBcd: (hour \\ 12 = 0 ifTrue: [12] ifFalse: [hour \\ 12])) bitOr: (hour >= 12 ifTrue: [16r80] ifFalse: [0])].
+    self at: 16r00 put: (self toBcd: (anArray at: 6)).
+    self at: 16r02 put: (self toBcd: (anArray at: 5)).
+    self at: 16r04 put: hour.
+    self at: 16r07 put: (self toBcd: (anArray at: 3)).
+    self at: 16r08 put: (self toBcd: (anArray at: 2)).
+    self at: 16r09 put: (self toBcd: year \\ 100).
+    self at: 16r32 put: (self toBcd: year // 100).
+    self at: 16r0B put: (b bitAnd: 16r7F).
+    ^anArray
+  ]
+  "the periodic interrupt at 32768 >> (rate - 1) per second (rate 3 to 15: 8192 to 2 Hz)"
+  startPeriodic: rate [
+    (rate between: 3 and: 15) ifFalse: [^HardwareError signal: 'rate 3 to 15'].
+    self at: 16r0A put: (((self at: 16r0A) bitAnd: 16rF0) bitOr: rate).
+    self at: 16r0C.
+    line count.
+    self at: 16r0B put: ((self at: 16r0B) bitOr: 16r40)
+  ]
+  stopPeriodic [ self at: 16r0B put: ((self at: 16r0B) bitAnd: 16rBF). self at: 16r0C ]
+  "waits for the next interrupts of the clock, acknowledged: how many (0 after ms)"
+  waitTickMs: ms [ | n | n := line waitTimeoutMs: ms. self at: 16r0C. ^n ]
+  release [ self stopPeriodic. line release ]
+]
+
+"A CMOS clock in Smalltalk for the driver's tests: 128 registers behind the index and data ports,
+ BCD and 24-hour by default, an update in progress for the first reads after start (status A bit
+ 7), and a periodic interrupt raised by tick when enabled, held until register C is read."
+Object subclass: SimulatedCmos [
+  | regs index line updating flagged |
+  SimulatedCmos class >> new [ ^super new init ]
+  init [
+    regs := Array new: 128 withAll: 0. index := 0. line := SimulatedInterruptLine new. updating := 2. flagged := false.
+    regs at: 16r0A + 1 put: 16r26. regs at: 16r0B + 1 put: 2
+  ]
+  line [ ^line ]
+  register: r [ ^regs at: r + 1 ]
+  register: r put: v [ regs at: r + 1 put: v ]
+  check: offset [ (offset between: 0 and: 1) ifFalse: [^HardwareError signal: 'port ' , offset printString , ' outside the clock'] ]
+  at: offset [
+    | v |
+    self check: offset.
+    offset = 0 ifTrue: [^16rFF].
+    index = 16r0A ifTrue: [
+      updating > 0 ifTrue: [updating := updating - 1. ^(regs at: 16r0A + 1) bitOr: 16r80]].
+    index = 16r0C ifTrue: [v := flagged ifTrue: [16rC0] ifFalse: [0]. flagged := false. ^v].
+    ^regs at: index + 1
+  ]
+  at: offset put: b [
+    self check: offset.
+    offset = 0 ifTrue: [index := b bitAnd: 127. ^b].
+    regs at: index + 1 put: b.
+    ^b
+  ]
+  "a period of the periodic interrupt"
+  tick [ (((regs at: 16r0B + 1) bitAnd: 16r40) ~= 0 and: [flagged not]) ifTrue: [flagged := true. line raise] ]
+]

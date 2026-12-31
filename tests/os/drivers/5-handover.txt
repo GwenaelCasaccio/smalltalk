@@ -1,4 +1,5 @@
 driver ps2: smalltalk
+driver rtc: smalltalk
 PS/2 left to Smalltalk: true
 its status port: true
 its lines: claimed

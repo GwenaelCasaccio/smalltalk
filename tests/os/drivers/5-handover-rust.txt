@@ -1,4 +1,5 @@
 driver ps2: rust
+driver rtc: smalltalk
 PS/2 left to Smalltalk: false
 its status port: /dev/port: refused by the kernel
 its lines: /dev/irq1: refused by the kernel
