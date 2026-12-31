@@ -109,6 +109,23 @@ TestCase subclass: ImageVerifyTest [
     (self expect: (l primInstall: (f section: 'objects') roots: (f section: 'roots') weak: '' source: nil)) to equal: false.
     (self expect: (l primInstall: 'abc' roots: (f section: 'roots') weak: '' source: nil)) to equal: false
   ]
+  "the loader reads the objects section with nothing else from the file kept alive: the section
+   becomes the new world in place and must fit next to the live heap (a full system needs twice the
+   live heap; the page cache of the source, 4 MiB, made the full-system imports fail)"
+  testObjectsReadWithoutCachedPages [
+    | b f l a |
+    b := ImageBuilder minimal.
+    a := self dir , 'pages.stimage'.
+    (Fs exists: a) ifTrue: [Fs unlink: a].
+    b imageFile writeTo: a.
+    f := ImageFile read: a.
+    l := ImageLoader new.
+    l verify: f.
+    (self expect: f source cachedBytes > 0) to equal: true.
+    (self expect: (l objectsOf: f)) to equal: ((ImageFile fromBytes: b contents) section: 'objects').
+    (self expect: f source cachedBytes) to equal: 0.
+    (self expect: (l check: f)) to equal: nil
+  ]
   "réécrite sans transformation : mêmes octets, journal dans l'image et à côté, original intact"
   testRewriteIsACopyWithAJournal [
     | b a r j c |
