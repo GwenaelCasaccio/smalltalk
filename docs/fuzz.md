@@ -16,7 +16,9 @@ Deux outils, selon l'endroit où les octets non fiables sont lus :
   superblock mounts or fails with `DiskError`; a mounted disk commits and mounts back the same files).
   Target `tls`: the TLS engine (`src/tls.rs`) fed hostile records as a client or a server, in
   pieces of varying sizes, and the PEM loaders (never a panic, never ready without the peer's
-  secrets, no plaintext before the handshake, `feed` bounded).
+  secrets, no plaintext before the handshake, `feed` bounded). Target `tls_pki`: anchor bundles,
+  identities in PEM, pins, the DER walkers of `src/tls/cert.rs` and a hostile issuer certificate.
+  Our fuzzer's target `knownhosts`: TLS known hosts files (`TlsKnownHosts parse:`).
 
 L'historique (ce que chaque cible a trouvé, et les corrections) est dans
 [journal/fuzz.md](journal/fuzz.md).

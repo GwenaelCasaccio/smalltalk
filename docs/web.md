@@ -101,11 +101,13 @@ Différences avec la CLI :
 
 Une page ne peut pas ouvrir de connexion TCP. Chaque socket de la VM (`Socket connectTo:port:`,
 `tlsTo:port:pin:`, donc le client de discussion) est une WebSocket vers le relais, qui ouvre la
-connexion TCP — ou TLS — et transmet les octets dans les deux sens. Pour TLS, le relais rend
-l'empreinte SHA-256 du certificat du serveur ; la VM la compare à son épingle, comme le client
-natif (`certificate fingerprint mismatch` sinon).
+connexion TCP et transmet les octets dans les deux sens.
 
-**Le relais voit les données en clair** (c'est lui qui fait TLS) : le faire tourner chez soi.
+TLS runs in the page's VM (epic #587, `docs/tls.md`): `tlsTo:port:pin:` answers a `TlsStream` over
+the relayed connection, so **the relay sees only ciphertext**; pins, anchors and known hosts work
+as on a host (`certificate fingerprint mismatch` for a wrong pin). The relay's own TLS (the
+`relay-tls` socket option, `&tls=1`), where it saw the plaintext, is deprecated. Run the relay
+yourself anyway: it sees who talks to whom.
 Par défaut il n'accepte que des destinations locales (`localhost`, `127.0.0.1`, `::1`) ;
 `--allow hôte:port,autre-hôte` en ajoute, `--allow-any` les permet toutes. Les pages permises :
 la même origine, et celles de `--allow-origin` (voir plus haut).

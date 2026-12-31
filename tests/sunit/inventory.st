@@ -130,10 +130,21 @@ TestCase subclass: InventoryTest [
    fetch and absolute: name the file system, BytePipe >> waitUntil:timeoutMs: the clock (Delay)
    886 -> 887 (2026-12-31): VmChannel class >> atomically:, the table of child-VM channels read and
    written without preemption (flaky 99-vmworld-nested, journal conteneurs.md);
-   887 -> 889 (2026-12-31, Wayland step 1, epic #616): Descriptor class >> sys:b: (op FD through
+   #serviceMethods 887 -> 889: (files epic #573, step 5, the rest) IoPromptAnswerer, the terminal
+   prompt of a job's questions (the conflict's names, the shell's reader and Transcript);
+   #serviceMethods 889 -> 911: the file manager of 94-filemanager.st (listings, places, location
+   completion, settings and status line name Fs, Platform, Processor; step 6) and NativePlatform >>
+   volumes;
+   #serviceMethods 911 -> 918: the file system events of 94-filewatcher.st (watcher and polling
+   processes, stamps and names of the folder, the helper's transport; step 12) and NativePlatform >>
+   ffiTransport;
+   918 -> 919 (TLS step 3): TlsAnchorSet class >> system asks Platform current for the files of the
+   system's trust anchors; 919 -> 920 (TLS step 8): Node >> connect:config:timeoutMs: opens its
+   Socket itself to put a TlsStream over it;
+   920 -> 922 (2026-12-31, Wayland step 1, epic #616): Descriptor class >> sys:b: (op FD through
    Socket) and Descriptor class >> fetch (Fs primFetch), the two entry points of passed descriptors"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 889) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 922) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 23) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

@@ -1899,6 +1899,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
         ((s at: 3) == #appName and: [self menuStyle ~~ #bar]) ifTrue: [self openVerticalMenu].
         (s at: 3) == #menu ifTrue: [self openAppMenu: (s at: 4)].
         (s at: 3) == #window ifTrue: [self activate: (s at: 4)].
+        (s at: 3) == #jobs ifTrue: [self openJobsPanel].
         ^true]].
     ^true
   ]
@@ -2108,6 +2109,8 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     [I18n loadPreferences] on: Error do: [:err | message := 'UI language: ' , err messageText].
     "les applications déjà là prennent leur processus"
     applications do: [:a | a startProcess].
+    "file jobs of the domain: top-bar indicator, questions while their panel is closed"
+    (self respondsTo: #startJobsWatcher) ifTrue: [[self startJobsWatcher] on: Error do: [:e | e return: nil]].
     watchdogSem := Semaphore new.
     watchdogSleeping := false.
     watchdog := [self watchdogLoop] forkAt: Desktop compositorPriority + 1.
@@ -2121,6 +2124,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
             c := p == Processor activeProcess ifTrue: [nil] ifFalse: [p frameContext]. n := 0.
             [c notNil and: [n < 25]] whileTrue: [InputLog add: {#frame. c label}. c := c sender. n := n + 1]]].
         applications do: [:a | a stopProcess].
+        (self respondsTo: #unwatchJobs) ifTrue: [self unwatchJobs].
         LastStats := stats.
         Current := old.
         UserInterrupt fallback: fallback.

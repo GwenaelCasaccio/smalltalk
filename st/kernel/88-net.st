@@ -22,8 +22,24 @@ Object subclass: Socket [
   Socket class >> connectAddress: anAddress options: opts [
     | st |
     st := self sys: 47 a: (Socket absoluteAddress: anAddress) b: opts.
+    (st = -95 and: [opts substrings includes: 'tls']) ifTrue: [^self tlsOver: anAddress options: opts].
     st < 0 ifTrue: [^NetError signal: 'connect: ' , (self errorText: st)].
     ^self basicNew setId: st
+  ]
+  "TLS where the transport has none of its own (bare metal, the web page: EOPNOTSUPP, epic #587
+   steps 6 and 7): a TlsStream in the image over a clear connection, with the same options (pin=,
+   else the certificate seen is accepted and answered by fingerprint); the relay or the network
+   card see only ciphertext"
+  Socket class >> tlsOver: anAddress options: opts [
+    | pin i host |
+    pin := nil.
+    opts substrings do: [:w | (w startsWith: 'pin=') ifTrue: [pin := w copyFrom: 5 to: w size]].
+    i := anAddress size.
+    [i > 0 and: [(anAddress at: i) ~= $:]] whileTrue: [i := i - 1].
+    host := (anAddress copyFrom: 1 to: i - 1) reject: [:c | c = $[ or: [c = $]]].
+    ^TlsStream
+      on: (self connectAddress: anAddress options: '')
+      config: ((TlsConfig client: host pin: pin) hostKey: anAddress; yourself)
   ]
   "une socket Unix : chemin rendu absolu par rapport au répertoire du processus"
   Socket class >> absoluteAddress: anAddress [
@@ -169,8 +185,22 @@ Object subclass: ServerSocket [
   ServerSocket class >> listenAddress: anAddress options: opts [
     | st |
     st := Socket sys: 45 a: (Socket absoluteAddress: anAddress) b: opts.
+    (st = -95 and: [opts substrings includes: 'tls']) ifTrue: [^self tlsOver: anAddress options: opts].
     st < 0 ifTrue: [^NetError signal: 'listen: ' , (Socket errorText: st)].
     ^self basicNew setId: st
+  ]
+  "TLS where the transport has none (see Socket class>>tlsOver:options:): a TlsServer over a clear
+   listener, presenting cert= and key= (else a new self-signed certificate)"
+  ServerSocket class >> tlsOver: anAddress options: opts [
+    | cert key |
+    opts substrings do: [:w |
+      (w startsWith: 'cert=') ifTrue: [cert := w copyFrom: 6 to: w size].
+      (w startsWith: 'key=') ifTrue: [key := w copyFrom: 5 to: w size]].
+    ^TlsServer
+      on: (self listenAddress: anAddress options: '')
+      config: (TlsConfig server: ((cert isNil or: [key isNil])
+        ifTrue: [TlsIdentity generateFor: 'localhost']
+        ifFalse: [TlsIdentity certificate: cert key: key]))
   ]
   "socket Unix (fichier aPath, relatif au répertoire du processus ; retiré à la fermeture du serveur)"
   ServerSocket class >> listenOnUnix: aPath [ ^self listenAddress: 'unix:' , aPath options: '' ]
@@ -351,4 +381,4 @@ Socket extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Character Delay Error Fs Job Object Semaphore String"
+"requires: Array Character Delay Error Fs Job Object Semaphore String TlsConfig TlsIdentity TlsServer TlsStream"

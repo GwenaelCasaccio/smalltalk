@@ -21,15 +21,12 @@ fuzz_target!(|data: &[u8]| {
         return;
     }
     let mut s = if mode & 1 == 0 {
-        let o = ClientOptions {
-            server_name: "localhost".into(),
-            pin: None,
-        };
+        let o = ClientOptions::pinned("localhost", None);
         TlsSession::client(ProviderKind::Rust, &o, [1; 32], NOW).unwrap()
     } else {
         let (c, k) = cert::self_signed(&["localhost"], &[2; 32], 0, u64::from(u32::MAX)).unwrap();
         let (c, k) = parse_pem(cert::pem("CERTIFICATE", &c).as_bytes(), cert::pem("PRIVATE KEY", &k).as_bytes()).unwrap();
-        TlsSession::server(&server_identity(ProviderKind::Rust, c, k, NOW).unwrap(), [3; 32]).unwrap()
+        TlsSession::server(&server_identity(ProviderKind::Rust, c, k, NOW).unwrap(), [3; 32], NOW).unwrap()
     };
     let _ = s.take_outgoing(usize::MAX);
     let mut chunk = 1 + (mode as usize >> 2);

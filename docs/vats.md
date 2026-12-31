@@ -234,7 +234,9 @@ Extensions de l'utilisateur dans un vat : `~/.st/extensions/vat/*.st`, modules c
 Pour les fichiers, les programmes et le réseau, une facette plus fine : **`FileAccess`** (racines en
 lecture ou en écriture, `allowExec:`, `allowNetwork:`), posée dans l'environnement d'un processus
 (`#fileAccess`, héritée par ceux qu'il crée) ; un appel système refusé dans un vat passe par elle
-(repli de `Fs class>>primSys:…`) :
+(repli de `Fs class>>primSys:…`). TLS in a vat (`docs/tls.md`, "Authority"): the session ops are
+allowed, keys and certificates are files under the vat's roots, and a refusal is `TlsError
+#refused` :
 
 ```smalltalk
 | acc p |

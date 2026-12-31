@@ -560,3 +560,59 @@ Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VE
   it stops on trap 2 in its first case.
   `88-vathostile`: the endless recursion in a vat inside a container no longer kills the container,
   the vat is stopped ("heap exhausted").
+
+## Contexts no longer pile up in the remembered set during a marking (2026-12-31)
+- **Finding**: on master, `wm.st` failed under `ST_GC_STEP=200 ST_GC_YOUNG=65536` (CI variants job
+  "marquage incrémental à petits pas"): 12 of 14 `WmTest` tests over their 5 virtual seconds. The
+  variant passed at 2f0c5be1 and fails from 9f867acf (#601, window manager steps 5 to 11: at that
+  commit the run even ended in "deadlock: no runnable process"); later master commits do not touch
+  the GC. #601 made every `WmTest` about three times longer in the base run (`testTakesTheScreen`
+  655 → 1,857 ms of virtual time: key grabs of the new shortcuts, through a simulated server whose
+  grab list is pruned linearly), enough for the incremental cycle of the variant to span many tests.
+- **Cause**: during a marking every old context stayed in the remembered set (`gc-ctx-keep?` true
+  while `gc-marking`), because it can have received a white object without barrier while it was
+  active and the remark must read it again. Every minor collection reads the whole remembered set,
+  and a promoted context is grey, so it was kept too. With small marking steps (paced on the old
+  space taken, 200 units per minor collection) the cycle spanned ten tests, the set grew to 9,692
+  entries and each minor collection cost up to 7.8 M instructions (77 ms) instead of about 1 ms:
+  quadratic in the length of the cycle. Measured per test, in the order of the run (virtual ms,
+  minor collections, their total ms, remembered-set maximum): `testCleanExitAndDeathGiveClientsBack`
+  9,700 / 210 / 3,356 / 2,788; `testReplaceAsksTheOwnerToLeave` 15,833 / 173 / 11,129 / 7,992;
+  `testTakesTheScreen` 7,293 / 70 / 5,377 / 9,173; then the cycle ended and the next tests were back
+  to about 3 s.
+- **Change** (`99-xsystemzruntime.st`):
+  - `gc-ctx-keep?`: only the active context stays remembered, marking or not;
+  - `ctx-remark-note!`: a context that a minor collection forgets during a marking, if it is marked,
+    goes to a separate list (`ctx-remark`, malloc vector) that no minor collection reads. A white
+    context needs nothing: the marking reads it later as it is then, and a context is written without
+    barrier only when active or through STORE_OUTER (`ctx-touch!`), which remembers it again;
+  - the end of a marking (`gc-remark-rest!`, shared by `gc-remark!` and `gc-reclaim-old!` since
+    #637) reads the marked contexts of that list (as it read the marked contexts of the remembered
+    set), then empties it; `gc-abort-cycle!` (which `gc-reclaim-old!` calls first) and `heap-setup!`
+    empty it too;
+  - bounds: past `rs-cap` entries, or after a remembered-set overflow during the marking (whose minor
+    collection walks the old space and keeps no context), `ctx-remark-over` is set and the remark
+    walks the old space for the marked contexts, as it already did for an overflow;
+  - new runtime globals `ctx-remark` and `ctx-remark-over` (no object: not roots). The runtime
+    compiler resolves globals in the running runtime, so they were declared first (one regeneration
+    with the declarations only), then used.
+- **After** (same measure): `testReplaceAsksTheOwnerToLeave` 4,852 ms / 173 minor collections /
+  153 ms, `testTakesTheScreen` 1,993 / 70 / 64, remembered set at most 69 entries; every test within
+  10 % of the base run (1,856 to 6,141 ms), which did not change.
+- **Test**: `tests/st/52-gc-incremental.st testOldActiveContext`: the active context that received a
+  white object, once no longer active, is forgotten by the minor collection during the marking
+  (`remembered?` 0, it used to be 1), is the one entry of `ctx-remark`, stays there through two more
+  minor collections, and the object survives the remark; the list is empty after it. `wm.st` under
+  the variant is the end-to-end check: 2 of 14 before, 14 of 14 after.
+- **Validation**: `wm.st` in the base run and under `ST_GC_STEP=200 ST_GC_YOUNG=65536`,
+  `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` and `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`; `glitches.st` and
+  `nativeglitches.st` likewise, except `glitches.st` under `ST_GC_VERIFY=1` and under the JIT
+  thresholds (over 15 minutes each locally, before the change as well: left to CI); every `wm*.st` suite under the small-step variant; `lispmemory`,
+  `runtimemalloc`; all runtime tests and their fixed point; programs `15-gc*`, `31-process-gc`,
+  `47-become*`, `81-lowspace*`, `88-vatmemory` in the base run and under the two GC variants. Benches (instructions
+  per unit, unchanged): `gc` 1,622, `gcpause` 4,273, `desktop` 1,763,819 (baseline 1,911, 4,664,
+  1,804,575).
+- **`glitches.st` in CI**: the `GlitchTest>>testPartialCompositionEqualsFullDraw: (13)` error
+  ("cannot instantiate with this size") came from the run of branch `gc-promote-full` (run
+  52914786432), not from master: on master (1b125a50) `glitches.st` passes under
+  `ST_GC_STEP=200 ST_GC_YOUNG=65536`.

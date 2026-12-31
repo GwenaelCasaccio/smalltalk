@@ -1,7 +1,10 @@
 // Réseau de la page (plan WASM, étape 5 ; web/src/net.rs) : chaque socket de la VM est une
-// WebSocket vers le relais (wasm/relay.mjs), `<relais>?to=hôte:port[&tls=1]`. Le relais répond
+// WebSocket vers le relais (wasm/relay.mjs), `<relais>?to=hôte:port`. Le relais répond
 // d'abord par un texte JSON ({fingerprint} une fois connecté, ou {error}), puis les octets passent
 // en messages binaires dans les deux sens ; la fermeture est la fin du flux.
+// TLS runs in the VM (epic #587, step 7): the relay carries ciphertext only. `&tls=1` (the relay
+// making the TLS connection and seeing the plaintext) is asked only for the deprecated `relay-tls`
+// socket option.
 const EV_CONNECTED = 0, EV_DATA = 1, EV_EOF = 2, EV_ERROR = 3;
 
 // Adresse réservée : l'écran natif de la page (IHM native, étape 10). Une socket vers

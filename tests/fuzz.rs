@@ -956,6 +956,48 @@ Eval [
     budget: 400_000_000,
 };
 
+const PLACES: Target = Target {
+    name: "places",
+    // places files of the file manager (st/kernel/94-filemanager.st, epic #573 step 6): the settings
+    // file and GTK bookmarks only raise FilePlacesError; settings read are printed, read again and
+    // printed the same
+    driver: r#"
+Eval [
+  Fuzz seeds: {'bookmark file:///home/u/a%20b Projets' , (String with: (Character value: 10)) , 'view icons -size file:///home/u' , (String with: (Character value: 10)).
+    'file:///tmp/x%C3%A9 Tmp' , (String with: (Character value: 10)) , 'sftp://host/x' , (String with: (Character value: 10))}.
+  Fuzz run: [:in | | bad s t again |
+    bad := nil.
+    [FilePlacesFile parseBookmarks: in] on: FilePlacesError do: [:x | nil].
+    s := [FilePlacesFile parseSettings: in] on: FilePlacesError do: [:x | #refused].
+    s == #refused ifFalse: [
+      t := FilePlacesFile printBookmarks: s first views: s last.
+      again := [FilePlacesFile parseSettings: t] on: FilePlacesError do: [:x | bad := 'printed settings refused: ' , x messageText. nil].
+      (again notNil and: [(FilePlacesFile printBookmarks: again first views: again last) ~= t]) ifTrue: [bad := 'printed settings read back differently']].
+    bad]
+]
+"#,
+    lisp: &["wd-"],
+    dictionary: &[
+        b"bookmark ",
+        b"view ",
+        b"details ",
+        b"icons ",
+        b"list ",
+        b"-name ",
+        b"size ",
+        b"modified ",
+        b"file:///",
+        b"%2F",
+        b"%00",
+        b"%",
+        b"\n",
+        b"\r\n",
+        b"# ",
+    ],
+    max_len: 2048,
+    budget: 400_000_000,
+};
+
 const FONT: Target = Target {
     name: "font",
     // polices (st/kernel/91-fonts.st) : une police forgée (TrueType glyf, OpenType CFF) est lue,
@@ -1547,6 +1589,41 @@ Eval [
         &[0, 0, 0, 1],
     ],
     max_len: 160,
+    budget: 50_000_000,
+};
+
+const KNOWNHOSTS: Target = Target {
+    name: "knownhosts",
+    // known hosts files of TLS (st/kernel/88-tls.st, epic #587 step 9): untrusted text;
+    // TlsKnownHosts parse: never raises, keeps only 'host pin' lines with a pin of 64 lowercase
+    // hexadecimal digits, and what it keeps is written and read back to the same entries
+    driver: r#"
+Eval [
+  | pin |
+  pin := String new: 64 withAll: $a.
+  Fuzz seeds: {'localhost:443 ' , pin. 'a:1 ' , pin , (String with: (Character value: 10)) , 'b:2 ' , (String new: 64 withAll: $0).
+    'bad line'. ''. 'h ' , (String new: 63 withAll: $f). 'h ' , (String new: 64 withAll: $G)}.
+  Fuzz run: [:in | | d t |
+    d := TlsKnownHosts parse: in.
+    (d values allSatisfy: [:p | TlsKnownHosts isPin: p])
+      ifFalse: ['a pin kept that is not one']
+      ifTrue: [
+        t := TlsKnownHosts textOf: d.
+        (TlsKnownHosts textOf: (TlsKnownHosts parse: t)) = t
+          ifTrue: [nil]
+          ifFalse: ['entries not read back: ' , t printString]]]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b" ",
+        b"\n",
+        b"\r",
+        b":",
+        b"0123456789abcdef",
+        b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    ],
+    max_len: 400,
     budget: 50_000_000,
 };
 
@@ -2348,9 +2425,11 @@ fn target_named(n: &str) -> &'static Target {
         "typedecode" => &TYPEDECODE,
         "calendar" => &CALENDAR,
         "ics" => &ICS,
+        "places" => &PLACES,
         "shell" => &SHELL,
         "font" => &FONT,
         "reflector" => &REFLECTOR,
+        "knownhosts" => &KNOWNHOSTS,
         "image" => &IMAGE,
         "imageheap" => &IMAGE_HEAP,
         "imageverify" => &IMAGE_VERIFY,
@@ -2365,7 +2444,7 @@ fn target_named(n: &str) -> &'static Target {
         "wm" => &WM,
         "wayland" => &WAYLAND,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm wayland)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places shell font reflector knownhosts image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm wayland)"
         ),
     }
 }
@@ -2533,6 +2612,14 @@ fn ics_smoke() {
 }
 
 #[test]
+fn places_smoke() {
+    let (e, found) = campaign(&PLACES, 1, 300, 900);
+    let r = report(&PLACES, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
 fn font_smoke() {
     let (e, found) = campaign(&FONT, 1, 200, 900);
     let r = report(&FONT, &e, &found);
@@ -2568,6 +2655,14 @@ fn wm_smoke() {
 fn reflector_smoke() {
     let (e, found) = campaign(&REFLECTOR, 1, 1500, 600);
     let r = report(&REFLECTOR, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn knownhosts_smoke() {
+    let (e, found) = campaign(&KNOWNHOSTS, 1, 1500, 600);
+    let r = report(&KNOWNHOSTS, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

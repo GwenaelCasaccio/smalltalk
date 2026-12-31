@@ -360,7 +360,7 @@ impl Vm {
         if substituted(op, l1) {
             if !vm_handled(op) {
                 // the inputs a host op processes are billed as when it runs (`Vm::sys`)
-                let per = if op == fs::CRYPTO || (fs::TLS_NEW..=fs::TLS_CLOSE).contains(&op) {
+                let per = if op == fs::CRYPTO || (fs::TLS_NEW..=fs::TLS_LAST).contains(&op) {
                     super::CRYPTO_BYTES_PER_INSTR
                 } else {
                     super::BULK_BYTES_PER_INSTR

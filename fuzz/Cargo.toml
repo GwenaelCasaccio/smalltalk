@@ -101,3 +101,10 @@ path = "fuzz_targets/tls.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "tls_pki"
+path = "fuzz_targets/tls_pki.rs"
+test = false
+doc = false
+bench = false

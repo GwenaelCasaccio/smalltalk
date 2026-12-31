@@ -312,10 +312,7 @@ impl MemNet {
                 } else {
                     let host = split_addr(addr).map_or_else(|| "localhost".to_string(), |(h, _)| h);
                     let client = if tls {
-                        let o = crate::tls::ClientOptions {
-                            server_name: host,
-                            pin: option(opts, "pin").map(str::to_string),
-                        };
+                        let o = crate::tls::ClientOptions::pinned(&host, option(opts, "pin"));
                         let seed = self.tls_seed();
                         match crate::tls::TlsSession::client(crate::tls::ProviderKind::Rust, &o, seed, self.now) {
                             Ok(t) => Some(Box::new(t)),
@@ -331,7 +328,7 @@ impl MemNet {
                         Some(identity) if sock.error.is_none() => {
                             let identity = identity.clone();
                             let seed = self.tls_seed();
-                            match crate::tls::TlsSession::server(&identity, seed) {
+                            match crate::tls::TlsSession::server(&identity, seed, self.now) {
                                 Ok(t) => Some(Box::new(t)),
                                 Err(e) => {
                                     sock.error = Some(e);

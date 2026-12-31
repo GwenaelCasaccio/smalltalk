@@ -21,8 +21,15 @@ Object subclass: Platform [
   "réflecteur des sessions répliquées proposé par défaut ; natif : un réflecteur Smalltalk sur cette
    machine (Reflector new listenOn: 7400) ; la page : celui du relais"
   reflectorAddress [ ^'localhost:7400' ]
+  "PEM files of the system's TLS trust anchors, the first readable one is used (TlsAnchorSet class
+   >> system answers nil when there is none: verify by pins or given anchors)"
+  tlsAnchorPaths [ ^#() ]
   "moyen du presse-papiers du système (voir SystemClipboard)"
   clipboardBackend [ ^self subclassResponsibility ]
+  "mounted volumes shown as places by the file manager (paths of folders): none by default"
+  volumes [ ^#() ]
+  "a channel to a started remote FFI helper (st-ffi, 88-ffi.st), or nil where there is none"
+  ffiTransport [ ^nil ]
   "répertoire des préférences de l'interface (~/.st), nil sans HOME"
   preferencesDirectory [
     | home |
@@ -62,6 +69,12 @@ Object subclass: Platform [
 "binaire st : session graphique (Wayland, X11, macOS) ou SSH"
 Platform subclass: NativePlatform [
   name [ ^#native ]
+  "Debian and Ubuntu, Fedora and RHEL, openSUSE, Alpine, macOS and the BSDs, then the file the
+   bare-metal disk image carries (os/mkimage)"
+  tlsAnchorPaths [
+    ^#('/etc/ssl/certs/ca-certificates.crt' '/etc/pki/tls/certs/ca-bundle.crt' '/etc/ssl/ca-bundle.pem'
+      '/etc/ssl/cert.pem' '/usr/local/share/certs/ca-root-nss.crt' '/etc/st/tls/anchors.pem')
+  ]
   "rien au chargement du noyau (harnais des tests) : l'image du binaire st est préchauffée par
    Platform class>>warmUpBinaryImage, appelé par son pilote (st-cli-main!) avant de l'écrire"
   warmUpImage [ ^self ]
@@ -103,6 +116,29 @@ Platform subclass: NativePlatform [
     (Job open: {'kill'. '-KILL'. pid printString}) wait.
     ^true
   ]
+  "the helper ST_FFI, else st-ffi next to st, else ffi/st-ffi of the repository; nil when none
+   exists (it is started as a program: a light vat without programs gets an error)"
+  ffiTransport [
+    | candidates path |
+    candidates := OrderedCollection new.
+    (Fs getenv: 'ST_FFI') ifNotNil: [:p | candidates add: p].
+    (Smalltalk at: #StExecutable ifAbsent: [nil]) ifNotNil: [:exe | candidates add: (Fs dirname: exe) , '/st-ffi'].
+    (Smalltalk at: #KernelDirectory ifAbsent: [nil]) ifNotNil: [:k | candidates add: k , '/../../ffi/st-ffi'].
+    candidates add: 'ffi/st-ffi'.
+    path := candidates detect: [:c | [Fs exists: c] on: Error do: [:e | e return: false]] ifNone: [^nil].
+    ^RpcStreamTransport on: (JobByteStream on: (Job open: {path}))
+  ]
+  "the folders under /media/USER and /run/media/USER (Linux) and /Volumes (macOS)"
+  volumes [
+    | user r |
+    user := Fs getenv: 'USER'.
+    r := OrderedCollection new.
+    ((user isNil ifTrue: [#()] ifFalse: [{'/media/' , user. '/run/media/' , user}]) , #('/Volumes')) do: [:d |
+      ([(Fs isDirectory: d) ifTrue: [Fs names: d] ifFalse: [#()]] on: FileError do: [:e | e return: #()]) do: [:n |
+        | p | p := Fs join: d with: n.
+        ([Fs isDirectory: p] on: FileError do: [:e | e return: false]) ifTrue: [r add: p]]].
+    ^r asArray
+  ]
 ]
 
 "page web : la copie part par OSC 52 vers le terminal de la page, qui la range dans le
@@ -116,6 +152,8 @@ Platform subclass: WebPlatform [
   templatePlacement [ ^'det' ]
   runsPrograms [ ^false ]
   reflectorAddress [ ^'reflector:' ]
+  "the page has no system anchors (a browser does not lend its own to the VM): pins or given anchors"
+  tlsAnchorPaths [ ^#() ]
   clipboardBackend [ ^#osc52 ]
   preferencesDirectory [ ^'/.st' ]
   "avant l'écriture de l'image de la page (99-zzwarmup.st) : caches du rendu natif remplis aux
@@ -133,5 +171,5 @@ Platform subclass: WebPlatform [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array DisplayError Fs Job JobByteStream NativeCellDevice Object Optimizer OrderedCollection
+"requires: Array DisplayError Error FileError Fs Job JobByteStream NativeCellDevice Object Optimizer OrderedCollection
   RpcStreamTransport Smalltalk Socket SystemClipboard"

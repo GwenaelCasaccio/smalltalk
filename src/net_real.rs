@@ -605,7 +605,7 @@ impl Net {
                             socks.lock().unwrap().insert(sid, sock.clone());
                             let n2 = n.tagged(crate::fs::sock_tag(sid));
                             let conn = match &tls {
-                                Some(id) => match crate::tls::TlsSession::server(id, tls_seed()) {
+                                Some(id) => match crate::tls::TlsSession::server(id, tls_seed(), now_secs()) {
                                     Ok(c) => Some(c),
                                     Err(e) => {
                                         sock.set_error(e, &n2);
@@ -691,7 +691,7 @@ impl Net {
             if !tls {
                 return run(sock, tcp, None, n);
             }
-            let opts = crate::tls::ClientOptions { server_name: host, pin };
+            let opts = crate::tls::ClientOptions::pinned(&host, pin.as_deref());
             match crate::tls::TlsSession::client(crate::tls::ProviderKind::default_for_host(), &opts, tls_seed(), now_secs()) {
                 Ok(c) => run(sock, tcp, Some(c), n),
                 Err(e) => sock.set_error(e, &n),

@@ -1,9 +1,11 @@
 //! Réseau de la page (plan WASM, étape 5) : un navigateur n'ouvre pas de connexion TCP ; chaque
 //! socket de la VM (`NET_CONNECT`…) est une WebSocket vers un relais (`wasm/relay.mjs`), qui ouvre
-//! la connexion TCP — ou TLS — et transmet les octets dans les deux sens. Pour TLS, le relais
-//! rend l'empreinte SHA-256 du certificat du serveur, que la VM vérifie contre l'épingle
-//! (`pin=…`), comme le client natif : le relais voit donc les données en clair (à faire tourner
-//! chez soi). Pas d'écoute (`NET_LISTEN`) : une page n'est pas un serveur.
+//! la connexion TCP et transmet les octets dans les deux sens. TLS runs in the VM (epic #587,
+//! step 7): `tls` is refused with `EOPNOTSUPP` and Smalltalk puts a `TlsStream` over the clear
+//! relayed connection, so the relay sees only ciphertext. `relay-tls` (deprecated) still asks the
+//! relay to make the TLS connection itself and to answer the certificate's fingerprint, checked
+//! against `pin=…`: that relay sees the plaintext. Pas d'écoute (`NET_LISTEN`) : une page n'est
+//! pas un serveur.
 //!
 //! Côté JavaScript (`web/www/net.js`) : imports `vmnet.connect` / `send` / `close` ; ce qui arrive
 //! est remis par `web_net_event` (connectée, données, fin, erreur), qui réveille la VM.
@@ -18,6 +20,7 @@ type R = (i64, Vec<u8>);
 const EINVAL: i64 = 22;
 const ENOENT: i64 = 2;
 const EPIPE: i64 = 32;
+const EOPNOTSUPP: i64 = 95;
 
 #[cfg(target_family = "wasm")]
 #[link(wasm_import_module = "vmnet")]
@@ -131,7 +134,13 @@ impl NetOps for WebNet {
         }
         self.next += 1;
         let id = self.next;
-        let tls = option(opts, "tls").is_some();
+        // TLS runs in the VM (epic #587, step 7): `tls` is refused, and Smalltalk puts a
+        // `TlsStream` over a clear connection, so the relay sees only ciphertext. The relay's own
+        // TLS (it saw the plaintext) stays reachable as `relay-tls`, deprecated.
+        if option(opts, "tls").is_some() {
+            return (-EOPNOTSUPP, b"no TLS in the relay: TlsStream over a clear connection".to_vec());
+        }
+        let tls = option(opts, "relay-tls").is_some();
         let mut s = Sock {
             peer: addr.to_string(),
             tls,

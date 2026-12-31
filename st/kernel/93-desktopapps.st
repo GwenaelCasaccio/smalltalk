@@ -669,7 +669,7 @@ Desktop extend [
   "segments de la barre du haut ; si la place manque (les fenêtres comprises), les derniers menus
    sont remplacés par « … » (clic : le premier menu caché ; F9 et ← → les parcourent tous)"
   topBarSegments [
-    | r x app add menus wins fixed avail shown |
+    | r x app add menus wins fixed avail shown jobs |
     r := OrderedCollection new.
     x := 0.
     add := [:text :kind :obj | | w |
@@ -681,7 +681,9 @@ Desktop extend [
     wins := OrderedCollection new.
     "à l'écran natif, les fenêtres sont dans le Dock et le menu Fenêtre : pas dans la barre"
     self isNative ifFalse: [opened doWithIndex: [:w :i | wins add: ' ' , i printString , ':' , w title , ' ']].
-    fixed := 3 + (app isNil ifTrue: [0] ifFalse: [(Utf8 columnsOf: app appName) + 3]).
+    "indicator of the file jobs (IoDesktopWatcher), after the menus"
+    jobs := (self propertyAt: #jobsWatcher) ifNotNil: [:jw | jw text].
+    fixed := 3 + (app isNil ifTrue: [0] ifFalse: [(Utf8 columnsOf: app appName) + 3]) + (jobs isNil ifTrue: [0] ifFalse: [Utf8 columnsOf: jobs]).
     wins do: [:t | fixed := fixed + (Utf8 columnsOf: t)].
     avail := (screen isNil ifTrue: [1000] ifFalse: [screen width - 10]) - fixed.
     shown := menus size.
@@ -695,8 +697,9 @@ Desktop extend [
     app isNil ifFalse: [
       add value: ' ' , app appName , ' ' value: #appName value: app.
       1 to: shown do: [:i | add value: ' ' , (I18n ui: (menus at: i)) , ' ' value: #menu value: (menus at: i)].
-      shown < menus size ifTrue: [add value: ' … ' value: #menu value: (menus at: shown + 1)].
-      wins isEmpty ifFalse: [add value: '│' value: #sep value: nil]].
+      shown < menus size ifTrue: [add value: ' … ' value: #menu value: (menus at: shown + 1)]].
+    jobs isNil ifFalse: [add value: jobs value: #jobs value: nil].
+    (app notNil and: [wins notEmpty]) ifTrue: [add value: '│' value: #sep value: nil].
     wins doWithIndex: [:t :i | add value: t value: #window value: (opened at: i)].
     ^r
   ]

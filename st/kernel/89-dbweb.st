@@ -7,6 +7,7 @@
  odb monitor                                       ceux de cette VM (shell, bureau)
  DbWebServer on: pool app: 'Classe'                serveur HTTP/1.1 (une requête par connexion) :
  server listenOn: port                             chaque requête est faite par une gem libre,
+ server listenOn: port host: h config: tlsConfig   (HTTPS, TLS in the image, client certificates)
                                                    Classe respond: db method: m path: p body: b
                                                    rend {statut. type. corps} ; GET et HEAD en
                                                    lecture (read:), le reste dans une transaction
@@ -79,8 +80,16 @@ Object subclass: DbWebServer [
   ]
   "écoute (127.0.0.1) ; rend le port"
   listenOn: port [ ^self listenOn: port host: '127.0.0.1' ]
-  listenOn: port host: host [
-    server := ServerSocket listenOn: port host: host options: ''.
+  listenOn: port host: host [ ^self listen: (ServerSocket listenOn: port host: host options: '') ]
+  "HTTPS (TLS in the image, epic #587 step 8): aTlsConfig's identity, and with
+   requireClientCertificate: only clients whose certificate the trust accepts are served"
+  listenOn: port host: host config: aTlsConfig [
+    aTlsConfig alpn: #('http/1.1').
+    ^self listen: (TlsServer on: (ServerSocket listenOn: port host: host options: '') config: aTlsConfig)
+  ]
+  "serves the connections of aServerSocket (or a TlsServer); answers the port"
+  listen: aServerSocket [
+    server := aServerSocket.
     running := true.
     process := [[running] whileTrue: [| s |
       s := server accept.
@@ -107,6 +116,9 @@ Object subclass: DbWebServer [
   ]
   serve: aSocket [
     | resp |
+    "HTTPS: a failed handshake (no client certificate, a wrong one) is not a request"
+    (aSocket isKindOf: TlsStream) ifTrue: [
+      [aSocket waitConnectedMs: timeoutMs] on: TlsError do: [:e | ^aSocket close]].
     open := open + 1.
     [resp := [self respondTo: (self readRequest: aSocket)] on: Error do: [:e | e return: (self errorResponse: e)].
      (resp at: 1) >= 500 ifTrue: [errors := errors + 1].
@@ -214,4 +226,4 @@ OdbCommand extend [
     ^r size = 1 ifTrue: [r first] ifFalse: [r asArray]
   ]
 ]
-"requires: Array Character DbError DbGemPool DbLockTable DbReport DbStone Delay Dictionary Error Object OdbCommand OrderedCollection ServerSocket String WriteStream"
+"requires: Array Character DbError DbGemPool DbLockTable DbReport DbStone Delay Dictionary Error Object OdbCommand OrderedCollection ServerSocket String TlsError TlsServer TlsStream WriteStream"
