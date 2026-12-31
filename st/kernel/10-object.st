@@ -228,6 +228,8 @@ Metaclass extend [
 
 Boolean extend [
   isBoolean [ ^true ]
+  "true and false are unique (identity tests, inlined jumps): a copy is the object itself"
+  shallowCopy [ ^self ]
   displayString [ ^self printString ]
 ]
 
@@ -258,6 +260,8 @@ False extend [
 ]
 
 UndefinedObject extend [
+  "nil is unique: inlined nil tests (#659) compare with == nil, so a copy is nil itself"
+  shallowCopy [ ^self ]
   isNil [ ^true ]
   notNil [ ^false ]
   ifNil: aBlock [ ^aBlock value ]

@@ -451,7 +451,7 @@ TyBytecodeInferrer subclass: TyFlowInferrer [
   poison: f [ adds at: f put: nil ]
   TyFlowInferrer class >> readSelectors [
     ^#(#size #isEmpty #notEmpty #isEmptyOrNil #includes: #includesKey: #detect: #detect:ifNone: #inject:into: #anySatisfy:
-      #allSatisfy: #count: #at: #at:ifAbsent: #first #last #indexOf: #isNil #notNil #isString #isSymbol
+      #allSatisfy: #count: #at: #at:ifAbsent: #first #last #indexOf: #isNil #notNil #== #~~ #isString #isSymbol
       #remove: #remove:ifAbsent: #removeKey: #removeKey:ifAbsent: #removeFirst #removeLast #keyAtValue:
       #printString #displayString #hash #occurrencesOf: #max #min #sum #isCollection #class #anyOne #includesAll:
       #at:ifPresent: #keyAtValue:ifAbsent: #isArray) , self aliasingSelectors
@@ -491,7 +491,7 @@ TyBytecodeInferrer subclass: TyFlowInferrer [
     ^r
   ]
   pass: m [
-    | pc op x y n live t home |
+    | pc op x y n live t home p1 p2 p3 |
     home := isChild ~~ true.
     home ifTrue: [homeReturns := OrderedCollection new].
     code := m instVarAt: 5. lits := m literals.
@@ -511,8 +511,12 @@ TyBytecodeInferrer subclass: TyFlowInferrer [
       x := pc < n ifTrue: [code at: pc + 1] ifFalse: [0].
       y := pc + 1 < n ifTrue: [code at: pc + 2] ifFalse: [0].
       curPc := pc - 1.
-      live ifTrue: [self step: op x: x y: y].
+      live ifTrue: [
+        (self isNilDupJump: op after: p1 and: p2 and: p3)
+          ifTrue: [self pop. self nilJump: op to: x + (y * 256)]
+          ifFalse: [self step: op x: x y: y]].
       (live and: [op = 17 or: [op = 18 or: [op = 19 or: [op = 20 or: [op = 24 or: [op = 25]]]]]]) ifTrue: [live := false].
+      p3 := p2. p2 := p1. p1 := pc.
       pc := pc + (self lengthOf: op)].
     live ifTrue: [returns add: TyType selfType].
     home ifTrue: [returns addAll: homeReturns].
@@ -545,6 +549,15 @@ TyBytecodeInferrer subclass: TyFlowInferrer [
     op = 27 ifTrue: [self escapeTag: self topTag. ^homeReturns add: self top].
     "codes de l'optimiseur, retours d'interruption : jamais dans une méthode installée"
     op >= 24 ifTrue: [^self push: TyType any]
+  ]
+  "jump after an inlined nil test of a duplicate (isNilDupJump:after:and:and:): JUMP_FALSE taken when
+   the value is not nil, JUMP_TRUE when it is nil"
+  nilJump: op to: target [
+    | v |
+    v := stack removeLast.
+    stack addLast: (op = 21 ifTrue: [v withoutNil] ifFalse: [TyType nilType]).
+    self mergeAt: target.
+    stack removeLast; addLast: (op = 21 ifTrue: [TyType nilType] ifFalse: [v withoutNil])
   ]
   pushBlock: b [
     | f c r |

@@ -176,6 +176,22 @@ TestCase subclass: ProxyTransparencyTest [
     (self expect: [(self proxy: 3) ifTrue: [1]]) to raise: NonBooleanReceiver.
     (self expect: ([(self proxy: 3) ifTrue: [1] ifFalse: [2]] on: NonBooleanReceiver do: [:e | e resume: false])) to equal: 2
   ]
+  "nil tests compiled inline (#659, as in Pharo): an identity comparison with nil, so a proxy is
+   never nil, even of nil, and its handler sees nothing; the real sends are still forwarded"
+  testNilTestsAreIdentity [
+    | p h |
+    h := PtHandler new.
+    p := Proxy target: nil handler: h.
+    (self expect: p isNil) to equal: false.
+    (self expect: p notNil) to equal: true.
+    (self expect: (p ifNil: [#nil]) == p) to equal: true.
+    (self expect: (p ifNotNil: [:x | x == p])) to equal: true.
+    (self expect: (p ifNil: [#nil] ifNotNil: [:x | #notNil])) to equal: #notNil.
+    (self expect: h count) to equal: 0.
+    (self expect: (p perform: #isNil)) to equal: true.
+    (self expect: (p perform: #ifNil: with: [#nil])) to equal: #nil.
+    (self expect: h count) to equal: 2
+  ]
   testToDoWithProxyBound [
     | s |
     s := 0.
