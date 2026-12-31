@@ -348,16 +348,57 @@ SysModule subclass: RtGc [
     Rt eq: (Lisp call: 'heap-verify') to: 0.
     ^0
   ]
+  "the old space at its maximum and full of garbage, the eden holding more live objects than the
+   to-space takes: gc! (and its minor collection, which promotes them) reclaims the old space first,
+   without a minor collection, instead of stopping on a full heap (trap 2 in mn-copy)"
+  RtGc class >> testPromotionIntoFullOldSpace [
+    | sz k first last a ys yn nr |
+    Lisp call: 'gc!'.
+    Lisp at: 'sth-max' put: (Lisp at: 'sth-end').
+    sz := 1024.
+    "the old space filled with byte objects of 1 KB, one kept in 64, the byte 0 numbering them"
+    k := 0.
+    first := -1.
+    [(Lisp call: 'old-free-bytes') >= sz] whileTrue: [
+      a := Lisp call: 'oop-alloc-old' with: (Lisp at: 'cls-bytearray') with: (Lisp at: 'fmt-bytes') with: sz - 24.
+      (k bitAnd: 63) = 0 ifTrue: [Memory u8At: (self w: a) + 24 put: ((k quo: 64) bitAnd: 255). last := Lisp call: 'root-add!' with: a. first < 0 ifTrue: [first := last]].
+      k := k + 1].
+    Rt true: (Lisp call: 'old-free-bytes') < sz.
+    Rt eq: (Lisp at: 'gc-phase') to: 0.
+    "the eden: live byte objects of 4 KB, numbered, up to twice the to-space"
+    ys := -1.
+    yn := 0.
+    [((Lisp at: 'om-free') - (Lisp at: 'eden-base')) < (2 * (Lisp at: 'surv-size')) and: [((Lisp at: 'om-free') + 4096) <= (Lisp at: 'om-limit')]] whileTrue: [
+      a := Lisp call: 'oop-alloc' with: (Lisp at: 'cls-bytearray') with: (Lisp at: 'fmt-bytes') with: 4096 - 24.
+      Memory u8At: (self w: a) + 24 put: (yn bitAnd: 255).
+      a := Lisp call: 'root-add!' with: a.
+      ys < 0 ifTrue: [ys := a].
+      yn := yn + 1].
+    Rt true: (((Lisp at: 'om-free') - (Lisp at: 'eden-base')) - (Lisp at: 'surv-size')) > (Lisp call: 'old-free-bytes').
+    nr := Lisp at: 'gc-cycles'.
+    Lisp call: 'gc!'.
+    "two cycles: the reclaim, then the one of gc!"
+    Rt eq: (Lisp at: 'gc-cycles') to: nr + 2.
+    Rt eq: (Lisp at: 'gc-phase') to: 0.
+    k := 0.
+    a := first.
+    [a <= last] whileTrue: [Rt eq: (Memory u8At: (self rootOf: a) + 24) to: (k bitAnd: 255). k := k + 1. a := a + 1].
+    k := 0.
+    [k < yn] whileTrue: [Rt eq: (Memory u8At: (self rootOf: ys + k) + 24) to: (k bitAnd: 255). k := k + 1].
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    ^0
+  ]
   RtGc class >> main [
     <lisp: 'rt-test!'>
     | k |
     k := Rt requested.
-    k < 0 ifTrue: [Sys print: 3. ^0].
+    k < 0 ifTrue: [Sys print: 4. ^0].
     self setUp.
     k caseOf: {
       [0] -> [self testBootHeapIsConsistent].
       [1] -> [self testGraphSurvives].
-      [2] -> [self testPromotionIntoFragmentedOldSpace]} otherwise: [Sys trap: 7].
+      [2] -> [self testPromotionIntoFragmentedOldSpace].
+      [3] -> [self testPromotionIntoFullOldSpace]} otherwise: [Sys trap: 7].
     ^0
   ]
 ]

@@ -322,8 +322,10 @@ ce qui est privé disparaît avec le vat.
 - **Une `LightRef` relaie tout** (sauf son protocole) : `ref describe` envoie `describe` avec le
   symbole global — si la méthode du vat a un sélecteur privé, c'est un `doesNotUnderstand:`.
   Faire calculer le vat lui-même (`v evaluate: '…'`).
-- **Quotas** (posés par l'hôte ; sans eux, une allocation, une récursion ou une inondation de
-  messages sans fin épuise **le tas de toute la VM**) :
+- **Quotas** (posés par l'hôte). Without them, an endless allocation or recursion fills the shared
+  heap down to the room the runtime keeps for the host, and the vat is then stopped ("heap exhausted",
+  docs/memoire.md): the VM survives, but the vat may take most of the heap first, and other vats with
+  it. A flood of messages is bounded only by `maxPending:`.
 
   ```smalltalk
   vat maxProcesses: 10.         "processus vivants créés par son code"
@@ -346,5 +348,7 @@ ce qui est privé disparaît avec le vat.
   vat (`onError:`) et ne termine que ce processus : elle n'arrête pas la VM.
 - `tests/stl/88-vathostile.st` rejoue ces attaques (boucle, inondation, fork bomb, vats enfants,
   symboles ; mémoire, récursion et inondation exponentielle dans un conteneur).
+  `tests/stl/88-vatmemory.st` fills the shared heap from light vats (small live objects, endless
+  recursion, objects too big): each vat is stopped or refused, the host and another vat go on.
 - **Rechargement** : une valeur initiale qui échoue après le changement de forme laisse le
   rechargement appliqué ; une classe retirée du module reste liée.

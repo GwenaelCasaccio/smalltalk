@@ -1,0 +1,19 @@
+42
+--- many small live objects
+BrokenPromise : broken promise: 'heap exhausted: the vat was stopped'
+(true true true )
+42
+55
+--- endless recursion
+BrokenPromise : broken promise: 'heap exhausted: the vat was stopped'
+(true true )
+42
+--- one huge object
+BrokenPromise : broken promise: 'cannot instantiate with this size'
+BrokenPromise : broken promise: 'cannot instantiate with this size'
+(false true )
+1000
+42
+--- the host
+1000000
+55

@@ -127,7 +127,7 @@ Object subclass: Vat [
         running := false.
         turns := turns + 1.
         self noteError: e.
-        self checkGcQuota]]
+        self afterTurn]]
   ]
   runTurns [
     | b |
@@ -137,7 +137,7 @@ Object subclass: Vat [
       b value.
       running := false.
       turns := turns + 1.
-      self checkGcQuota]
+      self afterTurn]
   ]
   "--- quotas (vats légers ; posés par l'hôte, nil = sans limite) : processus créés par le code du
    vat et encore vivants, messages en attente dans sa file (une réponse attendue par un autre vat
@@ -277,6 +277,28 @@ Object subclass: Vat [
     p := Processor activeProcess.
     p vat isNil ifTrue: [^nil].
     ^VatQuotaError signal: 'allocation budget of the vat exceeded (' , p allocBudget printString , ' bytes)'
+  ]
+  "interrupt 6 (gc-vat-check!, in the process that allocates): a process of this vat allocated while
+   the heap was down to the room that light vats leave to the host, after a full collection; the vat
+   is stopped. In a turn,
+   the turn fails first with the error (its promise is broken), and the vat stops after it; a vat that
+   keeps allocating after that, or a process of the vat outside its turns, is stopped at once"
+  heapExhausted [
+    | text |
+    text := 'heap exhausted: the vat was stopped'.
+    (self isInTurn and: [(self propertyAt: #stopAfterTurn) isNil]) ifTrue: [
+      self propertyAt: #stopAfterTurn put: text.
+      ^VatQuotaError signal: text].
+    self propertyAt: #stopAfterTurn put: nil.
+    self stopForQuota: text.
+    ^VatQuotaError signal: text
+  ]
+  "after a turn (ended or failed): the stops that a turn defers to its end"
+  afterTurn [
+    | t |
+    self checkGcQuota.
+    t := self propertyAt: #stopAfterTurn.
+    t isNil ifFalse: [self propertyAt: #stopAfterTurn put: nil. self stopForQuota: t]
   ]
   "processus créés par le code du vat, encore vivants (pas le processus des tours)"
   ownProcesses [
@@ -834,7 +856,7 @@ Object extend [ eventual [ ^EventualRef on: self ] ]
 "le vat de la VM et son processus des tours naissent dans l'hôte, au chargement du noyau"
 Eval [ Vat local ]
 "budget d'allocation dépassé (46-sched.lisp : vecteur logiciel 7)"
-Eval [ Smalltalk onSignal: 7 do: [Vat allocQuotaExceeded] ]
+Eval [ Smalltalk onSignal: 7 do: [Vat allocQuotaExceeded]. Smalltalk onSignal: 6 do: [Processor activeProcess vat ifNotNil: [:v | v heapExhausted]] ]
 
 "Vue d'un vat léger (étape 4 des vats légers) = spécification de link : les seuls noms libres que son
  code (Vat>>evaluate:) peut nommer, et comment chacun se résout.

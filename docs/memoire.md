@@ -68,6 +68,11 @@ Faute de place, elles échouent, et leur repli procède ainsi :
 Le tas plein fatal (trap 2) ne survient plus que lorsqu'une collecte n'a plus du tout de place pour
 promouvoir les objets jeunes.
 
+When a minor collection could not promote its young objects (the heap at its maximum, less room left
+than the young objects hold), the runtime first reclaims the old space without that minor collection
+(a whole marking and sweep, the young objects as roots), then compacts it if it is fragmented. Trap 2
+remains only when the live objects really do not fit.
+
 ## Alerte de mémoire basse
 
 Après chaque cycle, le runtime compare l'occupé à la taille **maximale** :
@@ -101,6 +106,28 @@ lancer lui-même (`LowSpaceWatcher start`). C'est un processus de priorité 7 qu
 LowSpaceWatcher when: [:level :pct |
   level >= 2 ifTrue: [MonCache vider]].
 ```
+
+## Light vats: the heap is never theirs to fill
+
+A light vat shares the heap of the VM, but it cannot drive the VM to a full heap. The runtime keeps a
+**room for the host**: the low-space spare, then as much again (at least 1 MB, 1/32 of the maximum
+heap, two nurseries; 4.4 MB for the 64 MB heap of the test harnesses).
+
+- When a process of a light vat allocates while, after a full collection, less than that room is
+  left, the vat is out of the heap: its turn fails with a `VatQuotaError` ("heap exhausted: the vat
+  was stopped"), its promise is broken, and the vat is stopped (`stopReason`). Its memory becomes
+  garbage. A vat that catches the error and allocates again, or a process of the vat outside its
+  turns, is stopped at once.
+- A big object that would eat into that room is refused to the vat (the ordinary error of
+  `basicNew:`, the vat goes on). A vat never takes the low-space spare.
+- In a container, where a GC runaway (level 3) is fatal, a runaway that a vat drives stops the vat,
+  not the container.
+- The host and the other vats keep working. The host can still use the room, then the spare (alert
+  level 4); a trap 2 is the last resort, outside any vat.
+
+The vat that is stopped is the one whose process allocates when the heap reaches that room: in
+practice the vat that fills the heap. For a bound per vat, set its quotas (`maxMemory:`,
+`maxTurnBytes:`, docs/vats.md).
 
 ## Vats légers : quota de GC
 

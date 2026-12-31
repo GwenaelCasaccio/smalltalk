@@ -1,5 +1,5 @@
 module 50-gc
-source 22194
+source 24443
 "Bibliothèque des tests du runtime (tests/st, épique #299, étape 10i-3d) : mise devant un test dont
  la première ligne est avec rt entre guillemets doubles. Un écart écrit les deux valeurs (Sys print:)
  puis arrête la VM (trap 7) : le harnais montre la sortie et la pile d'appels."
@@ -401,16 +401,57 @@ SysModule subclass: RtGc [
     Rt eq: (Lisp call: 'heap-verify') to: 0.
     ^0
   ]
+  "the old space at its maximum and full of garbage, the eden holding more live objects than the
+   to-space takes: gc! (and its minor collection, which promotes them) reclaims the old space first,
+   without a minor collection, instead of stopping on a full heap (trap 2 in mn-copy)"
+  RtGc class >> testPromotionIntoFullOldSpace [
+    | sz k first last a ys yn nr |
+    Lisp call: 'gc!'.
+    Lisp at: 'sth-max' put: (Lisp at: 'sth-end').
+    sz := 1024.
+    "the old space filled with byte objects of 1 KB, one kept in 64, the byte 0 numbering them"
+    k := 0.
+    first := -1.
+    [(Lisp call: 'old-free-bytes') >= sz] whileTrue: [
+      a := Lisp call: 'oop-alloc-old' with: (Lisp at: 'cls-bytearray') with: (Lisp at: 'fmt-bytes') with: sz - 24.
+      (k bitAnd: 63) = 0 ifTrue: [Memory u8At: (self w: a) + 24 put: ((k quo: 64) bitAnd: 255). last := Lisp call: 'root-add!' with: a. first < 0 ifTrue: [first := last]].
+      k := k + 1].
+    Rt true: (Lisp call: 'old-free-bytes') < sz.
+    Rt eq: (Lisp at: 'gc-phase') to: 0.
+    "the eden: live byte objects of 4 KB, numbered, up to twice the to-space"
+    ys := -1.
+    yn := 0.
+    [((Lisp at: 'om-free') - (Lisp at: 'eden-base')) < (2 * (Lisp at: 'surv-size')) and: [((Lisp at: 'om-free') + 4096) <= (Lisp at: 'om-limit')]] whileTrue: [
+      a := Lisp call: 'oop-alloc' with: (Lisp at: 'cls-bytearray') with: (Lisp at: 'fmt-bytes') with: 4096 - 24.
+      Memory u8At: (self w: a) + 24 put: (yn bitAnd: 255).
+      a := Lisp call: 'root-add!' with: a.
+      ys < 0 ifTrue: [ys := a].
+      yn := yn + 1].
+    Rt true: (((Lisp at: 'om-free') - (Lisp at: 'eden-base')) - (Lisp at: 'surv-size')) > (Lisp call: 'old-free-bytes').
+    nr := Lisp at: 'gc-cycles'.
+    Lisp call: 'gc!'.
+    "two cycles: the reclaim, then the one of gc!"
+    Rt eq: (Lisp at: 'gc-cycles') to: nr + 2.
+    Rt eq: (Lisp at: 'gc-phase') to: 0.
+    k := 0.
+    a := first.
+    [a <= last] whileTrue: [Rt eq: (Memory u8At: (self rootOf: a) + 24) to: (k bitAnd: 255). k := k + 1. a := a + 1].
+    k := 0.
+    [k < yn] whileTrue: [Rt eq: (Memory u8At: (self rootOf: ys + k) + 24) to: (k bitAnd: 255). k := k + 1].
+    Rt eq: (Lisp call: 'heap-verify') to: 0.
+    ^0
+  ]
   RtGc class >> main [
     <lisp: 'rt-test!'>
     | k |
     k := Rt requested.
-    k < 0 ifTrue: [Sys print: 3. ^0].
+    k < 0 ifTrue: [Sys print: 4. ^0].
     self setUp.
     k caseOf: {
       [0] -> [self testBootHeapIsConsistent].
       [1] -> [self testGraphSurvives].
-      [2] -> [self testPromotionIntoFragmentedOldSpace]} otherwise: [Sys trap: 7].
+      [2] -> [self testPromotionIntoFragmentedOldSpace].
+      [3] -> [self testPromotionIntoFullOldSpace]} otherwise: [Sys trap: 7].
     ^0
   ]
 ]
@@ -2769,55 +2810,321 @@ locals n sz k first last ya big small nc a i at:i:/o
  push 0
  ret 1
 end
-function rt-test! 0 402 413
+function RtGc>>testPromotionIntoFullOldSpace 0 405 441
+params
+locals sz k first last a ys yn nr
+ alloc 8
+ line 407
+ call gc! 0
+ pop
+ line 408
+ pushGlobal sth-max
+ pushGlobal sth-end
+ load
+ store
+ line 409
+ push 1024
+ storeLocal 0
+ line 411
+ push 0
+ storeLocal 1
+ line 412
+ push -1
+ storeLocal 2
+ line 413
+ label 1
+ call old-free-bytes 0
+ loadLocal 0
+ gte
+ jf 2
+ line 414
+ pushGlobal cls-bytearray
+ load
+ pushGlobal fmt-bytes
+ load
+ loadLocal 0
+ push 24
+ sub
+ call oop-alloc-old 3
+ storeLocal 4
+ line 415
+ loadLocal 1
+ push 63
+ and
+ push 0
+ eq
+ jf 3
+ line 415
+ loadLocal 4
+ push 24
+ add
+ loadLocal 1
+ push 64
+ div
+ push 255
+ and
+ store8
+ line 415
+ loadLocal 4
+ call root-add! 1
+ storeLocal 3
+ line 415
+ loadLocal 2
+ push 0
+ lt
+ jf 5
+ line 415
+ loadLocal 3
+ storeLocal 2
+ label 5
+ label 6
+ label 3
+ label 4
+ line 416
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 1
+ label 2
+ line 417
+ call old-free-bytes 0
+ loadLocal 0
+ lt
+ call Rt>>true: 1
+ pop
+ line 418
+ pushGlobal gc-phase
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 420
+ push -1
+ storeLocal 5
+ line 421
+ push 0
+ storeLocal 6
+ line 422
+ label 7
+ pushGlobal om-free
+ load
+ pushGlobal eden-base
+ load
+ sub
+ push 2
+ pushGlobal surv-size
+ load
+ mul
+ lt
+ jf 8
+ pushGlobal om-free
+ load
+ push 4096
+ add
+ pushGlobal om-limit
+ load
+ lte
+ jf 8
+ line 423
+ pushGlobal cls-bytearray
+ load
+ pushGlobal fmt-bytes
+ load
+ push 4072
+ call oop-alloc 3
+ storeLocal 4
+ line 424
+ loadLocal 4
+ push 24
+ add
+ loadLocal 6
+ push 255
+ and
+ store8
+ line 425
+ loadLocal 4
+ call root-add! 1
+ storeLocal 4
+ line 426
+ loadLocal 5
+ push 0
+ lt
+ jf 9
+ line 426
+ loadLocal 4
+ storeLocal 5
+ label 9
+ label 10
+ line 427
+ loadLocal 6
+ push 1
+ add
+ storeLocal 6
+ jump 7
+ label 8
+ line 428
+ pushGlobal om-free
+ load
+ pushGlobal eden-base
+ load
+ sub
+ pushGlobal surv-size
+ load
+ sub
+ call old-free-bytes 0
+ gt
+ call Rt>>true: 1
+ pop
+ line 429
+ pushGlobal gc-cycles
+ load
+ storeLocal 7
+ line 430
+ call gc! 0
+ pop
+ line 432
+ pushGlobal gc-cycles
+ load
+ loadLocal 7
+ push 2
+ add
+ call Rt>>eq:to: 2
+ pop
+ line 433
+ pushGlobal gc-phase
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 434
+ push 0
+ storeLocal 1
+ line 435
+ loadLocal 2
+ storeLocal 4
+ line 436
+ label 11
+ loadLocal 4
+ loadLocal 3
+ lte
+ jf 12
+ line 436
+ loadLocal 4
+ call root-get 1
+ push 24
+ add
+ load8
+ loadLocal 1
+ push 255
+ and
+ call Rt>>eq:to: 2
+ pop
+ line 436
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ line 436
+ loadLocal 4
+ push 1
+ add
+ storeLocal 4
+ jump 11
+ label 12
+ line 437
+ push 0
+ storeLocal 1
+ line 438
+ label 13
+ loadLocal 1
+ loadLocal 6
+ lt
+ jf 14
+ line 438
+ loadLocal 5
+ loadLocal 1
+ add
+ call root-get 1
+ push 24
+ add
+ load8
+ loadLocal 1
+ push 255
+ and
+ call Rt>>eq:to: 2
+ pop
+ line 438
+ loadLocal 1
+ push 1
+ add
+ storeLocal 1
+ jump 13
+ label 14
+ line 439
+ call heap-verify 0
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 440
+ push 0
+ ret 1
+end
+function rt-test! 0 442 454
 params
 locals k
  alloc 1
- line 405
+ line 445
  call Rt>>requested 0
  storeLocal 0
- line 406
+ line 446
  loadLocal 0
  push 0
  lt
  jf 1
- line 406
- push 3
+ line 446
+ push 4
  print
- line 406
+ line 446
  push 0
  ret 1
  label 1
  label 2
- line 407
+ line 447
  call RtGc>>setUp 0
  pop
- line 408
+ line 448
  loadLocal 0
- jumpTable 3
+ jumpTable 4
  jump 3
  jump 4
  jump 5
- label 7
- line 411
- trap 7
  jump 6
+ label 8
+ line 452
+ trap 7
+ jump 7
  label 3
- line 409
+ line 449
  call RtGc>>testBootHeapIsConsistent 0
  pop
- jump 6
+ jump 7
  label 4
- line 410
+ line 450
  call RtGc>>testGraphSurvives 0
  pop
- jump 6
+ jump 7
  label 5
- line 411
+ line 451
  call RtGc>>testPromotionIntoFragmentedOldSpace 0
  pop
+ jump 7
  label 6
- line 412
+ line 452
+ call RtGc>>testPromotionIntoFullOldSpace 0
+ pop
+ label 7
+ line 453
  push 0
  ret 1
 end

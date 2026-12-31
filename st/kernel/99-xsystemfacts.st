@@ -11,7 +11,7 @@ Object subclass: SysLispFacts [
       'do-prim!' 'do-return!' 'finish-return!' 'fuzz-op-h' 'fwd-forward-lazily!' 'gc!' 'gc-big-room!' 'gc-check!'
       'gc-check-slow!' 'gc-check-slow-run!' 'gc-check-slow-run-eden!' 'gc-compact!' 'gc-compact-inner!' 'gc-compact-old!'
       'gc-configure!' 'gc-ensure!' 'gc-ensure-bounded!' 'gc-ensure-slow!' 'gc-ensure-slow-run!' 'gc-finish-cycle!' 'gc-full!'
-      'gc-full-step!' 'gc-incremental-work!' 'gc-mark-step!' 'gc-minor!' 'gc-minor-inner!' 'gc-promote-guard!' 'gc-remark!' 'gc-reserve-run!'
+      'gc-full-step!' 'gc-incremental-work!' 'gc-mark-step!' 'gc-minor!' 'gc-minor-inner!' 'gc-promote-guard!' 'gc-remark!' 'gc-reserve-run!' 'gc-vat-check!'
       'gc-share!' 'heap-verify' 'image-install-prim!' 'image-start!' 'kernel-reload!' 'lg-prim!' 'lg-print-string' 'lg-read'
       'lg-result' 'lm-backtrace' 'lm-folding' 'lm-function-info' 'lm-global-info' 'lm-ints' 'lm-query' 'lm-sb-string'
       'lm-struct-info' 'lm-sys-env' 'lm-sys-error' 'lm-sys-install' 'must-be-boolean!' 'normalize-path!' 'op-h-jit'

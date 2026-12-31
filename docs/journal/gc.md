@@ -495,3 +495,68 @@ Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VE
   `lispmemory`, `runtimemalloc`, `symboltable`, `sysruntime`; programs `15-gc*`, `47-become*`,
   `81-lowspace*`, `31-process-gc`, `66-db-gc`; all runtime tests. Benches (instructions per unit):
   `gc` 1,622, `gcpause` 4,273, `desktop` 1,759,741 (baseline 1,911, 4,664, 1,804,575).
+
+## Promotion into an old space full of garbage; a light vat never fills the heap (2026-12-31)
+- **Finding**: on PR #581, `tests/stl/88-imagecommand.st` (reading a 26 MB image) stopped on trap 2:
+  `GC : tas plein (phase 0, listes 264, plus grand bloc 264, zone 0, tas 67108864)`, from
+  `gc-ensure-slow-run!` → `gc!` → `gc-minor-inner!` → … → `mn-copy` → `gc-heap-full!`. The heap was
+  at its 64 MB maximum with 264 bytes free, but full of objects that the full collection would have
+  freed. A light vat that allocates without bound (`[c add: (Array new: 100)] repeat`, or an endless
+  recursion) ends the same way: trap 2 for the whole VM.
+- **Cause**: `gc!` makes a minor collection (tenure 2: everything young is promoted) before its
+  marking, and `gc-promote-guard!` (PR #580) only handled fragmentation: when the free space was
+  smaller than the largest young object it gave up (`old-free-bytes < young-largest`), and the
+  promotion stopped on a full heap even though most of the old space was garbage.
+- **Change, promotion** (`99-xsystemzruntime.st`):
+  - `gc-promote-short?` (tenure): the room left (free old bytes plus growth up to `sth-max`, the
+    low-space spare included) is smaller than the young bytes that the to-space cannot take (all of
+    them with tenure 1);
+  - `gc-reclaim-old!`: reclaims the old space without a minor collection. A sweep in progress is
+    finished; if that is not enough, a marking in progress is dropped (`gc-abort-cycle!`) and a whole
+    cycle runs at once: `gc-start-cycle!`, the end of a marking with the eden objects (dead ones
+    included) and the survivors as roots, then the whole sweep;
+  - `gc-remark!` is split: `gc-remark-rest!` is its end after the minor collection, shared with the
+    reclaim (it also scans the eden, empty after the remark's minor collection);
+  - `gc-promote-guard!` takes the tenure: when short, it reclaims first, then keeps its compaction
+    for fragmentation; it answers 1 when the cycle in progress ended (the remark then has nothing to
+    do). Callers: every minor collection (`gc-minor-inner!`: `gc!`, `gc-check!`, `gc-ensure!`,
+    compactions with a tenure) and the remark;
+  - bounded paths do not change: `gc-promote-room!` asks for a nursery of free room, so a primitive
+    (`gc-ensure-bounded!`) never reaches the reclaim, which is not bounded work. The reclaim only runs
+    with the heap at its maximum, where the gc-check path already makes full collections.
+- **Change, light vats** (memory exhaustion is charged to the vat, not to the VM):
+  - `gc-vat-floor`: room that the processes of light vats leave to the host: the low-space spare,
+    then as much again, at least 1 MB, 1/32 of the maximum and two nurseries (4.4 MB for the 64 MB
+    harness heap);
+  - `gc-vat-check!`, at the end of the slow paths `gc-check-slow!` and `gc-ensure-slow!` (not in a
+    primitive's bounded ensure): when the active process belongs to a light vat (`gc-vat-proc?`) and
+    the room is below the floor, a full collection runs; if the room is still below, the runtime
+    raises interrupt 6 (`vatHeapVector`: SIGABRT, never mapped to a host signal) in that process;
+  - `Vat>>heapExhausted` (interrupt 6, handled in `88-vat.st`): in a turn, the turn fails with
+    a `VatQuotaError` ("heap exhausted: the vat was stopped", its promise is broken) and the vat is
+    stopped after it (`afterTurn`, `stopReason`); a vat that catches the error and allocates again,
+    or a process of the vat outside its turns, is stopped at once. Its memory is then garbage;
+  - a fatal GC runaway (`gc-runaway-fatal`, set in containers: level 3 of the low-space alert stops
+    the VM) noticed in the slow path of a vat process raises the same interrupt instead
+    (`low-space-notify!`): under `ST_GC_STEP=200 ST_GC_YOUNG=65536`, the endless recursion of
+    `88-vathostile` in a vat inside a container drove the GC into a runaway (50.6 MB live in a 54 MB
+    heap, 3.3 MB free, above the floor) and the container died of it;
+  - `gc-ensure-bounded!` refuses to a vat a big object that would eat into the floor (the
+    primitive's fallback raises its ordinary error, the vat goes on), and `gc-alloc-retry!` never
+    takes the low-space spare for a vat process;
+  - choices: no new primitive and no new runtime global (a closed boot object cannot declare one
+    that the running runtime does not know: `globale Lisp inconnue` in the transition step of
+    `st/boot/regen.sh`); the process that allocates at the floor is blamed, which is the vat that
+    allocates in practice (the host keeps the floor, the spare and the low-space alert, which also
+    interrupts the top allocator). What remains fatal: the host itself filling the heap with live
+    objects past the spare, runtime `xmalloc`, and an unbounded `gc-ensure!` of a big object inside
+    the runtime (`oop-alloc` traps when the old space cannot take it).
+- **Tests**: `tests/st/50-gc.st testPromotionIntoFullOldSpace` (old space at its maximum filled
+  with 1 KB objects of which one in 64 is kept, the eden holding twice the to-space of live 4 KB
+  objects; `gc!` reclaims first, two cycles, every object kept, `heap-verify`) stops on trap 2 with
+  the runtime of master. `tests/stl/88-vatmemory.st`: a vat filling the heap with small live objects,
+  one with an endless recursion (both stopped, heap back under 50 %), one asking for objects too big
+  (refused, the host's spare kept), another vat and the host keep working; with the objects of master
+  it stops on trap 2 in its first case.
+  `88-vathostile`: the endless recursion in a vat inside a container no longer kills the container,
+  the vat is stopped ("heap exhausted").
