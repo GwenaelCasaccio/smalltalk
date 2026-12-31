@@ -315,7 +315,7 @@ Object subclass: ChatServer [
     srv := self fromEnvironment.
     srv onTrace: [:line | Transcript showCr: 'chat: ' , line; flush].
     srv start.
-    srv trace: 'écoute sur ' , srv port printString , (srv fingerprint ifNil: [' sans TLS'] ifNotNil: [:f | ' (TLS, empreinte ' , f , ', clé ' , srv spkiPin , ')']).
+    srv trace: 'écoute sur ' , srv port printString , (srv fingerprint ifNil: [' sans TLS'] ifNotNil: [:f | ' (TLS, empreinte ' , f , ', clé ' , (srv spkiPin ifNil: ['-']) , ')']).
     ^srv run
   ]
   directory: aPath [ dir := Fs absolute: aPath ]

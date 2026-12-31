@@ -399,7 +399,7 @@ Object subclass: TlsConfig [
 ]
 
 Object subclass: TlsStream [
-  | stream config session ids buf pos closed pendingIn eofSent verified |
+  | stream config session ids buf pos closed pendingIn eofSent verified lock owner |
   "the file system's services, named here only (inventory ratchet)"
   TlsStream class >> sys: op a: a b: b [ ^Fs primSys: op a: a b: b ]
   TlsStream class >> fetch [ ^Fs primFetch ]
@@ -431,6 +431,7 @@ Object subclass: TlsStream [
     | st |
     stream := aByteStream. config := aTlsConfig.
     buf := ''. pos := 1. closed := false. pendingIn := ''. eofSent := false.
+    lock := Semaphore forMutualExclusion.
     st := TlsStream sys: 97 a: aTlsConfig optionsText b: ''.
     st < 0 ifTrue: [^TlsStream fail: st].
     session := st. ids := st printString.
@@ -444,6 +445,16 @@ Object subclass: TlsStream [
   stream [ ^stream ]
   config [ ^config ]
   session [ ^session ]
+  "one process at a time moves the session's records (pump, pull:, send:, close): a reader and a
+   writer (a chat client's reader process and the process that posts) would otherwise give the
+   session the same ciphertext twice, or interleave its records. Reentrant for the process that
+   holds it; never held while waiting"
+  exclusive: aBlock [
+    | me |
+    me := Process active.
+    owner == me ifTrue: [^aBlock value].
+    ^lock critical: [owner := me. aBlock ensure: [owner := nil]]
+  ]
   "--- state of the session (bits of TLS_STATE); a session the VM no longer knows (image
    restart) is an error"
   state [
@@ -506,17 +517,18 @@ Object subclass: TlsStream [
       [stream send: out] on: NetError do: [:e | ^self]]
   ]
   pump [
-    | st |
     closed ifTrue: [^self].
-    self flush.
-    pendingIn isEmpty ifTrue: [pendingIn := stream receiveAvailable].
-    pendingIn isEmpty ifFalse: [
-      st := TlsStream sys: 98 a: ids b: pendingIn.
-      st > 0 ifTrue: [pendingIn := pendingIn copyFrom: st + 1 to: pendingIn size]].
-    (pendingIn isEmpty and: [eofSent not and: [stream atEnd]]) ifTrue: [
-      eofSent := true.
-      TlsStream sys: 104 a: ids b: 'eof'].
-    self flush
+    self exclusive: [| st |
+      closed ifFalse: [
+        self flush.
+        pendingIn isEmpty ifTrue: [pendingIn := stream receiveAvailable].
+        pendingIn isEmpty ifFalse: [
+          st := TlsStream sys: 98 a: ids b: pendingIn.
+          st > 0 ifTrue: [pendingIn := pendingIn copyFrom: st + 1 to: pendingIn size]].
+        (pendingIn isEmpty and: [eofSent not and: [stream atEnd]]) ifTrue: [
+          eofSent := true.
+          TlsStream sys: 104 a: ids b: 'eof'].
+        self flush]]
   ]
   "--- waiting: on the wrapped stream, moving the ciphertext at each turn"
   waitUntil: aBlock [ ^stream waitUntil: [self pump. aBlock value] ]
@@ -562,14 +574,14 @@ Object subclass: TlsStream [
   buffered [ ^buf size - pos + 1 ]
   pull [ ^self pull: 65536 ]
   pull: n [
-    | st |
     closed ifTrue: [^self].
-    self pump.
-    [self buffered < n and: [(st := TlsStream sys: 101 a: ids , ' 65536' b: nil) > 0]] whileTrue: [
-      pos > (buf size // 2) ifTrue: [buf := buf copyFrom: pos to: buf size. pos := 1].
-      buf := buf , TlsStream fetch.
-      "reading made room: waiting records can be deciphered"
-      self pump]
+    self exclusive: [| st |
+      self pump.
+      [closed not and: [self buffered < n and: [(st := TlsStream sys: 101 a: ids , ' 65536' b: nil) > 0]]] whileTrue: [
+        pos > (buf size // 2) ifTrue: [buf := buf copyFrom: pos to: buf size. pos := 1].
+        buf := buf , TlsStream fetch.
+        "reading made room: waiting records can be deciphered"
+        self pump]]
   ]
   take: n [
     | r |
@@ -608,21 +620,27 @@ Object subclass: TlsStream [
     off := 0.
     [off < aString size] whileTrue: [
       rest := off = 0 ifTrue: [aString] ifFalse: [aString copyFrom: off + 1 to: aString size].
-      st := TlsStream sys: 100 a: ids b: rest.
-      st < 0 ifTrue: [^TlsError reason: (self reason ifNil: [#closed]) text: 'send: ' , (TlsStream errorText: st)].
-      off := off + st.
-      self pump].
+      st := self exclusive: [| k |
+        k := closed ifTrue: [-1] ifFalse: [TlsStream sys: 100 a: ids b: rest].
+        k >= 0 ifTrue: [self pump].
+        k].
+      st < 0 ifTrue: [
+        closed ifTrue: [^TlsError reason: #closed text: 'send: tls stream closed'].
+        ^TlsError reason: (self reason ifNil: [#closed]) text: 'send: ' , (TlsStream errorText: st)].
+      off := off + st].
     ^aString
   ]
   sendLine: aString [ ^self send: aString , (String with: (Character value: 10)) ]
   "close_notify to the peer, then the wrapped stream is closed and the session forgotten"
   close [
-    closed ifFalse: [
-      TlsStream sys: 104 a: ids b: 'notify'.
-      self flush.
-      TlsStream sys: 104 a: ids b: ''.
-      closed := true.
-      stream close]
+    closed ifTrue: [^self].
+    self exclusive: [
+      closed ifFalse: [
+        TlsStream sys: 104 a: ids b: 'notify'.
+        self flush.
+        TlsStream sys: 104 a: ids b: ''.
+        closed := true.
+        stream close]]
   ]
   printOn: aStream [ aStream nextPutAll: 'TlsStream('; print: session; nextPutAll: (closed ifTrue: [' closed'] ifFalse: ['']); nextPut: $) ]
 ]
@@ -715,5 +733,5 @@ Object subclass: BytePipe [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Character Delay Dictionary Fs NetError Object OrderedCollection Platform Semaphore Socket
+"requires: Array Character Delay Dictionary Fs NetError Object OrderedCollection Platform Process Semaphore Socket
   String WriteStream"

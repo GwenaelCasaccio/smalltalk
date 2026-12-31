@@ -395,3 +395,25 @@ same scenarios.
   refused before it is read; without the check it times out reading and parsing 1 MB, which is
   the cost the bound avoids). `tls*` suites also under both variants, chat programs,
   `99-recipetool`: passed. No fuzz seed: the bound is in `load`, not in `parse:`.
+
+## Follow-up: a TlsStream shared by a reader and a writer process (2026-12-31)
+- Cause of `82-chat-client.st` failing (trap 9) under `ST_JIT_THRESHOLD=1` on x86_64 and
+  aarch64: the chat client reads in its reader process and posts from the caller's process, both
+  on one `TlsStream`. `pump` was not exclusive: a process preempted between `stream
+  receiveAvailable` (kept in `pendingIn`) and op 98 let the other process feed the same
+  ciphertext, which the session then got twice (`badRecord`). The session failed, the reader saw
+  the end of the stream, and bob was disconnected without an error, so a direct message to him
+  never arrived. The flush (op 99, then the stream's `send:`) could also reorder records between
+  two processes. With the socket TLS of the VM this could not happen: each op was atomic.
+- Fix: `TlsStream>>exclusive:`, a reentrant mutual exclusion (a semaphore and its owner process)
+  around what moves the session's records: `pump` (feed and flush), the plaintext loop of
+  `pull:`, each op 100 of `send:` with its pump, and `close`. It is never held while waiting (the
+  waits are in the wrapped stream's `waitUntil:`, whose block takes it for each pump) and the
+  wrapped streams' `send:` do not block.
+- Test: `TlsStreamTest>>testReaderAndWriterInTwoProcesses`: a reader process and a writer
+  process on one client over simulated TCP, the server echoing, under time slices of 2,003 to
+  15,013 instructions; without the fix it fails with `send: badRecord`. Note: with slices of 997
+  instructions such an exchange did not end within two minutes, with or without the fix.
+- Typing: the chat's new methods (`ChatClient` known hosts, migration, `tlsConnect`,
+  `tlsRefused:`, `spkiPin`; `ChatServer>>spkiPin`) are declared in `DiscussionTypes`, which brings
+  the Discussion package back over its 40 % floor (41 %, 253/614).
