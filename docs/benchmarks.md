@@ -266,3 +266,90 @@ How step 8 found where the time goes (journal, "Step 8"), with a private warm im
   instructions and cycles per VM instruction (the script prints its VM instruction count with
   `Fs sys: 74 a: '' b: nil`); `perf record` then `perf report --sort dso,sym`: share of native
   code (`[JIT]`), Rust helpers and start-up.
+
+## Results (epic #654, 2026-12-31)
+
+Machine: i7-1260P (4 performance and 8 efficiency cores, 16 threads), Linux, shared and loaded
+(load average 5 to 20 during the runs). Pharo 12.0 on OpenSmalltalk-VM 10.3.13 (Cog JIT,
+`StackToRegisterMappingCogit`). Ratios come from interleaved runs of one invocation; VM instruction
+counts are exact. Details, every table and the method: [journal/benchmarks.md](journal/benchmarks.md).
+
+**Cross-language, AWFY** (step 3, `-n 10 -r 2`, the 13 benchmarks in one invocation; steady time
+divided by Pharo's, lower is faster):
+
+| benchmark | Pharo (ms) | `st-interp` | `st-jit` | `st-opt` |
+|---|---:|---:|---:|---:|
+| Bounce | 0.15 | 86× | 58× | 69× |
+| List | 0.28 | 73× | 58× | 36× |
+| Permute | 0.42 | 76× | 34× | 29× |
+| Queens | 0.15 | 97× | 44× | 53× |
+| Sieve | 0.12 | 71× | 20× | 12× |
+| Storage | 0.40 | 133× | 36× | 36× |
+| Towers | 0.27 | 157× | 102× | 109× |
+| Mandelbrot | 3.99 | 85× | 61× | 62× |
+| NBody | 2.48 | 100× | 54× | 72× |
+| Richards | 6.70 | 74× | 65× | 80× |
+| DeltaBlue | 0.59 | 143× | 76× | 119× |
+| Json | 14.61 | 50× | 34× | 43× |
+| CD | 6.32 | 133× | 76× | 99× |
+| **geometric mean** | 1× | **93×** | **51×** | **54×** |
+
+A second invocation on step 8's commit (`-n 6` for the seven micro benchmarks with no busy
+cell, `-n 5` for the six others on a busy machine, too few iterations for the method JIT to
+settle on Richards and DeltaBlue) gives 106×, 43× and 36× for the first group and 63×, 76× and
+59× for the second: **with the method JIT we are about 50 times slower than Pharo (36× to 76×
+depending on the batch and the benchmark mix), about 60 to 100 times with the interpreter alone.** Chart of that run:
+[benchmarks/awfy-ratios-2026-12-31.svg](benchmarks/awfy-ratios-2026-12-31.svg).
+
+**Our configurations, VM instructions per AWFY iteration** (exact, `bench/awfy-baseline.txt`):
+the method JIT at threshold 1 removes 1.2 to 4.3 times the instructions of the interpreter
+(Sieve 167.7 → 39.3 million, Permute 226 → 106, Richards 899 → 645, CD 204 → 175, Mandelbrot
+546 → 387). In wall time (step 6, interleaved) `st-jit` is 0.79 to 0.84 times `st-interp` on the
+macro benchmarks and `st-opt` 0.76 to 0.77.
+
+**Mechanisms** (step 3, ns per operation under `st-jit`, ratio to Pharo): closest — `alloc-large`
+0.67×, `print-string` 4.4×, `int-arith` 4.6×, `send-mega16` 5×, `as-symbol` 6×, `nlr` 6.6×,
+`dict-string` 7×, `signal` 9×; furthest — `ifnil` 790×, `on-do` 417×, `float-mixed` 327×,
+`inject` 287×, `send-self` 214×, `alloc-array` 193×, `block-value` 156×, `ensure` 136×; the empty
+loop turn 15×. Geometric mean over 44: `st-interp` 73×, `st-jit` 34×, `st-opt` 35×.
+
+**System workloads** (step 6, interleaved, ratio to `st-interp`): `st-jit` 0.82 to 1.12 (geometric
+mean 0.93), `st-opt` 0.93 to 1.05 (0.99) in wall time, for 0.70 to 0.75 times the VM instructions.
+
+**Start-up and memory**: 0.3 to 0.6 s for `st` on a one-line script with a warm image (Pharo
+0.1 s); 6 to 15 s with an empty image directory; peak RSS 186 MB for a one-line script and 190 to
+430 MB on the benchmarks (Pharo 69 MB).
+
+**Where the gap comes from** (step 8, per layer; journal for the numbers):
+1. **Calls**: a send, an activation (a heap context) and a return cost 550 to 600 VM
+   instructions, the same in the interpreter and the method JIT: 40 to 55 % of the VM instructions
+   of system code, and the whole cost of `ensure:`, `on:do:`, blocks and `inject:into:`.
+2. **Two interpretive layers**: the bytecode interpreter spends 36 to 38 VM instructions per
+   bytecode, the method JIT about 4.3; Cranelift runs 7.5 to 11 machine instructions (1.8 to 2.9
+   cycles) per VM instruction. The empty loop turn is about 6 400 machine instructions in the
+   interpreter, 490 under the method JIT, about 25 in Pharo.
+3. **The compiler** does not inline `ifNil:` and `isNil` (List −34 %, Richards −15 % when
+   rewritten).
+4. **The method JIT reaches system code late** (10 000-entry threshold) and its code has a lower IPC.
+5. **Start-up hashes about 125 MB** (the executable two or three times, the image) with SHA-256.
+
+**Follow-up issues** (ranked by expected gain / cost; none implemented in this epic):
+
+| issue | lead | expected gain | epic |
+|---|---|---|---|
+| #659 | compiler: inline `ifNil:` family, `isNil`/`notNil` as `== nil` | List −34 %, Richards −15 %, `ifnil` −95 % | #105 |
+| #660 | VM JIT: inline `IrqWanted` | about 5 % on loops | #105 |
+| #661 | start-up without hashing the executable, image mapped | −0.1 s per start, −36 MB peak | — |
+| #662 | allocation: no forwarding activation in `new:`/`new`, `runtime-made-class?` flag | `alloc-array` −40 % | #105 |
+| #663 | marker primitives skip the primitive path | `ensure:`, `on:do:` −10 % | #105 |
+| #664 | method JIT: cheap call path (inline cache check, block activation, returns) | system code −20 to −30 % VM instructions | with #110 |
+| #665 | method JIT: loop temporaries in registers, fewer tag checks | loop turn 65 → about 35 VM instructions | with #489 |
+| #666 | VM JIT: native code quality of regions | 1.5 to 2× on all native code | #105 |
+| #667 | method JIT threshold: steady state sooner | system workloads settle in 1-3 iterations | #489 |
+| #668 | interpreter superinstructions, no JIT hook when off | `run-fast!` −10 to −15 % | #105 |
+| #669 | polymorphic inline caches | polymorphic sends −35 % | — |
+| #670 | memory: smaller images and resident set | −30 to −50 MB RSS | — |
+| #493 (comment) | the optimizer's regressions and rare inlining | — | #69 |
+
+The float fast path (mixed arithmetic, Mandelbrot, NBody, CD) is done separately on branch
+`float-fast-path`; measure it with `--baseline` as described above.

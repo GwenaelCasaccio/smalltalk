@@ -1052,3 +1052,48 @@ profiles, except lead 1 (rewritten sources) and lead 9 (threshold 1 runs). The i
 profiles count VM instructions exactly; the cycle numbers come from `perf stat` on a loaded
 machine (one run of three, the subtraction of an empty run). Havlak and the system workloads were
 not profiled under `st-opt`.
+
+## Step 9: report and follow-up issues (#653)
+
+**Report.** `docs/benchmarks.md` gains a "Results" section: the cross-language table (step 3's
+single invocation of the 13 benchmarks, `-n 10 -r 2`), a second invocation on step 8's commit
+(before the rebase on master 61a87d3c) in two batches under three minutes each, with its chart committed as
+`docs/benchmarks/awfy-ratios-2026-12-31.svg` (made by `compare.py`'s chart code from the two
+batches' `results.json`), our configurations in exact VM instructions, the mechanisms, system
+workloads, start-up and memory, the causes per layer, and the follow-up issues.
+
+Closing run, AWFY ratios to Pharo (`-i pharo,st-interp,st-jit,st-opt`):
+
+| benchmark | Pharo ms | `st-interp` | `st-jit` | `st-opt` |
+|---|---:|---:|---:|---:|
+| bounce | 0.15 | 93× | 69× | 63× |
+| list | 0.24 | 104× | 72× | 44× |
+| permute | 0.34 | 102× | 42× | 40× |
+| queens | 0.24 | 97× | 41× | 40× |
+| sieve | 0.23 | 87× | 6.6× | 5.9× |
+| storage | 0.52 | 104× | 42× | 31× |
+| towers | 0.38 | 176× | 111× | 101× |
+| geometric mean (7, `-n 6`, no busy cell) | | 106× | 43× | 36× |
+| mandelbrot | 7.91 | 78× | 55× | 42× |
+| nbody | 4.10 | 78× | 72× | 56× |
+| richards | 11.05 | 58× | 83× | 105× |
+| deltablue | 0.41 | 90× | 136× | 123× |
+| json | 8.18 | 33× | 62× | 24× |
+| cd | 2.80 | 58× | 67× | 60× |
+| geometric mean (6, `-n 5`, every cell busy) | | 63× | 76× | 59× |
+
+With five iterations the method JIT has not settled on Richards and DeltaBlue (both slower than
+the interpreter here, faster in step 3's ten): the second batch is indicative only. Pharo's start
+is 0.11 to 0.15 s outside the iterations, ours 0.43 to 0.73 s; peak RSS 69 MB against 186 to
+430 MB.
+
+**Follow-up issues** created (label `benchmarks`, plus `interpréteur` or `jit-adaptatif`): #659
+(compiler: inline `ifNil:` and `isNil`), #660 (VM JIT: inline `IrqWanted`), #661 (start-up
+hashing), #662 (allocation forwarders), #663 (marker primitives), #664 (method JIT call path),
+#665 (loop temporaries in registers), #666 (native code quality of VM regions), #667 (method JIT
+threshold), #668 (interpreter superinstructions), #669 (polymorphic inline caches), #670 (memory).
+Lead 13 went to #493 as a comment with the numbers; #105, #110 and #489 got a comment listing the
+issues that belong to them.
+
+**Not done.** No lead implemented (none was trivial enough to fit here). The weekly workflow
+has not run yet. The epic's other languages stay unapproved: Pharo only.
