@@ -2,8 +2,8 @@
 //! primitive; Smalltalk hands them out as narrow capabilities, `os/st/hardware.st`):
 //! - `/dev/port`: I/O ports. `READ_AT` (`port width`) reads one port of 1, 2 or 4 bytes (`in`),
 //!   little-endian; `WRITE_AT` (`port bytes`) writes one of 1, 2 or 4 bytes (`out`). The ports of
-//!   the kernel's own devices (interrupt controllers, timer, PS/2, first serial port,
-//!   CMOS clock, QEMU's exit port) are refused (`EPERM`).
+//!   the kernel's own devices (interrupt controllers, timer, PS/2 with `rustdrv=ps2`, first
+//!   serial port, CMOS clock, QEMU's exit port) are refused (`EPERM`).
 //! - `/dev/irqN` (N in 0-15): an interrupt line. The first read claims it for Smalltalk and lets
 //!   it through the interrupt controller; each read gives the number of interrupts since the last
 //!   one, in decimal. Writing `release` gives it back (masked). The kernel's lines are refused.
@@ -60,7 +60,11 @@ struct Handover {
     lines: &'static [u8],
 }
 
-const HANDOVERS: &[Handover] = &[];
+const HANDOVERS: &[Handover] = &[Handover {
+    name: "ps2",
+    ports: &[(0x60, 0x60), (0x64, 0x64)],
+    lines: &[1, 12],
+}];
 
 /// The handovers whose Rust driver is kept (bit i: `HANDOVERS[i]`).
 static RUST_KEPT: AtomicU32 = AtomicU32::new(0);
@@ -107,7 +111,7 @@ fn kept_handovers() -> impl Iterator<Item = &'static Handover> {
 const KERNEL_PORTS: &[(u16, u16)] = &[
     (0x20, 0x21),   // master interrupt controller
     (0x40, 0x43),   // timer
-    (0x60, 0x64),   // PS/2 controller
+    (0x61, 0x63),   // system control port B (speaker, timer 2), next to the PS/2 controller
     (0x70, 0x71),   // CMOS clock
     (0xA0, 0xA1),   // slave interrupt controller
     (0xF4, 0xF4),   // QEMU's exit port
@@ -120,10 +124,10 @@ fn kernel_port(port: u16, width: u16) -> bool {
     KERNEL_PORTS.iter().any(hit) || kept_handovers().any(|h| h.ports.iter().any(hit))
 }
 
-/// Lines of the kernel: timer, keyboard, cascade, console, mouse, those of the Rust drivers kept,
-/// and those of its disk and network card.
+/// Lines of the kernel: timer, cascade, console, those of the Rust drivers kept (keyboard and
+/// mouse with `rustdrv=ps2`), and those of its disk and network card.
 fn kernel_line(n: u8) -> bool {
-    matches!(n, 0 | 1 | 2 | 4 | 12)
+    matches!(n, 0 | 2 | 4)
         || kept_handovers().any(|h| h.lines.contains(&n))
         || Some(n) == crate::ahci::irq()
         || Some(n) == crate::e1000::irq()

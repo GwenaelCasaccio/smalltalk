@@ -30,3 +30,45 @@ The user allowed a new primitive for interrupt delivery (and checksums for the n
 - **Several lines for one process**: `InterruptSet` (`Hardware>>irqs: #(1 12)`), waiting on all its lines' keys with one semaphore; it answers the protocol of `InterruptLine` (`count`, `waitTimeoutMs:`, `release`), simulated lines included.
 - The table is empty in this step: the first entry (PS/2) comes with its Smalltalk driver (#618), so no device changes hands here.
 - Tests: host `interrupt_lines_raised_from_a_handler_join_the_ready_list_once` (`src/fs.rs`); QEMU `tests/os/run.sh drivers/` (the 16550 on COM2 woken by its line, now also from the handler; the kernel's latency report) and `input`. Measurements come with the first driver that needs them (#618).
+
+## Step 1 (#618): PS/2 keyboard and mouse in Smalltalk (2026-12-31)
+
+- **Driver** `Ps2Controller` (`os/st/hardware.st`): the set-up of `ps2.rs` (ports off, output emptied, configuration byte with both interrupts and set-1 translation, ports on, mouse defaults then streaming, typematic 500 ms / 30 per second), bounded waits on the status register, then `runKeyboard:mouse:while:`: at each interrupt of line 1 or 12 (or every 100 ms, so a missed edge cannot stall it) every waiting byte goes to the keyboard's or the mouse's block by status bit 5. The controller holds one byte; the devices keep theirs meanwhile. `Ps2Controller current` sets the machine's controller up once, when `/dev/drivers` says `ps2 smalltalk`.
+- **Kernel**: the hand-over table's first entry, `ps2` (ports 0x60 and 0x64, lines 1 and 12; ports 0x61-0x63, the system control port next to the controller, stay the kernel's). Without `rustdrv=ps2` it neither sets the controller up nor opens lines 1 and 12 (they stay masked until claimed); its handler serves them only for the Rust driver; the reboot through the controller's reset line needs no set-up. The console says `PS/2 left to Smalltalk`.
+- **Desktop**: `FramebufferDisplay` sets the controller up before announcing the screen size (its set-up empties the controller: keys typed after `ready` wait in it), then its input process runs the driver at priority 7, above the compositor: the devices hold only a few bytes (QEMU 16 per device), and at the desktop's priority a flood of 100 keys lost 4-6 of them in two runs out of two. The scan code and packet decoding is unchanged. With `rustdrv=ps2` it reads `/dev/kbd` and `/dev/mouse` every 10 ms as before.
+- **Simulated controller** `SimulatedPs2`: the commands the driver uses, the configuration byte, acknowledgements, one output byte at a time with the mouse bit, lines 1 and 12 raised when a byte becomes readable, a log of what it received; it answers the protocol of `IoPorts` and its lines that of `InterruptSet`. Deterministic (no hardware touched), run under QEMU by `drivers/5-handover` like `SimulatedUart` in `drivers/1-simulated` (the bare-metal Smalltalk, `os/st/`, is not loaded by the host's harness).
+- **Tests**: `drivers/5-handover` (the device left to Smalltalk: its port and lines served, no `/dev/kbd`, the port next to it refused) and `drivers/5-handover-rust` (the same script under `rustdrv=ps2`: refused, `/dev/kbd` there); `drivers/3-refused` now checks port 0x61 instead of 0x60. `tests/os/run.sh input` now runs each input script twice, with the Smalltalk driver and with `rustdrv=ps2`, against the same expected events (keys, modifiers, function keys, mouse moves and buttons), and prints the kernel's latency report; `drivers/5-handover` checks the driver against `SimulatedPs2` (set-up sequence `cmd AD, cmd A7, cmd 20, cmd 60, config 47, cmd AE, cmd A8, cmd D4, mouse F6, cmd D4, mouse F4, kbd F3, kbd 20`, keyboard and mouse bytes told apart, a port outside the controller refused). Also run: `10-basics`, `20-screen` (the desktop sets the controller up), `fatal`, `drivers/`, and the input bench on 4 processors (lines 1 and 12 through the I/O APIC).
+
+### Measured (QEMU with KVM, 2026-12-31)
+
+**The host was heavily loaded** (load average 16-23 on 16 threads, other builds running): absolute times are several times those of an idle machine (the journal of #585 measured a port read at 33 µs; here 170-670 µs), so compare columns of the same run, not with earlier tables. Two or more runs each.
+
+`os/bench-drivers.st` (µs per operation; the round trip injects a byte with the controller's command 0xD2, "as if from the keyboard", waits for line 1 and takes the byte):
+
+| | method JIT, cache | `irq-lazy` | `nocache` |
+|---|---|---|---|
+| port read (`IoPorts at:`) | 175-667 | 170-289 | 776-852 |
+| both lines' counts read | 98-435 | 96-136 | 319-328 |
+| empty drain (one status read) | 56-190 | 54-56 | 131 |
+| round trip, VM idle (mean) | 1210-3036 | 984-1009 | 2985-3395 |
+| round trip, a process computing below the driver (mean) | 936-3873 | 766-797 | 1249-2374 |
+| kernel: interrupt → driver (mean) | 371-1014 | 246-249 | 744-919 |
+
+The Rust path's poll (`/dev/kbd` and `/dev/mouse` read) costs 150 µs, 100 times a second whether or not a key is pressed; the Smalltalk driver idles at 10 wake-ups a second (its 100 ms timeout: a count of both lines and a status read, about 0.2-0.6 ms). The injected round trip does not show `irq-lazy`'s cost: the interrupt arrives during the driver's own port write and is delivered at its next device call. Keys typed by the host do:
+
+`os/bench-input.sh` (keys and mouse moves through QEMU's monitor; kernel report, mean / max interrupt → driver, ms):
+
+| | VM idle | VM computing (a loop below the driver) |
+|---|---|---|
+| Smalltalk driver, delivery from the handler | 1.6-2.9 / 50-181 | 1.5-2.0 / 67-105 |
+| Smalltalk driver, `irq-lazy` | — | 44-46 / 133-143 |
+| Rust driver (byte → `/dev/kbd` read, polled every 10 ms) | 7.7 / 75 | 8.6 / 199 |
+
+- Delivery from the handler is what makes a Smalltalk driver usable while the VM computes: 2 ms instead of 45 ms (the driver's 100 ms timeout). With it the Smalltalk driver's latency is below the Rust path's (which adds the 10 ms poll). Maxima are the first events (JIT compilation of new regions) and the load.
+- Throughput: 100 keys sent as fast as the monitor takes them (QEMU holds each key 100 ms: about 50 keys a second, its limit, not the driver's): 100 of 100 decoded with both drivers (after the priority change). The round trip above says the driver takes a byte in about 1-3 ms under this load, 300-1000 bytes a second, against the mouse's 300 bytes a second at 100 samples (3-byte packets) and a keyboard's tens. QEMU merges monitor mouse moves into a few packets, so mouse floods are not measurable through the monitor.
+- CPU: the background loop of `bench-input --busy` kept 39-42 % of its idle rate during the key flood with the Smalltalk driver and 54 % with the Rust driver, most of it the decoding and the session's events, common to both (noisy under the load).
+- Without the native code cache every operation is 2.5-4 times slower (the driver's code compiled at its first uses).
+
+**Decision**: no new primitive (the user allowed one for interrupt delivery): the generic delivery from the handler brings the latency to a few ms, below the Rust path's. The Smalltalk PS/2 driver is the default; `ps2.rs` stays behind `rustdrv=ps2` until step 13 (#630) decides, after a run on real hardware and VirtualBox (not done: QEMU only).
+
+Not done: the wheel (IntelliMouse), keyboard LEDs, a mouse flood measured (needs a device that does not merge moves: the controller's 0xD3 command could inject mouse bytes like 0xD2 does for the keyboard), measurements on an idle host.

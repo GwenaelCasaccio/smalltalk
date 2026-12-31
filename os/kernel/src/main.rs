@@ -14,7 +14,7 @@
 //!   none up (default 1024x768);
 //! - `keymap=NAME`: the keyboard layout (`us` by default, `fr`), as `ST_KEYMAP`;
 //! - `rustdrv=NAME[,NAME…]`, `rustdrv=all`: keep the Rust driver of a device that a Smalltalk
-//!   driver takes otherwise (`hw.rs`, #617).
+//!   driver takes otherwise (`ps2`; `hw.rs`, #617).
 //!
 //! Devices reach Smalltalk as files under `/dev` (`devfs.rs`); the environment variable
 //! `ST_PLATFORM` is `bare-metal` (`BareMetalPlatform`, `os/st/`).
@@ -117,8 +117,8 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
 
     // the Rust drivers kept (`rustdrv=`, #617); the others' devices are left to Smalltalk
     hw::set_rust_drivers(mb.cmdline());
-    let ps2 = ps2::init();
-    cpu::init();
+    let ps2 = if hw::rust_driver("ps2") { Some(ps2::init()) } else { None };
+    cpu::init(ps2 == Some(true));
     // executable memory for the JIT (step 7), SSE for its code, data not executable
     let nx = exec::init(core::ptr::addr_of!(__kernel_end) as usize);
     vm::vm::jit::set_exec_memory(vm::vm::jit::ExecMemory {
@@ -172,8 +172,10 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
         Some(f) => println!("st-os: frame buffer {}x{} at {:#x} ({})", f.width, f.height, f.addr, f.source),
         None => println!("st-os: no frame buffer"),
     }
-    if !ps2 {
-        println!("st-os: no PS/2 controller");
+    match ps2 {
+        Some(false) => println!("st-os: no PS/2 controller"),
+        Some(true) => {}
+        None => println!("st-os: PS/2 left to Smalltalk"),
     }
     let all: Vec<multiboot::Mod> = mb.modules().collect();
     for m in &all {
@@ -342,6 +344,11 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     }
     if let Some(r) = hw::latency_report() {
         println!("st-os: interrupt latency to Smalltalk:{r}");
+    }
+    for (name, l) in [("keyboard", &ps2::KEYBOARD_LATENCY), ("mouse", &ps2::MOUSE_LATENCY)] {
+        if let Some(r) = l.report() {
+            println!("st-os: PS/2 {name} bytes to Smalltalk (Rust driver): {r}");
+        }
     }
     let (dma, dma_bytes) = hw::dma_stats();
     if dma > 0 {

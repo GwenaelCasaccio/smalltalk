@@ -140,7 +140,7 @@ Object subclass: Hardware [
       d at: f first put: (f at: 2) asSymbol].
     ^d
   ]
-  "whether the kernel leaves device aName to a driver in Smalltalk"
+  "whether the kernel leaves device aName ('ps2'...) to a driver in Smalltalk"
   leavesToSmalltalk: aName [ ^((self drivers at: aName ifAbsent: [#rust]) == #smalltalk) ]
   "several lines waited for by one process"
   irqs: numbers [ ^InterruptSet withAll: (numbers collect: [:n | self irq: n]) ]
@@ -503,4 +503,159 @@ Object subclass: SimulatedInterruptLine [
   raise [ claimed == true ifTrue: [pending := (pending ifNil: [0]) + 1] ]
   waitTimeoutMs: ms [ | n | n := self count. n = 0 ifTrue: [(Delay forMilliseconds: ms) wait]. ^n ]
   release [ claimed := false. pending := 0 ]
+]
+
+"The i8042 PS/2 controller and its keyboard and mouse, driven from Smalltalk (#618; the kernel's
+ Rust driver, os/kernel/src/ps2.rs, is the fallback: kernel word rustdrv=ps2). Ports: data 16r60
+ (offset 0) and status/command 16r64 (offset 4); lines 1 (keyboard) and 12 (mouse). The
+ controller holds one byte at a time and the devices keep theirs meanwhile, so the driver takes
+ every waiting byte at each interrupt (status bit 0: a byte; bit 5: from the mouse) and also on
+ a timeout, so a missed edge cannot stall it. Bytes are given as they are: scan codes (set 1,
+ translated by the controller) and 3-byte mouse packets, decoded by FramebufferDisplay."
+Object subclass: Ps2Controller [
+  | ports lines keyboardBytes mouseBytes mouseOk |
+  Current := nil.
+  Ps2Controller class >> sharedVariables [ ^#(#Current) ]
+  "the driver's process: above the desktop's compositor (6), since the keyboard and the mouse
+   hold only a few bytes while the controller's one is not taken"
+  Ps2Controller class >> priority [ ^7 ]
+  Ps2Controller class >> ports: anIoPorts lines: anInterruptSet [ ^self new setPorts: anIoPorts lines: anInterruptSet ]
+  "the controller of aHardware (ports 16r60-16r64, lines 1 and 12)"
+  Ps2Controller class >> on: aHardware [ ^self ports: (aHardware ports: 16r60 size: 5) lines: (aHardware irqs: #(1 12)) ]
+  "the machine's controller, set up once, when the kernel leaves it to Smalltalk: nil otherwise
+   (the Rust driver runs, no device files, or no controller)"
+  Ps2Controller class >> current [
+    | hw c |
+    Current notNil ifTrue: [^Current].
+    ((Fs exists: '/dev/drivers') and: [Fs exists: '/dev/port']) ifFalse: [^nil].
+    hw := Hardware system.
+    (hw leavesToSmalltalk: 'ps2') ifFalse: [^nil].
+    c := self on: hw.
+    c setUp ifFalse: [^nil].
+    ^Current := c
+  ]
+  setPorts: p lines: l [ ports := p. lines := l. keyboardBytes := 0. mouseBytes := 0. mouseOk := false ]
+  status [ ^ports at: 4 ]
+  "waits until the controller takes a byte (bounded): false if it never does"
+  waitWrite [ 1 to: 2000 do: [:i | ((ports at: 4) bitAnd: 2) = 0 ifTrue: [^true]]. ^false ]
+  "a byte from the controller (bounded wait): nil if none comes"
+  readByte [ 1 to: 2000 do: [:i | ((ports at: 4) bitAnd: 1) = 0 ifFalse: [^ports at: 0]]. ^nil ]
+  command: c [ ^self waitWrite and: [ports at: 4 put: c. true] ]
+  write: b [ ^self waitWrite and: [ports at: 0 put: b. true] ]
+  "a byte to the mouse, acknowledged (16rFA)"
+  mouseSend: b [ ^(self command: 16rD4) and: [(self write: b) and: [self readByte = 16rFA]] ]
+  flush [ 1 to: 64 do: [:i | ((ports at: 4) bitAnd: 1) = 0 ifTrue: [^self]. ports at: 0] ]
+  "the set-up of ps2.rs: both ports off, output emptied, both interrupts and translation to set
+   1 on, ports on, the mouse at its defaults and streaming, the keyboard repeating after 500 ms
+   at 30 per second. False if no controller answers. Lines stay unclaimed (masked) meanwhile."
+  setUp [
+    | config |
+    self status = 16rFF ifTrue: [^false].
+    ((self command: 16rAD) and: [self command: 16rA7]) ifFalse: [^false].
+    self flush.
+    (self command: 16r20) ifFalse: [^false].
+    config := self readByte.
+    config isNil ifTrue: [^false].
+    config := (config bitOr: 2r01000011) bitAnd: 2r11001111.
+    ((self command: 16r60) and: [(self write: config) and: [(self command: 16rAE) and: [self command: 16rA8]]]) ifFalse: [^false].
+    mouseOk := (self mouseSend: 16rF6) and: [self mouseSend: 16rF4].
+    ((self write: 16rF3) and: [self readByte = 16rFA]) ifTrue: [(self write: 16r20) and: [self readByte = 16rFA]].
+    self flush.
+    lines count.
+    ^true
+  ]
+  hasMouse [ ^mouseOk ]
+  keyboardBytes [ ^keyboardBytes ]
+  mouseBytes [ ^mouseBytes ]
+  "every waiting byte to keyBlock or mouseBlock (at most 64): how many"
+  drainKeyboard: keyBlock mouse: mouseBlock [
+    | s n |
+    n := 0.
+    [n < 64 and: [((s := ports at: 4) bitAnd: 1) = 1]] whileTrue: [ | b |
+      b := ports at: 0.
+      n := n + 1.
+      (s bitAnd: 16r20) = 0
+        ifTrue: [keyboardBytes := keyboardBytes + 1. keyBlock value: b]
+        ifFalse: [mouseBytes := mouseBytes + 1. mouseBlock value: b]].
+    ^n
+  ]
+  "the driver's loop: bytes taken at each interrupt (or every 100 ms) while aBlock answers true"
+  runKeyboard: keyBlock mouse: mouseBlock while: aBlock [
+    self drainKeyboard: keyBlock mouse: mouseBlock.
+    [aBlock value] whileTrue: [
+      lines waitTimeoutMs: 100.
+      self drainKeyboard: keyBlock mouse: mouseBlock]
+  ]
+  release [ lines release. Current == self ifTrue: [Current := nil] ]
+  printOn: aStream [ aStream nextPutAll: 'Ps2Controller on '; print: lines ]
+]
+
+"An i8042 controller with a keyboard and a mouse in Smalltalk, for the driver's tests: the
+ commands the driver uses, a configuration byte, the acknowledgements, one output byte at a time
+ (status bit 0, bit 5 for the mouse's), and lines 1 and 12 raised when a byte becomes readable.
+ Answers the protocol of IoPorts (offsets 0 and 4) and its lines that of InterruptSet."
+Object subclass: SimulatedPs2 [
+  | config pending output next keyboardLine mouseLine lines log keyboardOn mouseOn mouseStreaming |
+  SimulatedPs2 class >> new [ ^super new init ]
+  init [
+    config := 2r01100101. pending := nil. output := OrderedCollection new. next := nil.
+    keyboardLine := SimulatedInterruptLine new. mouseLine := SimulatedInterruptLine new.
+    lines := InterruptSet withAll: {keyboardLine. mouseLine}.
+    log := OrderedCollection new. keyboardOn := mouseOn := true. mouseStreaming := false
+  ]
+  lines [ ^lines ]
+  config [ ^config ]
+  mouseStreaming [ ^mouseStreaming ]
+  "commands and device bytes the controller received, in order"
+  log [ ^log ]
+  "bytes the devices send: scan codes from the keyboard, packets from the mouse"
+  type: bytes [ bytes do: [:b | self queue: b mouse: false] ]
+  move: bytes [ bytes do: [:b | self queue: b mouse: true] ]
+  queue: b mouse: m [
+    output add: b -> m.
+    self raise
+  ]
+  "the next byte becomes readable, its line raised if its interrupt is on and its port open"
+  raise [
+    | e |
+    (next isNil and: [output notEmpty]) ifFalse: [^self].
+    e := output removeFirst.
+    next := e.
+    e value
+      ifTrue: [(mouseOn and: [(config bitAnd: 2) = 2]) ifTrue: [mouseLine raise]]
+      ifFalse: [(keyboardOn and: [(config bitAnd: 1) = 1]) ifTrue: [keyboardLine raise]]
+  ]
+  check: offset [ (offset = 0 or: [offset = 4]) ifFalse: [^HardwareError signal: 'port ' , offset printString , ' outside the controller'] ]
+  at: offset [
+    | b |
+    self check: offset.
+    offset = 4 ifTrue: [^next isNil ifTrue: [16r1C] ifFalse: [next value ifTrue: [16r3D] ifFalse: [16r1D]]].
+    next isNil ifTrue: [^0].
+    b := next key. next := nil.
+    self raise.
+    ^b
+  ]
+  at: offset put: b [
+    self check: offset.
+    offset = 4 ifTrue: [log add: 'cmd ' , (b printString: 16). ^self command: b].
+    log add: (pending isNil ifTrue: ['kbd '] ifFalse: [pending , ' ']) , (b printString: 16).
+    pending = 'config' ifTrue: [pending := nil. config := b. ^b].
+    pending = 'mouse' ifTrue: [
+      pending := nil.
+      b = 16rF4 ifTrue: [mouseStreaming := true].
+      b = 16rF5 ifTrue: [mouseStreaming := false].
+      ^self reply: 16rFA mouse: true].
+    ^self reply: 16rFA mouse: false
+  ]
+  reply: b mouse: m [ output addFirst: b -> m. self raise. ^b ]
+  command: c [
+    c = 16rAD ifTrue: [keyboardOn := false].
+    c = 16rAE ifTrue: [keyboardOn := true].
+    c = 16rA7 ifTrue: [mouseOn := false].
+    c = 16rA8 ifTrue: [mouseOn := true].
+    c = 16r20 ifTrue: [self reply: config mouse: false].
+    c = 16r60 ifTrue: [pending := 'config'].
+    c = 16rD4 ifTrue: [pending := 'mouse'].
+    ^c
+  ]
 ]

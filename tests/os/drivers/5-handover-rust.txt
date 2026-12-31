@@ -1,0 +1,14 @@
+driver ps2: rust
+PS/2 left to Smalltalk: false
+its status port: /dev/port: refused by the kernel
+its lines: /dev/irq1: refused by the kernel
+/dev/kbd: true
+the system control port next to it: /dev/port: refused by the kernel
+the machine's controller: none
+set up: true, configuration 47, mouse streaming true
+commands: cmd AD, cmd A7, cmd 20, cmd 60, config 47, cmd AE, cmd A8, cmd D4, mouse F6, cmd D4, mouse F4, kbd F3, kbd 20
+interrupts: 1
+taken: 7
+keyboard: ('1E' '9E' 'E0' '48' ) mouse: ('9' '5' 'FD' )
+counted: 4 3
+port 1 outside the controller

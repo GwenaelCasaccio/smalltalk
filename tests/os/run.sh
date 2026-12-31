@@ -4,7 +4,8 @@
 #   without the kernel's own lines ("st-os: ..."), must equal tests/os/NAME.txt (OS_BLESS=1
 #   writes it);
 # - each tests/os/input/NAME.st too, the lines of NAME.monitor sent to the QEMU monitor (keys,
-#   mouse) once the script prints "ready";
+#   mouse) once the script prints "ready"; twice: the PS/2 driver in Smalltalk, then the kernel's
+#   (rustdrv=ps2), with the same expected output (the kernel's latency report printed);
 # - the scripts of tests/os/disk/N-*.st run in order on one blank disk (AHCI), so each boot finds
 #   what the previous ones left (a first line "os: ARGS" gives more os/qemu.sh arguments: a
 #   simulated power cut); then tests/os/disk/boot.st boots from a disk holding the image only;
@@ -19,7 +20,8 @@
 # - drivers written in Smalltalk (tests/os/drivers/, os/st/hardware.st): against a simulated 16550,
 #   then the PCI walk and the 16550 driver on COM2 (a pipe: the host sends a line, reads the
 #   answer), what a driver without the capability cannot touch, and device memory and DMA
-#   buffers on QEMU's edu device (skipped without it);
+#   buffers on QEMU's edu device (skipped without it), the hand-over of PS/2 to Smalltalk (#617) with
+#   and without rustdrv=ps2 and the PS/2 driver against a simulated controller;
 # - tools (tests/os/run.sh tools): the ISO booted by BIOS and by UEFI (OVMF), the REPL answering
 #   through GRUB; the kernel stopped by gdb at kernel_main through QEMU's gdb server; each part
 #   skipped (and said so) when its tools are missing: grub-mkrescue and xorriso, mtools and OVMF,
@@ -42,6 +44,7 @@ fail=0
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 only="$1"
+seen=
 
 # runs the script $1 (more QEMU arguments after it); status: the system's (124: stopped after
 # OS_TIMEOUT seconds, 600 by default)
@@ -88,14 +91,16 @@ waitline() {
   done
 }
 
-for st in tests/os/input/*.st; do
+# each input script with the PS/2 driver in Smalltalk (#618), then with the kernel's (rustdrv=ps2)
+for st in tests/os/input/*.st tests/os/input/*.st; do
   name=input/$(basename "$st" .st)
   case "$name" in "$only"*) ;; *) continue ;; esac
+  case " $seen " in *" $st "*) words="rustdrv=ps2"; name="$name-rust" ;; *) words=""; seen="$seen $st" ;; esac
   rm -f "$tmp/mon.in" "$tmp/mon.out"
   mkfifo "$tmp/mon.in" "$tmp/mon.out"
   # the monitor on two pipes, both kept open here (read and write: no wait for QEMU)
   exec 4<>"$tmp/mon.in" 5<>"$tmp/mon.out"
-  OS_TIMEOUT=120 run_script "$st" -- -monitor "pipe:$tmp/mon" &
+  OS_TIMEOUT=120 OS_APPEND="${OS_APPEND:-} $words" run_script "$st" -- -monitor "pipe:$tmp/mon" &
   qemu=$!
   if waitline "$tmp/out" '^ready'; then
     while read -r line; do
@@ -108,6 +113,7 @@ for st in tests/os/input/*.st; do
   status=$?
   exec 4>&- 5>&-
   check "$name" "${st%.st}" $status
+  grep -E '^st-os: (interrupt latency|PS/2 .* bytes to Smalltalk)' "$tmp/out"
 done
 
 case disk/ in "$only"*)
@@ -253,6 +259,11 @@ case drivers/ in "$only"*)
   check drivers/2-pci-uart tests/os/drivers/2-pci-uart $status
   run_script tests/os/drivers/3-refused.st -- -serial null
   check drivers/3-refused tests/os/drivers/3-refused $?
+  # the hand-over (#617): PS/2 left to Smalltalk, then kept by the Rust driver (rustdrv=ps2)
+  run_script tests/os/drivers/5-handover.st -- -serial null
+  check drivers/5-handover tests/os/drivers/5-handover $?
+  OS_APPEND="${OS_APPEND:-} rustdrv=ps2" run_script tests/os/drivers/5-handover.st -- -serial null
+  check drivers/5-handover-rust tests/os/drivers/5-handover-rust $?
   # QEMU's educational device (its DMA reaches all of the 32-bit space: dma_mask)
   if qemu-system-x86_64 -device help 2>/dev/null | grep -q '"edu"'; then
     run_script tests/os/drivers/4-edu.st -- -serial null -device edu,dma_mask=0xffffffff

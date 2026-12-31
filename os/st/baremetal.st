@@ -5,6 +5,8 @@
    /dev/fbinfo   width height pitch
    /dev/kbd      PS/2 keyboard scan codes (set 1) received since the last read
    /dev/mouse    PS/2 mouse packets (3 bytes) received since the last read
+                 (both with the kernel's Rust driver, rustdrv=ps2; otherwise the keyboard and
+                 mouse come from Ps2Controller, a driver in Smalltalk: os/st/hardware.st)
  FramebufferDisplay plays the display helper (the protocol of 91-display.st) inside the VM: it
  keeps the screen image like DisplaySimulator, copies every change to the frame buffer, draws
  the mouse pointer there, and turns the keyboard and mouse bytes into the helper's events."
@@ -111,6 +113,9 @@ DisplaySimulator subclass: FramebufferDisplay [
       layout := ScanCodeLayout current.
       buttons := 0. packet := OrderedCollection new.
       shiftDown := ctrlDown := altDown := altGrDown := capsLock := extended := false.
+      "the Smalltalk PS/2 driver set up before the size is announced: keys typed from then on
+       wait in the controller (its set-up empties it)"
+      (Fs exists: '/dev/kbd') ifFalse: [Ps2Controller current].
       [self inputLoop] fork].
     self reply: {#size. image width. image height. 1}
   ]
@@ -190,10 +195,16 @@ DisplaySimulator subclass: FramebufferDisplay [
   ]
 
   "--- input"
+  "the keyboard and mouse: from the Smalltalk driver (Ps2Controller, woken by their interrupts),
+   or with the kernel's Rust driver (rustdrv=ps2) from /dev/kbd and /dev/mouse every 10 ms"
   inputLoop [
-    | kbd mouse |
+    | kbd mouse ps2 |
     kbd := Fs exists: '/dev/kbd'. mouse := Fs exists: '/dev/mouse'.
-    (kbd or: [mouse]) ifFalse: [^self].
+    (kbd or: [mouse]) ifFalse: [
+      (ps2 := Ps2Controller current) isNil ifTrue: [^self].
+      "above the compositor: the devices hold a few bytes only"
+      Processor activeProcess priority: Ps2Controller priority.
+      ^ps2 runKeyboard: [:b | self scanCode: b] mouse: [:b | self mouseByte: b] while: [closed not]].
     [closed] whileFalse: [
       kbd ifTrue: [(Fs read: '/dev/kbd') do: [:c | self scanCode: c value]].
       mouse ifTrue: [(Fs read: '/dev/mouse') do: [:c | self mouseByte: c value]].
