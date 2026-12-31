@@ -3,14 +3,18 @@
  and costs no primitive and no Sys op:
    GioFileEvents   a GFileMonitor (Gio, inotify on Linux, FSEvents/kqueue elsewhere) in the remote
                    FFI helper (ffi/st-ffi, 88-ffi.st): its 'changed' signals come over the helper's
-                   channel; the watcher's process asks the paths of the files.
+                   channel; the watcher's process asks the paths of the files. One helper process
+                   is shared by the watchers of a domain (GioFileEvents shared) and closed with the
+                   last of them.
    PollFileEvents  the fallback (no helper, a light vat that may not run programs, the web page):
                    the folder's modification time every pollMs, and the names compared when it moves.
    w := FileWatcher on: '/home/u/Documents' do: [:ev | Transcript showCr: ev printString].
    w isPolling.  w stop.
  Events run in the watcher's process (priority 4, made by the caller: its vat and FileAccess);
  an application posts them to its own. Helper events are untrusted: an unknown code, a path that is
- not an absolute string of at most 4096 bytes, are dropped. Docs: journal docs/journal/fichiers.md."
+ not an absolute string of at most 4096 bytes, are dropped. When the helper dies, its watchers go on
+ by polling (their fallback source) and tell one #changed of their folder, since events may have
+ been lost. Docs: journal docs/journal/fichiers.md."
 
 "An event: kind (#created #deleted #changed #renamed #attributes), the path, the new path of a rename"
 Object subclass: FileWatchEvent [
@@ -27,11 +31,12 @@ Object subclass: FileWatchEvent [
 
 "A watch on one folder: a process that delivers the events of its source to the block"
 Object subclass: FileWatcher [
-  | dir block source queue process stopped handle |
-  "the source of the platform: the helper's GFileMonitor when it starts, else polling"
+  | dir block source queue process stopped handle fallback |
+  "the source of the platform: the domain's shared helper (its GFileMonitor) when it starts, else
+   polling"
   FileWatcher class >> defaultSource [
     self mayStartHelper ifFalse: [^PollFileEvents new].
-    ^GioFileEvents open ifNil: [PollFileEvents new]
+    ^GioFileEvents shared ifNil: [PollFileEvents new]
   ]
   "a process of a light vat starts no program unless its access allows it (nothing is even tried:
    no refusal is logged)"
@@ -51,13 +56,34 @@ Object subclass: FileWatcher [
     process := [self run] newProcess.
     process priority: Processor userSchedulingPriority.
     process name: 'file watcher'.
-    handle := source watch: dir for: self.
+    "a source that cannot watch (a dead helper) is replaced by the fallback at once"
+    handle := [source watch: dir for: self] on: Error do: [:e |
+      source := self fallback.
+      source watch: dir for: self].
     process resume
   ]
   dir [ ^dir ]
   source [ ^source ]
   isPolling [ ^source isPolling ]
   isStopped [ ^stopped ]
+  "the source used when the helper dies (polling every 2 s by default)"
+  fallback [ ^fallback ifNil: [fallback := PollFileEvents new] ]
+  fallback: aSource [ fallback := aSource ]
+  "called by a source whose helper died, from any process: the watcher's own process switches to
+   the fallback (its polling process is then made with the watcher's vat and FileAccess)"
+  sourceDied [
+    stopped ifTrue: [^self].
+    queue nextPut: #sourceDied
+  ]
+  switchToFallback [
+    | old |
+    old := source.
+    old isPolling ifTrue: [^self].
+    source := self fallback.
+    handle := [source watch: dir for: self] on: Error do: [:e | nil].
+    "events may have been lost: the folder is said to have changed"
+    [block value: (FileWatchEvent kind: #changed path: dir other: nil)] on: Error do: [:x | nil]
+  ]
   "called by the source, from any process: never waits"
   note: anEvent [
     stopped ifTrue: [^self].
@@ -67,6 +93,7 @@ Object subclass: FileWatcher [
   run [
     [stopped] whileFalse: [| e |
       e := queue next.
+      (stopped not and: [e == #sourceDied]) ifTrue: [self switchToFallback. e := nil].
       (stopped or: [e isNil]) ifFalse: [
         e := source resolve: e.
         (e notNil and: [stopped not]) ifTrue: [[block value: e] on: Error do: [:x | nil]]]]
@@ -74,7 +101,7 @@ Object subclass: FileWatcher [
   stop [
     stopped ifTrue: [^self].
     stopped := true.
-    [source unwatch: handle] on: Error do: [:x | nil].
+    handle isNil ifFalse: [[source unwatch: handle] on: Error do: [:x | nil]].
     queue nextPut: nil
   ]
 ]
@@ -91,6 +118,7 @@ Object subclass: PollFileEvents [
   PollFileEvents class >> every: ms [ ^self basicNew setPollMs: ms ]
   setPollMs: ms [ pollMs := ms max: 10. diffNames := true ]
   isPolling [ ^true ]
+  isAlive [ ^true ]
   pollMs [ ^pollMs ]
   diffNames: aBoolean [ diffNames := aBoolean ]
   stampOf: aPath [
@@ -129,14 +157,29 @@ Object subclass: PollFileEvents [
         names := now]]
   ]
   unwatch: aProcess [ aProcess terminate ]
-  resolve: anEvent [ ^anEvent ]
+  "what a dead helper left in the queue is dropped"
+  resolve: anEvent [ ^(anEvent isKindOf: FileWatchEvent) ifTrue: [anEvent] ifFalse: [nil] ]
 ]
 
 "GFileMonitor in the remote FFI helper. A 'changed' signal arrives in the channel's reader process:
  the handler only queues {file. other file. code} and answers at once; the watcher's process asks
  the helper for the paths (resolve:), so no call is made from the reader."
 Object subclass: GioFileEvents [
-  | session |
+  | session watchers shared closing |
+  "the shared source of the domain (one helper process for all its watchers), opened when first
+   asked or when the previous one died or was closed with its last watcher; nil without a helper"
+  SharedSource := DomainLocal new.
+  GioFileEvents class >> shared [ ^self sharedOpening: [self open] ]
+  "the same with another opener (tests: a simulated helper)"
+  GioFileEvents class >> sharedOpening: aBlock [
+    | g |
+    g := SharedSource value.
+    (g notNil and: [g isAlive]) ifTrue: [^g].
+    g := aBlock value.
+    g isNil ifFalse: [g beShared].
+    SharedSource value: g.
+    ^g
+  ]
   "the session of a started helper with Gio, or nil (no helper, a vat that may not start it…)"
   GioFileEvents class >> open [
     | t s |
@@ -156,27 +199,48 @@ Object subclass: GioFileEvents [
   GioFileEvents class >> rateLimitMs [ ^500 ]
   setSession: anFfiSession [
     session := anFfiSession.
+    watchers := IdentitySet new. shared := false. closing := false.
     session hello.
-    session require: 'Gio' version: '2.0'
+    session require: 'Gio' version: '2.0'.
+    session whenClosed: [self sessionClosed]
   ]
   session [ ^session ]
   isPolling [ ^false ]
-  close [ session close ]
-  "the handle: {monitor. connection}"
+  isAlive [ ^closing not and: [session isClosed not] ]
+  isShared [ ^shared ]
+  "a shared source closes its helper with its last watcher"
+  beShared [ shared := true ]
+  watchers [ ^watchers ]
+  close [ closing := true. session close ]
+  "the helper is gone: its watchers go on with their fallback (not when it was closed on purpose)"
+  sessionClosed [
+    | ws |
+    closing ifTrue: [^self].
+    closing := true.
+    ws := watchers asArray.
+    watchers := IdentitySet new.
+    ws do: [:w | w sourceDied]
+  ]
+  "the handle: {monitor. connection. watcher}"
   watch: aPath for: aWatcher [
     | f m n |
+    self isAlive ifFalse: [^FfiError new signal: 'the file events helper is closed'].
     f := (session type: 'Gio.File') call: 'new_for_path' with: aPath.
     m := f call: 'monitor_directory' with: GioFileEvents watchMoves with: nil.
     [m call: 'set_rate_limit' with: GioFileEvents rateLimitMs] on: FfiError do: [:e | nil].
     n := session connect: m signal: 'changed' do: [:mon :file :other :code |
       aWatcher note: {file. other. code}.
       nil].
-    ^{m. n}
+    watchers add: aWatcher.
+    ^{m. n. aWatcher}
   ]
   unwatch: aHandle [
-    [aHandle first call: 'cancel'] on: Error do: [:e | nil].
-    session disconnect: aHandle first connection: aHandle last.
-    session release: aHandle first
+    watchers remove: (aHandle at: 3) ifAbsent: [nil].
+    self isAlive ifTrue: [
+      [aHandle first call: 'cancel'] on: Error do: [:e | nil].
+      [session disconnect: aHandle first connection: (aHandle at: 2)] on: Error do: [:e | nil].
+      [session release: aHandle first] on: Error do: [:e | nil]].
+    (shared and: [watchers isEmpty and: [self isAlive]]) ifTrue: [self close]
   ]
   "{file. other. code} -> a FileWatchEvent, or nil for what is not one (untrusted values); the
    files received are always released"
@@ -204,5 +268,5 @@ Object subclass: GioFileEvents [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Character Delay Error FfiError FfiObject FfiSession FileError Fs Object Platform Processor Set
-  SharedQueue"
+"requires: Array Character Delay DomainLocal Error FfiError FfiObject FfiSession FileError Fs IdentitySet Object
+  Platform Processor Set SharedQueue"

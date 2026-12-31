@@ -9,11 +9,13 @@ TestCase subclass: TypeCoverageTest [
     ^Coverage ifNil: [Coverage := TypeCoverage packages: (self floors collect: [:f | f at: 1])]
   ]
   "{paquet. méthodes %. variables %} (2026-12-16 : signatures et variables tirées des faits, relues ;
-   2026-12-17 : paquets à setters, types extraits par inférence et validés, 99-xtypesextracted.st)"
+   2026-12-17 : paquets à setters, types extraits par inférence et validés, 99-xtypesextracted.st;
+   2026-12-31: the files packages of epic #573 at their measured coverage, to keep it from dropping)"
   TypeCoverageTest class >> floors [
     ^#(#('Noyau-Collections' 69 52) #('Noyau-Dates' 75 20) #('Noyau-Exceptions' 53 13) #('Noyau-Flux' 82 0)
        #('Noyau-Nombres' 81 17) #('Noyau-Objets' 55 0) #('Noyau-Texte' 88 100)
-       #('Agenda' 58 66) #('Tableur' 57 81) #('Discussion' 40 52) #('Bureau-Composants' 59 57) #('Données-Registre' 32 51))
+       #('Agenda' 58 66) #('Tableur' 57 81) #('Discussion' 40 52) #('Bureau-Composants' 59 57) #('Données-Registre' 32 51)
+       #('Système-Fichiers' 5 0) #('Outils-Fichiers' 2 0))
   ]
   testMethodsAboveFloor [
     self class floors do: [:f |

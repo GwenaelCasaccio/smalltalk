@@ -110,6 +110,28 @@ TestCase subclass: IoShellTest [
     (self expect: (io history includes: job)) to beTrue.
     (self expect: [io cancel: 0]) to raise: IoError
   ]
+  "io compress:to: and io extract: run archive jobs here, like cp; refusals are said"
+  testIoArchives [
+    | io out a d |
+    io := Smalltalk at: 'io'.
+    (self expect: (io helpText includesSubstring: 'io extract: a')) to beTrue.
+    a := io compress: '/s/a' to: '/s/b/a.tgz'.
+    (self expect: a) to equal: '/s/b/a.tgz'.
+    d := io extract: a.
+    (self expect: d) to equal: '/s/b/a'.
+    (self expect: (Fs read: '/s/b/a/a/f')) to equal: 'eff'.
+    d := io extract: a into: '/s'.
+    (self expect: d) to equal: '/s/a 2'.
+    (self expect: (Fs read: '/s/a 2/a/f')) to equal: 'eff'.
+    (self expect: [io compress: '/s/a' to: '/s/b/a.rar']) to raise: Error.
+    (self expect: [io extract: '/s/a/f']) to raise: Error.
+    Fs write: '/s/bad.tar' with: (TarWriter headerFor: '../up' type: $0 size: 1 mode: 8r644 mtime: 0 link: nil) , (TarWriter padded: 'x') , TarWriter end.
+    out := WriteStream on: String new.
+    Transcript redirectTo: out during: [d := io extract: '/s/bad.tar'].
+    (self expect: (out contents includesSubstring: 'refused ../up: unsafe name')) to beTrue.
+    (self expect: (Fs names: d)) to beEmpty.
+    (self expect: (Fs lexists: '/up')) to beFalse
+  ]
   "an interactive shell answers the questions left to #ask at a prompt: the first letter of a
    choice, upper case for all; unknown answers ask again; the end of input cancels"
   prompted: lines during: aBlock [

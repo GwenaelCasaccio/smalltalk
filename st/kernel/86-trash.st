@@ -9,6 +9,108 @@
  (nom, chemin, date par ligne) pour trash restore: (le « Remettre » du Finder ne les connaît pas).
  Un fichier sur un autre système de fichiers que la corbeille (rename : EXDEV) est copié (liens,
  droits gardés) puis supprimé."
+"An error of a trash description (a .trashinfo, the macOS index): the only error their parsers raise"
+Error subclass: TrashInfoError [
+  description [ ^'malformed trash information' ]
+]
+
+"The trash descriptions, untrusted bytes written by other programs: a .trashinfo ([Trash Info] then
+ Path= and DeletionDate=) and the macOS index ~/.st/trash-macos (lines name TAB path TAB date).
+ Bounds: 16 KiB a description, 4096 bytes a decoded path, 1 MiB and 10 000 lines for the index. Path
+ is strictly %XX-decoded (two hex digits) and must be absolute, without NUL nor . or .. segments; a
+ DeletionDate that is not AAAA-MM-JJTHH:MM:SS is an unknown date. Only TrashInfoError is raised."
+Object subclass: TrashInfo [
+  TrashInfo class >> maxBytes [ ^16384 ]
+  TrashInfo class >> maxPath [ ^4096 ]
+  TrashInfo class >> maxIndexBytes [ ^1048576 ]
+  TrashInfo class >> maxIndexLines [ ^10000 ]
+  TrashInfo class >> fail: aString [ ^TrashInfoError new signal: aString ]
+  "{path. date (or nil)} of a .trashinfo text"
+  TrashInfo class >> parse: aString [
+    | group path date seen |
+    aString isString ifFalse: [^self fail: 'not a text'].
+    aString size > self maxBytes ifTrue: [^self fail: 'too large'].
+    group := nil. seen := false.
+    aString splitLines do: [:l0 | | l i k v |
+      l := (l0 notEmpty and: [l0 last value = 13]) ifTrue: [l0 copyFrom: 1 to: l0 size - 1] ifFalse: [l0].
+      (l isEmpty or: [l first = $#]) ifFalse: [
+        l first = $[
+          ifTrue: [
+            (seen not and: [l ~= '[Trash Info]']) ifTrue: [^self fail: 'not a trash description'].
+            seen := true. group := l]
+          ifFalse: [
+            seen ifFalse: [^self fail: 'not a trash description'].
+            group = '[Trash Info]' ifTrue: [
+              i := l indexOf: $=.
+              i = 0 ifTrue: [^self fail: 'not a key'].
+              k := l copyFrom: 1 to: i - 1. v := l copyFrom: i + 1 to: l size.
+              k = 'Path' ifTrue: [path isNil ifFalse: [^self fail: 'two paths']. path := self decodePath: v].
+              k = 'DeletionDate' ifTrue: [date := self dateOrNil: v]]]]].
+    path isNil ifTrue: [^self fail: 'no Path'].
+    ^{path. date}
+  ]
+  TrashInfo class >> hex: c [
+    | v |
+    v := c value.
+    (v between: 48 and: 57) ifTrue: [^v - 48].
+    (v between: 65 and: 70) ifTrue: [^v - 55].
+    (v between: 97 and: 102) ifTrue: [^v - 87].
+    ^self fail: 'bad percent escape'
+  ]
+  TrashInfo class >> decodePath: aString [
+    | w i p |
+    aString size > (self maxPath * 3) ifTrue: [^self fail: 'path too long'].
+    w := WriteStream on: (String new: aString size).
+    i := 1.
+    [i <= aString size] whileTrue: [| c |
+      c := aString at: i.
+      c = $%
+        ifTrue: [
+          i + 2 > aString size ifTrue: [^self fail: 'bad percent escape'].
+          w nextPut: (Character value: (self hex: (aString at: i + 1)) * 16 + (self hex: (aString at: i + 2))).
+          i := i + 3]
+        ifFalse: [w nextPut: c. i := i + 1]].
+    p := w contents.
+    self checkPath: p.
+    ^p
+  ]
+  "an absolute path without NUL nor . or .. segments, at most maxPath bytes"
+  TrashInfo class >> checkPath: p [
+    (p isEmpty or: [p first ~= $/]) ifTrue: [^self fail: 'not an absolute path'].
+    p size > self maxPath ifTrue: [^self fail: 'path too long'].
+    (p includes: (Character value: 0)) ifTrue: [^self fail: 'NUL in a path'].
+    ((p splitOn: $/) anySatisfy: [:seg | seg = '.' or: [seg = '..']]) ifTrue: [^self fail: 'dot segment in a path'].
+    ^p
+  ]
+  "AAAA-MM-JJTHH:MM:SS, or nil"
+  TrashInfo class >> dateOrNil: aString [
+    aString size = 19 ifFalse: [^nil].
+    1 to: 19 do: [:i | | c ok |
+      c := aString at: i.
+      ok := (#(5 8) includes: i) ifTrue: [c = $-] ifFalse: [
+        i = 11 ifTrue: [c = $T] ifFalse: [
+          (#(14 17) includes: i) ifTrue: [c = $:] ifFalse: [c isDigit]]].
+      ok ifFalse: [^nil]].
+    ^aString
+  ]
+  "the macOS index: name -> {name. path. date}; a malformed line is left out (its item has an unknown
+   origin)"
+  TrashInfo class >> parseIndex: aString [
+    | d n |
+    aString isString ifFalse: [^self fail: 'not a text'].
+    aString size > self maxIndexBytes ifTrue: [^self fail: 'index too large'].
+    d := Dictionary new. n := 0.
+    aString splitLines do: [:l | | f |
+      n := n + 1.
+      n > self maxIndexLines ifTrue: [^self fail: 'too many lines'].
+      f := l splitOn: (Character value: 9).
+      (f size = 3 and: [(f at: 1) notEmpty and: [((f at: 1) includes: $/) not]]) ifTrue: [
+        ([self checkPath: (f at: 2)] on: TrashInfoError do: [:e | e return: nil]) isNil ifFalse: [
+          d at: (f at: 1) put: {f at: 1. f at: 2. self dateOrNil: (f at: 3)}]]].
+    ^d
+  ]
+]
+
 Object subclass: TrashItem [
   | name path date |
   TrashItem class >> name: n path: p date: d [ ^self new setName: n path: p date: d ]
@@ -143,20 +245,19 @@ Object subclass: Trash [
     [Fs append: self macIndex with: anItem name , t , anItem path , t , anItem date , (String with: (Character value: 10))]
       on: Error do: [:e | nil]
   ]
+  "the macOS index (bounded parser: an index too large or unreadable gives no origins)"
   Trash class >> macRecords [
-    | d |
-    d := Dictionary new.
-    (Fs exists: self macIndex) ifFalse: [^d].
-    (Fs read: self macIndex) splitLines do: [:l | | f |
-      f := l splitOn: (Character value: 9).
-      f size = 3 ifTrue: [d at: (f at: 1) put: f]].
-    ^d
+    (Fs exists: self macIndex) ifFalse: [^Dictionary new].
+    ^[(Fs size: self macIndex) > TrashInfo maxIndexBytes
+        ifTrue: [Dictionary new]
+        ifFalse: [TrashInfo parseIndex: (Fs read: self macIndex)]]
+      on: TrashInfoError, FileError do: [:e | e return: Dictionary new]
   ]
   Trash class >> saveMacRecords: aDictionary [
     | w t |
     t := String with: (Character value: 9).
     w := WriteStream on: String new.
-    aDictionary do: [:f | w nextPutAll: (f at: 1); nextPutAll: t; nextPutAll: (f at: 2); nextPutAll: t; nextPutAll: (f at: 3); nl].
+    aDictionary do: [:f | w nextPutAll: (f at: 1); nextPutAll: t; nextPutAll: (f at: 2); nextPutAll: t; nextPutAll: ((f at: 3) ifNil: ['']); nl].
     Fs write: self macIndex with: w contents
   ]
 
@@ -175,10 +276,13 @@ Object subclass: Trash [
     (Fs names: self infoDir) do: [:n |
       ((n endsWith: '.trashinfo') and: [n size > 10]) ifTrue: [| name path date |
         name := n copyFrom: 1 to: n size - 10.
-        (Fs lexists: (Fs join: self filesDir with: name)) ifTrue: [
-          [(Fs read: (Fs join: self infoDir with: n)) splitLines do: [:l |
-            (l startsWith: 'Path=') ifTrue: [path := self decodePath: (l copyFrom: 6 to: l size)].
-            (l startsWith: 'DeletionDate=') ifTrue: [date := l copyFrom: 14 to: l size]]] on: Error do: [:e | nil].
+        (Fs lexists: (Fs join: self filesDir with: name)) ifTrue: [| info |
+          "untrusted: a description too large, unreadable or malformed gives an unknown origin"
+          info := [| f |
+              f := Fs join: self infoDir with: n.
+              (Fs size: f) > TrashInfo maxBytes ifTrue: [nil] ifFalse: [TrashInfo parse: (Fs read: f)]]
+            on: TrashInfoError, FileError do: [:e | e return: nil].
+          info isNil ifFalse: [path := info first. date := info last].
           r add: (TrashItem name: name path: path date: date)]]].
     ^r
   ]
@@ -211,6 +315,13 @@ Object subclass: Trash [
       ifTrue: [rec := self macRecords. rec removeKey: item name ifAbsent: [nil]. self saveMacRecords: rec]
       ifFalse: [[Fs unlink: (self infoPathOf: item name)] on: Error do: [:e | nil]].
     ^item path
+  ]
+  "forgets the description of an item (restored or deleted for good)"
+  Trash class >> forget: anItem [
+    | rec |
+    self isMac
+      ifTrue: [rec := self macRecords. (rec includesKey: anItem name) ifTrue: [rec removeKey: anItem name. self saveMacRecords: rec]]
+      ifFalse: [[Fs unlink: (self infoPathOf: anItem name)] on: FileError do: [:e | nil]]
   ]
   "vide la corbeille (pour de bon) ; rend le nombre d'éléments supprimés"
   Trash class >> empty [
