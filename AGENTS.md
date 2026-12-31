@@ -103,6 +103,7 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
 - A driver is the zero-argument call of an object function: `(st-cli-main!)`, `(stt-main!)`, `(rt-test!)`.
 - `ST_BOOT_DIR=dir`: `st` starts on the objects of that directory (no image, no cache).
 - The objects are kept in git but never merged: `st/boot/regen.sh --git` declares the `boot-object` merge driver (a merge keeps our side); then remake them with the script.
+- Each runtime module is compiled against the **running** runtime (`SysEnvironment`): a new runtime global, or a call from one module to a function new in another module, fails ("globale/fonction Lisp inconnue") until the running runtime has it. Regenerate in steps: the new globals alone, then the new functions with their callers in the same module, then the callers in other modules.
 - An instance variable removed from a kernel class stays in the live class of the system that rebuilds the object. `KernelObject` compiles against the shape declared by the source (`StLoader reloadedShapeOf:`, `KernelObject>>scopeFor:`).
 - Adding an instance variable to a kernel class that **already has a subclass** in `st/boot` fails at startup ("cannot add instance variables": `class-add-ivars!` refuses a used class), so `regen.sh` cannot run. Transition: regenerate once with the subclasses removed from the source, then put them back with the new variables and regenerate again.
 
