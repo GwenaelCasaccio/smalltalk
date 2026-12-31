@@ -167,6 +167,106 @@ TestCase subclass: FileWatcherGioTest [
   ]
 ]
 
+"The helper dies after the watches started: every watcher goes on by polling; one helper is shared
+ by the watchers of a domain and closed with the last of them"
+TestCase subclass: FileWatcherSharedTest [
+  | sim ffi opened |
+  setUp [
+    | pair |
+    Processor timeSlice: 0.
+    MemFsControl reset.
+    #('/sa' '/sb') do: [:d | (Fs lexists: d) ifFalse: [Fs mkdir: d]].
+    pair := RpcMemoryTransport pair.
+    sim := GioMonitorSimulator on: pair last.
+    ffi := FfiSession on: pair first.
+    opened := 0
+  ]
+  tearDown [
+    ffi close. sim close.
+    #('/sa' '/sb') do: [:d | (Fs names: d) do: [:n | Fs unlink: d , '/' , n]]
+  ]
+  shared [ ^GioFileEvents sharedOpening: [opened := opened + 1. GioFileEvents on: ffi] ]
+  eventually: aBlock [
+    | t |
+    t := Delay clock.
+    [aBlock value or: [Delay clock - t > 2000000]] whileFalse: [(Delay forMilliseconds: 2) wait].
+    ^aBlock value
+  ]
+  testOneHelperForTwoWatchers [
+    | g w1 w2 |
+    g := self shared.
+    (self expect: self shared) to beIdenticalTo: g.
+    (self expect: opened) to equal: 1.
+    (self expect: g isShared) to beTrue.
+    w1 := FileWatcher on: '/sa' do: [:e | nil] source: g.
+    w2 := FileWatcher on: '/sb' do: [:e | nil] source: self shared.
+    (self expect: sim connections) to equal: 2.
+    (self expect: opened) to equal: 1.
+    w1 stop.
+    (self expect: ffi isClosed) to beFalse.
+    (self expect: sim connections) to equal: 1.
+    w2 stop.
+    (self expect: ffi isClosed) to beTrue.
+    (self expect: g isAlive) to beFalse
+  ]
+  "closed with its last watcher, the next shared source is a new helper"
+  testANewHelperAfterTheLastWatcher [
+    | g w pair |
+    g := self shared.
+    w := FileWatcher on: '/sa' do: [:e | nil] source: g.
+    w stop.
+    pair := RpcMemoryTransport pair.
+    sim close.
+    sim := GioMonitorSimulator on: pair last.
+    ffi := FfiSession on: pair first.
+    (self expect: self shared == g) to beFalse.
+    (self expect: opened) to equal: 2
+  ]
+  testHelperDeathMovesEveryWatcherToPolling [
+    | g a b w1 w2 |
+    a := OrderedCollection new. b := OrderedCollection new.
+    g := self shared.
+    w1 := FileWatcher on: '/sa' do: [:e | a add: e printString] source: g.
+    w1 fallback: (PollFileEvents every: 50).
+    w2 := FileWatcher on: '/sb' do: [:e | b add: e printString] source: g.
+    w2 fallback: (PollFileEvents every: 50).
+    sim close.
+    (self expect: (self eventually: [w1 isPolling and: [w2 isPolling]])) to beTrue.
+    "events may have been lost: each folder is said to have changed"
+    (self expect: (self eventually: [a notEmpty and: [b notEmpty]])) to beTrue.
+    (self expect: a asArray) to equal: #('changed /sa').
+    (self expect: b asArray) to equal: #('changed /sb').
+    (self expect: g isAlive) to beFalse.
+    "the polling goes on: a file created later is seen"
+    (Delay forMilliseconds: 10) wait.
+    Fs write: '/sa/n' with: 'n'.
+    Fs touch: '/sa'.
+    (self expect: (self eventually: [a size >= 2])) to beTrue.
+    (self expect: a last) to equal: 'created /sa/n'.
+    w1 stop. w2 stop
+  ]
+  "a dead helper cannot watch: the watcher polls from the start"
+  testADeadHelperPollsAtOnce [
+    | g w |
+    g := GioFileEvents on: ffi.
+    sim close.
+    (self expect: (self eventually: [g isAlive not])) to beTrue.
+    w := FileWatcher on: '/sa' do: [:e | nil] source: g.
+    (self expect: w isPolling) to beTrue.
+    w stop
+  ]
+  "a source closed on purpose does not move its watchers"
+  testCloseIsNotADeath [
+    | g w |
+    g := GioFileEvents on: ffi.
+    w := FileWatcher on: '/sa' do: [:e | nil] source: g.
+    g close.
+    (Delay forMilliseconds: 20) wait.
+    (self expect: w isPolling) to beFalse.
+    w stop
+  ]
+]
+
 TestCase subclass: FileWatcherPollTest [
   | events watcher |
   setUp [
@@ -261,6 +361,16 @@ TestCase subclass: FileManagerEventsTest [
     Fs write: '/fe/sub/x' with: 'x'.
     sim fire: 3 path: '/fe/sub/x' other: nil.
     (self expect: (self eventually: [self names = #('x')])) to beTrue
+  ]
+  "the helper dies: the view lists its folder again and the window polls from then on"
+  testHelperDeathFallsBackToPolling [
+    Fs write: '/fe/new' with: 'n'.
+    sim close.
+    (self expect: (self eventually: [app watcher isPolling])) to beTrue.
+    (self expect: (self eventually: [self names = #('sub' 'new')])) to beTrue.
+    app go: '/fe/sub'.
+    self settle.
+    (self expect: app watcher isPolling) to beTrue
   ]
   "polling when there is no helper: a change made outside is seen"
   testPollingFallback [

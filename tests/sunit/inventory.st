@@ -137,10 +137,12 @@ TestCase subclass: InventoryTest [
    volumes;
    #serviceMethods 911 -> 918: the file system events of 94-filewatcher.st (watcher and polling
    processes, stamps and names of the folder, the helper's transport; step 12) and NativePlatform >>
-   ffiTransport"
+   ffiTransport;
+   #stateClassVariables 23 -> 24 (2026-12-31): GioFileEvents SharedSource, the file events helper
+   shared by the watchers of a domain (a DomainLocal; step 12 follow-up)"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 918) #(#stateMethods 18)
-       #(#writtenClassVariables 210) #(#stateClassVariables 23) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
+       #(#writtenClassVariables 210) #(#stateClassVariables 24) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
     | s |

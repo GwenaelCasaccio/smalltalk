@@ -567,8 +567,7 @@ Application subclass: FileManager [
   stopped [
     listing isNil ifFalse: [listing cancel].
     watcher isNil ifFalse: [watcher stop].
-    watched isNil ifFalse: [watched unobserve: self].
-    (watchSource notNil and: [watchSource respondsTo: #close]) ifTrue: [[watchSource close] on: Error do: [:e | nil]]
+    watched isNil ifFalse: [watched unobserve: self]
   ]
   dir [ ^dir ]
   content [ ^content ]
@@ -755,23 +754,30 @@ Application subclass: FileManager [
   refresh [ self refreshPlaces. self list ]
   "--- file system events of the shown folder (step 12): one watcher, moved with the folder; a burst
    of events is one listing (refreshQueued)"
-  "(polling compares no names: any change lists the folder again)"
+  "(polling compares no names: any change lists the folder again). The helper is shared by the
+   windows of the domain and closed with the last watch; once it died, the window polls"
   watchSource [
+    (watchSource notNil and: [watchSource isAlive not]) ifTrue: [watchSource := self pollingSource].
     watchSource isNil ifTrue: [
       watchSource := FileWatcher defaultSource.
       watchSource isPolling ifTrue: [watchSource diffNames: false]].
     ^watchSource
   ]
+  pollingSource [ ^PollFileEvents new diffNames: false; yourself ]
   "another source (tests: a simulated helper, a faster polling)"
   watchSource: aSource [ watchSource := aSource. dir isNil ifFalse: [self watchDir] ]
   watcher [ ^watcher ]
+  "the new watch is made before the old one stops, so a shared helper is not closed and started
+   again on each folder change"
   watchDir [
-    | me |
-    watcher isNil ifFalse: [watcher stop. watcher := nil].
-    dir isNil ifTrue: [^self].
+    | me old |
+    old := watcher.
+    watcher := nil.
     me := self.
-    watcher := [FileWatcher on: dir do: [:e | me diskChanged: e] source: self watchSource]
-      on: Error do: [:e | nil]
+    dir isNil ifFalse: [
+      watcher := [(FileWatcher on: dir do: [:e | me diskChanged: e] source: self watchSource) fallback: self pollingSource; yourself]
+        on: Error do: [:e | nil]].
+    old isNil ifFalse: [old stop]
   ]
   "in the watcher's process"
   diskChanged: anEvent [
@@ -881,5 +887,5 @@ Eval [ Application register: FileManager ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array Association Attr Breadcrumb FileWatcher Character Constraint Date Delay Dictionary Error FileEntry FileError Fs
-  Horizontal Input IoJob IoManager IoTreeJob Key Label ListView Object OrderedCollection Platform Processor Rect Set
+  Horizontal Input IoJob IoManager IoTreeJob Key Label ListView Object OrderedCollection Platform PollFileEvents Processor Rect Set
   String Trash Utf8 Vertical Widget WriteStream"
