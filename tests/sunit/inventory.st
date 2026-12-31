@@ -140,9 +140,11 @@ TestCase subclass: InventoryTest [
    ffiTransport;
    918 -> 919 (TLS step 3): TlsAnchorSet class >> system asks Platform current for the files of the
    system's trust anchors; 919 -> 920 (TLS step 8): Node >> connect:config:timeoutMs: opens its
-   Socket itself to put a TlsStream over it"
+   Socket itself to put a TlsStream over it;
+   920 -> 921 (epic #631, steps 8-9): IpStackRunner >> start, the priority of the network stack's
+   process (Processor)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 920) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 921) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 23) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
