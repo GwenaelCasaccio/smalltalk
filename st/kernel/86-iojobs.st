@@ -531,10 +531,54 @@ IoTreeJob subclass: IoMkdirJob [
   ]
 ]
 
+"Making an empty file (never over an existing one: EEXIST); undone by removing it while it is
+ still empty and unchanged"
+IoTreeJob subclass: IoNewFileJob [
+  IoNewFileJob class >> path: aPath [ ^self sources: {aPath} ]
+  verb [ ^'New file' ]
+  undoKind [ ^#newfile ]
+  prescan [ progress itemsTotal: 1 ]
+  work [
+    | p |
+    p := sources first.
+    self startItem: p.
+    (self attempt: [
+        (self exists: p) ifTrue: [FileError code: 17 path: p].
+        self call: 12 a: p b: ''.
+        true] path: p ifSkipped: [false])
+      ifTrue: [self recordCreated: p].
+    progress addItems: 1.
+    result := p
+  ]
+]
+
 "Totals of trees (size, counts, largest files): the prescan alone. Result: an IoScanResult."
 IoTreeJob subclass: IoScanJob [
+  | current |
   verb [ ^'Scan' ]
   work [ result := scan ]
+  "the prescan, the source being scanned kept in current (liveScan)"
+  prescan [
+    progress currentItem: nil.
+    pairs do: [:p | | r f |
+      r := IoScanResult new.
+      current := r.
+      f := self attempt: [self stat: p key] path: p key ifSkipped: [nil].
+      f isNil ifFalse: [self scanTree: p key fields: f into: r].
+      totals at: p key put: r.
+      scan addAll: r.
+      current := nil].
+    progress itemsTotal: scan items; bytesTotal: scan bytes
+  ]
+  "the counts so far, while it runs (a properties dialog shows them)"
+  liveScan [
+    | r c |
+    r := IoScanResult new.
+    r addAll: scan.
+    c := current.
+    c isNil ifFalse: [r addAll: c].
+    ^r
+  ]
 ]
 
 "One thing a job did, with how to recognize it later: #created (a copy or a new folder at path),
@@ -553,7 +597,7 @@ Object subclass: IoUndoItem [
   printOn: aStream [ aStream nextPutAll: 'an IoUndoItem('; print: action; space; nextPutAll: path; nextPut: $) ]
 ]
 
-"What a finished job did that can be undone: kind (#copy #move #rename #trash #mkdir), the job's
+"What a finished job did that can be undone: kind (#copy #move #rename #trash #mkdir #newfile), the job's
  title and its items"
 Object subclass: IoUndoRecord [
   | kind title items |
@@ -605,6 +649,7 @@ IoTreeJob subclass: IoUndoJob [
   ]
   undoCreated: anItem [
     record kind == #mkdir ifTrue: [^self attempt: [self call: 9 a: anItem path b: nil] path: anItem path ifSkipped: [nil]].
+    record kind == #newfile ifTrue: [^self attempt: [self call: 8 a: anItem path b: nil] path: anItem path ifSkipped: [nil]].
     self attempt: [Trash put: anItem path mover: [:from :to | self moveBack: from to: to]] path: anItem path ifSkipped: [nil]
   ]
   moveBack: from to: to [

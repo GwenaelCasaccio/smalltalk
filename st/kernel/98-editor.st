@@ -77,6 +77,8 @@ Application subclass: TextEditor [
   | window view status path savedVersion lastSearch lastReplace split gutter body frame findBar barMode findOrigin textName diskStamp |
   BigFile := 1048576.
   TextEditor class >> openIn: aDesktop [ ^self runNew: [:app | app openIn: aDesktop] in: aDesktop ]
+  "the file manager opens text files here (Application class >> opensDocument:)"
+  TextEditor class >> opensDocument: aPath [ ^[(FileEntry path: aPath) looksLikeText] on: Error do: [:e | e return: false] ]
   TextEditor class >> appName [ ^'Editeur de texte' ]
   TextEditor class >> appDescription [ ^'éditer des fichiers texte (gros fichiers lus à la demande)' ]
   TextEditor class >> appCategory [ ^'Édition' ]
@@ -420,5 +422,5 @@ Eval [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array BarFrame Character Command Desktop Error Fs InputBar Key PieceTable RemoteApplication RunError
+"requires: Application Array BarFrame Character Command Desktop Error FileEntry Fs InputBar Key PieceTable RemoteApplication RunError
   Smalltalk SplitView String TextView ToolJob TypeChecker Utf8 View WriteStream"

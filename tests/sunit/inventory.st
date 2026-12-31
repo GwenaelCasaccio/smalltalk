@@ -139,10 +139,15 @@ TestCase subclass: InventoryTest [
    processes, stamps and names of the folder, the helper's transport; step 12) and NativePlatform >>
    ffiTransport;
    #stateClassVariables 23 -> 24 (2026-12-31): GioFileEvents SharedSource, the file events helper
-   shared by the watchers of a domain (a DomainLocal; step 12 follow-up)"
+   shared by the watchers of a domain (a DomainLocal; step 12 follow-up);
+   #serviceMethods 918 -> 932: the file manager's operations (step 7: rename, new folder and file,
+   properties and its scan process, clipboard, drops, the second pane's listing, open through
+   Platform, free names) name Fs, Platform and Processor, and Platform >> openNative: on both
+   platforms; #stateClassVariables 24 -> 25: FileClipboard Current, the file clipboard of a domain (a
+   DomainLocal; step 7)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 918) #(#stateMethods 18)
-       #(#writtenClassVariables 210) #(#stateClassVariables 24) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 932) #(#stateMethods 18)
+       #(#writtenClassVariables 210) #(#stateClassVariables 25) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
     | s |

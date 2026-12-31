@@ -27,6 +27,8 @@ Object subclass: Platform [
   volumes [ ^#() ]
   "a channel to a started remote FFI helper (st-ffi, 88-ffi.st), or nil where there is none"
   ffiTransport [ ^nil ]
+  "opens a file or a folder with the system's application (xdg-open, open: Fs openNative:)"
+  openNative: aPath [ ^Fs openNative: aPath ]
   "répertoire des préférences de l'interface (~/.st), nil sans HOME"
   preferencesDirectory [
     | home |
@@ -142,6 +144,8 @@ Platform subclass: WebPlatform [
    Web Worker, les répliques restent dans la page)"
   templatePlacement [ ^'det' ]
   runsPrograms [ ^false ]
+  "the page has no system applications: files open in internal tools only"
+  openNative: aPath [ ^Error new signal: 'no system application on the web page' ]
   reflectorAddress [ ^'reflector:' ]
   clipboardBackend [ ^#osc52 ]
   preferencesDirectory [ ^'/.st' ]

@@ -1,4 +1,4 @@
-"Kernel: the file manager (epic #573, step 6), browsing only. FileManager (title Files) shows places
+"Kernel: the file manager (epic #573, steps 6 and 7). FileManager (title Files) shows places
  (home, the roots it was granted, bookmarks, the trash, volumes), a location bar (a breadcrumb, or a
  path with Tab completion after Ctrl-L), the content of a folder in a virtual view (details, list or
  icons: only the visible rows are drawn) and a status line. A folder is listed by a background
@@ -7,7 +7,13 @@
  view refreshes after the jobs that touch the folder, on F5 / Ctrl-R, and on the file system events of
  the folder (FileWatcher, 94-filewatcher.st: GFileMonitor in the remote FFI helper, or polling).
  Bookmarks and per-folder view settings are kept in a
- settings file parsed with bounds (FilePlacesFile). Docs: journal docs/journal/fichiers.md."
+ settings file parsed with bounds (FilePlacesFile).
+ Operations (step 7) all go through jobs of the domain's I/O manager, so they show in the jobs panel,
+ ask their questions there and can be undone: rename (F2), new folder (F7) and empty file (Shift-F7),
+ trash (Delete), delete forever (Shift-Delete, confirmed), properties (Ctrl-I, sizes counted by a
+ scan job while the dialog is open), cut / copy / paste (FileClipboard), drag and drop between panes
+ and windows, a second pane (F3; F5 copies and F6 moves to it), open (internal tool or the system's
+ application) and undo (Ctrl-Z). Docs: journal docs/journal/fichiers.md, guide docs/files.md."
 
 "An error of a places file (settings or GTK bookmarks): the only error the parsers raise"
 Error subclass: FilePlacesError [
@@ -226,11 +232,11 @@ FileEntry class extend [
  typed prefix (type-ahead, reset after a second), Backspace goes up (onUp:). A click selects, a
  click on the selected entry opens it."
 Widget subclass: FileListView [
-  | entries mode cursor top marks onOpen onUp typed typedAt sortKey descending |
+  | entries mode cursor top marks onOpen onUp typed typedAt sortKey descending onCommand onDrop cutPaths |
   initView [
     super initView.
     entries := #(). mode := #details. cursor := 1. top := 0. marks := Set new. typed := ''.
-    sortKey := #name. descending := false
+    sortKey := #name. descending := false. cutPaths := Set new
   ]
   canFocus [ ^true ]
   entries [ ^entries ]
@@ -260,6 +266,14 @@ Widget subclass: FileListView [
   sortKey: aSymbol descending: aBoolean [ sortKey := aSymbol. descending := aBoolean. self invalidate ]
   onOpen: aBlock [ onOpen := aBlock ]
   onUp: aBlock [ onUp := aBlock ]
+  "commands of the keys the view handles (#trash #deleteForever #newFolder #newFile #properties #undo
+   #copy #cut #paste): onCommand: [:aSymbol | …]"
+  onCommand: aBlock [ onCommand := aBlock ]
+  "files dropped on the view: [:paths :folderOrNil :aDragSession | …] (the folder under the pointer)"
+  onDrop: aBlock [ onDrop := aBlock ]
+  "paths cut to the clipboard: drawn dimmed"
+  cutPaths: aSet [ cutPaths := aSet. self invalidate ]
+  cutPaths [ ^cutPaths ]
   cursor [ ^cursor ]
   top [ ^top ]
   selectedEntry [ ^(cursor between: 1 and: entries size) ifTrue: [entries at: cursor] ifFalse: [nil] ]
@@ -350,13 +364,14 @@ Widget subclass: FileListView [
     t := self theme.
     i = cursor ifTrue: [^focused == true ifTrue: [t selectedFocus] ifFalse: [t selected]].
     (marks includes: (entries at: i)) ifTrue: [^t selected].
+    (cutPaths notEmpty and: [cutPaths includes: (entries at: i) path]) ifTrue: [^t normal + Attr dim].
     ^t normal
   ]
   drawRow: i at: y on: c [
     | e a x cells |
     e := entries at: i.
     a := self attrFor: i.
-    a = self theme normal ifFalse: [c fill: (Rect x: 0 y: y width: c width height: 1) attr: a].
+    (a = self theme normal or: [a = (self theme normal + Attr dim)]) ifFalse: [c fill: (Rect x: 0 y: y width: c width height: 1) attr: a].
     mode == #list ifTrue: [^c text: (self glyphOf: e) , e label x: 0 y: y width: c width attr: a].
     cells := {(self glyphOf: e) , e label. self sizeOf: e. self kindOf: e. self dateOf: e. e modeString}.
     x := 0.
@@ -392,10 +407,30 @@ Widget subclass: FileListView [
     ^true
   ]
   typed [ ^typed ]
+  "the command of a key, or nil: Delete, Shift-Delete, F7, Shift-F7, Ctrl-I, Ctrl-Z, Ctrl-C, Ctrl-X,
+   Ctrl-V (F2, F3, F5 and F6 are bound by the application: the desktop binds them too)"
+  commandFor: ev [
+    | c ctrl shift |
+    c := Key code: ev.
+    ctrl := Key ctrl: ev. shift := Key shift: ev.
+    ((Key alt: ev) or: [Key super: ev]) ifTrue: [^nil].
+    c = Key delete ifTrue: [ctrl ifTrue: [^nil]. ^shift ifTrue: [#deleteForever] ifFalse: [#trash]].
+    c = (Key function: 7) ifTrue: [ctrl ifTrue: [^nil]. ^shift ifTrue: [#newFile] ifFalse: [#newFolder]].
+    (ctrl and: [shift not]) ifFalse: [^nil].
+    c = 105 ifTrue: [^#properties].
+    c = 122 ifTrue: [^#undo].
+    c = 99 ifTrue: [^#copy].
+    c = 120 ifTrue: [^#cut].
+    c = 118 ifTrue: [^#paste].
+    ^nil
+  ]
   handleKey: ev [
-    | c per |
+    | c per cmd |
     c := Key code: ev.
     per := self perRow.
+    onCommand isNil ifFalse: [
+      cmd := self commandFor: ev.
+      cmd isNil ifFalse: [onCommand value: cmd. ^true]].
     (Key isPlain: ev) ifFalse: [^false].
     c = Key up ifTrue: [self moveTo: cursor - per. ^true].
     c = Key down ifTrue: [self moveTo: cursor + per. ^true].
@@ -421,6 +456,52 @@ Widget subclass: FileListView [
     self emit: #marked with: e
   ]
   open [ self selectedEntry ifNotNil: [:e | onOpen isNil ifFalse: [onOpen value: e]] ]
+  "--- clipboard (Édition menu, Ctrl-C outside a text): the selection's paths, one a line"
+  clipboardText [
+    | sel w |
+    sel := self selection.
+    sel isEmpty ifTrue: [^nil].
+    w := WriteStream on: String new.
+    sel do: [:e | w nextPutAll: e path] separatedBy: [w nl].
+    ^w contents
+  ]
+  canCutText [ ^onCommand notNil and: [self selection notEmpty] ]
+  canPasteText [ ^onCommand notNil ]
+  copyToClipboard [ onCommand isNil ifTrue: [^super copyToClipboard]. onCommand value: #copy. ^true ]
+  cutToClipboard [ onCommand isNil ifTrue: [^false]. onCommand value: #cut. ^true ]
+  pasteFromClipboard [ onCommand isNil ifTrue: [^false]. onCommand value: #paste. ^true ]
+  "--- drag and drop: the paths of the selection (or of the entry under the pointer) as an array of
+   strings, the simple data that may go to another application"
+  entryAtX: px y: py [
+    | i |
+    i := self indexAtX: px y: py.
+    ^(i between: 1 and: entries size) ifTrue: [entries at: i] ifFalse: [nil]
+  ]
+  dragObjectAtX: px y: py [
+    | e sel |
+    onDrop isNil ifTrue: [^nil].
+    e := self entryAtX: px y: py.
+    e isNil ifTrue: [^nil].
+    sel := self selection.
+    ^((sel includes: e) ifTrue: [sel] ifFalse: [{e}]) asArray collect: [:x | x path]
+  ]
+  dragLabelFor: anObject [
+    anObject size = 1 ifTrue: [^Fs basename: anObject first].
+    ^anObject size printString , ' items'
+  ]
+  "paths only: an array of absolute paths"
+  acceptsDrop: aSession [
+    | o |
+    onDrop isNil ifTrue: [^false].
+    o := aSession object.
+    ^o class == Array and: [o notEmpty and: [o allSatisfy: [:x | x isString and: [x notEmpty and: [x first = $/]]]]]
+  ]
+  drop: aSession atX: px y: py [
+    | e |
+    e := self entryAtX: px y: py.
+    (e notNil and: [e isDirectory not]) ifTrue: [e := nil].
+    ^(onDrop value: aSession object value: (e isNil ifTrue: [nil] ifFalse: [e path]) value: aSession) ~~ false
+  ]
   indexAtX: x y: y [
     | line |
     y < self headerRows ifTrue: [^0].
@@ -472,10 +553,201 @@ Input subclass: FileLocationInput [
   ]
 ]
 
+"The file clipboard of a domain: paths and whether they were cut. The system's text clipboard gets
+ the paths too, one a line, so another program or another domain can paste them (as text: a copy).
+ Paste takes our paths while the text clipboard still holds what we put there; when something else
+ was copied since, the paths are read from that text (absolute paths or file:// URIs, a copy)."
+Object subclass: FileClipboard [
+  | paths cut text |
+  Current := DomainLocal new.
+  FileClipboard class >> current [ ^Current ifAbsentPut: [self new] ]
+  FileClipboard class >> new [ ^self basicNew put: #() cut: false text: nil ]
+  "most paths taken from a text, and longest line"
+  FileClipboard class >> maxPaths [ ^10000 ]
+  FileClipboard class >> maxLineBytes [ ^4096 ]
+  FileClipboard class >> textOf: anArray [
+    | w |
+    w := WriteStream on: String new.
+    anArray do: [:p | w nextPutAll: p] separatedBy: [w nl].
+    ^w contents
+  ]
+  "the absolute paths of a text, one a line (file:// URIs decoded); nil when a line is not one, or
+   past the bounds: such a text is not a list of files"
+  FileClipboard class >> pathsIn: aString [
+    | r |
+    aString isString ifFalse: [^nil].
+    aString size > (self maxPaths * self maxLineBytes) ifTrue: [^nil].
+    r := OrderedCollection new.
+    aString splitLines do: [:l0 | | l |
+      l := l0 trimSeparators.
+      l isEmpty ifFalse: [
+        r size >= self maxPaths ifTrue: [^nil].
+        l size > self maxLineBytes ifTrue: [^nil].
+        (l startsWith: 'file://') ifTrue: [l := [FilePlacesFile pathOfUri: l] on: FilePlacesError do: [:e | e return: nil]].
+        (l notNil and: [l notEmpty and: [l first = $/ and: [(l includes: (Character value: 0)) not]]]) ifFalse: [^nil].
+        r add: l]].
+    ^r isEmpty ifTrue: [nil] ifFalse: [r asArray]
+  ]
+  put: anArray cut: aBoolean text: aString [ paths := anArray. cut := aBoolean. text := aString ]
+  paths [ ^paths ]
+  isCut [ ^cut ]
+  isEmpty [ ^paths isEmpty ]
+  "copy or cut: kept here, and the paths as text in the system's clipboard"
+  put: anArray cut: aBoolean [
+    | t |
+    t := FileClipboard textOf: anArray.
+    self put: anArray asArray cut: aBoolean text: t.
+    [TextView clipboard: t] on: Error do: [:e | nil]
+  ]
+  clear [ self put: #() cut: false text: nil ]
+  "{paths. cut} to paste, or nil"
+  contents [
+    | t ps |
+    t := [TextView clipboard] on: Error do: [:e | e return: nil].
+    (paths notEmpty and: [t isNil or: [t = text]]) ifTrue: [^{paths. cut}].
+    ps := FileClipboard pathsIn: t.
+    ^ps isNil ifTrue: [nil] ifFalse: [{ps. false}]
+  ]
+]
+
+"The second pane of the split view (F3): another folder, listed like the main one, navigated with
+ Enter and Backspace; F5 / F6 copy or move the selection of the focused pane into the other one"
+Object subclass: FilePane [
+  | app dir view listing generation loaded pendingName |
+  FilePane class >> on: anApp [ ^self new setApp: anApp ]
+  setApp: anApp [
+    app := anApp. generation := 0. loaded := false.
+    view := FileListView new.
+    view onOpen: [:e | e isDirectory ifTrue: [self go: e path] ifFalse: [app openEntry: e]].
+    view onUp: [self up]
+  ]
+  view [ ^view ]
+  dir [ ^dir ]
+  isLoaded [ ^loaded ]
+  listing [ ^listing ]
+  go: aPath [
+    | p |
+    p := (Fs absolute: aPath) primNormalizePath.
+    (app canSee: p) ifFalse: [^app notify: p , ': not granted to Files' severity: #error].
+    ([Fs isDirectory: p] on: FileError do: [:e | e return: false]) ifFalse: [^app notify: p , ': not a folder' severity: #error].
+    dir := p.
+    self list
+  ]
+  up [
+    dir = '/' ifTrue: [^self].
+    pendingName := Fs basename: dir.
+    self go: (Fs dirname: dir)
+  ]
+  list [
+    | g l me |
+    listing isNil ifFalse: [listing cancel].
+    generation := generation + 1.
+    g := generation.
+    loaded := false.
+    me := self.
+    l := FileListing dir: dir hidden: app hidden.
+    l sortKey: app sortKey descending: app descending.
+    l onDone: [:all | app post: [g = generation ifTrue: [me listed: all]]].
+    l onError: [:e | app post: [g = generation ifTrue: [loaded := true. app notify: dir , ': ' , (e messageText ifNil: ['error']) severity: #error]]].
+    listing := l.
+    l start
+  ]
+  listed: anArray [
+    loaded := true.
+    view entries: anArray.
+    pendingName isNil ifFalse: [view selectName: pendingName. pendingName := nil]
+  ]
+  stop [ listing isNil ifFalse: [listing cancel] ]
+]
+
+"The properties of the selection: name, kind, location, size and contents (counted by a scan job
+ while the dialog is open; closing it cancels the scan), modified, owner, permissions (editable in
+ octal for one item: Apply runs chmod), link target"
+Dialog subclass: FilePropertiesDialog [
+  | entries job sizeLabel modeInput app |
+  FilePropertiesDialog class >> on: entries for: anApp [ ^self new setEntries: entries app: anApp ]
+  setEntries: anArray app: anApp [
+    | v one e |
+    entries := anArray. app := anApp.
+    one := entries size = 1.
+    e := entries first.
+    v := Vertical new.
+    (self linesFor: e one: one) do: [:l | v add: (Label text: l) size: (Constraint fixed: 1)].
+    sizeLabel := Label text: 'Size: ' , (self initialSize).
+    v add: sizeLabel size: (Constraint fixed: 1).
+    one ifTrue: [
+      modeInput := Input new.
+      modeInput text: ((e mode bitAnd: 8r7777) printString: 8).
+      v add: (Label text: 'Permissions (octal), ' , e modeString , ':') size: (Constraint fixed: 1).
+      v add: modeInput size: (Constraint fixed: 1)].
+    self setTitle: (one ifTrue: [e label , ' properties'] ifFalse: [entries size printString , ' items properties']) body: v.
+    one ifTrue: [self addButton: 'Apply' do: [self applyMode]].
+    self addButton: 'Close' value: nil.
+    ^self
+  ]
+  linesFor: e one: one [
+    | r |
+    r := OrderedCollection new.
+    one
+      ifTrue: [
+        r add: 'Name: ' , e label.
+        r add: 'Kind: ' , (FileListView new kindOf: e).
+        r add: 'Location: ' , (Fs dirname: e path).
+        r add: 'Modified: ' , (FileListView new dateOf: e).
+        r add: 'Owner: ' , e owner , ', group ' , e group.
+        e isLink ifTrue: [r add: 'Link to: ' , e link]]
+      ifFalse: [r add: 'Location: ' , (Fs dirname: e path)].
+    ^r
+  ]
+  initialSize [
+    (entries allSatisfy: [:e | e isDirectory not]) ifTrue: [^self sizeText: (entries inject: 0 into: [:a :e | a + e size]) files: entries size folders: 0 done: true].
+    ^'counting…'
+  ]
+  sizeText: bytes files: f folders: d done: aBoolean [
+    | w |
+    w := WriteStream on: String new.
+    w nextPutAll: (IoJob sizeString: bytes); nextPutAll: ' ('; print: bytes; nextPutAll: ' bytes), '.
+    w print: f; nextPutAll: (f = 1 ifTrue: [' file'] ifFalse: [' files']).
+    d > 0 ifTrue: [w nextPutAll: ', '; print: d; nextPutAll: (d = 1 ifTrue: [' folder'] ifFalse: [' folders'])].
+    aBoolean ifFalse: [w nextPutAll: '…'].
+    ^w contents
+  ]
+  job [ ^job ]
+  sizeLabel [ ^sizeLabel ]
+  modeInput [ ^modeInput ]
+  "the scan job, when a folder is among the entries; its counts are shown while it runs"
+  startScan [
+    (entries anySatisfy: [:e | e isDirectory]) ifFalse: [^self].
+    job := IoScanJob sources: (entries collect: [:e | e path]).
+    job onError: #skip.
+    IoManager default submit: job
+  ]
+  "called by the application every few hundred milliseconds while the dialog is open"
+  showScan [
+    | r |
+    job isNil ifTrue: [^self].
+    r := job isFinished ifTrue: [job result] ifFalse: [job liveScan].
+    (r isKindOf: IoScanResult) ifFalse: [^self].
+    sizeLabel text: 'Size: ' , (self sizeText: r bytes files: r files + r links folders: r directories done: job isFinished).
+    self invalidate
+  ]
+  applyMode [
+    | m |
+    m := [Integer readFrom: modeInput text trimSeparators radix: 8] on: Error do: [:e | e return: nil].
+    (m isInteger and: [m between: 0 and: 8r7777]) ifFalse: [app notify: 'permissions: an octal number up to 7777' severity: #error. ^nil].
+    [Fs chmod: entries first path to: m] on: FileError do: [:e | app notify: 'permissions: ' , e messageText severity: #error].
+    ^#applied
+  ]
+  close: aValue [
+    (job notNil and: [job isFinished not]) ifTrue: [job cancel].
+    super close: aValue
+  ]
+]
+
 "The file manager application (browsing)"
 Application subclass: FileManager [
   | dir history historyIndex listing generation entries hidden mode sortKey descending placesView crumb location content status
-    watcher watchSource refreshQueued views bookmarks loaded watched |
+    watcher watchSource refreshQueued views bookmarks loaded watched pane dual panes submitted pendingSelect lastMessage |
   FileManager class >> appName [ ^'Files' ]
   FileManager class >> appInitial [ ^$Z ]
   FileManager class >> appDescription [ ^'browse folders: places, location, details, list and icons' ]
@@ -489,6 +761,27 @@ Application subclass: FileManager [
     super defineActions: a.
     ((a name: #newWindow label: 'New window' do: [:app | app openNewWindow]) category: 'Fichier'; yourself).
     ((a name: #bookmarkFolder label: 'Bookmark this folder' do: [:app | app bookmarkFolder]) category: 'Fichier'; yourself).
+    "file operations (step 7): initials N B O A E R P T D C M, then the common F(ermer) and Q(uitter)"
+    ((a name: #openSelection label: 'Open' do: [:app | app openSelection]) category: 'Fichier'; startsGroup: true; shortcutText: 'Enter'; yourself)
+      enabled: [:app | app hasSelection].
+    ((a name: #newFolder label: 'Add folder…' do: [:app | app newFolder]) category: 'Fichier'; shortcutText: 'F7'; yourself).
+    ((a name: #newFile label: 'Empty file…' do: [:app | app newFile]) category: 'Fichier'; shortcutText: 'Shift-F7'; yourself).
+    ((a name: #rename label: 'Rename…' do: [:app | app renameSelection]) category: 'Fichier'; shortcutText: 'F2'; yourself)
+      enabled: [:app | app hasSelection].
+    ((a name: #properties label: 'Properties' do: [:app | app showProperties]) category: 'Fichier'; shortcutText: 'Ctrl-I'; yourself)
+      enabled: [:app | app hasSelection].
+    ((a name: #trash label: 'Trash' do: [:app | app trashSelection]) category: 'Fichier'; shortcutText: 'Delete'; yourself)
+      enabled: [:app | app hasSelection].
+    ((a name: #deleteForever label: 'Delete forever…' do: [:app | app deleteSelection]) category: 'Fichier'; shortcutText: 'Shift-Delete'; yourself)
+      enabled: [:app | app hasSelection].
+    ((a name: #copyToOther label: 'Copy to other pane' do: [:app | app copyToOther]) category: 'Fichier'; startsGroup: true; shortcutText: 'F5'; yourself)
+      enabled: [:app | app isDual and: [app hasSelection]].
+    ((a name: #moveToOther label: 'Move to other pane' do: [:app | app moveToOther]) category: 'Fichier'; shortcutText: 'F6'; yourself)
+      enabled: [:app | app isDual and: [app hasSelection]].
+    ((a name: #undoLast label: 'Undo' do: [:app | app undoLast]) category: 'Édition'; shortcutText: 'Ctrl-Z'; yourself)
+      enabled: [:app | IoManager default undoManager canUndo].
+    ((a name: #togglePanes label: 'Panes side by side' do: [:app | app togglePanes]) category: 'View'; yourself).
+    ((a name: #functionFive label: 'Refresh or copy' do: [:app | app functionFive]) category: #hidden; yourself).
     ((a name: #goBack label: 'Back' do: [:app | app back]) category: 'Go'; yourself) enabled: [:app | app canGoBack].
     ((a name: #goForward label: 'Forward' do: [:app | app forward]) category: 'Go'; yourself) enabled: [:app | app canGoForward].
     ((a name: #goUp label: 'Up' do: [:app | app up]) category: 'Go'; yourself).
@@ -516,8 +809,13 @@ Application subclass: FileManager [
     k bind: 'Alt-2' to: #viewList.
     k bind: 'Alt-3' to: #viewIcons.
     k bind: 'Alt-H' to: #toggleHidden.
-    k bind: 'F5' to: #refresh.
-    k bind: 'Ctrl-R' to: #refresh
+    k bind: 'F5' to: #functionFive.
+    k bind: 'Ctrl-R' to: #refresh.
+    "the desktop binds F2 and F3 too: the application's binding comes first"
+    k bind: 'F2' to: #rename.
+    k bind: 'F3' to: #togglePanes.
+    k bind: 'F6' to: #moveToOther.
+    k bind: 'Shift-F7' to: #newFile
   ]
   "--- start"
   start [
@@ -539,6 +837,11 @@ Application subclass: FileManager [
     content onUp: [self up].
     content on: #moved do: [:e | self updateStatus].
     content on: #marked do: [:e | self updateStatus].
+    dual := false.
+    submitted := IdentitySet new.
+    pane := FilePane on: self.
+    self setUpView: content dir: [dir].
+    self setUpView: pane view dir: [pane dir].
     status := Label text: ''.
     self open: self layout title: 'Files'.
     self refreshPlaces.
@@ -546,11 +849,19 @@ Application subclass: FileManager [
     self mainWindow focusView: content.
     self watchJobs
   ]
+  "the commands and drops of a content view (the main one or the second pane's)"
+  setUpView: aView dir: dirBlock [
+    aView onCommand: [:c | self command: c].
+    aView onDrop: [:paths :folder :session | self dropPaths: paths into: (folder ifNil: [dirBlock value]) onto: aView from: session].
+    aView cutPaths: self cutSet
+  ]
   layout [
     | v h |
     h := Horizontal new.
     h add: placesView size: (Constraint fixed: 18).
     h add: content size: (Constraint fr: 1).
+    h add: pane view size: (Constraint fixed: 0).
+    panes := h.
     v := Vertical new.
     v add: crumb size: (Constraint fixed: 1).
     v add: location size: (Constraint fixed: 0).
@@ -566,6 +877,7 @@ Application subclass: FileManager [
   ]
   stopped [
     listing isNil ifFalse: [listing cancel].
+    pane isNil ifFalse: [pane stop].
     watcher isNil ifFalse: [watcher stop].
     watched isNil ifFalse: [watched unobserve: self]
   ]
@@ -579,6 +891,15 @@ Application subclass: FileManager [
   isLoaded [ ^loaded == true ]
   mode [ ^mode ]
   hidden [ ^hidden ]
+  sortKey [ ^sortKey ]
+  descending [ ^descending ]
+  pane [ ^pane ]
+  isDual [ ^dual == true ]
+  "jobs submitted by this window and not ended yet"
+  submitted [ ^submitted ]
+  "the last message of the status line and notifications (the status line shows the counts again
+   after the next listing)"
+  lastMessage [ ^lastMessage ]
 
   "--- authority: what the application may read (its FileAccess in a light vat; everything on the host)"
   access [ ^Processor activeProcess environment at: #fileAccess ifAbsent: [nil] ]
@@ -629,6 +950,7 @@ Application subclass: FileManager [
     self list
   ]
   notify: aString severity: aSymbol [
+    lastMessage := aString.
     status isNil ifFalse: [status text: aString].
     desktop isNil ifFalse: [desktop notify: aString severity: aSymbol ms: 3000]
   ]
@@ -664,7 +986,37 @@ Application subclass: FileManager [
   history [ ^history ]
   openEntry: e [
     e isDirectory ifTrue: [^self go: e path].
-    ^self notify: e label , ': opening files comes with step 9' severity: #info
+    ^self openFile: e path
+  ]
+  "--- open: an internal tool that claims the file (Application class >> opensDocument:), else the
+   system's application through Platform (refused without a graphical session, in a vat that may
+   not run programs, and on the web page)"
+  FileManager class >> toolFor: aPath [
+    Application registry do: [:d | | c |
+      c := d appClass.
+      (c notNil and: [[c opensDocument: aPath] on: Error do: [:e | e return: false]]) ifTrue: [^c]].
+    ^nil
+  ]
+  openFile: aPath [
+    | tool app |
+    tool := FileManager toolFor: aPath.
+    tool isNil ifTrue: [^self openNative: aPath].
+    desktop isNil ifTrue: [^nil].
+    app := desktop launch: tool.
+    (app isKindOf: Application) ifFalse: [^app].
+    app isAsync ifTrue: [app post: [app openDocument: aPath]] ifFalse: [app openDocument: aPath].
+    ^app
+  ]
+  openNative: aPath [
+    ^[Platform current openNative: aPath] on: Error do: [:e |
+      self notify: (Fs basename: aPath) , ': ' , (e messageText ifNil: ['cannot be opened']) severity: #error.
+      e return: nil]
+  ]
+  openSelection [
+    | sel |
+    sel := self activeView selection.
+    sel size = 1 ifTrue: [^self activeView open].
+    sel do: [:e | e isDirectory ifFalse: [self openFile: e path]]
   ]
   "another window of the file manager on the selected folder (or this one)"
   openNewWindow [
@@ -733,6 +1085,7 @@ Application subclass: FileManager [
     entries := anArray.
     loaded := true.
     content entries: anArray.
+    pendingSelect isNil ifFalse: [(content indexOfName: pendingSelect) > 0 ifTrue: [content selectName: pendingSelect. pendingSelect := nil]].
     self updateStatus
   ]
   listFailed: anError [
@@ -750,8 +1103,8 @@ Application subclass: FileManager [
     content mode: aSymbol.
     self rememberView
   ]
-  toggleHidden [ hidden := hidden not. self list ]
-  refresh [ self refreshPlaces. self list ]
+  toggleHidden [ hidden := hidden not. self list. (dual and: [pane dir notNil]) ifTrue: [pane list] ]
+  refresh [ self refreshPlaces. self list. (dual and: [pane dir notNil]) ifTrue: [pane list] ]
   "--- file system events of the shown folder (step 12): one watcher, moved with the folder; a burst
    of events is one listing (refreshQueued)"
   "(polling compares no names: any change lists the folder again). The helper is shared by the
@@ -802,9 +1155,210 @@ Application subclass: FileManager [
   jobState: aJob [ ]
   jobQuestion: aJob [ ]
   jobFinished: aJob [ ]
-  jobEnded: aJob [ (dir notNil and: [aJob touchedDirectories includes: dir]) ifTrue: [self list] ]
+  jobEnded: aJob [
+    | touched |
+    touched := aJob touchedDirectories.
+    (dir notNil and: [touched includes: dir]) ifTrue: [self list].
+    (dual == true and: [pane dir notNil and: [touched includes: pane dir]]) ifTrue: [pane list].
+    (submitted includes: aJob) ifTrue: [submitted remove: aJob. self reportEnd: aJob]
+  ]
   "files dropped on the window are copied into the shown folder (Desktop>>dropFiles:atX:y:)"
   dropDirectory [ ^dir ]
+
+  "--- operations (step 7): every one is a job of the domain's I/O manager"
+  "the focused content view (the second pane's when it has the focus) and its folder"
+  activeView [
+    (dual == true and: [self mainWindow notNil and: [self mainWindow focusView == pane view]]) ifTrue: [^pane view].
+    ^content
+  ]
+  activeDir [ ^self activeView == content ifTrue: [dir] ifFalse: [pane dir] ]
+  otherDir [ ^self activeView == content ifTrue: [pane dir] ifFalse: [dir] ]
+  hasSelection [ ^self activeView selection notEmpty ]
+  selectionPaths [ ^(self activeView selection collect: [:e | e path]) asArray ]
+  command: aSymbol [
+    aSymbol == #trash ifTrue: [^self trashSelection].
+    aSymbol == #deleteForever ifTrue: [^self deleteSelection].
+    aSymbol == #newFolder ifTrue: [^self newFolder].
+    aSymbol == #newFile ifTrue: [^self newFile].
+    aSymbol == #properties ifTrue: [^self showProperties].
+    aSymbol == #undo ifTrue: [^self undoLast].
+    aSymbol == #copy ifTrue: [^self copySelection].
+    aSymbol == #cut ifTrue: [^self cutSelection].
+    aSymbol == #paste ifTrue: [^self paste].
+    ^nil
+  ]
+  "submitted from the application's process: the job has its authority (vat, FileAccess)"
+  submit: aJob [
+    submitted add: aJob.
+    ^IoManager default submit: aJob
+  ]
+  "a failed job of this window is told in the status line and a notification (an undo refused says
+   why)"
+  reportEnd: aJob [
+    aJob state == #failed ifFalse: [^self].
+    self notify: aJob title , ': ' , (aJob errors isEmpty ifTrue: ['failed'] ifFalse: [aJob errors first messageText ifNil: ['failed']]) severity: #error
+  ]
+  "a one-line question in a dialog of the window; aBlock gets the text (not called on cancel)"
+  ask: aLabel initial: aString title: aTitle then: aBlock [
+    | d |
+    self mainWindow isNil ifTrue: [^nil].
+    d := InputDialog label: aLabel initial: aString title: aTitle.
+    d validator: [:t | (FileManager isFileName: t) ifTrue: [nil] ifFalse: ['a name, without /']].
+    self mainWindow openDialog: d then: [:t | t isNil ifFalse: [aBlock value: t]].
+    ^d
+  ]
+  FileManager class >> isFileName: aString [
+    | t |
+    t := aString trimSeparators.
+    ^t notEmpty and: [(t includes: $/) not and: [t ~= '.' and: [t ~= '..' and: [(t includes: (Character value: 0)) not]]]]
+  ]
+  freeName: aName in: aDir [ ^IoJob freeName: aName taken: [:n | Fs lexists: (Fs join: aDir with: n)] ]
+  renameSelection [
+    | e |
+    e := self activeView selectedEntry.
+    e isNil ifTrue: [^nil].
+    ^self ask: 'New name of ' , e label , ':' initial: e label title: 'Rename' then: [:t | | n |
+      n := t trimSeparators.
+      n = e label ifFalse: [
+        pendingSelect := n.
+        self submit: (IoRenameJob path: e path to: n)]]
+  ]
+  newFolder [
+    | d |
+    d := self activeDir.
+    ^self ask: 'Name of the new folder:' initial: (self freeName: 'New folder' in: d) title: 'Add folder' then: [:t |
+      pendingSelect := t trimSeparators.
+      self submit: (IoMkdirJob path: (Fs join: d with: t trimSeparators))]
+  ]
+  newFile [
+    | d |
+    d := self activeDir.
+    ^self ask: 'Name of the new file:' initial: (self freeName: 'Empty file' in: d) title: 'Empty file' then: [:t |
+      pendingSelect := t trimSeparators.
+      self submit: (IoNewFileJob path: (Fs join: d with: t trimSeparators))]
+  ]
+  trashSelection [
+    | ps |
+    ps := self selectionPaths.
+    ps isEmpty ifTrue: [^nil].
+    ^self submit: (IoTrashJob sources: ps)
+  ]
+  "for good, after a confirmation (not undoable)"
+  deleteSelection [
+    | ps d |
+    ps := self selectionPaths.
+    (ps isEmpty or: [self mainWindow isNil]) ifTrue: [^nil].
+    d := ConfirmDialog
+      text: 'Delete ' , (ps size = 1 ifTrue: [Fs basename: ps first] ifFalse: [ps size printString , ' items']) , ' forever? This cannot be undone.'
+      title: 'Delete forever'
+      buttons: {'Delete' -> true. 'Cancel' -> false}.
+    d severity: #warning.
+    self mainWindow openDialog: d then: [:ok | ok == true ifTrue: [self submit: (IoDeleteJob sources: ps)]].
+    ^d
+  ]
+  "the properties dialog; its sizes come from a scan job, shown every 200 ms while it runs"
+  showProperties [
+    | sel d me |
+    sel := self activeView selection.
+    (sel isEmpty or: [self mainWindow isNil]) ifTrue: [^nil].
+    d := FilePropertiesDialog on: sel asArray for: self.
+    d startScan.
+    d job isNil ifFalse: [submitted add: d job].
+    me := self.
+    d job isNil ifFalse: [
+      ([| j fin |
+         j := d job. fin := false.
+         [d isDone or: [fin]] whileFalse: [
+           (Delay forMilliseconds: 200) wait.
+           fin := j isFinished.
+           me post: [d isDone ifFalse: [d showScan]]]] newProcess)
+        priority: Processor userSchedulingPriority; name: 'properties'; resume].
+    self mainWindow openDialog: d then: [:a | a == #applied ifTrue: [self list]].
+    ^d
+  ]
+  undoLast [
+    | m |
+    m := IoManager default.
+    m undoManager canUndo ifFalse: [^self notify: 'Nothing to undo' severity: #info].
+    ^submitted add: m undo
+  ]
+  "--- clipboard: copy and cut keep the paths (FileClipboard); paste submits a copy or a move into
+   the focused folder; cut items are dimmed until pasted"
+  cutSet [
+    | c |
+    c := FileClipboard current.
+    ^c isCut ifTrue: [Set withAll: c paths] ifFalse: [Set new]
+  ]
+  showCut [
+    | s |
+    s := self cutSet.
+    content cutPaths: s.
+    pane view cutPaths: s
+  ]
+  copySelection [
+    | ps |
+    ps := self selectionPaths.
+    ps isEmpty ifTrue: [^nil].
+    FileClipboard current put: ps cut: false.
+    self showCut.
+    self notify: (ps size = 1 ifTrue: ['1 item'] ifFalse: [ps size printString , ' items']) , ' copied' severity: #info
+  ]
+  cutSelection [
+    | ps |
+    ps := self selectionPaths.
+    ps isEmpty ifTrue: [^nil].
+    FileClipboard current put: ps cut: true.
+    self showCut.
+    self notify: (ps size = 1 ifTrue: ['1 item'] ifFalse: [ps size printString , ' items']) , ' cut' severity: #info
+  ]
+  paste [
+    | c job |
+    c := FileClipboard current contents.
+    c isNil ifTrue: [^self notify: 'Nothing to paste' severity: #info].
+    job := c last
+      ifTrue: [IoMoveJob sources: c first into: self activeDir]
+      ifFalse: [IoCopyJob sources: c first into: self activeDir].
+    c last ifTrue: [FileClipboard current clear. self showCut].
+    ^self submit: job
+  ]
+  "--- drag and drop: paths dropped on a content view go into the folder under the pointer, or the
+   view's folder. Dragged inside one view onto one of its folders: a move (reordering a folder);
+   anything else: a copy. Dropped on the folder they come from, or on themselves: refused"
+  dropPaths: paths into: target onto: aView from: aSession [
+    | move |
+    target isNil ifTrue: [^false].
+    (paths anySatisfy: [:p | p = target or: [(Fs dirname: p) = target]]) ifTrue: [^false].
+    move := aSession notNil and: [aSession source == aView].
+    self submit: (move
+      ifTrue: [IoMoveJob sources: paths into: target]
+      ifFalse: [IoCopyJob sources: paths into: target]).
+    ^true
+  ]
+  "--- the second pane (F3); F5 and F6 copy and move the focused pane's selection to the other"
+  togglePanes [
+    dual := dual not.
+    pane view layoutSize: (dual ifTrue: [Constraint fr: 1] ifFalse: [Constraint fixed: 0]).
+    panes layout.
+    dual
+      ifTrue: [pane dir isNil ifTrue: [pane go: dir]. self mainWindow isNil ifFalse: [self mainWindow focusView: pane view]]
+      ifFalse: [self mainWindow isNil ifFalse: [self mainWindow focusView: content]].
+    self mainWindow isNil ifFalse: [self mainWindow invalidate]
+  ]
+  functionFive [ ^dual ifTrue: [self copyToOther] ifFalse: [self refresh] ]
+  copyToOther [
+    | ps |
+    (dual and: [self otherDir notNil]) ifFalse: [^nil].
+    ps := self selectionPaths.
+    ps isEmpty ifTrue: [^nil].
+    ^self submit: (IoCopyJob sources: ps into: self otherDir)
+  ]
+  moveToOther [
+    | ps |
+    (dual and: [self otherDir notNil]) ifFalse: [^nil].
+    ps := self selectionPaths.
+    ps isEmpty ifTrue: [^nil].
+    ^self submit: (IoMoveJob sources: ps into: self otherDir)
+  ]
 
   "--- status line: items, selection, free space"
   updateStatus [
@@ -870,6 +1424,24 @@ Application subclass: FileManager [
 
 "The folders a job touched (refresh of the views that show them)"
 IoJob extend [ touchedDirectories [ ^#() ] ]
+"a scan changes nothing"
+IoScanJob extend [ touchedDirectories [ ^#() ] ]
+IoUndoJob extend [
+  touchedDirectories [
+    | r |
+    r := Set new.
+    self record items do: [:i | | o |
+      r add: (Fs dirname: i path).
+      o := i original.
+      o isString ifTrue: [r add: (Fs dirname: o)].
+      (o notNil and: [o isString not and: [o respondsTo: #path]]) ifTrue: [r add: (Fs dirname: o path)]].
+    ^r
+  ]
+]
+
+"An application claims the files it opens as a document (openDocument:); the file manager opens a
+ file with the first that does, else with the system's application"
+Application class extend [ opensDocument: aPath [ ^false ] ]
 IoTreeJob extend [
   touchedDirectories [
     | r |
@@ -886,6 +1458,7 @@ IoTreeJob extend [
 Eval [ Application register: FileManager ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Association Attr Breadcrumb FileWatcher Character Constraint Date Delay Dictionary Error FileEntry FileError Fs
-  Horizontal Input IoJob IoManager IoTreeJob Key Label ListView Object OrderedCollection Platform PollFileEvents Processor Rect Set
-  String Trash Utf8 Vertical Widget WriteStream"
+"requires: Application Array Association Attr Breadcrumb ConfirmDialog Constraint Date Delay Dialog Dictionary DomainLocal
+  Error FileEntry FileError FileWatcher Fs Horizontal IdentitySet Input InputDialog IoCopyJob IoDeleteJob IoJob IoManager
+  Integer IoMkdirJob IoMoveJob IoNewFileJob IoRenameJob IoScanJob IoScanResult IoTrashJob IoTreeJob IoUndoJob Key Label ListView Object
+  OrderedCollection Platform PollFileEvents Processor Rect Set String TextView Trash Utf8 Vertical Widget WriteStream Character"

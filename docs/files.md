@@ -1,0 +1,41 @@
+# Files: the file manager and the I/O manager
+
+The **I/O manager** runs long file operations (copy, move, delete, trash, scans, searches, archives) as *jobs* in the background, with progress, pause, cancel, questions on conflicts and errors, and undo. The **Files** application is a file manager built on it. Work log and measurements: [journal/fichiers.md](journal/fichiers.md).
+
+## The Files application
+
+Launcher: **Files** (initial Z). It runs in a light vat with the home folder writable: it sees and changes only what its access covers.
+
+### Browsing
+
+- **Places** on the left: Home, the granted roots (or Computer), bookmarks (Ctrl-D adds the shown folder; GTK bookmarks are read too), and on the host the trash and mounted volumes.
+- **Location**: a breadcrumb; Ctrl-L edits the path (Tab completes, Enter goes, Escape leaves).
+- **Views**: details, list, icons (Alt-1, Alt-2, Alt-3); sort by name, size or time (View menu; again to reverse); hidden files (Alt-H).
+- **Keys**: arrows, Page Up / Down, Home / End, Enter opens, Backspace goes up, Space marks (multi-selection), letters jump by name; Ctrl-Left / Ctrl-Right back and forward, Ctrl-Up up, Ctrl-Home home, Ctrl-N a new window, F5 or Ctrl-R refresh.
+- The folder is listed in the background (a huge folder never freezes the window) and listed again when it changes on disk (file system events, or polling) and after the jobs that touch it.
+
+### Operations
+
+Every operation is a job: it shows in the jobs panel (the top bar's ` Jobs ` indicator opens it), asks there when a file exists or an error happens, and can be undone.
+
+| Keys | Menu | What |
+|---|---|---|
+| Enter | Fichier › Open | a folder opens here; a file opens in an internal tool that claims it (the text editor for text), otherwise in the system's application (`xdg-open`, `open`) |
+| F2 | Fichier › Rename… | rename the selected item |
+| F7 / Shift-F7 | Fichier › Add folder… / Empty file… | a new folder or an empty file, with a free name proposed |
+| Ctrl-I | Fichier › Properties | kind, location, size and contents (counted while the dialog is open; closing it stops the count), dates, owner, permissions (editable in octal), link target |
+| Delete | Fichier › Trash | move the selection to the trash |
+| Shift-Delete | Fichier › Delete forever… | remove for good, after a confirmation (not undoable) |
+| Ctrl-C / Ctrl-X / Ctrl-V | Édition › Copier / Couper / Coller | copy or cut the selection, paste into the shown folder; cut items are dimmed until pasted |
+| F3 | View › Panes side by side | a second pane; F5 copies and F6 moves the focused pane's selection into the other pane (with one pane, F5 refreshes) |
+| Ctrl-Z | Édition › Undo | undo the last operation of the domain (refused, with the reason, if something changed since) |
+
+- **Clipboard.** Copied paths also go to the system's clipboard as text, one a line. Pasting a list of paths copied by another program (absolute paths or `file://` URIs) copies them. A cut is moved only by a window of the same domain; elsewhere it is pasted as a copy.
+- **Drag and drop.** Drag the selection onto a folder of the same view to **move** it there; drop it on another pane, window or application to **copy** it. Files dropped from the host system are copied into the shown folder.
+
+## For developers: the I/O manager
+
+- `IoManager default` (one per domain): `submit:` a job, `run:`, `waitFor:`, `jobs`, `history`, `undo`, `observe:in:`. A job is created by the submitter's process and runs with its authority (vat, `FileAccess`).
+- Jobs (`86-iojob.st`, `86-iojobs.st`): `IoCopyJob from:to:` / `sources:into:`, `IoMoveJob`, `IoRenameJob path:to:`, `IoDeleteJob`, `IoTrashJob`, `IoMkdirJob path:`, `IoNewFileJob path:`, `IoScanJob sources:`. Policies `onConflict:` (`#ask #replace #skip #rename`) and `onError:` (`#ask #skip #retry #fail`); with `#ask` an observer that answers questions (the jobs panel, the desktop) is asked, otherwise the job fails.
+- An application that opens documents claims them with `Application class >> opensDocument: aPath` and receives `openDocument: aPath`.
+- Writing a job kind: subclass `IoTreeJob` (or `IoJob`), implement `work` (and `prepare` / `prescan` if needed), call `checkpoint` between bounded pieces of work, run every system call through `attempt:path:ifSkipped:` so errors become decisions, and record what can be undone (`recordCreated:`, `recordMoved:to:`, `undoKind`).
