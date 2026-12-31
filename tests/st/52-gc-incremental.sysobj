@@ -1,5 +1,5 @@
 module 52-gc-incremental
-source 18445
+source 18976
 "Bibliothèque des tests du runtime (tests/st, épique #299, étape 10i-3d) : mise devant un test dont
  la première ligne est avec rt entre guillemets doubles. Un écart écrit les deux valeurs (Sys print:)
  puis arrête la VM (trap 7) : le harnais montre la sortie et la pile d'appels."
@@ -312,9 +312,10 @@ SysModule subclass: RtGcIncremental [
     ^0
   ]
   "étape 8.3 : contexte ancien actif pendant le marquage, qui reçoit sans barrière une valeur
-   blanche, puis devient appelant (plus le contexte actif) avant une collecte mineure : il n'est pas
-   oublié tant que le marquage dure, la remarque le relit. Hors du marquage, propre et inactif, une
-   collecte mineure l'oublie"
+   blanche, puis devient appelant (plus le contexte actif) avant une collecte mineure : the minor
+   collection forgets it (a long marking made every minor read every such context again), but it
+   goes to the remark list (ctx-remark), and the remark reads it. Hors du marquage, propre et
+   inactif, une collecte mineure l'oublie"
   RtGcIncremental class >> testOldActiveContext [
     | cyr cy wj |
     Lisp call: 'gc-finish-cycle!'.
@@ -327,8 +328,16 @@ SysModule subclass: RtGcIncremental [
     self drain.
     Lisp call: 'ctx-at-put!' with: cy with: 10 with: (self weak: wj).
     Lisp call: 'gc-minor!'.
-    Rt eq: (Lisp call: 'remembered?' with: cy) to: 1.
+    Rt eq: (Lisp call: 'remembered?' with: cy) to: 0.
+    Rt eq: (Memory at: (Lisp at: 'ctx-remark') + 8) to: 1.
+    Rt eq: (Lisp call: 'vec-get' with: (Lisp at: 'ctx-remark') with: 0) to: cy.
+    "more minor collections: nothing read again, nothing added"
+    Lisp call: 'gc-minor!'.
+    Lisp call: 'gc-minor!'.
+    Rt eq: (Lisp call: 'remembered?' with: cy) to: 0.
+    Rt eq: (Memory at: (Lisp at: 'ctx-remark') + 8) to: 1.
     Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (Memory at: (Lisp at: 'ctx-remark') + 8) to: 0.
     Rt eq: (self alive: wj) to: 1.
     Rt eq: (Lisp call: 'st-str=' with: (self at: (self at: cy i: 10) i: 0) with: 'empilé puis appelant') to: 1.
     Lisp call: 'gc-finish-cycle!'.
@@ -1932,14 +1941,14 @@ locals lr mr i dead total moved h j alive:/w
  push 0
  ret 1
 end
-function RtGcIncremental>>testOldActiveContext 0 316 337
+function RtGcIncremental>>testOldActiveContext 0 317 346
 params
 locals cyr cy wj at:i:/o
  alloc 4
- line 318
+ line 319
  call gc-finish-cycle! 0
  pop
- line 319
+ line 320
  pushGlobal cls-context
  load
  pushGlobal fmt-ptr
@@ -1948,31 +1957,31 @@ locals cyr cy wj at:i:/o
  call oop-alloc 3
  call root-add! 1
  storeLocal 0
- line 320
+ line 321
  loadLocal 0
  call RtGcIncremental>>aged: 1
  storeLocal 1
- line 321
+ line 322
  loadLocal 1
  call remembered? 1
  push 0
  call Rt>>eq:to: 2
  pop
- line 322
+ line 323
  pushStr 656d70696cc3a9207075697320617070656c616e74
  call RtGcIncremental>>oldWeak: 1
  storeLocal 2
- line 323
+ line 324
  loadLocal 1
  call ctx-touch! 1
  pop
- line 324
+ line 325
  call gc-start-cycle! 0
  pop
- line 325
+ line 326
  call RtGcIncremental>>drain 0
  pop
- line 326
+ line 327
  loadLocal 1
  push 10
  pushGlobal weak-cells
@@ -1981,19 +1990,66 @@ locals cyr cy wj at:i:/o
  call vec-get 2
  call ctx-at-put! 3
  pop
- line 327
+ line 328
  call gc-minor! 0
  pop
- line 328
+ line 329
  loadLocal 1
  call remembered? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 330
+ pushGlobal ctx-remark
+ load
+ push 8
+ add
+ load
  push 1
  call Rt>>eq:to: 2
  pop
- line 329
+ line 331
+ pushGlobal ctx-remark
+ load
+ push 0
+ call vec-get 2
+ loadLocal 1
+ call Rt>>eq:to: 2
+ pop
+ line 333
+ call gc-minor! 0
+ pop
+ line 334
+ call gc-minor! 0
+ pop
+ line 335
+ loadLocal 1
+ call remembered? 1
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 336
+ pushGlobal ctx-remark
+ load
+ push 8
+ add
+ load
+ push 1
+ call Rt>>eq:to: 2
+ pop
+ line 337
  call gc-finish-cycle! 0
  pop
- line 330
+ line 338
+ pushGlobal ctx-remark
+ load
+ push 8
+ add
+ load
+ push 0
+ call Rt>>eq:to: 2
+ pop
+ line 339
  pushGlobal weak-cells
  load
  loadLocal 2
@@ -2004,7 +2060,7 @@ locals cyr cy wj at:i:/o
  push 1
  call Rt>>eq:to: 2
  pop
- line 331
+ line 340
  loadLocal 1
  push 10
  call oop-at 2
@@ -2017,38 +2073,38 @@ locals cyr cy wj at:i:/o
  push 1
  call Rt>>eq:to: 2
  pop
- line 332
+ line 341
  call gc-finish-cycle! 0
  pop
- line 333
+ line 342
  call gc-minor! 0
  pop
- line 334
+ line 343
  loadLocal 1
  call remembered? 1
  push 0
  call Rt>>eq:to: 2
  pop
- line 335
+ line 344
  call heap-verify 0
  push 0
  call Rt>>eq:to: 2
  pop
- line 336
+ line 345
  push 0
  ret 1
 end
-function RtGcIncremental>>youngEntries 0 338 346
+function RtGcIncremental>>youngEntries 0 347 355
 params
 locals j n
  alloc 2
- line 340
+ line 349
  push 0
  storeLocal 0
- line 341
+ line 350
  push 0
  storeLocal 1
- line 342
+ line 351
  label 1
  loadLocal 0
  pushGlobal gc-stack
@@ -2058,7 +2114,7 @@ locals j n
  load
  lt
  jf 2
- line 343
+ line 352
  pushGlobal gc-stack
  load
  loadLocal 0
@@ -2067,130 +2123,130 @@ locals j n
  push 1
  eq
  jf 3
- line 343
+ line 352
  loadLocal 1
  push 1
  add
  storeLocal 1
  label 3
  label 4
- line 344
+ line 353
  loadLocal 0
  push 1
  add
  storeLocal 0
  jump 1
  label 2
- line 345
+ line 354
  loadLocal 1
  ret 1
 end
-function RtGcIncremental>>testYoungSurvivorMarkedAtOnce 0 351 378
+function RtGcIncremental>>testYoungSurvivorMarkedAtOnce 0 360 387
 params
 locals chunk sjr i s young at:i:/o
  alloc 6
- line 353
+ line 362
  call gc-finish-cycle! 0
  pop
- line 354
+ line 363
  pushGlobal gc-mark-chunk
  load
  storeLocal 0
- line 355
+ line 364
  pushGlobal gc-mark-chunk
  push 16
  store
- line 356
+ line 365
  push 40
  call array-new 1
  call root-add! 1
  storeLocal 1
- line 357
+ line 366
  push 0
  storeLocal 2
- line 358
+ line 367
  label 1
  loadLocal 2
  push 40
  lt
  jf 2
- line 359
+ line 368
  pushStr 6368616d70206a65756e65
  call st-string 1
  storeLocal 3
- line 360
+ line 369
  loadLocal 1
  call root-get 1
  loadLocal 2
  loadLocal 3
  call oop-at-put! 3
  pop
- line 361
+ line 370
  loadLocal 2
  push 1
  add
  storeLocal 2
  jump 1
  label 2
- line 362
+ line 371
  call gc-minor! 0
  pop
- line 363
+ line 372
  loadLocal 1
  call root-get 1
  call young? 1
  push 1
  call Rt>>eq:to: 2
  pop
- line 364
+ line 373
  call gc-start-cycle! 0
  pop
- line 366
+ line 375
  call RtGcIncremental>>youngEntries 0
  push 0
  call Rt>>eq:to: 2
  pop
- line 368
+ line 377
  loadLocal 1
  call root-get 1
  storeLocal 4
- line 369
+ line 378
  call gc-minor! 0
  pop
- line 370
+ line 379
  loadLocal 1
  call root-get 1
  loadLocal 4
  call Rt>>ne:to: 2
  pop
- line 371
+ line 380
  push 0
  storeLocal 2
- line 372
+ line 381
  label 3
  loadLocal 2
  push 200
  lt
  jf 4
- line 372
+ line 381
  push 8
  call array-new 1
  pop
- line 372
+ line 381
  loadLocal 2
  push 1
  add
  storeLocal 2
  jump 3
  label 4
- line 373
+ line 382
  call gc-finish-cycle! 0
  pop
- line 374
+ line 383
  pushGlobal gc-mark-chunk
  loadLocal 0
  store
- line 375
+ line 384
  loadLocal 1
  call root-get 1
  storeLocal 5
@@ -2202,47 +2258,47 @@ locals chunk sjr i s young at:i:/o
  push 1
  call Rt>>eq:to: 2
  pop
- line 376
+ line 385
  call heap-verify 0
  push 0
  call Rt>>eq:to: 2
  pop
- line 377
+ line 386
  push 0
  ret 1
 end
-function RtGcIncremental>>testSymbolTableMarkedInSlices 0 381 398
+function RtGcIncremental>>testSymbolTableMarkedInSlices 0 390 407
 params
 locals sy w
  alloc 2
- line 383
+ line 392
  call gc-finish-cycle! 0
  pop
- line 384
+ line 393
  pushStr 73796d626f6c4f6e6c79496e5468655461626c65
  call st-symbol 1
  storeLocal 0
- line 385
+ line 394
  loadLocal 0
  call young? 1
  push 0
  call Rt>>eq:to: 2
  pop
- line 386
+ line 395
  pushGlobal sym-table
  load
  call young? 1
  push 0
  call Rt>>eq:to: 2
  pop
- line 387
+ line 396
  loadLocal 0
  call weak-new! 1
  storeLocal 1
- line 388
+ line 397
  call gc-start-cycle! 0
  pop
- line 389
+ line 398
  loadLocal 0
  push 16
  add
@@ -2255,33 +2311,33 @@ locals sy w
  push 0
  call Rt>>eq:to: 2
  pop
- line 390
+ line 399
  push 16
  call gc-mark-step! 1
  pop
- line 391
+ line 400
  pushGlobal gc-phase
  load
  push 1
  call Rt>>eq:to: 2
  pop
- line 392
+ line 401
  label 1
  pushGlobal gc-phase
  load
  push 1
  eq
  jf 2
- line 392
+ line 401
  push 16
  call gc-mark-step! 1
  pop
  jump 1
  label 2
- line 393
+ line 402
  call gc-finish-cycle! 0
  pop
- line 394
+ line 403
  pushGlobal weak-cells
  load
  loadLocal 1
@@ -2292,45 +2348,45 @@ locals sy w
  push 1
  call Rt>>eq:to: 2
  pop
- line 395
+ line 404
  pushStr 73796d626f6c4f6e6c79496e5468655461626c65
  call st-symbol 1
  loadLocal 0
  call Rt>>eq:to: 2
  pop
- line 396
+ line 405
  call heap-verify 0
  push 0
  call Rt>>eq:to: 2
  pop
- line 397
+ line 406
  push 0
  ret 1
 end
-function rt-test! 0 399 415
+function rt-test! 0 408 424
 params
 locals k
  alloc 1
- line 402
+ line 411
  call Rt>>requested 0
  storeLocal 0
- line 403
+ line 412
  loadLocal 0
  push 0
  lt
  jf 1
- line 403
+ line 412
  push 8
  print
- line 403
+ line 412
  push 0
  ret 1
  label 1
  label 2
- line 404
+ line 413
  call RtGcIncremental>>setUp 0
  pop
- line 405
+ line 414
  loadLocal 0
  jumpTable 8
  jump 3
@@ -2342,50 +2398,50 @@ locals k
  jump 9
  jump 10
  label 12
- line 413
+ line 422
  trap 7
  jump 11
  label 3
- line 406
+ line 415
  call RtGcIncremental>>testHelpers 0
  pop
  jump 11
  label 4
- line 407
+ line 416
  call RtGcIncremental>>testBlackAndWhites 0
  pop
  jump 11
  label 5
- line 408
+ line 417
  call RtGcIncremental>>testFloatingGarbage 0
  pop
  jump 11
  label 6
- line 409
+ line 418
  call RtGcIncremental>>testOldAllocationDuringCycle 0
  pop
  jump 11
  label 7
- line 410
+ line 419
  call RtGcIncremental>>testSlicedMarking 0
  pop
  jump 11
  label 8
- line 411
+ line 420
  call RtGcIncremental>>testOldActiveContext 0
  pop
  jump 11
  label 9
- line 412
+ line 421
  call RtGcIncremental>>testYoungSurvivorMarkedAtOnce 0
  pop
  jump 11
  label 10
- line 413
+ line 422
  call RtGcIncremental>>testSymbolTableMarkedInSlices 0
  pop
  label 11
- line 414
+ line 423
  push 0
  ret 1
 end

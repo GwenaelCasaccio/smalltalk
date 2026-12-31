@@ -122,6 +122,11 @@ jobs:
           done
           cargo test --release --no-fail-fast --lib --bins "${args[@]}"
           cargo test --release --doc
+      # TLS against OpenSSL (epic #587, step 10): our client and server, both providers, the
+      # checked-in test PKI; OpenSSL 3 is on the Linux runners (macOS has LibreSSL)
+      - name: TLS interoperability with OpenSSL
+        if: matrix.part == 'autres' && runner.os == 'Linux'
+        run: cargo build --release --bin st && tests/tls/interop.sh target/release/st
       # le JIT est actif par défaut : l'interpréteur seul est vérifié aussi
       - name: tests sans JIT
         if: matrix.part == 'autres'

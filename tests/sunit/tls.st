@@ -172,7 +172,7 @@ TestCase subclass: TlsStreamTest [
     (self expect: (Fs primSys: 102 a: '' b: nil)) to beLessThan: 0.
     (self expect: (Fs primSys: 97 a: 'neither' b: nil)) to beLessThan: 0.
     (self expect: (Fs primSys: 97 a: 'client' b: nil)) to beLessThan: 0.
-    id := (Fs primSys: 97 a: 'client name=localhost' b: nil) printString.
+    id := (Fs primSys: 97 a: 'client name=localhost first-use' b: nil) printString.
     "a size beyond the limits is clamped, not an error; a negative one is"
     st := Fs primSys: 99 a: id , ' 99999999999999999999' b: nil.
     (self expect: st) to beGreaterThan: 0.
@@ -230,7 +230,7 @@ TestCase subclass: TlsStreamTest [
   testBillingIsLinear [
     <timeout: 60000>
     | id t1 t2 t3 |
-    id := (Fs primSys: 97 a: 'client name=localhost' b: nil) printString.
+    id := (Fs primSys: 97 a: 'client name=localhost first-use' b: nil) printString.
     t1 := self timeOfWrite: (1 bitShift: 16) session: id.
     t2 := self timeOfWrite: (1 bitShift: 17) session: id.
     t3 := self timeOfWrite: (1 bitShift: 18) session: id.

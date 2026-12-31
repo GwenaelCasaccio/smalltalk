@@ -36,6 +36,10 @@ use rustls::unbuffered::{ConnectionState, EncodeError, EncryptError, Insufficien
 
 pub mod cert;
 pub mod rustcrypto;
+pub mod trust;
+
+pub use trust::{ClientAuth, Identity, ServerKey, Trust, chain_pem, normalize_pin, reason_of, spki_pin};
+use trust::{ClientVerifier, Resolver, Seen, ServerVerifier, Slot};
 
 /// Unread plaintext beyond which received records wait (as `net::READ_LIMIT`).
 pub const READ_LIMIT: usize = 1 << 20;
@@ -176,66 +180,47 @@ pub fn sha256_hex(b: &[u8]) -> String {
     sha2::Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
 }
 
-// --- certificate verification by pin (from the host's sockets, unchanged)
-/// Verifies the server's certificate by pin: the handshake signature is verified (the server
-/// holds the key), the identity is the SHA-256 fingerprint of the certificate. Without a pin,
-/// any certificate is accepted and its fingerprint kept (trust on first use).
-struct PinVerifier {
-    pin: Option<String>,
-    seen: Arc<crate::sys::Mutex<Option<String>>>,
-    provider: Arc<rustls::crypto::CryptoProvider>,
+// --- configurations
+/// Protocol versions: `Strict` is TLS 1.3 only; `Compatible` adds TLS 1.2 (ECDHE + AEAD) where the
+/// provider has it (`ring` on hosts; ours is TLS 1.3 only, so it stays strict).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Policy {
+    #[default]
+    Strict,
+    Compatible,
 }
 
-impl core::fmt::Debug for PinVerifier {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("PinVerifier").field("pin", &self.pin).finish()
-    }
-}
-
-impl rustls::client::danger::ServerCertVerifier for PinVerifier {
-    fn verify_server_cert(
-        &self,
-        end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _server_name: &ServerName<'_>,
-        _ocsp: &[u8],
-        _now: UnixTime,
-    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-        let fp = sha256_hex(end_entity.as_ref());
-        *self.seen.lock().unwrap() = Some(fp.clone());
-        match &self.pin {
-            Some(p) if !p.eq_ignore_ascii_case(&fp) => Err(rustls::Error::General(format!("certificate fingerprint mismatch (got {fp})"))),
-            _ => Ok(rustls::client::danger::ServerCertVerified::assertion()),
+impl Policy {
+    pub fn parse(s: &str) -> Option<Policy> {
+        match s {
+            "strict" => Some(Policy::Strict),
+            "compatible" => Some(Policy::Compatible),
+            _ => None,
         }
     }
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
-    }
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
-    }
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        self.provider.signature_verification_algorithms.supported_schemes()
+}
+
+/// Protocol versions of a provider under a policy.
+fn versions(kind: ProviderKind, policy: Policy) -> &'static [&'static rustls::SupportedProtocolVersion] {
+    match (kind, policy) {
+        #[cfg(feature = "native")]
+        (ProviderKind::Ring, Policy::Compatible) => rustls::DEFAULT_VERSIONS,
+        _ => TLS13_ONLY,
     }
 }
 
-// --- configurations
-/// What a server presents: its configuration and the fingerprint of its certificate.
-#[derive(Clone)]
-pub struct ServerIdentity {
-    pub config: Arc<rustls::ServerConfig>,
-    pub fingerprint: String,
-    pub provider: ProviderKind,
+static TLS13_ONLY: &[&rustls::SupportedProtocolVersion] = &[&rustls::version::TLS13];
+
+/// At most this many ALPN names, each 1 to 255 bytes.
+pub const ALPN_LIMIT: usize = 16;
+
+/// ALPN names from a comma-separated list.
+pub fn parse_alpn(list: &str) -> Result<Vec<Vec<u8>>, String> {
+    let v: Vec<Vec<u8>> = list.split(',').filter(|x| !x.is_empty()).map(|x| x.as_bytes().to_vec()).collect();
+    if v.is_empty() || v.len() > ALPN_LIMIT || v.iter().any(|x| x.len() > 255) {
+        return Err("tls: bad ALPN list".into());
+    }
+    Ok(v)
 }
 
 /// Certificates (PEM, the first is the server's) and private key (PEM: PKCS#8, SEC 1 or PKCS#1)
@@ -252,8 +237,80 @@ pub fn parse_pem(cert_pem: &[u8], key_pem: &[u8]) -> Result<(Vec<CertificateDer<
     Ok((certs, key))
 }
 
-/// Server configuration of a certificate chain and its key, with `kind`'s provider; `now` =
-/// seconds since 1970 (the `Fs`'s clock).
+/// What a server presents and asks: its certificates (by name: SNI), ALPN, client
+/// certificates, policy; ready for `kind`'s provider. Sessions are made from it (`TlsSession::server`).
+#[derive(Clone)]
+pub struct ServerIdentity {
+    pub keys: Vec<ServerKey>,
+    pub alpn: Vec<Vec<u8>>,
+    pub client_auth: ClientAuth,
+    pub policy: Policy,
+    /// the default certificate's fingerprint
+    pub fingerprint: String,
+    pub provider: ProviderKind,
+    /// tests: a provider with fewer suites
+    custom: Option<Arc<rustls::crypto::CryptoProvider>>,
+}
+
+/// The options of a server.
+#[derive(Clone, Default)]
+pub struct ServerOptions {
+    /// certificates by name (`None`: the default, presented without SNI or for an unknown name)
+    pub identities: Vec<(Option<String>, Arc<Identity>)>,
+    pub alpn: Vec<Vec<u8>>,
+    pub client_auth: ClientAuth,
+    pub policy: Policy,
+}
+
+impl ServerIdentity {
+    pub fn new(kind: ProviderKind, opts: &ServerOptions) -> Result<ServerIdentity, String> {
+        let mut keys = Vec::new();
+        for (name, id) in &opts.identities {
+            keys.push(ServerKey {
+                name: name.clone(),
+                key: id.certified(kind)?,
+                fingerprint: id.fingerprint.clone(),
+                spki: id.spki.clone(),
+            });
+        }
+        if keys.is_empty() {
+            return Err("tls: a server needs an identity".into());
+        }
+        let fingerprint = keys.iter().find(|k| k.name.is_none()).unwrap_or(&keys[0]).fingerprint.clone();
+        Ok(ServerIdentity {
+            keys,
+            alpn: opts.alpn.clone(),
+            client_auth: opts.client_auth.clone(),
+            policy: opts.policy,
+            fingerprint,
+            provider: kind,
+            custom: None,
+        })
+    }
+
+    fn config(&self, now: u64, seen: &Slot) -> Result<rustls::ServerConfig, String> {
+        let provider = self.custom.clone().unwrap_or_else(|| self.provider.provider());
+        let b = rustls::ServerConfig::builder_with_details(provider.clone(), Arc::new(FixedTime(now)))
+            .with_protocol_versions(versions(self.provider, self.policy))
+            .map_err(|e| e.to_string())?;
+        let b = match &self.client_auth {
+            ClientAuth::None => b.with_no_client_auth(),
+            ClientAuth::Optional(t) | ClientAuth::Required(t) => {
+                let mandatory = matches!(self.client_auth, ClientAuth::Required(_));
+                b.with_client_cert_verifier(Arc::new(ClientVerifier::new(t.clone(), mandatory, provider, seen.clone())?))
+            }
+        };
+        let mut c = b.with_cert_resolver(Arc::new(Resolver {
+            keys: self.keys.clone(),
+            seen: seen.clone(),
+        }));
+        c.alpn_protocols = self.alpn.clone();
+        Ok(c)
+    }
+}
+
+/// A server of one certificate chain and its key (the host's sockets, `MemNet`); `now` = seconds
+/// since 1970 (the `Fs`'s clock).
 pub fn server_identity(
     kind: ProviderKind,
     certs: Vec<CertificateDer<'static>>,
@@ -269,40 +326,46 @@ pub(crate) fn server_identity_with(
     provider: Arc<rustls::crypto::CryptoProvider>,
     certs: Vec<CertificateDer<'static>>,
     key: PrivateKeyDer<'static>,
-    now: u64,
+    _now: u64,
 ) -> Result<ServerIdentity, String> {
-    let fingerprint = sha256_hex(certs.first().ok_or("certificate: no certificate")?.as_ref());
-    let config = rustls::ServerConfig::builder_with_details(provider, Arc::new(FixedTime(now)))
-        .with_protocol_versions(versions(kind))
-        .map_err(|e| e.to_string())?
-        .with_no_client_auth()
-        .with_single_cert(certs, key)
-        .map_err(|e| e.to_string())?;
-    Ok(ServerIdentity {
-        config: Arc::new(config),
-        fingerprint,
-        provider: kind,
-    })
+    let id = Identity::new(certs, key)?;
+    // the host's sockets keep their versions: TLS 1.2 too with ring
+    let mut s = ServerIdentity::new(
+        kind,
+        &ServerOptions {
+            identities: vec![(None, Arc::new(id))],
+            policy: Policy::Compatible,
+            ..ServerOptions::default()
+        },
+    )?;
+    s.custom = Some(provider);
+    Ok(s)
 }
 
-/// Protocol versions: TLS 1.3, plus TLS 1.2 with `ring` on hosts (as before the engine; our
-/// provider is TLS 1.3 only until the version policy of step 4).
-fn versions(kind: ProviderKind) -> &'static [&'static rustls::SupportedProtocolVersion] {
-    match kind {
-        #[cfg(feature = "native")]
-        ProviderKind::Ring => rustls::DEFAULT_VERSIONS,
-        _ => TLS13_ONLY,
-    }
-}
-
-static TLS13_ONLY: &[&rustls::SupportedProtocolVersion] = &[&rustls::version::TLS13];
-
-/// What a client checks: the server's name (SNI and, from step 3, verification) and an optional
-/// pin (SHA-256 of the server's certificate, hexadecimal).
-#[derive(Clone, Debug, Default)]
+/// What a client checks and offers.
+#[derive(Clone, Default)]
 pub struct ClientOptions {
+    /// The server's name: sent (SNI, unless it is an address or `sni` is false) and checked
+    /// against the certificate when the trust has anchors.
     pub server_name: String,
-    pub pin: Option<String>,
+    pub trust: Trust,
+    pub alpn: Vec<Vec<u8>>,
+    /// A client certificate, when the server asks for one.
+    pub identity: Option<Arc<Identity>>,
+    pub policy: Policy,
+    pub no_sni: bool,
+}
+
+impl ClientOptions {
+    /// The options of the host's sockets: a name and a pin (or first use).
+    pub fn pinned(server_name: &str, pin: Option<&str>) -> ClientOptions {
+        ClientOptions {
+            server_name: server_name.to_string(),
+            trust: Trust::pin_or_first_use(pin),
+            policy: Policy::Compatible,
+            ..ClientOptions::default()
+        }
+    }
 }
 
 // --- sessions
@@ -323,6 +386,19 @@ struct Io {
     close_sent: bool,
     finished: bool,
     error: Option<String>,
+    /// the word of `error` (`trust::REASONS`)
+    reason: Option<&'static str>,
+}
+
+impl Io {
+    fn fail(&mut self, e: &rustls::Error) {
+        self.error = Some(e.to_string());
+        self.reason = Some(reason_of(e, self.ready));
+    }
+    fn fail_text(&mut self, text: String, reason: &'static str) {
+        self.error = Some(text);
+        self.reason = Some(reason);
+    }
 }
 
 /// One TLS session (client or server), driven by its caller; see the module's documentation.
@@ -332,10 +408,12 @@ pub struct TlsSession {
     io: Io,
     rng: Option<Drbg>,
     provider: ProviderKind,
-    /// client: the fingerprint of the server's certificate, once seen
-    seen: Option<Arc<crate::sys::Mutex<Option<String>>>>,
-    /// server: the fingerprint of our certificate
-    own_fingerprint: Option<String>,
+    /// what the verifiers and the certificate resolver saw
+    seen: Slot,
+    /// client: the name asked for
+    server_name: Option<String>,
+    /// server: the default certificate (fingerprint, SPKI pin), before the client chose one
+    own_default: Option<(String, String)>,
 }
 
 impl TlsSession {
@@ -352,19 +430,25 @@ impl TlsSession {
         seed: [u8; 32],
         now: u64,
     ) -> Result<TlsSession, String> {
-        let seen = Arc::new(crate::sys::Mutex::new(None));
-        let verifier = PinVerifier {
-            pin: opts.pin.clone(),
-            seen: seen.clone(),
-            provider: provider.clone(),
-        };
-        let config = rustls::ClientConfig::builder_with_details(provider, Arc::new(FixedTime(now)))
-            .with_protocol_versions(versions(kind))
+        if !opts.trust.is_set() {
+            return Err("tls: a client needs a trust (anchors, pins or first use)".into());
+        }
+        let seen: Slot = Arc::new(crate::sys::Mutex::new(Seen::default()));
+        let verifier = ServerVerifier::new(opts.trust.clone(), provider.clone(), seen.clone())?;
+        let b = rustls::ClientConfig::builder_with_details(provider, Arc::new(FixedTime(now)))
+            .with_protocol_versions(versions(kind, opts.policy))
             .map_err(|e| e.to_string())?
             .dangerous()
-            .with_custom_certificate_verifier(Arc::new(verifier))
-            .with_no_client_auth();
-        let name = ServerName::try_from(opts.server_name.clone()).map_err(|e| e.to_string())?;
+            .with_custom_certificate_verifier(Arc::new(verifier));
+        let mut config = match &opts.identity {
+            Some(id) => b
+                .with_client_auth_cert(id.certs.clone(), id.key_clone())
+                .map_err(|e| format!("key: {e}"))?,
+            None => b.with_no_client_auth(),
+        };
+        config.alpn_protocols = opts.alpn.clone();
+        config.enable_sni = !opts.no_sni;
+        let name = ServerName::try_from(opts.server_name.clone()).map_err(|e| format!("tls: server name: {e}"))?;
         let mut rng = Some(Drbg::new(seed));
         let conn = with_rng(&mut rng, || UnbufferedClientConnection::new(Arc::new(config), name)).map_err(|e| e.to_string())?;
         let mut s = TlsSession {
@@ -373,25 +457,34 @@ impl TlsSession {
             io: Io::default(),
             rng,
             provider: kind,
-            seen: Some(seen),
-            own_fingerprint: None,
+            seen,
+            server_name: Some(opts.server_name.clone()),
+            own_default: None,
         };
         s.pump();
         Ok(s)
     }
 
-    /// A server session presenting `id`.
-    pub fn server(id: &ServerIdentity, seed: [u8; 32]) -> Result<TlsSession, String> {
+    /// A server session presenting `id`; `now` = seconds since 1970 (client certificates).
+    pub fn server(id: &ServerIdentity, seed: [u8; 32], now: u64) -> Result<TlsSession, String> {
+        let seen: Slot = Arc::new(crate::sys::Mutex::new(Seen::default()));
+        let config = id.config(now, &seen)?;
         let mut rng = Some(Drbg::new(seed));
-        let conn = with_rng(&mut rng, || UnbufferedServerConnection::new(id.config.clone())).map_err(|e| e.to_string())?;
+        let conn = with_rng(&mut rng, || UnbufferedServerConnection::new(Arc::new(config))).map_err(|e| e.to_string())?;
         Ok(TlsSession {
             conn: Conn::Server(conn),
             incoming: Vec::new(),
             io: Io::default(),
             rng,
             provider: id.provider,
-            seen: None,
-            own_fingerprint: Some(id.fingerprint.clone()),
+            seen,
+            server_name: None,
+            own_default: id
+                .keys
+                .iter()
+                .find(|k| k.name.is_none())
+                .or(id.keys.first())
+                .map(|k| (k.fingerprint.clone(), k.spki.clone())),
         })
     }
 
@@ -411,11 +504,12 @@ impl TlsSession {
     /// is a truncation: an error.
     pub fn transport_eof(&mut self) {
         if !self.io.peer_closed && self.io.error.is_none() {
-            self.io.error = Some(if self.io.ready {
-                "tls: connection truncated (closed without close_notify)".into()
+            let text = if self.io.ready {
+                "tls: connection truncated (closed without close_notify)"
             } else {
-                "tls: connection closed during the handshake".into()
-            });
+                "tls: connection closed during the handshake"
+            };
+            self.io.fail_text(text.into(), "truncated");
         }
     }
 
@@ -499,14 +593,44 @@ impl TlsSession {
         bits
     }
 
-    /// Information: `fingerprint` (SHA-256 of the server's certificate: the peer's for a client,
-    /// ours for a server), `version`, `suite`, `provider`, `role`, `error`. `None`: not known (yet).
+    /// The certificates the peer presented (the server's for a client; a client certificate for
+    /// a server), once the handshake verified them.
+    fn peer_certs(&self) -> Option<&[CertificateDer<'static>]> {
+        match &self.conn {
+            Conn::Client(c) => c.peer_certificates(),
+            Conn::Server(c) => c.peer_certificates(),
+        }
+    }
+
+    fn is_client(&self) -> bool {
+        matches!(self.conn, Conn::Client(_))
+    }
+
+    /// Information (`None`: not known, or not yet):
+    /// - `fingerprint`, `spki`: SHA-256 of the server's certificate and public key (the peer's
+    ///   for a client, even a refused one; ours for a server);
+    /// - `peer-fingerprint`, `peer-spki`, `peer-chain` (PEM): the peer's certificate (a client's
+    ///   for a server, when it presented one);
+    /// - `version`, `suite`, `alpn`, `server-name` (the name asked for: SNI), `provider`, `role`,
+    ///   `error`, `reason` (a word of `trust::REASONS`).
     pub fn info(&self, key: &str) -> Option<String> {
+        let seen = self.seen.lock().unwrap();
         match key {
-            "fingerprint" => match &self.seen {
-                Some(s) => s.lock().unwrap().clone(),
-                None => self.own_fingerprint.clone(),
+            "fingerprint" if self.is_client() => seen.peer_fingerprint.clone(),
+            "spki" if self.is_client() => seen.peer_spki.clone(),
+            "fingerprint" => seen.own.as_ref().or(self.own_default.as_ref()).map(|o| o.0.clone()),
+            "spki" => seen.own.as_ref().or(self.own_default.as_ref()).map(|o| o.1.clone()),
+            "peer-fingerprint" => match self.peer_certs().and_then(|c| c.first()) {
+                Some(c) => Some(sha256_hex(c.as_ref())),
+                None if self.is_client() => seen.peer_fingerprint.clone(),
+                None => None,
             },
+            "peer-spki" => match self.peer_certs().and_then(|c| c.first()) {
+                Some(c) => spki_pin(c.as_ref()),
+                None if self.is_client() => seen.peer_spki.clone(),
+                None => None,
+            },
+            "peer-chain" => self.peer_certs().filter(|c| !c.is_empty()).map(chain_pem),
             "version" => {
                 let v = match &self.conn {
                     Conn::Client(c) => c.protocol_version(),
@@ -525,20 +649,39 @@ impl TlsSession {
                 };
                 s.and_then(|s| s.suite().as_str().map(|n| n.to_string()))
             }
+            "alpn" => {
+                let a = match &self.conn {
+                    Conn::Client(c) => c.alpn_protocol(),
+                    Conn::Server(c) => c.alpn_protocol(),
+                };
+                a.map(|a| String::from_utf8_lossy(a).into_owned())
+            }
+            "server-name" => match &self.conn {
+                Conn::Client(_) => self.server_name.clone(),
+                Conn::Server(_) => seen.sni.clone(),
+            },
             "provider" => Some(self.provider.name().to_string()),
-            "role" => Some(match self.conn {
-                Conn::Client(_) => "client".into(),
-                Conn::Server(_) => "server".into(),
-            }),
+            "role" => Some(if self.is_client() { "client".into() } else { "server".into() }),
             "error" => self.io.error.clone(),
+            "reason" => self.io.reason.map(str::to_string),
             _ => None,
         }
+    }
+
+    /// The word of the failure (`trust::REASONS`), if the session failed.
+    pub fn reason(&self) -> Option<&'static str> {
+        self.io.reason
     }
 
     /// Drives the connection until it needs something from outside (more ciphertext, room).
     fn pump(&mut self) {
         let TlsSession {
-            conn, incoming, io, rng, ..
+            conn,
+            incoming,
+            io,
+            rng,
+            seen,
+            ..
         } = self;
         with_rng(rng, || {
             // a guard against a state machine that would not progress (never seen)
@@ -553,14 +696,24 @@ impl TlsSession {
                 };
                 incoming.drain(..discard);
                 if io.error.is_some() {
-                    // the alert that rustls queued on the error goes to the peer: one call only,
-                    // which returns that queued record first; a second one would deframe the
-                    // faulty input again and queue a second alert (found by fuzzing)
-                    match conn {
-                        Conn::Client(c) => flush_alert(c.process_tls_records(&mut incoming[..]), io),
-                        Conn::Server(c) => flush_alert(c.process_tls_records(&mut incoming[..]), io),
+                    // the records rustls queued before and on the error (a handshake message
+                    // already made, then the alert) go to the peer: one call per queued record,
+                    // and no call once the queue is empty, which would deframe the faulty input
+                    // again and queue a second alert (found by fuzzing)
+                    for _ in 0..8 {
+                        let more = match conn {
+                            Conn::Client(c) if c.wants_write() => flush_alert(c.process_tls_records(&mut incoming[..]), io),
+                            Conn::Server(c) if c.wants_write() => flush_alert(c.process_tls_records(&mut incoming[..]), io),
+                            _ => false,
+                        };
+                        if !more {
+                            break;
+                        }
                     }
                     incoming.clear();
+                    if let Some(r) = seen.lock().unwrap().reason {
+                        io.reason = Some(r);
+                    }
                     break;
                 }
                 if !more {
@@ -630,7 +783,7 @@ fn write_traffic<D>(w: &mut rustls::unbuffered::WriteTraffic<'_, D>, io: &mut Io
                 io.plain_out.drain(..n);
             }
             Err(e) => {
-                io.error = Some(format!("tls: {e}"));
+                io.fail_text(format!("tls: {e}"), "protocolError");
                 return;
             }
         }
@@ -638,7 +791,7 @@ fn write_traffic<D>(w: &mut rustls::unbuffered::WriteTraffic<'_, D>, io: &mut Io
     if io.close_requested && !io.close_sent && io.plain_out.is_empty() {
         match append_with(&mut io.outgoing, 64, |b| w.queue_close_notify(b), encrypt_size) {
             Ok(()) => io.close_sent = true,
-            Err(e) => io.error = Some(format!("tls: {e}")),
+            Err(e) => io.fail_text(format!("tls: {e}"), "protocolError"),
         }
     }
 }
@@ -649,7 +802,7 @@ fn step<D>(status: UnbufferedStatus<'_, '_, D>, io: &mut Io) -> (usize, bool) {
     let state = match status.state {
         Ok(s) => s,
         Err(e) => {
-            io.error = Some(e.to_string());
+            io.fail(&e);
             return (discard, false);
         }
     };
@@ -662,7 +815,7 @@ fn step<D>(status: UnbufferedStatus<'_, '_, D>, io: &mut Io) -> (usize, bool) {
                         io.plain_in.extend(rec.payload);
                     }
                     Err(e) => {
-                        io.error = Some(e.to_string());
+                        io.fail(&e);
                         return (discard, false);
                     }
                 }
@@ -680,7 +833,7 @@ fn step<D>(status: UnbufferedStatus<'_, '_, D>, io: &mut Io) -> (usize, bool) {
         }
         ConnectionState::EncodeTlsData(mut e) => {
             if let Err(err) = append_with(&mut io.outgoing, 4096, |b| e.encode(b), encode_size) {
-                io.error = Some(format!("tls: {err}"));
+                io.fail_text(format!("tls: {err}"), "protocolError");
                 return (discard, false);
             }
             (discard, true)
@@ -700,20 +853,25 @@ fn step<D>(status: UnbufferedStatus<'_, '_, D>, io: &mut Io) -> (usize, bool) {
             (discard, false)
         }
         ConnectionState::ReadEarlyData(_) => {
-            io.error = Some("tls: unexpected early data".into());
+            io.fail_text("tls: unexpected early data".into(), "protocolError");
             (discard, false)
         }
         _ => {
-            io.error = Some("tls: unknown connection state".into());
+            io.fail_text("tls: unknown connection state".into(), "protocolError");
             (discard, false)
         }
     }
 }
 
-/// After an error: encodes the alert rustls queued, if any; rend whether there was one.
-fn flush_alert<D>(status: UnbufferedStatus<'_, '_, D>, io: &mut Io) {
-    if let Ok(ConnectionState::EncodeTlsData(mut e)) = status.state {
-        let _ = append_with(&mut io.outgoing, 64, |b| e.encode(b), encode_size);
+/// After an error: encodes a record rustls queued, if any; rend whether there was one.
+fn flush_alert<D>(status: UnbufferedStatus<'_, '_, D>, io: &mut Io) -> bool {
+    match status.state {
+        Ok(ConnectionState::EncodeTlsData(mut e)) => append_with(&mut io.outgoing, 64, |b| e.encode(b), encode_size).is_ok(),
+        Ok(ConnectionState::TransmitTlsData(t)) => {
+            t.done();
+            true
+        }
+        _ => false,
     }
 }
 

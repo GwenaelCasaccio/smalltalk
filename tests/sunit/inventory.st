@@ -153,9 +153,12 @@ TestCase subclass: InventoryTest [
    domain (a DomainLocal; step 9);
    #serviceMethods 951 -> 963: step 10's archive jobs (extraction and compression read and write
    through the job's Fs calls, the Archive menu);
-   #serviceMethods 963 -> 964: step 11's io extract: says the refused entries on the Transcript"
+   #serviceMethods 963 -> 964: step 11's io extract: says the refused entries on the Transcript;
+   964 -> 966 (TLS, merged meanwhile): step 3's TlsAnchorSet class >> system asks Platform current for
+   the files of the system's trust anchors; step 8's Node >> connect:config:timeoutMs: opens its
+   Socket itself to put a TlsStream over it"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 964) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 966) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 26) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

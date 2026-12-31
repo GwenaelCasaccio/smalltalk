@@ -21,6 +21,9 @@ Object subclass: Platform [
   "réflecteur des sessions répliquées proposé par défaut ; natif : un réflecteur Smalltalk sur cette
    machine (Reflector new listenOn: 7400) ; la page : celui du relais"
   reflectorAddress [ ^'localhost:7400' ]
+  "PEM files of the system's TLS trust anchors, the first readable one is used (TlsAnchorSet class
+   >> system answers nil when there is none: verify by pins or given anchors)"
+  tlsAnchorPaths [ ^#() ]
   "moyen du presse-papiers du système (voir SystemClipboard)"
   clipboardBackend [ ^self subclassResponsibility ]
   "mounted volumes shown as places by the file manager (paths of folders): none by default"
@@ -100,6 +103,12 @@ Object subclass: Platform [
 "binaire st : session graphique (Wayland, X11, macOS) ou SSH"
 Platform subclass: NativePlatform [
   name [ ^#native ]
+  "Debian and Ubuntu, Fedora and RHEL, openSUSE, Alpine, macOS and the BSDs, then the file the
+   bare-metal disk image carries (os/mkimage)"
+  tlsAnchorPaths [
+    ^#('/etc/ssl/certs/ca-certificates.crt' '/etc/pki/tls/certs/ca-bundle.crt' '/etc/ssl/ca-bundle.pem'
+      '/etc/ssl/cert.pem' '/usr/local/share/certs/ca-root-nss.crt' '/etc/st/tls/anchors.pem')
+  ]
   "rien au chargement du noyau (harnais des tests) : l'image du binaire st est préchauffée par
    Platform class>>warmUpBinaryImage, appelé par son pilote (st-cli-main!) avant de l'écrire"
   warmUpImage [ ^self ]
@@ -182,6 +191,8 @@ Platform subclass: WebPlatform [
   configDirectories [ ^#() ]
   launch: aDesktopEntry files: paths [ ^Error new signal: 'no system application on the web page' ]
   reflectorAddress [ ^'reflector:' ]
+  "the page has no system anchors (a browser does not lend its own to the VM): pins or given anchors"
+  tlsAnchorPaths [ ^#() ]
   clipboardBackend [ ^#osc52 ]
   preferencesDirectory [ ^'/.st' ]
   "avant l'écriture de l'image de la page (99-zzwarmup.st) : caches du rendu natif remplis aux

@@ -19,6 +19,8 @@ Platform subclass: BareMetalPlatform [
   runsPrograms [ ^false ]
   clipboardBackend [ ^#none ]
   preferencesDirectory [ ^'/.st' ]
+  "TLS trust anchors: none are shipped; a PEM bundle put there by the user (epic #587, step 6)"
+  tlsAnchorPaths [ ^#('/etc/st/tls/anchors.pem') ]
   warmUpImage [ ^self ]
   "when os/mkimage writes the image: the native screen's caches (glyphs, icons, decorations) at
    scale 1, which make the first desktop frame much faster without a JIT"

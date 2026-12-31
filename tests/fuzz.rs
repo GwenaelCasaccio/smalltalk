@@ -1778,6 +1778,41 @@ Eval [
     budget: 50_000_000,
 };
 
+const KNOWNHOSTS: Target = Target {
+    name: "knownhosts",
+    // known hosts files of TLS (st/kernel/88-tls.st, epic #587 step 9): untrusted text;
+    // TlsKnownHosts parse: never raises, keeps only 'host pin' lines with a pin of 64 lowercase
+    // hexadecimal digits, and what it keeps is written and read back to the same entries
+    driver: r#"
+Eval [
+  | pin |
+  pin := String new: 64 withAll: $a.
+  Fuzz seeds: {'localhost:443 ' , pin. 'a:1 ' , pin , (String with: (Character value: 10)) , 'b:2 ' , (String new: 64 withAll: $0).
+    'bad line'. ''. 'h ' , (String new: 63 withAll: $f). 'h ' , (String new: 64 withAll: $G)}.
+  Fuzz run: [:in | | d t |
+    d := TlsKnownHosts parse: in.
+    (d values allSatisfy: [:p | TlsKnownHosts isPin: p])
+      ifFalse: ['a pin kept that is not one']
+      ifTrue: [
+        t := TlsKnownHosts textOf: d.
+        (TlsKnownHosts textOf: (TlsKnownHosts parse: t)) = t
+          ifTrue: [nil]
+          ifFalse: ['entries not read back: ' , t printString]]]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b" ",
+        b"\n",
+        b"\r",
+        b":",
+        b"0123456789abcdef",
+        b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    ],
+    max_len: 400,
+    budget: 50_000_000,
+};
+
 const IMAGE: Target = Target {
     name: "image",
     // images préservées (st/kernel/88-image.st, migration des images, étape 1) : en-tête de champs
@@ -2498,6 +2533,7 @@ fn target_named(n: &str) -> &'static Target {
         "shell" => &SHELL,
         "font" => &FONT,
         "reflector" => &REFLECTOR,
+        "knownhosts" => &KNOWNHOSTS,
         "image" => &IMAGE,
         "imageheap" => &IMAGE_HEAP,
         "imageverify" => &IMAGE_VERIFY,
@@ -2511,7 +2547,7 @@ fn target_named(n: &str) -> &'static Target {
         "x11" => &X11,
         "wm" => &WM,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places trashinfo mimedata desktopentry archive shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places trashinfo mimedata desktopentry archive shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm knownhosts)"
         ),
     }
 }
@@ -2746,6 +2782,14 @@ fn wm_smoke() {
 fn reflector_smoke() {
     let (e, found) = campaign(&REFLECTOR, 1, 1500, 600);
     let r = report(&REFLECTOR, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn knownhosts_smoke() {
+    let (e, found) = campaign(&KNOWNHOSTS, 1, 1500, 600);
+    let r = report(&KNOWNHOSTS, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

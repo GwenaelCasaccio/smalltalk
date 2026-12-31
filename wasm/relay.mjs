@@ -2,8 +2,10 @@
 // dépendance : un navigateur n'ouvre pas de connexion TCP, la VM de la page passe par une
 // WebSocket par socket (web/www/net.js). `GET /relay?to=hôte:port[&tls=1]` (WebSocket) ouvre la
 // connexion TCP ou TLS, répond {"fingerprint": "…"} (TLS : SHA-256 du certificat du serveur, que la
-// VM compare à son épingle) ou {"error": "…"}, puis transmet les octets dans les deux sens. Le
-// relais voit les données en clair : à faire tourner chez soi. `to=rendezvous:SALLE` : deux pages
+// VM compare à son épingle) ou {"error": "…"}, puis transmet les octets dans les deux sens. Since
+// epic #587 (step 7) the page runs TLS in its VM and the relay carries only ciphertext; `tls=1`
+// (the relay makes the TLS connection and sees the plaintext) is deprecated, kept for old pages
+// and the `relay-tls` socket option. `to=rendezvous:SALLE` : deux pages
 // qui entrent dans la même salle sont reliées l'une à l'autre (nœuds, docs/distribution.md).
 // `to=reflector:` : le réflecteur des VM répliquées (wasm/reflector.mjs, plan Croquet) ; --tick-ms
 // (50) : un top par salle quand rien ne s'y passe.

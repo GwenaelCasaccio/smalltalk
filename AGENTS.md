@@ -35,7 +35,7 @@ This file holds the rules. History, plans and measurements are in [`docs/journal
 | Domains, units and linking, edges, bindings | `st/kernel/89-domain.st`, `82-units.st` (`Unit`, `UnitLinker`, `Assembly`, `ClassRegistry`), `82-domainlocal.st`, `89-vatmembrane.st`, `99-domaintool.st` | [domaines](docs/journal/domaines.md), `docs/domaines.md` |
 | Distribution: nodes, CapTP, remote VMs, supervisors, simulated network | `st/kernel/89-vatnode.st`, `99-nodetool.st`, `wasm/relay.mjs`, `MemNet` (`src/net.rs`) | [distribution](docs/journal/distribution.md), `docs/distribution.md` |
 | Croquet-style replicated VMs | `Vm::replica`, `src/aead.rs`, `src/lz.rs`, `st/kernel/89-replica.st`, `89-reflector.st`, `89-replicasession.st`, `93-shared*.st`, `wasm/reflector.mjs` | [croquet](docs/journal/croquet.md), `docs/croquet.md` |
-| TLS (one sans-I/O engine, providers, session ops `TLS_*`, `TlsStream`) | `src/tls.rs`, `src/tls/`, `src/vm/tlsops.rs`, `src/net_real.rs`, `MemNet` (`src/net.rs`), `st/kernel/88-tls.st` | [tls](docs/journal/tls.md) |
+| TLS (one sans-I/O engine, providers, session ops `TLS_*`, identities and trust, `TlsStream`, hosts, bare metal, web page) | `src/tls.rs`, `src/tls/`, `src/vm/tlsops.rs`, `src/net_real.rs`, `MemNet` (`src/net.rs`), `st/kernel/88-tls.st`, `tests/tls/` (test PKI, `interop.sh` against OpenSSL) | [tls](docs/journal/tls.md), `docs/tls.md` |
 | Proxies | `SysRtPrims`, `st/kernel/81-proxy.st` | [proxys](docs/journal/proxys.md), `docs/proxys.md` |
 | Edges (membranes), declared views | `st/kernel/89-vatmembrane.st` (`Edge`, `MembraneRef`) | [bords](docs/journal/bords.md) |
 | Declared primitives, capabilities, kernel units, per-domain state | `SysRtPrims`, `st/kernel/82-units.st`, `82-domainlocal.st`, `82-inventory.st` | [explicite](docs/journal/explicite.md), `docs/explicite.md` |
@@ -51,6 +51,7 @@ This file holds the rules. History, plans and measurements are in [`docs/journal
 | Web page | `web/`, `wasm/` | [wasm](docs/journal/wasm.md), `docs/web.md` |
 | Fuzzing | `src/fuzz.rs`, `tests/fuzz.rs`, `fuzz/`, `SysRtFuzz`, `st/kernel/99-zfuzz.st` | [fuzz](docs/journal/fuzz.md), `docs/fuzz.md` |
 | Tooling, CI, release | `.github/`, `bench/`, `deny.toml` | [outillage](docs/journal/outillage.md) |
+| Benchmarks against other configurations and languages (Are We Fast Yet) | `bench/compare.py`, `bench/awfy/` | [benchmarks](docs/journal/benchmarks.md), `docs/benchmarks.md` |
 | Bare-metal x86_64 system: core without `std`, kernel, image tool, QEMU tests | `src/sys.rs`, `os/` (`kernel/`, `mkimage/`, `recipe.rs`), `tests/os/` | [os-x86](docs/journal/os-x86.md), `docs/os.md` |
 | Bare-metal drivers in Smalltalk: hand-over from Rust drivers (`rustdrv=`), hardware capabilities, interrupt delivery | `os/kernel/src/hw.rs`, `os/st/hardware.st`, `tests/os/drivers/`, `os/bench-drivers.st`, `os/bench-input.sh` | [os-drivers](docs/journal/os-drivers.md), `docs/os.md` |
 
@@ -166,6 +167,7 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
   - `--update` only after an intended, accepted change;
   - locally, empty `~/.st/images` first (a cached image written by another `st` run skews counts).
 - `./bench/run.sh [name…]`: one bench.
+- Wall time across configurations (`st-interp`, `st-jit`, `st-opt`…) and, later, other languages: `./bench/compare.py [-b bench,…] [-i impl,…] [-n iterations] [-r runs]` (Are We Fast Yet ports in `bench/awfy/`, report in `target/bench-compare/`; `docs/benchmarks.md`). On a loaded machine trust its VM instruction column over the times.
 - Other scripts:
   - interpreter: `./bench/interp.sh` (cost per category), `./bench/cycles.sh` (`perf stat`), `./bench/native.sh` (`perf record`; `ST_FUNCTIONS=f`), `st --st-jit 0 --st-opt 0 --opstats f.st`;
   - `./bench/handlers.sh`;
