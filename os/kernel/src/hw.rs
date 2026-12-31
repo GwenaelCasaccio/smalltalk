@@ -46,6 +46,16 @@ use crate::cpu::{inb, outb};
 
 /// Lines claimed by Smalltalk.
 static CLAIMED: AtomicU16 = AtomicU16::new(0);
+/// Claimed lines the handler masks at each interrupt until Smalltalk acknowledges (#620):
+/// level-triggered ones (the I/O APIC's override or the ELCR), and those a driver asked for
+/// (`level`).
+static LEVEL: AtomicU16 = AtomicU16::new(0);
+/// Lines masked by the handler and not yet acknowledged (`ack`).
+static HELD: AtomicU16 = AtomicU16::new(0);
+/// A kernel device's line (the disk's, the network card's) that a Smalltalk driver may share
+/// (`share` written first): the kernel's handlers run first, then the line stays masked until
+/// Smalltalk acknowledges, so the kernel device waits for the Smalltalk driver meanwhile.
+static SHARE: AtomicU16 = AtomicU16::new(0);
 /// Lines that interrupted since the last `poll`.
 static PENDING: AtomicU16 = AtomicU16::new(0);
 /// Interrupts per line since the last read of `/dev/irqN`.
@@ -134,10 +144,18 @@ fn kernel_port(port: u16, width: u16) -> bool {
 /// Lines of the kernel: timer, cascade, console, those of the Rust drivers kept (keyboard and
 /// mouse with `rustdrv=ps2`), and those of its disk and network card.
 fn kernel_line(n: u8) -> bool {
-    matches!(n, 0 | 2 | 4)
-        || kept_handovers().any(|h| h.lines.contains(&n))
-        || Some(n) == crate::ahci::irq()
-        || Some(n) == crate::e1000::irq()
+    matches!(n, 0 | 2 | 4) || kept_handovers().any(|h| h.lines.contains(&n)) || kernel_device_line(n)
+}
+
+/// The line of the kernel's disk or network card.
+pub fn kernel_device_line(n: u8) -> bool {
+    Some(n) == crate::ahci::irq() || Some(n) == crate::e1000::irq()
+}
+
+/// A line Smalltalk may not claim: the kernel's, unless it is a kernel device's that a driver
+/// asked to share.
+fn refused_line(n: u8) -> bool {
+    kernel_line(n) && !(kernel_device_line(n) && SHARE.load(Ordering::Relaxed) & (1 << n) != 0 && !matches!(n, 0 | 2 | 4))
 }
 
 /// Delay from an event (the first interrupt of a line since its driver last read it, a byte
@@ -429,6 +447,12 @@ pub fn claimed(n: u8) -> bool {
 
 /// In the interrupt handler: count, and leave the delivery to `poll`.
 pub fn interrupt(n: u8) {
+    if LEVEL.load(Ordering::Relaxed) & (1 << n) != 0 {
+        // a level-triggered line stays asserted until the driver silences its device: masked
+        // here (else it would interrupt again at once), let through again by `ack`
+        crate::cpu::mask_irq(n);
+        HELD.fetch_or(1 << n, Ordering::Relaxed);
+    }
     COUNTS[n as usize].fetch_add(1, Ordering::Relaxed);
     PENDING.fetch_or(1 << n, Ordering::Relaxed);
     IRQ_LATENCY[n as usize].mark();
@@ -462,7 +486,7 @@ pub fn names() -> impl Iterator<Item = &'static str> {
         "irq0", "irq1", "irq2", "irq3", "irq4", "irq5", "irq6", "irq7", "irq8", "irq9", "irq10", "irq11", "irq12", "irq13", "irq14",
         "irq15",
     ];
-    ["port", "mem", "dma", "drivers"].into_iter().chain(IRQS)
+    ["port", "mem", "dma", "drivers", "irqs"].into_iter().chain(IRQS)
 }
 
 /// The call `op` on `/dev/NAME`, if NAME is one of these files.
@@ -483,6 +507,16 @@ pub fn call(op: u64, name: &str, b: &[u8]) -> Option<(i64, Vec<u8>)> {
                         ));
                     }
                     (t.len() as i64, t.into_bytes())
+                }
+                _ => err(fs::EPERM),
+            });
+        }
+        "irqs" => {
+            return Some(match op {
+                fs::STAT_KIND | fs::LSTAT_KIND | fs::STAT_SIZE => (0, Vec::new()),
+                fs::READ_FILE => {
+                    let t = irqs_text().into_bytes();
+                    (t.len() as i64, t)
                 }
                 _ => err(fs::EPERM),
             });
@@ -546,28 +580,98 @@ fn port(op: u64, b: &[u8]) -> (i64, Vec<u8>) {
     }
 }
 
+/// `/dev/irqs`: a line per interrupt line, `N STATE TRIGGER`: STATE `kernel` (refused), `free`,
+/// `claimed` or `held` (masked by the handler until acknowledged), `shared` added for a kernel
+/// device's line claimed by Smalltalk; TRIGGER `edge` or `level`.
+fn irqs_text() -> alloc::string::String {
+    let mut t = alloc::string::String::new();
+    for n in 0..16u8 {
+        let bit = 1 << n;
+        let state = if claimed(n) {
+            if HELD.load(Ordering::Relaxed) & bit != 0 {
+                "held"
+            } else {
+                "claimed"
+            }
+        } else if refused_line(n) {
+            "kernel"
+        } else {
+            "free"
+        };
+        let shared = if claimed(n) && kernel_device_line(n) { " shared" } else { "" };
+        let level = crate::cpu::line_is_level(n) || LEVEL.load(Ordering::Relaxed) & bit != 0;
+        t.push_str(&alloc::format!("{n} {state}{shared} {}\n", if level { "level" } else { "edge" }));
+    }
+    t
+}
+
 fn irq(op: u64, n: u8, b: &[u8]) -> (i64, Vec<u8>) {
+    let bit = 1u16 << n;
     match op {
         fs::STAT_KIND | fs::LSTAT_KIND => (0, Vec::new()),
         fs::STAT_SIZE => (0, Vec::new()),
         fs::READ_FILE => {
-            if kernel_line(n) {
+            if refused_line(n) {
                 return err(fs::EPERM);
             }
-            if CLAIMED.fetch_or(1 << n, Ordering::Relaxed) & (1 << n) == 0 {
+            if CLAIMED.load(Ordering::Relaxed) & bit == 0 {
                 COUNTS[n as usize].store(0, Ordering::Relaxed);
-                crate::cpu::unmask_irq(n);
+                if crate::cpu::line_is_level(n) {
+                    LEVEL.fetch_or(bit, Ordering::Relaxed);
+                }
+                CLAIMED.fetch_or(bit, Ordering::Relaxed);
+                // a kernel device's line is open already (and routed to the device processor)
+                if !kernel_device_line(n) {
+                    crate::cpu::unmask_irq(n);
+                }
             }
             let c = COUNTS[n as usize].swap(0, Ordering::Relaxed);
             IRQ_LATENCY[n as usize].take();
             let t = alloc::format!("{c}").into_bytes();
             (t.len() as i64, t)
         }
+        // the driver silenced its device: the line held by the handler is let through again (if
+        // the device still asserts it, it interrupts again at once and is held again)
+        fs::WRITE_FILE if b == b"ack" => {
+            if !claimed(n) {
+                return err(fs::EINVAL);
+            }
+            if HELD.fetch_and(!bit, Ordering::Relaxed) & bit != 0 {
+                crate::cpu::unmask_irq(n);
+            }
+            (0, Vec::new())
+        }
+        // a line the driver knows to be level-triggered even if the firmware did not say so
+        fs::WRITE_FILE if b == b"level" => {
+            if refused_line(n) {
+                return err(fs::EPERM);
+            }
+            LEVEL.fetch_or(bit, Ordering::Relaxed);
+            (0, Vec::new())
+        }
+        // asks to share a kernel device's line (before claiming it)
+        fs::WRITE_FILE if b == b"share" => {
+            if !kernel_device_line(n) || matches!(n, 0 | 2 | 4) || kept_handovers().any(|h| h.lines.contains(&n)) {
+                return err(fs::EPERM);
+            }
+            SHARE.fetch_or(bit, Ordering::Relaxed);
+            (0, Vec::new())
+        }
         fs::WRITE_FILE if b == b"release" => {
             if claimed(n) {
-                crate::cpu::mask_irq(n);
-                CLAIMED.fetch_and(!(1 << n), Ordering::Relaxed);
+                CLAIMED.fetch_and(!bit, Ordering::Relaxed);
+                LEVEL.fetch_and(!bit, Ordering::Relaxed);
+                let held = HELD.fetch_and(!bit, Ordering::Relaxed) & bit != 0;
+                if kernel_device_line(n) {
+                    // the kernel's device keeps its line open
+                    if held {
+                        crate::cpu::unmask_irq(n);
+                    }
+                } else {
+                    crate::cpu::mask_irq(n);
+                }
             }
+            SHARE.fetch_and(!bit, Ordering::Relaxed);
             (0, Vec::new())
         }
         _ => err(fs::EPERM),

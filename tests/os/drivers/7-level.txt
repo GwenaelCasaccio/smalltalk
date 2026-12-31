@@ -1,0 +1,17 @@
+edu interrupt pin: 1
+its line is the configuration space's: true
+level-triggered: true, claimed
+10 factorial by interrupt: 3628800, line claimed
+12 factorial by interrupt: 479001600
+back from the device: DMA ended by an interrupt, line claimed
+raised: 1 interrupt, line held
+neither silenced nor acknowledged: 0 more
+acknowledged, still asserted: 1 more, line held
+silenced and acknowledged: 0 more, line claimed
+both holders saw it: 1 1
+one acknowledged: line held
+both acknowledged: line claimed
+one released: line claimed
+after it: 120
+released: line free
+line 3 is not a kernel device's

@@ -13,7 +13,7 @@
 //!   (`smp::eoi`), not at the 8259s.
 //! - One processor, `nosmp` or `noioapic`: the 8259s as before.
 
-use core::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
 
 use crate::cpu;
 
@@ -65,8 +65,36 @@ fn pin(irq: u8) -> Option<u32> {
     (p < PINS.load(Ordering::Relaxed)).then_some(p)
 }
 
+/// Held while an entry is read or written through the index and data registers: a handler on
+/// another processor may mask a line meanwhile (#620). Taken with interrupts off.
+static LOCK: AtomicBool = AtomicBool::new(false);
+
+fn locked<R>(f: impl FnOnce() -> R) -> R {
+    cpu::without_interrupts(|| {
+        while LOCK
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            core::hint::spin_loop();
+        }
+        let r = f();
+        LOCK.store(false, Ordering::Release);
+        r
+    })
+}
+
+/// Whether line `irq` is level-triggered (the MADT's override; ISA lines without one are edge).
+pub fn is_level(irq: u8) -> bool {
+    let flags = FLAGS[irq as usize].load(Ordering::Relaxed);
+    flags != u16::MAX && (flags >> 2) & 3 == 3
+}
+
 /// Writes the redirection entry of line `irq` (vector, polarity, trigger, destination, mask).
 fn program(irq: u8, masked: bool) {
+    locked(|| program_locked(irq, masked))
+}
+
+fn program_locked(irq: u8, masked: bool) {
     let Some(p) = pin(irq) else { return };
     let flags = FLAGS[irq as usize].load(Ordering::Relaxed);
     // MPS INTI flags: polarity bits 0-1 (3: active low), trigger bits 2-3 (3: level); 0 or no
@@ -127,7 +155,9 @@ pub fn route(irq: u8, apic: u8) {
     }
     DEST[irq as usize].store(apic, Ordering::Relaxed);
     if let Some(p) = pin(irq) {
-        let masked = read(0x10 + 2 * p) & (1 << 16) != 0;
-        program(irq, masked);
+        locked(|| {
+            let masked = read(0x10 + 2 * p) & (1 << 16) != 0;
+            program_locked(irq, masked);
+        });
     }
 }

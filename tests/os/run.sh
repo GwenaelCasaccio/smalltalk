@@ -22,7 +22,8 @@
 #   answer), what a driver without the capability cannot touch, and device memory and DMA
 #   buffers on QEMU's edu device (skipped without it), the hand-over of PS/2 to Smalltalk (#617) with
 #   and without rustdrv=ps2 and the PS/2 driver against a simulated controller, the CMOS clock (#619)
-#   from a fixed date, with and without rustdrv=rtc;
+#   from a fixed date, with and without rustdrv=rtc; level-triggered and shared lines (#620) on edu,
+#   through the 8259s and through the I/O APIC;
 # - tools (tests/os/run.sh tools): the ISO booted by BIOS and by UEFI (OVMF), the REPL answering
 #   through GRUB; the kernel stopped by gdb at kernel_main through QEMU's gdb server; each part
 #   skipped (and said so) when its tools are missing: grub-mkrescue and xorriso, mtools and OVMF,
@@ -274,6 +275,16 @@ case drivers/ in "$only"*)
   if qemu-system-x86_64 -device help 2>/dev/null | grep -q '"edu"'; then
     run_script tests/os/drivers/4-edu.st -- -serial null -device edu,dma_mask=0xffffffff
     check drivers/4-edu tests/os/drivers/4-edu $?
+    # level-triggered lines (#620): edu's interrupts; the same on 4 processors, through the I/O
+    # APIC (level from the MADT); then edu on the network card's line, shared with the kernel
+    run_script tests/os/drivers/7-level.st -- -serial null -device edu,dma_mask=0xffffffff
+    check drivers/7-level tests/os/drivers/7-level $?
+    run_script tests/os/drivers/7-level.st -- -serial null -device edu,dma_mask=0xffffffff -smp 4
+    check drivers/7-level-ioapic tests/os/drivers/7-level $?
+    run_script tests/os/drivers/7-shared.st --net user -- -serial null -device edu,dma_mask=0xffffffff
+    check drivers/7-shared tests/os/drivers/7-shared $?
+    run_script tests/os/drivers/7-shared.st --net user -- -serial null -device edu,dma_mask=0xffffffff -smp 4
+    check drivers/7-shared-ioapic tests/os/drivers/7-shared $?
   else
     echo "skip drivers/4-edu: this QEMU has no edu device"
   fi

@@ -4,7 +4,11 @@
                  WRITE_AT 'port bytes' writes one; the kernel's own ports are refused
    /dev/irqN     an interrupt line: each read claims it and answers the interrupts since the
                  last read; each interrupt is a VM event tagged iN (Job addWaiter:key:), delivered
-                 outside the handler, never during a primitive; writing 'release' gives it back
+                 outside the handler, never during a primitive; writing 'release' gives it back;
+                 a level-triggered line is masked at each interrupt until 'ack' is written (#620);
+                 'level' asks for that on any line, 'share' (before the first read) lets a driver
+                 hold the line of a kernel device
+   /dev/irqs     the lines, 'N STATE TRIGGER' each (kernel, free, claimed, held; edge, level)
    /dev/mem      the memory-mapped registers of PCI devices: READ_AT 'address width' (1, 2, 4 or
                  8 bytes, aligned), WRITE_AT 'address bytes', only inside the memory BARs of the
                  devices the kernel does not drive; a read lists them ('base size' lines)
@@ -130,6 +134,31 @@ Object subclass: Hardware [
   ]
   dmaRelease: k [ self sys: 12 a: '/dev/dma' , k printString b: 'release' ]
   releaseLine: n [ self sys: 12 a: '/dev/irq' , n printString b: 'release' ]
+  acknowledgeLine: n [ self sys: 12 a: '/dev/irq' , n printString b: 'ack' ]
+  "the lines as the kernel sees them: an Array of #(number state trigger) per line, state
+   'kernel', 'free', 'claimed' or 'held' (masked until acknowledged), 'shared' after it for a
+   kernel device's line held by Smalltalk too, trigger 'edge' or 'level'"
+  lineStates [ ^((self read: 11 a: '/dev/irqs' b: '') splitLines reject: [:l | l isEmpty]) asArray collect: [:l | l substrings] ]
+  lineState: n [ ^(self lineStates detect: [:f | f first asInteger = n]) asArray ]
+  "line n of a kernel device (its disk's or network card's), shared with a Smalltalk driver:
+   the kernel's handlers run first, then the line is held until the Smalltalk driver
+   acknowledges, so the kernel's device waits for it meanwhile (#620)"
+  sharedIrq: n [
+    | st |
+    (n between: 0 and: 15) ifFalse: [^HardwareError signal: 'no such interrupt line'].
+    st := self sys: 12 a: '/dev/irq' , n printString b: 'share'.
+    st < 0 ifTrue: [^HardwareError signal: 'line ' , n printString , ' is not a kernel device''s'].
+    ^self irq: n
+  ]
+  "the interrupt line of aPciFunction (the one the firmware wrote in its configuration space;
+   the I/O APIC's routing follows the MADT's overrides); nil if it has none"
+  irqOf: aPciFunction [
+    | n |
+    aPciFunction interruptPin = 0 ifTrue: [^nil].
+    n := aPciFunction interruptLine.
+    (n between: 0 and: 15) ifFalse: [^nil].
+    ^self irq: n
+  ]
   "the devices a kernel driver can leave to Smalltalk: name -> #rust (the kernel drives it,
    rustdrv=NAME) or #smalltalk (its ports and lines are served to Smalltalk drivers)"
   drivers [
@@ -245,15 +274,53 @@ Object subclass: DmaBuffer [
   ]
 ]
 
-"An interrupt line: its interrupts wake the processes that wait for it"
+"An interrupt line: its interrupts wake the processes that wait for it. A level-triggered line
+ (a PCI device's, #620) is masked by the kernel at each interrupt, since the device keeps it
+ asserted until its driver silences it; the driver then acknowledges (acknowledge) and the line
+ is let through again. On an edge-triggered line acknowledge does nothing, so a driver can always
+ call it. Several drivers may hold one line (PCI lines are shared): each holder sees every
+ interrupt of the line (each checks its own device, as shared handlers do), and the line is let
+ through again once every holder that saw an interrupt acknowledged it."
 Object subclass: InterruptLine [
-  | hw number key sem |
-  setHardware: h number: n [ hw := h. number := n. key := 'i' , n printString. sem := Semaphore new ]
+  | hw number key sem pending owed |
+  Holders := nil.
+  Guard := nil.
+  InterruptLine class >> sharedVariables [ ^#(#Holders #Guard) ]
+  "line number -> the InterruptLines that hold it"
+  InterruptLine class >> holders [ Holders isNil ifTrue: [Holders := Dictionary new]. ^Holders ]
+  InterruptLine class >> guard [ Guard isNil ifTrue: [Guard := Semaphore forMutualExclusion]. ^Guard ]
+  setHardware: h number: n [
+    hw := h. number := n. key := 'i' , n printString. sem := Semaphore new. pending := 0. owed := false
+  ]
   number [ ^number ]
   waitKey [ ^key ]
   wake [ sem signal ]
-  "claims the line; the interrupts since the last call"
-  count [ ^hw interruptsOf: number ]
+  "the holders of this line (this one included)"
+  sharers [ ^self class holders at: number ifAbsent: [#()] ]
+  addPending: k [ pending := pending + k. owed := true ]
+  isOwed [ ^owed ]
+  "claims the line (HardwareError if the kernel refuses it); the interrupts since the last call
+   (every holder of the line sees them)"
+  count [
+    ^self class guard critical: [ | k |
+      k := hw interruptsOf: number.
+      (self sharers includes: self) ifFalse: [(self class holders at: number ifAbsentPut: [OrderedCollection new]) add: self].
+      k > 0 ifTrue: [self sharers do: [:l | l addPending: k]].
+      k := pending.
+      pending := 0.
+      k]
+  ]
+  "the device is silenced: the line, held by the kernel since its last interrupt if it is
+   level-triggered, is let through again once every holder acknowledged"
+  acknowledge [
+    self class guard critical: [
+      owed := false.
+      (self sharers allSatisfy: [:l | l isOwed not]) ifTrue: [hw acknowledgeLine: number]]
+  ]
+  "whether the kernel holds the line at each interrupt until acknowledged"
+  isLevelTriggered [ ^(hw lineState: number) last = 'level' ]
+  "#free, #claimed, #held (masked by the kernel until acknowledged) or #kernel"
+  state [ ^(hw lineState: number) at: 2 ]
   "waits for at least one interrupt (counted since the last count or wait): their number, 0 after
    ms milliseconds without any"
   waitTimeoutMs: ms [
@@ -264,7 +331,17 @@ Object subclass: InterruptLine [
     Job removeWaiter: self key: key.
     ^n
   ]
-  release [ hw releaseLine: number ]
+  "gives the line up: the kernel takes it back once no holder is left"
+  release [
+    self class guard critical: [ | rest |
+      rest := self sharers reject: [:l | l == self].
+      rest isEmpty
+        ifTrue: [self class holders removeKey: number ifAbsent: [nil]. hw releaseLine: number]
+        ifFalse: [
+          self class holders at: number put: rest asOrderedCollection.
+          (owed and: [rest allSatisfy: [:l | l isOwed not]]) ifTrue: [hw acknowledgeLine: number]].
+      owed := false]
+  ]
   printOn: aStream [ aStream nextPutAll: 'InterruptLine '; print: number ]
 ]
 
@@ -292,6 +369,7 @@ Object subclass: InterruptSet [
     keys do: [:k | Job removeWaiter: self key: k].
     ^n
   ]
+  acknowledge [ lines do: [:l | l acknowledge] ]
   release [ lines do: [:l | l release] ]
   printOn: aStream [ aStream nextPutAll: 'InterruptSet '; print: (lines collect: [:l | l number]) ]
 ]
@@ -359,6 +437,8 @@ Object subclass: PciFunction [
   "memory decoding and bus mastering (DMA) on"
   enableMemoryAndDma [ pci configAt: bus device: device function: function register: 4 put: (((self config: 4) bitAnd: 16rFFFF) bitOr: 6) ]
   interruptLine [ ^(self config: 16r3C) bitAnd: 255 ]
+  "1 to 4 for INTA# to INTD#, 0 when the function has no interrupt"
+  interruptPin [ ^((self config: 16r3C) bitShift: -8) bitAnd: 255 ]
   hex: n digits: k [ | s | s := n printString: 16. ^(String new: (k - s size max: 0) withAll: $0) , s ]
   printOn: aStream [
     aStream
@@ -422,10 +502,12 @@ Object subclass: Uart16550 [
 
 "QEMU's educational PCI device (-device edu, 1234:11e8): registers in its memory BAR 0 (an
  identity register, a liveness check, a factorial unit) and a DMA engine between the machine's
- memory and its own 4 KiB buffer (at device address 16r40000). Polled: its interrupt line is
- level-triggered, which /dev/irqN does not serve."
+ memory and its own 4 KiB buffer (at device address 16r40000). With its interrupt line (#620,
+ level-triggered: interruptsOn:) the end of a factorial and of a DMA transfer raise it, the
+ driver waits for the line, reads the device's interrupt status (16r24), lowers it (16r64) and
+ acknowledges the line; without a line it polls its status registers."
 Object subclass: EduDevice [
-  | regs |
+  | regs line |
   EduDevice class >> vendor [ ^16r1234 ]
   EduDevice class >> device [ ^16r11E8 ]
   "the first edu function of aHardware's PCI bus, its memory and DMA on (nil if none)"
@@ -435,9 +517,40 @@ Object subclass: EduDevice [
     f enableMemoryAndDma.
     ^self on: (aHardware memoryOf: f bar: 0)
   ]
+  "the same, driven by its interrupt line"
+  EduDevice class >> withInterruptsIn: aHardware [
+    | f |
+    f := aHardware pci functions detect: [:x | x vendorId = self vendor and: [x deviceId = self device]] ifNone: [^nil].
+    f enableMemoryAndDma.
+    ^(self on: (aHardware memoryOf: f bar: 0)) interruptsOn: (aHardware irqOf: f)
+  ]
   EduDevice class >> on: aMmioRegion [ ^self new setRegs: aMmioRegion ]
   setRegs: r [ regs := r ]
   regs [ ^regs ]
+  line [ ^line ]
+  "waits for completions on anInterruptLine instead of polling"
+  interruptsOn: anInterruptLine [
+    line := anInterruptLine.
+    line count.
+    regs longAt: 16r20 put: 16r80
+  ]
+  "the device's interrupt status (bit 0: factorial done, bit 8: DMA done; others: raised by
+   raiseInterrupt:)"
+  interruptStatus [ ^regs longAt: 16r24 ]
+  "raises the device's interrupt with status bits (a test of the line)"
+  raiseInterrupt: bits [ regs longAt: 16r60 put: bits ]
+  "lowers the status bits: the device lets its line go once none is left"
+  lowerInterrupt: bits [ regs longAt: 16r64 put: bits ]
+  "waits for the device's interrupt (bounded), lowers what it reports and acknowledges the line:
+   the status seen"
+  waitInterrupt [
+    | st |
+    1 to: 50 do: [:i |
+      line waitTimeoutMs: 100.
+      st := self interruptStatus.
+      st = 0 ifFalse: [self lowerInterrupt: st. line acknowledge. ^st]].
+    ^HardwareError signal: 'edu: no interrupt'
+  ]
   "16r010000ED: version 1.0"
   identification [ ^regs longAt: 0 ]
   "the device answers the bitwise complement of what it is given"
@@ -445,7 +558,9 @@ Object subclass: EduDevice [
   "n factorial, computed by the device (32 bits)"
   factorial: n [
     regs longAt: 8 put: n.
-    [((regs longAt: 16r20) bitAnd: 1) = 0] whileFalse: [Processor yield].
+    line isNil
+      ifTrue: [[((regs longAt: 16r20) bitAnd: 1) = 0] whileFalse: [Processor yield]]
+      ifFalse: [self waitInterrupt].
     ^regs longAt: 8
   ]
   "copies n bytes by DMA, from the machine's memory at src to the device's at dst (toDevice
@@ -454,8 +569,11 @@ Object subclass: EduDevice [
     regs quadAt: 16r80 put: src.
     regs quadAt: 16r88 put: dst.
     regs quadAt: 16r90 put: n.
-    regs quadAt: 16r98 put: (toDevice ifTrue: [1] ifFalse: [3]).
-    [((regs quadAt: 16r98) bitAnd: 1) = 0] whileFalse: [Processor yield]
+    line isNil ifTrue: [
+      regs quadAt: 16r98 put: (toDevice ifTrue: [1] ifFalse: [3]).
+      ^[((regs quadAt: 16r98) bitAnd: 1) = 0] whileFalse: [Processor yield]].
+    regs quadAt: 16r98 put: (toDevice ifTrue: [5] ifFalse: [7]).
+    self waitInterrupt
   ]
   "aDmaBuffer's first n bytes to the device's buffer at offset"
   send: aDmaBuffer count: n at: offset [ self dma: n from: aDmaBuffer deviceAddress to: 16r40000 + offset toDevice: true ]
@@ -502,6 +620,7 @@ Object subclass: SimulatedInterruptLine [
   count [ | n | claimed := true. n := pending ifNil: [0]. pending := 0. ^n ]
   raise [ claimed == true ifTrue: [pending := (pending ifNil: [0]) + 1] ]
   waitTimeoutMs: ms [ | n | n := self count. n = 0 ifTrue: [(Delay forMilliseconds: ms) wait]. ^n ]
+  acknowledge [ ]
   release [ claimed := false. pending := 0 ]
 ]
 
