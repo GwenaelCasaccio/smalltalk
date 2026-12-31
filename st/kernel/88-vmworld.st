@@ -706,13 +706,21 @@ Object subclass: CodeSyncReport [
 Object subclass: VmChannel [
   | id sem inbox connection vatQueue vatLock vatOwner rpcQueue rpcWaiter replica |
   Channels := nil.
+  "The table is read and written without preemption: several processes look up channels at once
+   (evaluateLater: forks one per evaluation), and a Dictionary preempted inside at:put: or grow
+   answers nil, or a stale index, to the others. Interrupts off rather than a lock: a copy of the VM
+   keeps only the process that made it, and would never see a lock held by another released"
+  VmChannel class >> atomically: aBlock [ ^Smalltalk withoutInterrupts: aBlock ]
   VmChannel class >> id: n [
-    Channels isNil ifTrue: [Channels := Dictionary new].
-    ^Channels at: n ifAbsent: [Channels at: n put: (self new setId: n)]
+    ^self atomically: [
+      Channels isNil ifTrue: [Channels := Dictionary new].
+      Channels at: n ifAbsent: [Channels at: n put: (self new setId: n)]]
   ]
   "copie de la VM : les canaux de l'hôte ne sont pas ceux de la copie"
   VmChannel class >> resetAfterCopy [ Channels := nil ]
-  VmChannel class >> forget: n [ Channels isNil ifFalse: [Channels removeKey: n ifAbsent: [nil]] ]
+  VmChannel class >> forget: n [ self atomically: [Channels isNil ifFalse: [Channels removeKey: n ifAbsent: [nil]]] ]
+  "the channels known now (a copy)"
+  VmChannel class >> all [ ^self atomically: [Channels isNil ifTrue: [#()] ifFalse: [Channels values asArray]] ]
   setId: n [ id := n. sem := Semaphore new. inbox := OrderedCollection new.
     vatQueue := OrderedCollection new. vatLock := Semaphore forMutualExclusion ]
   id [ ^id ]

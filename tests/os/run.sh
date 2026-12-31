@@ -331,7 +331,7 @@ case smp/ in "$only"*)
   kill $server 2>/dev/null
   # programs of the host's harness whose output does not depend on where child VMs run (or, with
   # tests/os/smp/NAME.txt, whose output on bare metal is that one: a container's placement)
-  for p in 88-parallel 88-vat 99-world 99-vmworld-codesync 99-vmworld-quota 99-vmworld-shared 99-vmworld-nested; do
+  for p in 88-parallel 88-vat 99-world 99-vmworld-codesync 99-vmworld-quota 99-vmworld-shared 99-vmworld-nested 99-vmworld-channels; do
     if [ -e "tests/os/smp/$p.txt" ]; then
       smp_run "tests/stl/$p.st" "tests/os/smp/$p"
     else
