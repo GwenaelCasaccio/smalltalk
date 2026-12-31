@@ -18038,7 +18038,7 @@ end
 sym do:
 end
 endclass
-file 82-categories.st 16643 57099206
+file 82-categories.st 16665 497111122
 class define CategoryError Error 14 -
 endclass
 class define ClassCategory Object 16 -
@@ -18289,7 +18289,7 @@ array 0
 end
 method c
 cm 0 0 4 0 kernelUnits SystemOrganizer 1 3
-src at 3370 7592
+src at 3370 7614
 lines 0 2 2 25
 temps
 code 070017010f02011112
@@ -18300,7 +18300,7 @@ src -
 lines 0 25
 temps
 code 04000b0113
-array 126
+array 127
 array 2
 str 31302d6f626a656374
 str 4e6f7961752d4f626a657473
@@ -18438,6 +18438,9 @@ str 38382d6f70656e
 str 53797374c3a86d652d50726f6772616d6d6573
 array 2
 str 38382d6e6574
+str 52c3a973656175
+array 2
+str 38382d746c73
 str 52c3a973656175
 array 2
 str 38382d783131
@@ -18685,7 +18688,7 @@ sym ifNil:
 end
 method c
 cm 1 2 6 0 unitStem: SystemOrganizer 1 15
-src at 7663 7957
+src at 7685 7979
 lines 0 3 8 4 16 5 60 6 80 7 149 8
 temps aName s i
 code 05000f000009010d05011c010009020d050204021a0303152900050105021c040104051a0607142a0003153a00050204071a080109020d141000010d0501050204071a090005011c01000f0a0209010d05011c0100040b1a0303157900050105011c0100040c1a080105011c01000f0a02040d1a0e06147a00031593000501040705011c0100040b1a08010f0a020901149400010d05011112
@@ -18707,7 +18710,7 @@ sym =
 end
 method c
 cm 1 1 4 0 isKernelUnit: SystemOrganizer 1 4
-src at 8047 8187
+src at 8069 8209
 lines 0 3 9 4
 temps aName stem
 code 0005000f000109010d000f010017020f03011112
@@ -18727,7 +18730,7 @@ sym anySatisfy:
 end
 method c
 cm 1 2 6 0 categoryForUnit: SystemOrganizer 1 20
-src at 8395 8865
+src at 8417 8887
 lines 0 3 9 4 19 5 24 6 69 7 139 8 155 9
 temps aName stem i
 code 0005000f000109010d000f010017020f03010d040409020d050205011c05001a0604153200050105021c07010f080014330003154300050204041a090009020d141800010d050204041a0a03156f00050205011c05001a0604156b00050105021c0701040b1a0c06146c0003147000031589000501050204041a090005011c05000f0d020901148a00010d05010f0e00159900011101149a00010d070f050104041c07010f10000f11010501041205011c05000f0d020f13011112
@@ -18764,7 +18767,7 @@ sym ,
 end
 method i
 cm 0 0 3 0 init SystemOrganizer 0 3
-src at 8869 8991
+src at 8891 9013
 lines 0 1
 temps
 code 07000f01000a000d07000f01000a010d04020a020d030a040d07000f01000a050d12
@@ -18774,14 +18777,14 @@ int 0
 end
 method i
 cm 0 0 3 0 beLive SystemOrganizer 0 0
-src at 9087 9113
+src at 9109 9135
 lines 0 1
 temps
 code 020a040d12
 end
 method i
 cm 0 0 4 0 isLive SystemOrganizer 0 1
-src at 9116 9143
+src at 9138 9165
 lines 0 1
 temps
 code 0604021a00091112
@@ -18789,21 +18792,21 @@ sym ==
 end
 method i
 cm 0 0 3 -5 environment SystemOrganizer 0 0
-src at 9245 9273
+src at 9267 9295
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 3 -1003 environment: SystemOrganizer 0 0
-src at 9276 9335
+src at 9298 9357
 lines 0 1
 temps anEnvironment
 code 05000a030d12
 end
 method i
 cm 0 0 3 0 version SystemOrganizer 0 1
-src at 9406 9445
+src at 9428 9467
 lines 0 1
 temps
 code 000f00000d06021112
@@ -18811,7 +18814,7 @@ sym absorbLoaded
 end
 method i
 cm 0 0 4 0 changed SystemOrganizer 0 2
-src at 9448 9482
+src at 9470 9504
 lines 0 1
 temps
 code 060204001a01000a020d12
@@ -18820,7 +18823,7 @@ sym +
 end
 method i
 cm 1 0 5 0 unitOf: SystemOrganizer 0 4
-src at 9733 9812
+src at 9755 9834
 lines 0 1
 temps aName
 code 000f00000d060505000f010017020f03021112
@@ -18837,7 +18840,7 @@ sym at:ifAbsent:
 end
 method i
 cm 0 7 5 0 absorbLoaded SystemOrganizer 0 28
-src at 9815 10656
+src at 9837 10678
 lines 0 3 17 4 25 5 41 6 54 7 72 8 115 10 154 11 171 12 179 13 190 14 215 15 224 16
 temps a units i - n cat unit
 code 0604021a0009150d00011410000011010d07010f020009000d05000f0300152700001101142800010d07040f050009010d040609020d05001c070009030d050205031a080415fb00050005021c09010f0a0009040d0500050204061a0b001c090109050d05000502040c1a0b001c090109060d05060f0d00158800060505040f0e010f0f00148900031598000605050405061c1002149900010d0711050417120f130207140f150115ec0005050f0d0015be0000050405050f160214e90005060f0d0015d300060105040f0e010f0f0014d4000315e8000501050617170f180217190f1a0114e9000114ed00010d0502041b1a0b0009020d143e00010d12
@@ -18893,7 +18896,7 @@ int 3
 end
 method i
 cm 0 0 5 0 categories SystemOrganizer 0 6
-src at 10712 10825
+src at 10734 10847
 lines 0 2 5 3
 temps
 code 000f00000d06000f01000f02000e17030f04010d0f05001112
@@ -18914,7 +18917,7 @@ sym yourself
 end
 method i
 cm 0 0 4 0 categoryNames SystemOrganizer 0 3
-src at 10828 10885
+src at 10850 10907
 lines 0 1
 temps
 code 000f000017010f02011112
@@ -18931,7 +18934,7 @@ sym collect:
 end
 method i
 cm 0 0 3 0 size SystemOrganizer 0 2
-src at 10888 10932
+src at 10910 10954
 lines 0 1
 temps
 code 000f00000d06001c01001112
@@ -18940,7 +18943,7 @@ sym size
 end
 method i
 cm 1 0 4 0 includesCategory: SystemOrganizer 0 3
-src at 10935 11025
+src at 10957 11047
 lines 0 1
 temps aString
 code 000f00000d060005000f01000f02011112
@@ -18950,7 +18953,7 @@ sym includesKey:
 end
 method i
 cm 1 0 5 0 categoryNamed: SystemOrganizer 0 2
-src at 11028 11099
+src at 11050 11121
 lines 0 1
 temps aString
 code 00050017000f01021112
@@ -18965,7 +18968,7 @@ sym categoryNamed:ifAbsent:
 end
 method i
 cm 2 0 5 0 categoryNamed:ifAbsent: SystemOrganizer 0 5
-src at 11102 11267
+src at 11124 11289
 lines 0 2 5 3 25 4
 temps aString aBlock
 code 000f00000d05000f010015170005010f02001101141800010d060005000f030005010f04021112
@@ -18977,7 +18980,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 1 5 0 checkName: SystemOrganizer 0 12
-src at 11270 11604
+src at 11292 11626
 lines 0 3 22 4 33 5 55 6 84 7
 temps aString s
 code 05000f0000151400070104020f03011101141500010d05000f04000f050009010d05010f0600153500070104070f03011101143600010d050104080f09011552000701040a05010f0b010f03011101145300010d05011112
@@ -18996,7 +18999,7 @@ sym ,
 end
 method i
 cm 1 2 5 0 addCategory: SystemOrganizer 0 11
-src at 11660 11940
+src at 11682 11962
 lines 0 3 9 4 14 5 26 6 43 7 62 8 72 9 77 10
 temps aString s c
 code 0005000f000109010d000f01000d0600050117020f030209020d05020f040015260001142a00050211010d070505010f06010e000f07010d0f080009020d0600050105021c09020d000f0a000d05021112
@@ -19020,7 +19023,7 @@ sym changed
 end
 method i
 cm 1 1 5 0 removeCategory: SystemOrganizer 0 14
-src at 12035 12384
+src at 12057 12406
 lines 0 3 9 4 39 5 74 6 85 7 92 8 97 9
 temps aString c
 code 0005000f000109010d05010f01001525000702040305000f04000f05010f06011101142600010d05010f07001548000702040805010f09000f0501040a0f05010f06011101144900010d060005010f09000f0b010d0501010f0c010d000f0d000d05011112
@@ -19041,7 +19044,7 @@ sym changed
 end
 method i
 cm 2 2 5 0 renameCategory:to: SystemOrganizer 0 17
-src at 12456 12914
+src at 12478 12936
 lines 0 3 9 4 39 5 48 6 70 7 104 8 115 9 123 10 133 11 138 12
 temps oldName newName c s
 code 0005000f000109020d05020f01001525000702040305000f04000f05010f06011101142600010d0005010f070109030d050305020f08001a090615440005021101144500010d060005030f0a011566000702040b05030f0501040c0f05010f06011101146700010d060005020f08000f0d010d050205030f0e010d0600050305021c0f020d000f10000d05021112
@@ -19065,7 +19068,7 @@ sym changed
 end
 method i
 cm 1 0 4 0 nameOf: SystemOrganizer 0 7
-src at 12989 13247
+src at 13011 13269
 lines 0 2 32 3 60 4
 temps aClassOrName
 code 05000f000016100005000f010014110002151e0005000f02001101141f00010d050004030f0401153a0005000f03000f05000f02001101143b00010d05000f06000f02001112
@@ -19079,7 +19082,7 @@ sym categoryClassName
 end
 method i
 cm 2 0 5 0 classify:under: SystemOrganizer 0 3
-src at 13354 13488
+src at 13376 13510
 lines 0 2 5 3
 temps aClassOrName aString
 code 000f00000d000005000f010105010f02021112
@@ -19089,7 +19092,7 @@ sym basicClassify:under:
 end
 method i
 cm 2 2 5 0 basicClassify:under: SystemOrganizer 0 9
-src at 13491 13782
+src at 13513 13804
 lines 0 3 9 4 21 5 40 6 60 7 68 8 78 9 83 10
 temps aName aString c old
 code 0005010f000109020d0601050017010f020209030d050305021a030915260005021101142700010d05030f040015340001143b00050305000f05010d050205000f06010d0601050005021c07020d000f08000d05021112
@@ -19111,7 +19114,7 @@ sym changed
 end
 method i
 cm 1 0 5 0 categoryOfClassNamed: SystemOrganizer 0 4
-src at 13860 13958
+src at 13882 13980
 lines 0 1
 temps aString
 code 000f00000d060105000f010017020f03021112
@@ -19128,7 +19131,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 0 5 0 categoryOf: SystemOrganizer 0 2
-src at 13961 14045
+src at 13983 14067
 lines 0 1
 temps aClassOrName
 code 000005000f00010f01011112
@@ -19137,7 +19140,7 @@ sym categoryOfClassNamed:
 end
 method i
 cm 1 1 5 0 forgetClassNamed: SystemOrganizer 0 8
-src at 14135 14385
+src at 14157 14407
 lines 0 3 5 4 20 5 36 6 47 7 58 8 63 9
 temps aString c
 code 000f00000d060105000f010017020f030209010d05010f0400152200011101142300010d050105000f01000f05010d060105000f01000f06010d000f07000d05011112
@@ -19158,7 +19161,7 @@ sym changed
 end
 method i
 cm 1 1 4 0 classNamesIn: SystemOrganizer 0 6
-src at 14441 14662
+src at 14463 14684
 lines 0 3 24 4
 temps aCategoryOrName c
 code 050007000f0101150f0005001415000005000f020109010d05010f03001525000404142a0005010f05001112
@@ -19171,7 +19174,7 @@ sym classNames
 end
 method i
 cm 1 1 4 0 classesIn: SystemOrganizer 0 6
-src at 14665 15021
+src at 14687 15043
 lines 0 3 8 4 14 8 20 9
 temps aCategoryOrName r
 code 07000f010009010d0005000f020117030f04010d05010f05001112
@@ -19204,7 +19207,7 @@ sym asArray
 end
 method i
 cm 1 0 5 0 printOn: SystemOrganizer 0 5
-src at 15024 15136
+src at 15046 15158
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06001c02000f03010d04040f01010d12
@@ -19218,7 +19221,7 @@ endclass
 class extend Behavior - 265 -
 method i
 cm 0 0 4 0 classCategory Behavior 0 4
-src at 15302 15386
+src at 15324 15408
 lines 0 1
 temps
 code 07000f0100000f02000f03011112
@@ -19229,7 +19232,7 @@ sym categoryOfClassNamed:
 end
 method i
 cm 0 0 3 0 categoryClassName Behavior 0 1
-src at 15532 15574
+src at 15554 15596
 lines 0 1
 temps
 code 000f00001112
@@ -19237,7 +19240,7 @@ sym persistentName
 end
 method i
 cm 0 0 4 0 persistentName Behavior 0 5
-src at 15708 15825
+src at 15730 15847
 lines 0 2 22 3
 temps
 code 07000f0100151400000f02000f03001101141500010d0700000f04011112
@@ -19249,7 +19252,7 @@ sym persistentNameOf:
 end
 method i
 cm 0 0 4 0 category Behavior 0 3
-src at 15884 15940
+src at 15906 15962
 lines 0 1
 temps
 code 000f000017010f02011112
@@ -19266,7 +19269,7 @@ sym ifNotNil:
 end
 method i
 cm 1 0 5 0 basicCategory: Behavior 0 4
-src at 15996 16092
+src at 16018 16114
 lines 0 1
 temps aString
 code 07000f0100000f020005000f03021112
@@ -19279,7 +19282,7 @@ endclass
 class extend Metaclass - 284 -
 method i
 cm 0 0 3 0 categoryClassName Metaclass 0 2
-src at 16115 16170
+src at 16137 16192
 lines 0 1
 temps
 code 000f00000f01001112
@@ -19289,7 +19292,7 @@ end
 endclass
 eval
 cm 0 0 5 0 doit UndefinedObject 0 10
-src at 16180 16408
+src at 16202 16430
 lines 0 287 13 289
 temps
 code 0700040107020f03001c04020d07050f06000f0700152200070504080f09011423000111
@@ -150834,6 +150837,878 @@ sym nextPutAll:
 sym print:
 char 41
 sym nextPut:
+end
+endclass
+file 88-tls.st 10991 87624068
+class define TlsError NetError 10 -
+endclass
+class define TlsConfig Object 12 -
+ivars role serverName pin certPath keyPath provider
+method c
+cm 1 0 5 0 client: TlsConfig 1 3
+src at 1032 1097
+lines 0 1
+temps aHostName
+code 000f0000040105000f02021112
+sym new
+str 636c69656e74
+sym setRole:name:
+end
+method c
+cm 2 0 5 0 client:pin: TlsConfig 1 3
+src at 1119 1212
+lines 0 1
+temps aHostName aStringOrNil
+code 0005000f00010e05010f01010d0f02001112
+sym client:
+sym pin:
+sym yourself
+end
+method c
+cm 2 0 6 0 serverCert:key: TlsConfig 1 3
+src at 1322 1415
+lines 0 1
+temps certPath keyPath
+code 000f00000401050005010f02031112
+sym new
+str 736572766572
+sym setRole:cert:key:
+end
+method i
+cm 2 0 3 0 setRole:name: TlsConfig 0 0
+src at 1418 1495
+lines 0 1
+temps aString aHostName
+code 05000a000d05010a010d12
+end
+method i
+cm 3 0 3 0 setRole:cert:key: TlsConfig 0 0
+src at 1498 1578
+lines 0 1
+temps aString c k
+code 05000a000d05010a030d05020a040d12
+end
+method i
+cm 0 0 3 -2 role TlsConfig 0 0
+src at 1581 1595
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 4 0 isClient TlsConfig 0 2
+src at 1598 1627
+lines 0 1
+temps
+code 060004001a01061112
+str 636c69656e74
+sym =
+end
+method i
+cm 0 0 3 -3 serverName TlsConfig 0 0
+src at 1630 1656
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 pin TlsConfig 0 0
+src at 1659 1671
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 1 0 3 -1002 pin: TlsConfig 0 0
+src at 1674 1715
+lines 0 1
+temps aStringOrNil
+code 05000a020d12
+end
+method i
+cm 1 0 3 -1005 provider: TlsConfig 0 0
+src at 1790 1841
+lines 0 1
+temps aStringOrNil
+code 05000a050d12
+end
+method i
+cm 0 0 3 -7 provider TlsConfig 0 0
+src at 1844 1866
+lines 0 1
+temps
+code 06051112
+end
+method i
+cm 1 0 5 0 word: TlsConfig 0 9
+src at 1932 2129
+lines 0 2 34 3 56 4
+temps aString
+code 05000f0000161e0005000f0100161a00050017020f0301141b0002141f00021536000704040505000f06000f07010f08011101143700010d05001112
+sym isNil
+sym isEmpty
+block
+cm 1 0 4 0 . TlsConfig 0 3
+src -
+lines 0 2
+temps c
+code 05000f000004011a020413
+sym value
+int 32
+sym <=
+end
+sym anySatisfy:
+global TlsError
+str 746c733a20626164206f7074696f6e20
+sym printString
+sym ,
+sym signal:
+end
+method i
+cm 0 1 6 0 optionsText TlsConfig 0 12
+src at 2211 2601
+lines 0 3 7 4 48 5 86 6 117 7
+temps t
+code 000f000015300004010006010f02010f030106020f0400151f000405142a0004060006020f02010f03010f0301145300040700070806030f09010f02010f0301040a0f030100070806040f09010f02010f030109000d06050f0400156200011474000500040b0f03010006050f02010f030109000d05001112
+sym isClient
+str 636c69656e74206e616d653d
+sym word:
+sym ,
+sym isNil
+str 
+str 2070696e3d
+str 73657276657220636572743d
+global TlsStream
+sym absolute:
+str 206b65793d
+str 2070726f76696465723d
+end
+method i
+cm 1 0 5 0 printOn: TlsConfig 0 7
+src at 2604 2770
+lines 0 1
+temps aStream
+code 05000e04000f01010d0e06000f01010d0e04020f01010d0e000f0300152400060114260006030f04010d04050f06010d12
+str 546c73436f6e66696728
+sym nextPutAll:
+str 20
+sym isClient
+sym print:
+char 41
+sym nextPut:
+end
+endclass
+class define TlsStream Object 48 -
+ivars stream config session ids buf pos closed pendingIn eofSent
+method c
+cm 3 0 6 0 sys:a:b: TlsStream 1 2
+src at 2957 3004
+lines 0 1
+temps op a b
+code 07000500050105020f01031112
+global Fs
+sym primSys:a:b:
+end
+method c
+cm 0 0 3 0 fetch TlsStream 1 2
+src at 3026 3049
+lines 0 1
+temps
+code 07000f01001112
+global Fs
+sym primFetch
+end
+method c
+cm 1 0 4 0 absolute: TlsStream 1 2
+src at 3071 3110
+lines 0 1
+temps aPath
+code 070005000f01011112
+global Fs
+sym absolute:
+end
+method c
+cm 1 1 5 0 errorText: TlsStream 1 9
+src at 3197 3341
+lines 0 3 8 4
+temps st t
+code 07000f010009010d05010f020015180005010f03001419000315210005011430000404040505001a06010f07000f08011112
+global TlsStream
+sym fetch
+sym notNil
+sym notEmpty
+str 6572726f7220
+int 0
+sym -
+sym printString
+sym ,
+end
+method c
+cm 2 0 5 0 on:config: TlsStream 1 2
+src at 3450 3545
+lines 0 1
+temps aByteStream aTlsConfig
+code 000f0000050005010f01021112
+sym basicNew
+sym setStream:config:
+end
+method c
+cm 3 0 7 0 connectTo:port:pin: TlsStream 1 5
+src at 3606 3757
+lines 0 2
+temps host port aStringOrNil
+code 000700050005010f01020702050005020f03020f04021112
+global Socket
+sym connectTo:port:
+global TlsConfig
+sym client:pin:
+sym on:config:
+end
+method i
+cm 2 1 6 0 setStream:config: TlsStream 0 15
+src at 3760 4127
+lines 0 3 10 4 33 5 50 6 79 7 92 8
+temps aByteStream aTlsConfig st
+code 05000a000d05010a010d04000a040d04010a050d030a060d04020a070d030a080d0703040405010f050004060f070309020d050204081a0902154d00070a070305020f0b010f0c011101144e00010d05020a020d05020f0d000a030d000f0e000d12
+str 
+int 1
+str 
+global TlsStream
+int 97
+sym optionsText
+str 
+sym sys:a:b:
+int 0
+sym <
+global TlsError
+sym errorText:
+sym signal:
+sym printString
+sym pump
+end
+method i
+cm 0 0 3 -2 stream TlsStream 0 0
+src at 4130 4148
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 config TlsStream 0 0
+src at 4151 4169
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 session TlsStream 0 0
+src at 4172 4192
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 1 6 0 state TlsStream 0 6
+src at 4309 4439
+lines 0 3 14 4 27 5
+temps st
+code 0606150c0004001101140d00010d070104020603010f030309000d050004001a0402152a000405142c0005001112
+int 0
+global TlsStream
+int 102
+sym sys:a:b:
+sym <
+int 16
+end
+method i
+cm 0 0 4 0 isConnected TlsStream 0 5
+src at 4442 4485
+lines 0 1
+temps
+code 000f000004011c020104031a04031112
+sym state
+int 2
+sym bitAnd:
+int 0
+sym >
+end
+method i
+cm 0 0 4 0 hasError TlsStream 0 5
+src at 4488 4529
+lines 0 1
+temps
+code 000f000004011c020104031a04031112
+sym state
+int 16
+sym bitAnd:
+int 0
+sym >
+end
+method i
+cm 0 0 3 -8 isClosed TlsStream 0 0
+src at 4532 4552
+lines 0 1
+temps
+code 06061112
+end
+method i
+cm 0 0 4 0 ended TlsStream 0 5
+src at 4637 4688
+lines 0 1
+temps
+code 0606161600000f000004011c020104031a0403141700021112
+sym state
+int 24
+sym bitAnd:
+int 0
+sym >
+end
+method i
+cm 0 0 4 0 atEnd TlsStream 0 5
+src at 4756 4813
+lines 0 1
+temps
+code 000f00000d000f010004021a0306151800000f0400141900031112
+sym pull
+sym buffered
+int 0
+sym =
+sym ended
+end
+method i
+cm 1 1 6 0 info: TlsStream 0 6
+src at 4816 4961
+lines 0 3 13 4 27 5 45 6
+temps key st
+code 0606150b00011101140c00010d07000401060305000f020309010d050104031a0402152b00011101142c00010d07000f05001112
+global TlsStream
+int 103
+sym sys:a:b:
+int 0
+sym <
+sym fetch
+end
+method i
+cm 0 0 6 0 error TlsStream 0 8
+src at 4964 5120
+lines 0 2 13 3 40 4
+temps
+code 0606150b00011101140c00010d070004010603010f020304031a040215260004051101142700010d0004060f07011112
+global TlsStream
+int 102
+sym sys:a:b:
+int 0
+sym <
+str 746c733a2073657373696f6e20636c6f73656420627920696d6167652072657374617274
+str 6572726f72
+sym info:
+end
+method i
+cm 0 0 4 0 fingerprint TlsStream 0 2
+src at 5183 5224
+lines 0 1
+temps
+code 0004000f01011112
+str 66696e6765727072696e74
+sym info:
+end
+method i
+cm 0 0 4 0 version TlsStream 0 2
+src at 5227 5260
+lines 0 1
+temps
+code 0004000f01011112
+str 76657273696f6e
+sym info:
+end
+method i
+cm 0 0 4 0 suite TlsStream 0 2
+src at 5263 5292
+lines 0 1
+temps
+code 0004000f01011112
+str 7375697465
+sym info:
+end
+method i
+cm 0 0 4 0 peer TlsStream 0 2
+src at 5295 5368
+lines 0 1
+temps
+code 060004000f010115120006000f0000141300011112
+sym peer
+sym respondsTo:
+end
+method i
+cm 0 2 6 0 flush TlsStream 0 12
+src at 5640 5836
+lines 0 3 25 5 33 6
+temps st out
+code 07000401060304020f0301010f0403090004051a0603152e0007000f070009010d17080709170a0f0b020d140000010d12
+global TlsStream
+int 99
+str 203635353336
+sym ,
+sym sys:a:b:
+int 0
+sym >
+sym fetch
+block
+cm 0 0 4 0 . TlsStream 0 1
+src -
+lines 0 6
+temps
+code 06000801010f000113
+sym send:
+end
+global NetError
+block
+cm 1 0 3 0 . TlsStream 0 0
+src -
+lines 0 6
+temps e
+code 001b130113
+end
+sym on:do:
+end
+method i
+cm 0 1 6 0 pump TlsStream 0 16
+src at 5839 6296
+lines 0 3 13 4 18 5 38 6 50 7 64 8 98 9 130 10 134 11 150 12
+temps st
+code 0606150b00001101140c00010d000f00000d06070f010015240006000f02000a07142500010d06070f01001532000114610007030404060306070f050309000d050004061a07031560000607050004081a090006071c0a000f0b020a07146100010d06070f0100157e0006080f0c00157a0006000f0d00147b0003147f0003159400020a080d0703040e0603040f0f0503149500010d000f00000d12
+sym flush
+sym isEmpty
+sym receiveAvailable
+global TlsStream
+int 98
+sym sys:a:b:
+int 0
+sym >
+int 1
+sym +
+sym size
+sym copyFrom:to:
+sym not
+sym atEnd
+int 104
+str 656f66
+end
+method i
+cm 1 0 4 0 waitUntil: TlsStream 0 2
+src at 6374 6440
+lines 0 1
+temps aBlock
+code 060017000f01011112
+block
+cm 0 0 3 0 . TlsStream 0 2
+src -
+lines 0 1
+temps
+code 000f00000d0801000f010013
+sym pump
+sym value
+end
+sym waitUntil:
+end
+method i
+cm 2 0 5 0 waitUntil:timeoutMs: TlsStream 0 2
+src at 6443 6537
+lines 0 1
+temps aBlock ms
+code 0600170005010f01021112
+block
+cm 0 0 3 0 . TlsStream 0 2
+src -
+lines 0 1
+temps
+code 000f00000d0801000f010013
+sym pump
+sym value
+end
+sym waitUntil:timeoutMs:
+end
+method i
+cm 0 0 4 0 waitConnected TlsStream 0 2
+src at 6540 6586
+lines 0 1
+temps
+code 0004000f01011112
+int 30000
+sym waitConnectedMs:
+end
+method i
+cm 1 1 5 0 waitConnectedMs: TlsStream 0 10
+src at 6589 6906
+lines 0 3 15 4 30 5 45 6 52 7 57 8
+temps ms e
+code 00170005000f0102150f0001141d00000f02000d070304040f050111010d000f0600152b00001101142c00010d000f070009010d000f02000d0703050117080f09010f05011112
+block
+cm 0 0 3 0 . TlsStream 0 2
+src -
+lines 0 3
+temps
+code 000f0000160e00000f0100140f000213
+sym isConnected
+sym hasError
+end
+sym waitUntil:timeoutMs:
+sym close
+global TlsError
+str 746c733a2068616e647368616b652074696d656f7574
+sym signal:
+sym isConnected
+sym error
+block
+cm 0 0 3 0 . TlsStream 0 1
+src -
+lines 0 8
+temps
+code 040013
+str 746c733a2068616e647368616b65206661696c6564
+end
+sym ifNil:
+end
+method i
+cm 0 0 4 0 buffered TlsStream 0 4
+src at 6953 6985
+lines 0 1
+temps
+code 06041c000006051a010104021a03001112
+sym size
+sym -
+int 1
+sym +
+end
+method i
+cm 0 0 4 0 pull TlsStream 0 2
+src at 6988 7014
+lines 0 1
+temps
+code 0004000f01011112
+int 65536
+sym pull:
+end
+method i
+cm 1 1 6 0 pull: TlsStream 0 16
+src at 7017 7385
+lines 0 3 13 4 18 5 59 6 101 7 114 9
+temps n st
+code 0606150b00001101140c00010d000f00000d000f010005001a020215370007030404060304050f0601010f0703090104081a090314380003157a00060506041c0a00040b1c0c011a09031563000604060506041c0a000f0d020a040d040e0a05146400010d060407030f0f000f06010a040d000f00000d141200010d12
+sym pump
+sym buffered
+sym <
+global TlsStream
+int 101
+str 203635353336
+sym ,
+sym sys:a:b:
+int 0
+sym >
+sym size
+int 2
+sym //
+sym copyFrom:to:
+int 1
+sym fetch
+end
+method i
+cm 1 1 6 0 take: TlsStream 0 4
+src at 7388 7482
+lines 0 3 22 4 32 5
+temps n r
+code 06040605060505001a000004011a02010f030209010d060505001a00000a050d05011112
+sym +
+int 1
+sym -
+sym copyFrom:to:
+end
+method i
+cm 0 0 4 0 receiveAvailable TlsStream 0 3
+src at 7485 7542
+lines 0 1
+temps
+code 000f00000d00000f01000f02011112
+sym pull
+sym buffered
+sym take:
+end
+method i
+cm 0 0 4 0 receive TlsStream 0 3
+src at 7579 7688
+lines 0 2 7 3
+temps
+code 0017000f01010d000f02001112
+block
+cm 0 0 4 0 . TlsStream 0 5
+src -
+lines 0 2
+temps
+code 000f00000d000f010004021a0303161800000f04001419000213
+sym pull
+sym buffered
+int 0
+sym >
+sym ended
+end
+sym waitUntil:
+sym receiveAvailable
+end
+method i
+cm 1 0 5 0 receive: TlsStream 0 5
+src at 7730 7858
+lines 0 2 7 3
+temps n
+code 0017000f01010d000500000f02000f03010f04011112
+block
+cm 0 0 4 0 . TlsStream 0 4
+src -
+lines 0 2
+temps
+code 000801000f00010d000f01000801001a0205161c00000f0300141d000213
+sym pull:
+sym buffered
+sym >=
+sym ended
+end
+sym waitUntil:
+sym buffered
+sym min:
+sym take:
+end
+method i
+cm 0 3 6 0 nextLine TlsStream 0 22
+src at 7938 8441
+lines 0 3 15 4 22 5 34 6 75 7 94 8 114 9 166 10
+temps i l nl
+code 0700070104020f03010f040109020d0017050f06010d0604050206050f070209000d050004081a0906154900000f0a0004081a0b0315430000000f0a000f0c01144400011101144a00010d00050006051a0d01040e1a0f000f0c0109010d0501040e05011c1000040e1a0d010f110209010d05010f1200158a0005010f13000f140004151a0906148b000315a4000501040e05011c1000040e1a0d010f1102090114a500010d05011112
+global String
+global Character
+int 10
+sym value:
+sym with:
+block
+cm 0 0 5 0 . TlsStream 0 8
+src -
+lines 0 4
+temps
+code 00000f000004011a02000f03010d060408010206050f040204051a0603162700000f07001428000213
+sym buffered
+int 65536
+sym +
+sym pull:
+sym indexOfSubstring:startingAt:
+int 0
+sym >
+sym ended
+end
+sym waitUntil:
+sym indexOfSubstring:startingAt:
+int 0
+sym =
+sym buffered
+sym >
+sym take:
+sym -
+int 1
+sym +
+sym size
+sym copyFrom:to:
+sym notEmpty
+sym last
+sym value
+int 13
+end
+method i
+cm 1 3 6 0 send: TlsStream 0 17
+src at 8539 8971
+lines 0 3 19 4 24 5 37 6 72 7 86 8 120 9 130 10 140 11
+temps aString off st rest
+code 0606151100070004010f02011101141200010d040309010d050105001c04001a0502158a00050104031a060615340005001445000500050104071a080005001c04000f090209030d070a040b060305030f0c0309020d050204031a05021576000700040d070a05020f0e010f0f010f02011101147700010d050105021a080009010d000f10000d141800010d05001112
+global TlsError
+str 73656e643a20746c732073747265616d20636c6f736564
+sym signal:
+int 0
+sym size
+sym <
+sym =
+int 1
+sym +
+sym copyFrom:to:
+global TlsStream
+int 100
+sym sys:a:b:
+str 73656e643a20
+sym errorText:
+sym ,
+sym pump
+end
+method i
+cm 1 0 7 0 sendLine: TlsStream 0 7
+src at 8974 9054
+lines 0 1
+temps aString
+code 0005000700070104020f03010f04010f05010f06011112
+global String
+global Character
+int 10
+sym value:
+sym with:
+sym ,
+sym send:
+end
+method i
+cm 0 0 6 0 close TlsStream 0 7
+src at 9147 9324
+lines 0 2 9 3 21 4 26 5 38 6 42 7
+temps
+code 060615090001142f0007000401060304020f03030d000f04000d07000401060304050f03030d020a060d06000f06000d12
+global TlsStream
+int 104
+str 6e6f74696679
+sym sys:a:b:
+sym flush
+str 
+sym close
+end
+method i
+cm 1 0 5 0 printOn: TlsStream 0 7
+src at 9327 9465
+lines 0 1
+temps aStream
+code 05000e04000f01010d0e06020f02010d0e0606151b000403141d0004040f01010d04050f06010d12
+str 546c7353747265616d28
+sym nextPutAll:
+sym print:
+str 20636c6f736564
+str 
+char 41
+sym nextPut:
+end
+endclass
+class define BytePipe Object 216 -
+ivars inbox peer sem closed peerClosed
+method c
+cm 0 2 5 0 pair BytePipe 1 5
+src at 9746 9891
+lines 0 3 10 4 20 5 28 6 36 7
+temps a b
+code 000f00000f010009000d000f00000f010009010d050005010f02010d050105000f02010d0703050005010f04021112
+sym basicNew
+sym setUp
+sym setPeer:
+global Array
+sym with:with:
+end
+method i
+cm 0 0 3 0 setUp BytePipe 0 3
+src at 9894 9975
+lines 0 1
+temps
+code 04000a000d07010f02000a020d030a030d030a040d12
+str 
+global Semaphore
+sym new
+end
+method i
+cm 1 0 3 -1001 setPeer: BytePipe 0 0
+src at 9978 10010
+lines 0 1
+temps aPipe
+code 05000a010d12
+end
+method i
+cm 1 0 4 0 deliver: BytePipe 0 2
+src at 10013 10070
+lines 0 1
+temps aString
+code 060005000f00010a000d06020f01000d12
+sym ,
+sym signal
+end
+method i
+cm 0 0 3 0 peerHasClosed BytePipe 0 1
+src at 10073 10121
+lines 0 1
+temps
+code 020a040d06020f00000d12
+sym signal
+end
+method i
+cm 1 0 4 0 send: BytePipe 0 4
+src at 10124 10262
+lines 0 2 28 3 36 4
+temps aString
+code 0603160a000604140b0002151a00070004010f02011101141b00010d060105000f03010d05001112
+global NetError
+str 73656e643a207069706520636c6f736564
+sym signal:
+sym deliver:
+end
+method i
+cm 0 1 3 0 receiveAvailable BytePipe 0 1
+src at 10265 10319
+lines 0 1
+temps r
+code 060009000d04000a000d05001112
+str 
+end
+method i
+cm 0 0 3 0 ended BytePipe 0 0
+src at 10322 10356
+lines 0 1
+temps
+code 0603160a000604140b00021112
+end
+method i
+cm 0 0 3 0 atEnd BytePipe 0 2
+src at 10359 10401
+lines 0 1
+temps
+code 06000f0000150f00000f0100141000031112
+sym isEmpty
+sym ended
+end
+method i
+cm 1 0 3 0 waitUntil: BytePipe 0 2
+src at 10404 10463
+lines 0 1
+temps aBlock
+code 05000f000016110006020f01000d140000010d12
+sym value
+sym wait
+end
+method i
+cm 2 2 5 0 waitUntil:timeoutMs: BytePipe 0 9
+src at 10466 10701
+lines 0 3 13 4 66 5
+temps aBlock ms end ok
+code 07000f010005011a020009020d05000f0300090316240007000f010005021a0405142500021640000602050207000f01001a050104060f07010f08010d140d00010d05031112
+global Delay
+sym millisecondClock
+sym +
+sym value
+sym >=
+sym -
+int 1
+sym max:
+sym waitTimeoutMs:
+end
+method i
+cm 0 0 3 0 close BytePipe 0 2
+src at 10704 10788
+lines 0 2 19 3
+temps
+code 060315090001141200020a030d06010f00000d06020f01000d12
+sym peerHasClosed
+sym signal
+end
+method i
+cm 0 0 3 -5 isClosed BytePipe 0 0
+src at 10791 10811
+lines 0 1
+temps
+code 06031112
 end
 endclass
 file 88-vat.st 53338 532144625
