@@ -59,9 +59,9 @@
     #('Bureau' 'Noyau' 'Système')
     #('87-profile' '89-evalhistory' '94-browser' '94-filemanager' '94-filewatcher' '94-shelltool' '94-tools' '95-codenav' '95-evalhistorytool'
       '95-profiletool' '98-editor' '99-debugger'))
-  #('Réseau' 'sockets et TLS'
+  #('Réseau' 'sockets, TLS and the TCP/IP stack in Smalltalk'
     #('Noyau')
-    #('88-net' '88-tls'))
+    #('88-net' '88-netip' '88-tls'))
   #('X11' 'X11 client protocol, simulated X server and transcripts'
     #('Bureau' 'Noyau' 'Réseau' 'Système')
     #('88-x11' '88-x11server'))

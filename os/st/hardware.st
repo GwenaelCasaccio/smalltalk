@@ -1241,6 +1241,8 @@ Object subclass: PacketFile [
   setHardware: h [ hw := h ]
   number [ ^32 ]
   waitKey [ ^'i32' ]
+  "the kernel wakes the driver itself (event i32)"
+  wakes: anInterruptSet [ ]
   "frames waiting to be sent"
   count [ ^(hw sys: 4 a: '/dev/netif' b: '') max: 0 ]
   acknowledge [ ]
@@ -1341,12 +1343,15 @@ Object subclass: E1000Driver [
   E1000Driver class >> batch [ ^64 ]
   "as the device manager binds it: the objects made afresh at each start, the card stopped before
    they are released"
-  E1000Driver class >> pciDriver [
+  E1000Driver class >> pciDriver [ ^self pciDriverWith: [:hw | PacketFile on: hw] ]
+  "the driver handing its frames to what aBlock gives (value: the Hardware): the kernel's packet
+   file, or an IpStackLink to a stack in Smalltalk"
+  E1000Driver class >> pciDriverWith: aBlock [
     ^(PciDriver name: 'e1000' match: [:f | f vendorId = 16r8086 and: [self models includes: f deviceId]])
       grant: [:f :hw |
         f enableMemoryAndDma.
         {hw memoryOf: f bar: 0. hw irqOf: f. hw dmaBuffer: 16 * self ring. hw dmaBuffer: 16 * self ring.
-         hw dmaBuffer: self buffer * self ring. hw dmaBuffer: self buffer * self ring. PacketFile on: hw}]
+         hw dmaBuffer: self buffer * self ring. hw dmaBuffer: self buffer * self ring. aBlock value: hw}]
       run: [:objs | | d | d := self objects: objs. Current := d. d setUp; run]
       cleanup: [:objs |
         [(self objects: objs) stop] on: Error do: [:e | nil].
@@ -1364,6 +1369,7 @@ Object subclass: E1000Driver [
        DmaBuffer >> #bytesAt:count:. DmaBuffer >> #bytesAt:put:. DmaBuffer >> #path. DmaBuffer >> #check:count:.
        InterruptLine >> #count. InterruptLine >> #acknowledge. InterruptSet >> #waitTimeoutMs:. InterruptSet >> #count.
        PacketFile >> #count. PacketFile >> #receiveFrom:count:. PacketFile >> #lengthsSentInto:at:stride:count:. PacketFile >> #rxRecords.
+       IpStackLink >> #count. IpStackLink >> #receiveFrom:count:. IpStackLink >> #lengthsSentInto:at:stride:count:.
        Fs class >> #primSys:a:b:cap:}
   ]
   E1000Driver class >> objects: objs [ ^self new setObjects: objs ]
@@ -1447,6 +1453,7 @@ Object subclass: E1000Driver [
   run [
     | events |
     events := InterruptSet withAll: {line. packets}.
+    packets wakes: events.
     [true] whileTrue: [
       events waitTimeoutMs: 100.
       self poll]
@@ -1558,6 +1565,7 @@ Object subclass: SimulatedPacketFile [
   setUp [ delivered := OrderedCollection new. toSend := OrderedCollection new ]
   number [ ^nil ]
   waitKey [ ^nil ]
+  wakes: anInterruptSet [ ]
   count [ ^toSend size ]
   acknowledge [ ]
   release [ ]
@@ -1703,4 +1711,79 @@ Object subclass: SimulatedRegister [
   setDevice: d offset: r [ device := d. offset := r ]
   value [ ^device longAt: offset ]
   value: v [ ^device longAt: offset put: v ]
+]
+
+"The packet-file protocol of a network driver (E1000Driver) for a stack in Smalltalk (IpStack,
+ st/kernel/88-netip.st, #625) instead of the kernel's: the frames the card received are copied
+ out of the driver's DMA buffer and handed to the stack's process (IpStackRunner>>deliver:); the
+ stack's frames (transmit:, from its process) wait here, 256 at most, until the driver copies them
+ into its buffers, and wake it (its InterruptSet). The stack takes the card's address when the
+ driver brings it up."
+Object subclass: IpStackLink [
+  | runner outgoing records events mac dropped |
+  IpStackLink class >> on: anIpStackRunner [ ^self new setRunner: anIpStackRunner ]
+  "the machine's network card given to anIpStack instead of the kernel's stack: the machine's
+   device manager stopped, a manager of its own started with the e1000 driver on a link to the
+   stack; the stack's runner, started, once the card is up (3 s at most). Until the stack in
+   Smalltalk replaces the kernel's (#631)"
+  IpStackLink class >> takeCardFor: anIpStack [
+    | dm runner link end |
+    DeviceManager system stop.
+    runner := IpStackRunner on: anIpStack.
+    link := self on: runner.
+    runner start.
+    dm := DeviceManager on: Hardware system.
+    dm register: (E1000Driver pciDriverWith: [:hw | link]).
+    dm scan.
+    end := Delay millisecondClock + 3000.
+    [link mac isNil and: [Delay millisecondClock < end]] whileTrue: [(Delay forMilliseconds: 10) wait].
+    link mac isNil ifTrue: [^HardwareError signal: 'e1000: the card did not come up'].
+    runner sync: [:st | st mac].
+    ^runner
+  ]
+  setRunner: r [ runner := r. outgoing := SharedQueue new. dropped := 0 ]
+  runner [ ^runner ]
+  number [ ^nil ]
+  waitKey [ ^nil ]
+  wakes: anInterruptSet [ events := anInterruptSet ]
+  "frames waiting to be sent"
+  count [ ^outgoing size ]
+  acknowledge [ ]
+  release [ ]
+  dropped [ ^dropped ]
+  mac [ ^mac ]
+  up: macBytes [
+    mac := macBytes copy.
+    runner do: [:stack | stack mac: macBytes. stack link: self]
+  ]
+  "the link's side for the stack: a frame to send"
+  transmit: bytes [
+    outgoing size >= 256 ifTrue: [^dropped := dropped + 1].
+    outgoing nextPut: bytes.
+    events isNil ifFalse: [events wake]
+  ]
+  rxRecords [ records isNil ifTrue: [records := String new: 12 + (8 * 64)]. ^records ]
+  "the frames at the places of rxRecords (offset and length, checked by the driver) in aDmaBuffer"
+  receiveFrom: aDmaBuffer count: n [
+    0 to: n - 1 do: [:i | | w |
+      w := records word64At: 13 + (8 * i).
+      runner deliver: (aDmaBuffer bytesAt: (w bitAnd: 16rFFFFFFFF) count: (w bitShift: -32))]
+  ]
+  "up to n waiting frames copied into aDmaBuffer from offset, one per stride: their lengths
+   (16 bits, little-endian)"
+  lengthsSentInto: aDmaBuffer at: offset stride: stride count: n [
+    | lens k f |
+    lens := String new: 2 * n.
+    k := 0.
+    [k < n and: [(f := outgoing tryNext) notNil]] whileTrue: [
+      (f size between: 14 and: stride)
+        ifTrue: [
+          aDmaBuffer bytesAt: offset + (k * stride) put: f.
+          k := k + 1.
+          lens basicAt: 2 * k - 1 put: (f size bitAnd: 255).
+          lens basicAt: 2 * k put: (f size bitShift: -8)]
+        ifFalse: [dropped := dropped + 1]].
+    ^lens copyFrom: 1 to: 2 * k
+  ]
+  address [ ^nil ]
 ]

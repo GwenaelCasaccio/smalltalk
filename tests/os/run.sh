@@ -248,7 +248,10 @@ PY
   check net/server tests/os/net/server $?
   # two machines on one wire: A (NAME-a.st) listens and serves, B (NAME-b.st) connects once A
   # prints "ready"
-  for pair in wire node; do
+  # the stack in Smalltalk (#625) on QEMU's user network
+  run_script tests/os/net/ip-user.st --net user
+  check net/ip-user tests/os/net/ip-user $?
+  for pair in wire node ip; do
     rm -f "$tmp/out"
     ( OS_TIMEOUT=120 run_script "tests/os/net/$pair-a.st" --net socket,listen=127.0.0.1:47313 \
         --mac 52:54:00:00:00:01 --append ip=10.0.0.1/24 ) &
