@@ -110,7 +110,7 @@ TestCase subclass: FileWatcherGioTest [
   ]
   testMonitorSetUp [
     (self expect: watcher isPolling) to beFalse.
-    (self expect: sim flags asArray) to equal: #(4).
+    (self expect: sim flags asArray) to equal: #(8).
     (self expect: sim rates asArray) to equal: #(500).
     (self expect: sim connections) to equal: 1
   ]

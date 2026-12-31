@@ -150,8 +150,9 @@ Object subclass: GioFileEvents [
   GioFileEvents class >> kinds [
     ^#(#changed nil #deleted #created #attributes nil #deleted nil #renamed #created #deleted)
   ]
-  "G_FILE_MONITOR_WATCH_MOVES: renames as one event, moves in and out of the folder"
-  GioFileEvents class >> watchMoves [ ^4 ]
+  "G_FILE_MONITOR_WATCH_MOVES (1 << 3; 4 is WATCH_HARD_LINKS, which a folder monitor refuses):
+   renames as one event, moves in and out of the folder"
+  GioFileEvents class >> watchMoves [ ^8 ]
   GioFileEvents class >> rateLimitMs [ ^500 ]
   setSession: anFfiSession [
     session := anFfiSession.
