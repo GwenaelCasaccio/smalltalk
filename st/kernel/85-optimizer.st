@@ -1071,11 +1071,18 @@ StBytecodes subclass: Optimizer [
     (at anySatisfy: [:p | reader isTarget: p]) ifTrue: [^#()].
     ^r asArray
   ]
+  "Class>>new is the allocation primitive (#662): where basicNew also reaches Class>>basicNew, a send of
+   new is inlined as Class>>inlinedNew (^self basicNew, what new did before), so that its basicNew can
+   still become slots; the version depends on new"
   calleeFor: aClass selector: sel [
-    | owner |
+    | owner m |
     owner := aClass whichClassIncludesSelector: sel.
     owner isNil ifTrue: [^nil].
-    ^owner >> sel
+    m := owner >> sel.
+    (sel == #new and: [m == (Class >> #new) and: [(aClass whichClassIncludesSelector: #basicNew) == Class]]) ifTrue: [
+      deps isNil ifFalse: [self addDep: #new].
+      ^Class >> #inlinedNew].
+    ^m
   ]
   "méthode courte et simple : sans primitive (sauf retour rapide), sans super, sans thisContext ; avec
    des blocs littéraux seulement quand elle reçoit des blocs inlinés (itérateurs) ; pas de code de vat
