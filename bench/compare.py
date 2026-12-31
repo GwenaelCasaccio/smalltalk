@@ -18,6 +18,7 @@ step of the epic. Only the standard library is used (run it with python3 -I).
 
 import argparse
 import csv
+import json
 import datetime
 import os
 import platform
@@ -184,12 +185,20 @@ DEFAULT_IMPLS = "st-interp,st-jit,st-opt"
 
 ITERATION = re.compile(r"^awfy-iteration (\S+) (\d+) (\d+) (\d+)$")
 OPS = re.compile(r"^awfy-ops (\S+) (\d+)$")
+STATS = re.compile(r"^awfy-stats (\S+) (\d+)((?: -?\d+)+)$")
+# counters printed by the harness after each iteration (cumulative since the start of the process)
+STAT_NAMES = ["jit_translations", "jit_refusals", "opt_versions", "opt_refused", "added_code", "gc_minor", "gc_cycles"]
+PERF_EVENTS = "cycles,instructions,branch-misses,cache-misses"
+# A cell whose load average (1 minute) exceeds this fraction of the hardware threads is flagged.
+LOAD_WARN = float(os.environ.get("BENCH_LOAD_WARN", "0.5"))
 
 
-def run_one(bench, impl, iterations, inner, cpus, timeout):
+def run_one(bench, impl, iterations, inner, cpus, timeout, perf=False, jit_stats=False):
     cls = bench_class(bench)
     opts, env_extra, _ = IMPLEMENTATIONS[impl]
     env = dict(os.environ, ST_NO_WARMUP="1", **env_extra)
+    if jit_stats:
+        env["VM_JIT_STATS"] = "1"
     with tempfile.TemporaryDirectory() as tmp:
         main = os.path.join(tmp, "main.st")
         with open(main, "w") as f:
@@ -200,18 +209,24 @@ def run_one(bench, impl, iterations, inner, cpus, timeout):
             cmd = ["/usr/bin/time", "-o", timefile, "-f", "%e %M"] + cmd
         if cpus:
             cmd = ["taskset", "-c", cpus] + cmd
+        perffile = os.path.join(tmp, "perf")
+        if perf:
+            cmd = ["perf", "stat", "-x,", "-o", perffile, "-e", PERF_EVENTS, "--"] + cmd
+        load_before = load1()
         t0 = time.monotonic()
         try:
             p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             return None, "timeout"
         wall = time.monotonic() - t0
+        load_after = load1()
+        counters = parse_perf(perffile) if perf and os.path.exists(perffile) else None
         rss = None
         if os.path.exists(timefile):
             fields = open(timefile).read().split()
             if len(fields) >= 2 and fields[-1].isdigit():
                 rss = int(fields[-1])
-    rows, ops = [], 1
+    rows, ops, stats = [], 1, []
     for line in p.stdout.splitlines():
         m = ITERATION.match(line.strip())
         if m:
@@ -219,10 +234,55 @@ def run_one(bench, impl, iterations, inner, cpus, timeout):
         m = OPS.match(line.strip())
         if m:
             ops = int(m.group(2))
+        m = STATS.match(line.strip())
+        if m:
+            stats.append([int(x) for x in m.group(3).split()])
     if p.returncode != 0 or "awfy-done" not in p.stdout or len(rows) != iterations:
         tail = (p.stdout + p.stderr).strip().splitlines()[-3:]
         return None, "failed: " + " | ".join(tail)
-    return {"rows": rows, "wall": wall, "rss_kb": rss, "ops": ops}, None
+    return {"rows": rows, "wall": wall, "rss_kb": rss, "ops": ops, "stats": stats, "load": (load_before, load_after),
+            "perf": counters, "vm_jit": parse_jit_stats(p.stderr) if jit_stats else None}, None
+
+
+def load1():
+    try:
+        return os.getloadavg()[0]
+    except OSError:
+        return None
+
+
+def parse_perf(path):
+    """perf stat -x, output; on hybrid CPUs (cpu_core/…/, cpu_atom/…/) the counts are summed."""
+    out = {}
+    for line in open(path):
+        f = line.strip().split(",")
+        if len(f) < 3 or not f[0] or f[0].startswith("<"):
+            continue
+        try:
+            v = float(f[0])
+        except ValueError:
+            continue
+        ev = re.sub(r"^[a-z_]+/(.*)/$", r"\1", f[2])
+        out[ev] = out.get(ev, 0) + v
+    return out
+
+
+JIT_LINE = re.compile(r"jit: JitStats \{ regions: (\d+), compiled_instructions: (\d+), failed: (\d+), native_calls: (\d+), "
+                      r"flushes: (\d+), compile_us: (\d+)")
+
+
+def parse_jit_stats(stderr):
+    """VM_JIT_STATS=1: the Cranelift JIT of the VM prints its statistics when a VM ends (summed)."""
+    tot = {"regions": 0, "compiled_instructions": 0, "failed": 0, "flushes": 0, "compile_us": 0}
+    found = False
+    for m in JIT_LINE.finditer(stderr):
+        found = True
+        tot["regions"] += int(m.group(1))
+        tot["compiled_instructions"] += int(m.group(2))
+        tot["failed"] += int(m.group(3))
+        tot["flushes"] += int(m.group(5))
+        tot["compile_us"] += int(m.group(6))
+    return tot if found else None
 
 
 def summarize(runs, divisor):
@@ -241,8 +301,33 @@ def summarize(runs, divisor):
     rss = [r["rss_kb"] for r in runs if r["rss_kb"]]
     n = min(len(r["rows"]) for r in runs)
     curve = [statistics.median(r["rows"][k][1] / divisor for r in runs) for k in range(n)]
+    run_medians = [statistics.median(us / divisor for _, us, _ in r["rows"][len(r["rows"]) // 2:]) for r in runs]
+    loads = [x for r in runs for x in r["load"] if x is not None]
+    extra = {}
+    # harness counters: one line before the first iteration, then one after each
+    stats = [r["stats"] for r in runs if r["stats"] and len(r["stats"]) == len(r["rows"]) + 1]
+    if stats:
+        # per-iteration deltas: the first iteration, and the mean over the steady half
+        def steady_delta(st, k):
+            n = len(st) - 1
+            mid = n // 2
+            return (st[n][k] - st[mid][k]) / (n - mid)
+        first_d = [statistics.median(st[1][k] - st[0][k] for st in stats) for k in range(len(STAT_NAMES))]
+        steady_d = [statistics.median(steady_delta(st, k) for st in stats) for k in range(len(STAT_NAMES))]
+        extra["stats_first"] = dict(zip(STAT_NAMES, first_d))
+        extra["stats_steady"] = dict(zip(STAT_NAMES, steady_d))
+    perfs = [r["perf"] for r in runs if r.get("perf")]
+    if perfs:
+        extra["perf"] = {k: statistics.median(p.get(k, 0) for p in perfs) for k in perfs[0]}
+        extra["perf_iterations"] = statistics.median(len(r["rows"]) for r in runs)
+    jits = [r["vm_jit"] for r in runs if r.get("vm_jit")]
+    if jits:
+        extra["vm_jit"] = {k: statistics.median(j[k] for j in jits) for k in jits[0]}
     return {
+        **extra,
         "curve": curve,
+        "repeat_pct": 100 * (max(run_medians) - min(run_medians)) / statistics.median(run_medians) if len(runs) > 1 else None,
+        "load": max(loads) if loads else None,
         "steady_us": med,
         "min_us": min(steady),
         "spread_pct": 100 * (q[2] - q[0]) / med if med else 0,
@@ -351,10 +436,57 @@ def report(path, summary, benches, impls, ref, args, info, baseline):
                     f.write(f"| {b} | {i} | " + " | ".join(f"{s['curve'][k - 1] / s['steady_us']:.2f}" if k <= len(s["curve"]) else ""
                                                         for k in ks) + " |\n")
         f.write("\n")
+        cells = [(b, i, summary[(b, i)]) for b in benches for i in impls if (b, i) in summary]
+        busy = [(b, i, s["load"]) for b, i, s in cells if s["load"] is not None and s["load"] > LOAD_WARN * (os.cpu_count() or 1)]
+        f.write("## Noise\n\n")
+        f.write(f"Load average (1 minute) recorded before and after each process; threshold {LOAD_WARN:.2f} × {os.cpu_count()} threads. ")
+        if busy:
+            f.write(f"**{len(busy)} of {len(cells)} cells ran on a busy machine** (highest load "
+                    f"{max(x[2] for x in busy):.1f}): trust their VM instructions, not their times.\n\n")
+        else:
+            f.write("No cell above it.\n\n")
+        if args.runs > 1:
+            f.write("Repeatability: difference between the steady medians of the runs of a cell / their median "
+                    "(`repeat` in the details); runs were interleaved across implementations.\n\n")
+        if any("stats_first" in s for _, _, s in cells):
+            f.write("## Method JIT, optimizer and GC work\n\nCounters of the harness: method JIT translations and refusals, "
+                    "optimized versions made and refused or failed, VM code added (instructions), minor collections, old-space marking cycles; "
+                    "during the first iteration / per steady iteration.\n\n")
+            f.write("| benchmark | implementation | translations | refusals | opt. versions | opt. refused | added code | minor GCs | old-space cycles |\n"
+                    "|---|---|---:|---:|---:|---:|---:|---:|---:|\n")
+            for b, i, s in cells:
+                if "stats_first" in s:
+                    a, z = s["stats_first"], s["stats_steady"]
+                    f.write(f"| {b} | {i} | " + " | ".join(f"{a[k]:.0f} / {z[k]:.1f}" for k in STAT_NAMES) + " |\n")
+            f.write("\n")
+        if any("vm_jit" in s for _, _, s in cells):
+            f.write("## Cranelift JIT of the VM (VM_JIT_STATS=1)\n\nWhole process: regions compiled, VM instructions in them, "
+                    "failures, flushes (all native code dropped), compile time (includes regions taken from the native code cache).\n\n")
+            f.write("| benchmark | implementation | regions | instructions | failed | flushes | compile ms |\n|---|---|---:|---:|---:|---:|---:|\n")
+            for b, i, s in cells:
+                if "vm_jit" in s:
+                    j = s["vm_jit"]
+                    f.write(f"| {b} | {i} | {j['regions']:.0f} | {j['compiled_instructions']:.0f} | {j['failed']:.0f} | {j['flushes']:.0f} | {j['compile_us'] / 1000:.0f} |\n")
+            f.write("\n")
+        if any("perf" in s for _, _, s in cells):
+            f.write("## Hardware counters (perf stat)\n\nWhole process (start-up included), median over runs; "
+                    "on hybrid CPUs the core and atom counts are summed.\n\n")
+            f.write("| benchmark | implementation | Gcycles | Ginstr | IPC | branch misses / kinstr | cache misses / kinstr |\n"
+                    "|---|---|---:|---:|---:|---:|---:|\n")
+            for b, i, s in cells:
+                if "perf" in s:
+                    pc = s["perf"]
+                    cyc, ins = pc.get("cycles", 0), pc.get("instructions", 0)
+                    ipc = f"{ins / cyc:.2f}" if cyc else "—"
+                    bm = f"{1000 * pc.get('branch-misses', 0) / ins:.2f}" if ins else "—"
+                    cm = f"{1000 * pc.get('cache-misses', 0) / ins:.2f}" if ins else "—"
+                    f.write(f"| {b} | {i} | {cyc / 1e9:.2f} | {ins / 1e9:.2f} | {ipc} | {bm} | {cm} |\n")
+            f.write("\n")
         f.write("Details: steady, min and first iteration (ms per unit; µs per operation for micro-benchmarks), spread "
                 "(interquartile range / median), VM instructions per unit (millions; units for micro-benchmarks), "
-                "start-up and exit outside the iterations (s), peak RSS (MB).\n\n")
-        f.write("| benchmark | implementation | steady | min | first | spread | Minstr | start-up | RSS |\n|---|---|---:|---:|---:|---:|---:|---:|---:|\n")
+                "start-up and exit outside the iterations (s), peak RSS (MB), difference between runs, highest load average.\n\n")
+        f.write("| benchmark | implementation | steady | min | first | spread | Minstr | start-up | RSS | repeat | load |\n"
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n")
         for b in benches:
             for i in impls:
                 s = summary.get((b, i))
@@ -363,7 +495,9 @@ def report(path, summary, benches, impls, ref, args, info, baseline):
                     instr = f"{s['instr']:.0f}" if b in MICRO else f"{s['instr'] / 1e6:.2f}"
                     t = (lambda us: f"{us:.3f}") if b in MICRO else fmt_ms
                     f.write(f"| {b} | {i} | {t(s['steady_us'])} | {t(s['min_us'])} | {t(s['first_us'])} | "
-                            f"{s['spread_pct']:.0f} % | {instr} | {s['startup_s']:.2f} | {rss} |\n")
+                            f"{s['spread_pct']:.0f} % | {instr} | {s['startup_s']:.2f} | {rss} | "
+                            + ("—" if s["repeat_pct"] is None else f"{s['repeat_pct']:.0f} %") + " | "
+                            + ("—" if s["load"] is None else f"{s['load']:.1f}") + " |\n")
 
 
 STARTUP_SCENARIOS = {
@@ -442,6 +576,79 @@ def startup(impls, runs, out, cpus):
     print(f"report: {os.path.join(out, 'startup.md')}")
 
 
+SVG_COLORS = ["#4269d0", "#efb118", "#ff725c", "#6cc5b0", "#3ca951", "#ff8ab7", "#a463f2", "#97bbf5"]
+
+
+def svg_text(x, y, text, anchor="start", size=11):
+    text = str(text).replace("&", "&amp;").replace("<", "&lt;")
+    return f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size}" text-anchor="{anchor}" font-family="sans-serif">{text}</text>'
+
+
+def charts(out, summary, benches, impls, ref):
+    """ratios.svg: steady time / time of the reference, one group of bars per benchmark (log scale);
+    warmup.svg: iteration time / steady time against the iteration, one panel per benchmark."""
+    import math
+    rows = [b for b in benches if (b, ref) in summary]
+    if not rows:
+        return
+    bar, gap, left, width = 9, 8, 150, 420
+    vals = [summary[(b, i)]["steady_us"] / summary[(b, ref)]["steady_us"] for b in rows for i in impls if (b, i) in summary]
+    lo, hi = min(vals + [1]) / 1.2, max(vals + [1]) * 1.2
+    x = lambda v: left + width * (math.log(v) - math.log(lo)) / (math.log(hi) - math.log(lo))
+    h = 40 + len(rows) * (len(impls) * bar + gap) + 20 * len(impls)
+    el = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{left + width + 40}" height="{h}">',
+          svg_text(left, 14, f"steady time / {ref} (log scale, lower is faster)")]
+    for v in (0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100):
+        if lo <= v <= hi:
+            el.append(f'<line x1="{x(v):.1f}" y1="22" x2="{x(v):.1f}" y2="{h - 20 * len(impls) - 10}" stroke="#ccc"/>')
+            el.append(svg_text(x(v), h - 20 * len(impls), f"{v:g}×", "middle", 10))
+    y = 28
+    for b in rows:
+        el.append(svg_text(left - 6, y + len(impls) * bar / 2 + 4, b, "end"))
+        for k, i in enumerate(impls):
+            if (b, i) in summary:
+                v = summary[(b, i)]["steady_us"] / summary[(b, ref)]["steady_us"]
+                x0, x1 = x(min(v, 1)), x(max(v, 1))
+                el.append(f'<rect x="{x0:.1f}" y="{y + k * bar}" width="{max(x1 - x0, 1):.1f}" height="{bar - 1}" fill="{SVG_COLORS[k % 8]}"/>')
+        y += len(impls) * bar + gap
+    for k, i in enumerate(impls):
+        yy = h - 20 * (len(impls) - k) + 12
+        el.append(f'<rect x="{left}" y="{yy - 9}" width="10" height="10" fill="{SVG_COLORS[k % 8]}"/>')
+        el.append(svg_text(left + 14, yy, i))
+    el.append("</svg>")
+    with open(os.path.join(out, "ratios.svg"), "w") as f:
+        f.write("\n".join(el) + "\n")
+    # warm-up curves
+    pw, ph, cols = 220, 120, 3
+    curved = [b for b in benches if any((b, i) in summary and len(summary[(b, i)]["curve"]) > 1 for i in impls)]
+    if not curved:
+        return
+    nrows = (len(curved) + cols - 1) // cols
+    el = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{cols * (pw + 30) + 20}" height="{nrows * (ph + 40) + 30 + 16 * len(impls)}">',
+          svg_text(10, 14, "iteration time / steady time (log scale, capped at 20) against the iteration")]
+    for n, b in enumerate(curved):
+        ox, oy = 30 + (n % cols) * (pw + 30), 30 + (n // cols) * (ph + 40)
+        el.append(f'<rect x="{ox}" y="{oy}" width="{pw}" height="{ph}" fill="none" stroke="#999"/>')
+        el.append(svg_text(ox + pw / 2, oy - 4, b, "middle"))
+        ymax = math.log(20)
+        yv = lambda r: oy + ph - ph * (math.log(min(max(r, 0.5), 20)) - math.log(0.5)) / (ymax - math.log(0.5))
+        el.append(f'<line x1="{ox}" y1="{yv(1):.1f}" x2="{ox + pw}" y2="{yv(1):.1f}" stroke="#ccc"/>')
+        for k, i in enumerate(impls):
+            s = summary.get((b, i))
+            if not s or not s["steady_us"] or len(s["curve"]) < 2:
+                continue
+            c = s["curve"]
+            pts = " ".join(f"{ox + pw * j / (len(c) - 1):.1f},{yv(v / s['steady_us']):.1f}" for j, v in enumerate(c))
+            el.append(f'<polyline points="{pts}" fill="none" stroke="{SVG_COLORS[k % 8]}" stroke-width="1.5"/>')
+    yy = 30 + nrows * (ph + 40)
+    for k, i in enumerate(impls):
+        el.append(f'<rect x="30" y="{yy + 16 * k}" width="10" height="10" fill="{SVG_COLORS[k % 8]}"/>')
+        el.append(svg_text(44, yy + 16 * k + 9, i))
+    el.append("</svg>")
+    with open(os.path.join(out, "warmup.svg"), "w") as f:
+        f.write("\n".join(el) + "\n")
+
+
 def read_summary(directory):
     """summary.csv of an earlier run (--baseline): (benchmark, implementation) -> numbers."""
     out = {}
@@ -469,6 +676,8 @@ def main():
     ap.add_argument("--st", help="st binary to run (default target/release/st; implies --no-build), e.g. a build of another branch")
     ap.add_argument("--baseline", help="directory of an earlier run: report time and instruction ratios against its summary.csv")
     ap.add_argument("--startup", type=int, metavar="N", help="measure start-up instead (N launches per scenario), see STARTUP_SCENARIOS")
+    ap.add_argument("--perf", action="store_true", help="hardware counters of each process with perf stat (" + PERF_EVENTS + ")")
+    ap.add_argument("--jit-stats", action="store_true", help="VM_JIT_STATS=1: regions and compile time of the VM's Cranelift JIT")
     ap.add_argument("--list", action="store_true")
     args = ap.parse_args()
     if args.list:
@@ -509,39 +718,53 @@ def main():
     for i in impls:
         run_one(benches[0], i, 1, bench_inner(benches[0]), args.cpus, args.timeout)
     summary, status = {}, 0
+    allruns = {}
     with open(os.path.join(args.out, "results.csv"), "w", newline="") as raw:
         w = csv.writer(raw)
-        w.writerow(["benchmark", "implementation", "run", "iteration", "inner", "microseconds", "vm_instructions", "process_s", "rss_kb"])
+        w.writerow(["benchmark", "implementation", "run", "iteration", "inner", "microseconds", "vm_instructions", "process_s", "rss_kb",
+                    "load_before", "load_after"])
         for b in benches:
             inner = args.inner or bench_inner(b)
             iterations = min(args.iterations, HEAVY_MAX_ITERATIONS) if b in HEAVY else args.iterations
-            for i in impls:
-                runs = []
-                for r in range(args.runs):
-                    res, err = run_one(b, i, iterations, inner, args.cpus, max(args.timeout, 600) if b in HEAVY else args.timeout)
+            timeout = max(args.timeout, 600) if b in HEAVY else args.timeout
+            # interleaved: run r of every implementation before run r + 1 of any, so that a change
+            # of the machine's load hits all implementations alike
+            for r in range(args.runs):
+                for i in impls:
+                    res, err = run_one(b, i, iterations, inner, args.cpus, timeout, args.perf, args.jit_stats)
                     if err:
                         print(f"{b:12} {i:12} {err}", file=sys.stderr)
                         status = 1
                         continue
-                    runs.append(res)
+                    allruns.setdefault((b, i), []).append(res)
+                    lb, la = res["load"]
                     for k, us, ins in res["rows"]:
-                        w.writerow([b, i, r + 1, k, inner, us, ins, f"{res['wall']:.3f}", res["rss_kb"] or ""])
+                        w.writerow([b, i, r + 1, k, inner, us, ins, f"{res['wall']:.3f}", res["rss_kb"] or "",
+                                    "" if lb is None else f"{lb:.2f}", "" if la is None else f"{la:.2f}"])
+            for i in impls:
+                runs = allruns.get((b, i))
                 if runs:
                     s = summarize(runs, divisor_of(b, inner, runs))
                     summary[(b, i)] = s
+                    busy = " BUSY" if s["load"] is not None and s["load"] > LOAD_WARN * (os.cpu_count() or 1) else ""
                     if b in MICRO:
                         print(f"{b:18} {i:12} steady {s['steady_us'] * 1000:9.1f} ns/op  first {s['first_us'] * 1000:9.1f} ns/op  "
-                              f"spread {s['spread_pct']:4.0f} %  {s['instr']:8.0f} instr/op", flush=True)
+                              f"spread {s['spread_pct']:4.0f} %  {s['instr']:8.0f} instr/op{busy}", flush=True)
                     else:
                         print(f"{b:18} {i:12} steady {fmt_ms(s['steady_us']):>9} ms  first {fmt_ms(s['first_us']):>9} ms  "
-                              f"spread {s['spread_pct']:4.0f} %  {s['instr'] / 1e6:8.2f} Minstr", flush=True)
+                              f"spread {s['spread_pct']:4.0f} %  {s['instr'] / 1e6:8.2f} Minstr{busy}", flush=True)
     with open(os.path.join(args.out, "summary.csv"), "w", newline="") as f:
         w = csv.writer(f)
-        keys = ["steady_us", "min_us", "spread_pct", "first_us", "instr", "startup_s", "rss_mb"]
+        keys = ["steady_us", "min_us", "spread_pct", "first_us", "instr", "startup_s", "rss_mb", "repeat_pct", "load"]
         w.writerow(["benchmark", "implementation"] + keys)
         for (b, i), s in summary.items():
             w.writerow([b, i] + [s[k] if s[k] is not None else "" for k in keys])
+    with open(os.path.join(args.out, "results.json"), "w") as f:
+        json.dump({"machine": info, "arguments": {k: v for k, v in vars(args).items()},
+                   "cells": [{"benchmark": b, "implementation": i, "summary": summary.get((b, i)), "runs": runs}
+                             for (b, i), runs in allruns.items()]}, f, indent=1)
     report(os.path.join(args.out, "report.md"), summary, benches, impls, ref, args, info, baseline)
+    charts(args.out, summary, benches, impls, ref)
     print(f"report: {os.path.join(args.out, 'report.md')}")
     return status
 

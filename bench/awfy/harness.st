@@ -32,15 +32,32 @@ Object subclass: AwfyRandom [
 
 Object subclass: AwfyRun [
   AwfyRun class >> instructions [ ^Fs sys: 74 a: '' b: nil ]
+  "One line of cumulative counters of this system (method JIT translations and refusals, optimized
+   versions made and refused or failed, VM code added in instructions, minor collections and old-space marking cycles),
+   printed before the first iteration and after each, outside the timed region; nothing where the
+   system has no such counters."
+  AwfyRun class >> printStats: aSymbol iteration: k [ | rt opt line |
+    (Smalltalk includesKey: #LispEnvironment) ifFalse: [^self].
+    rt := LispEnvironment runtime.
+    opt := (Smalltalk at: #Optimizer) stats.
+    line := WriteStream on: String new.
+    line nextPutAll: 'awfy-stats '; nextPutAll: aSymbol; nextPutAll: ' '; print: k.
+    {(rt globalNamed: 'stjit-compiled') value. (rt globalNamed: 'stjit-failures') value.
+     opt at: #optimized. (opt at: #refused) + (opt at: #failed). Fs sys: 63 a: '' b: nil.
+     (rt globalNamed: 'gc-minor-count') value. (rt globalNamed: 'gc-cycles') value}
+      do: [:n | line nextPutAll: ' '; print: n].
+    Transcript showCr: line contents ]
   AwfyRun class >> run: aSymbol iterations: n inner: inner [ | bench t0 t1 i0 i1 |
     bench := (Smalltalk at: aSymbol) new.
     (bench respondsTo: #ops) ifTrue: [Transcript showCr: 'awfy-ops ', aSymbol, ' ', bench ops printString].
+    self printStats: aSymbol iteration: 0.
     1 to: n do: [:k |
       i0 := self instructions. t0 := Delay clock.
       (bench innerBenchmarkLoop: inner) ifFalse: [
         Transcript showCr: 'awfy-failed ', aSymbol. ^false].
       t1 := Delay clock. i1 := self instructions.
-      Transcript showCr: 'awfy-iteration ', aSymbol, ' ', k printString, ' ', (t1 - t0) printString, ' ', (i1 - i0) printString].
+      Transcript showCr: 'awfy-iteration ', aSymbol, ' ', k printString, ' ', (t1 - t0) printString, ' ', (i1 - i0) printString.
+      self printStats: aSymbol iteration: k].
     Transcript showCr: 'awfy-done ', aSymbol.
     ^true ]
 ]

@@ -21,6 +21,8 @@ beside it.
 ./bench/compare.py -b micro -n 4                # the mechanism micro-benchmarks (ns per operation)
 ./bench/compare.py --st OTHER/target/release/st -o target/after --baseline target/before
                                                 # another build, compared with an earlier run
+./bench/compare.py -b richards,sheet -r 3 --perf --jit-stats
+                                                # interleaved runs, hardware counters, JIT work
 ```
 
 `-b` takes benchmark names and groups: `awfy` (the default: every AWFY benchmark but Havlak),
@@ -30,9 +32,14 @@ It builds `st` (`--no-build` skips it), launches one process per benchmark × im
 and writes to `target/bench-compare/` (`-o DIR`):
 
 - `results.csv`: one row per iteration (benchmark, implementation, run, iteration, inner
-  iterations, microseconds, VM instructions, process seconds, peak RSS in KB);
+  iterations, microseconds, VM instructions, process seconds, peak RSS in KB, load average
+  before and after the process);
 - `summary.csv`: one row per benchmark × implementation;
-- `report.md`: the tables below, with the machine, its load average and the commit.
+- `results.json`: the machine, the arguments, and per cell the summary and every run (iterations,
+  harness counters, perf counters), for other tools;
+- `report.md`: the tables below, with the machine, its load average and the commit;
+- `ratios.svg` (steady time / reference, log scale) and `warmup.svg` (iteration time / steady
+  time per benchmark): plain SVG, no dependency.
 
 The default matrix (13 benchmarks, three configurations) takes about 6 minutes at `-n 6`. Keep
 local runs under about 2 minutes: select benchmarks with `-b` rather than running everything at high iteration counts.
@@ -172,5 +179,32 @@ start a user gets). Output: `startup.md`, `startup.csv`. About 1 minute per impl
 - The ratios divide by the reference implementation (`--ref`, default the first one); the last
   row is their geometric mean.
 
-The dev machine is often loaded by other work. Record the load average (the report header does),
-prefer several runs, and trust the VM instruction counts when the wall times disagree.
+## Noise protocol
+
+The dev machine is often loaded by other work (load average 6 to 14 on 16 threads while this
+suite was written). The driver therefore:
+
+- **interleaves** the runs: with `-r N`, run 1 of every implementation, then run 2 of every
+  implementation…, so that a change of load hits all implementations of a benchmark alike (a
+  burst of load during one implementation's runs was the main error of sequential runs);
+- records the **load average** before and after each process, flags a cell above
+  `BENCH_LOAD_WARN` × hardware threads (0.5 by default) as `BUSY` on the console, and counts the
+  busy cells in the report's Noise section;
+- reports **repeat**, the difference between the steady medians of the runs of a cell divided by
+  their median (with `-r` ≥ 2);
+- keeps the **VM instruction counts** as the arbiter: they do not depend on load, so when times
+  and instructions disagree, trust the instructions, and compare times only as ratios between
+  implementations measured interleaved in the same invocation.
+
+Measured (journal, step 6): between two invocations an hour apart the absolute times moved by up
+to 30 %, the ratios between implementations by up to 0.1, the instruction counts not at all.
+
+**Counters.** The harness prints, before the first iteration and after each one, the method JIT's
+translations and refusals, the optimizer's versions made and refused or failed, the VM code
+added, minor collections and old-space marking cycles (`awfy-stats`, outside the timed region).
+The report gives them for the first iteration and per steady iteration. `--jit-stats` sets
+`VM_JIT_STATS=1` and reports the VM's Cranelift JIT for the whole process: regions, VM
+instructions compiled, failures, flushes, compile time. `--perf` wraps each process in
+`perf stat -x,` (cycles, instructions, branch misses, cache misses; on hybrid CPUs the core and
+atom counts are summed; whole process, start-up included). It needs
+`kernel.perf_event_paranoid` ≤ 2 for user-space counting.

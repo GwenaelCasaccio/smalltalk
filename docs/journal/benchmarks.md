@@ -407,6 +407,10 @@ VM instructions per execution, millions:
 | geometric mean | 1.00× | 0.75× | 0.78× |
 
 
+(Step 6 corrects the time side of this paragraph and the next: measured interleaved, `st-jit` is
+0.93× and `st-opt` 0.99× on three of these workloads, and the VM flushes its native code once per
+process. The instruction ratios stand.)
+
 **The method JIT and the optimizer do not pay on the system workloads**: they remove only 11 to
 39 % of the VM instructions (geometric mean 0.75×, against 0.36× on the micro-benchmarks), and in
 wall time `st-jit` is slower than `st-interp` on six of eight (geometric mean 1.41×; `grammar`
@@ -514,6 +518,202 @@ counts them.
   not investigated).
 
 **Leads.**
-- **Do not drop all native code of the VM on each method-JIT translation** (or batch the
-  translations): if step 6 confirms it, this is the main reason the JIT does not pay on real code.
-  Generic, VM side (`CODE_PATCH` handling in `src/vm/jit.rs`), no primitive.
+- ~~Do not drop all native code of the VM on each method-JIT translation~~: refuted by step 6
+  (translations append code; one flush per process).
+
+## Step 6: noise protocol, counters, perf, JSON and charts (#650)
+
+**What.** `bench/compare.py`:
+- runs are **interleaved** (run r of every implementation before run r + 1 of any);
+- the load average before and after each process goes into `results.csv`; cells above
+  `BENCH_LOAD_WARN` × threads (0.5) are flagged `BUSY` and counted in a Noise section;
+- `repeat` (difference between the steady medians of the runs / their median) per cell;
+- the harness prints cumulative counters before the first iteration and after each one
+  (`awfy-stats`: method JIT translations and refusals, optimizer versions and refusals or
+  failures, VM code added, minor collections, old-space marking cycles; read outside the timed
+  region, from runtime globals, `Optimizer stats` and `Fs sys: 63`), reported for the first and
+  per steady iteration;
+- `--jit-stats` (`VM_JIT_STATS=1`: the VM's Cranelift JIT, whole process) and `--perf`
+  (`perf stat -x,`: cycles, instructions, branch and cache misses, hybrid core and atom counts
+  summed);
+- `results.json` (machine, arguments, per-cell summary and runs) and two plain SVG charts,
+  `ratios.svg` and `warmup.svg`.
+
+No new primitive; the counters already existed.
+
+**Do two invocations agree?** Same commit, `-n 10 -r 3`, interleaved, load 10 to 12 on 16 threads
+(every cell flagged busy), about an hour apart.
+
+First invocation (with `--perf --jit-stats`), AWFY, ms:
+
+| benchmark | st-interp | st-jit | st-opt |
+|---|---:|---:|---:|
+| richards | 624.89 | 546.91 (0.88×) | 509.61 (0.82×) |
+| json | 326.98 | 266.46 (0.81×) | 220.94 (0.68×) |
+| cd | 305.05 | 309.86 (1.02×) | 273.55 (0.90×) |
+| nbody | 258.98 | 176.37 (0.68×) | 170.65 (0.66×) |
+| geometric mean | 1.00× | 0.84× | 0.76× |
+
+
+Second invocation, AWFY, ms:
+
+| benchmark | st-interp | st-jit | st-opt |
+|---|---:|---:|---:|
+| richards | 534.22 | 479.72 (0.90×) | 523.39 (0.98×) |
+| json | 244.47 | 184.99 (0.76×) | 157.32 (0.64×) |
+| cd | 213.56 | 214.33 (1.00×) | 196.61 (0.92×) |
+| nbody | 296.65 | 167.94 (0.57×) | 175.23 (0.59×) |
+| geometric mean | 1.00× | 0.79× | 0.77× |
+
+
+Second against first:
+
+| benchmark | implementation | time now | time ratio | instr ratio |
+|---|---|---:|---:|---:|
+| richards | st-interp | 534.22 ms | 0.85 | 1.00 |
+| richards | st-jit | 479.72 ms | 0.88 | 1.00 |
+| richards | st-opt | 523.39 ms | 1.03 | 1.00 |
+| json | st-interp | 244.47 ms | 0.75 | 1.00 |
+| json | st-jit | 184.99 ms | 0.69 | 1.00 |
+| json | st-opt | 157.32 ms | 0.71 | 1.00 |
+| cd | st-interp | 213.56 ms | 0.70 | 1.00 |
+| cd | st-jit | 214.33 ms | 0.69 | 1.00 |
+| cd | st-opt | 196.61 ms | 0.72 | 1.00 |
+| nbody | st-interp | 296.65 ms | 1.15 | 1.00 |
+| nbody | st-jit | 167.94 ms | 0.95 | 1.00 |
+| nbody | st-opt | 175.23 ms | 1.03 | 1.00 |
+
+
+- Absolute times moved by up to 30 % (CD: 0.70 in every configuration, so the machine, not our
+  code) while the instruction counts are identical (1.00 everywhere).
+- The ratios between implementations measured in the same invocation held within about 0.1
+  (`st-jit` / `st-interp` geometric mean 0.84 then 0.79; `st-opt` 0.76 then 0.77). One exception:
+  NBody `st-jit` 0.68 then 0.57, because `st-interp` alone moved by 15 %.
+- `repeat` within one invocation reached 20 to 50 % on a busy machine (Json `st-jit` 511 %: one
+  of its three processes ran during a burst). So on this machine: compare ratios from one
+  interleaved invocation, use `-r 3`, and settle disagreements with the instruction counts.
+
+**Step 5 was wrong about wall time on system code.** Sequential runs (step 5) had `st-jit` at 1.41×
+and `st-opt` at 1.20× `st-interp` on the system workloads. Interleaved, on three of them:
+
+
+| benchmark | st-interp | st-jit | st-opt |
+|---|---:|---:|---:|
+| sheet | 333.92 | 272.65 (0.82×) | 309.59 (0.93×) |
+| grammar | 195.02 | 218.18 (1.12×) | 191.19 (0.98×) |
+| windowmove | 1137.20 | 1016.99 (0.89×) | 1197.84 (1.05×) |
+| geometric mean | 1.00× | 0.93× | 0.99× |
+
+
+The JIT and the optimizer are roughly neutral in wall time on system code (instructions: 0.70×),
+not losing. The step-5 warm-up tables that showed `sheet` and `grammar` getting slower as
+translations accumulated show nothing of the kind here (iteration 10 / steady 0.88 to 1.26).
+
+**Method JIT, optimizer and GC work** (first iteration / per steady iteration):
+
+| benchmark | implementation | translations | refusals | opt. versions | opt. refused | added code | minor GCs | old-space cycles |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| richards | st-interp | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 |
+| richards | st-jit | 13 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 12172 / 0.0 | 0 / 0.0 | 0 / 0.0 |
+| richards | st-opt | 16 / 1.0 | 0 / 0.0 | 3 / 0.4 | 0 / 0.8 | 18277 / 1219.0 | 0 / 0.4 | 0 / 0.0 |
+| json | st-interp | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 1 / 0.2 | 0 / 0.0 |
+| json | st-jit | 4 / 0.8 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 3821 / 199.0 | 1 / 0.2 | 0 / 0.0 |
+| json | st-opt | 4 / 0.8 | 0 / 0.0 | 0 / 0.0 | 0 / 0.4 | 3821 / 199.0 | 1 / 0.2 | 0 / 0.0 |
+| cd | st-interp | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 1 / 0.4 | 0 / 0.0 |
+| cd | st-jit | 1 / 3.4 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 178 / 1795.6 | 1 / 0.4 | 0 / 0.0 |
+| cd | st-opt | 1 / 3.8 | 0 / 0.0 | 0 / 0.2 | 0 / 0.2 | 178 / 2541.2 | 1 / 0.4 | 0 / 0.0 |
+| nbody | st-interp | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.2 | 0 / 0.0 |
+| nbody | st-jit | 2 / 0.2 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 6353 / 130.0 | 0 / 0.2 | 0 / 0.0 |
+| nbody | st-opt | 2 / 0.2 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 6353 / 130.0 | 0 / 0.2 | 0 / 0.0 |
+| sheet | st-interp | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 2 / 2.6 | 0 / 0.0 |
+| sheet | st-jit | 5 / 5.2 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 3387 / 4608.4 | 2 / 2.6 | 0 / 0.0 |
+| sheet | st-opt | 4 / 6.0 | 0 / 0.0 | 0 / 0.2 | 0 / 1.0 | 2578 / 5827.8 | 2 / 2.6 | 0 / 0.0 |
+| grammar | st-interp | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 1 / 0.6 | 0 / 0.0 |
+| grammar | st-jit | 2 / 2.6 | 0 / 0.8 | 0 / 0.0 | 0 / 0.0 | 6741 / 8933.0 | 1 / 0.6 | 0 / 0.0 |
+| grammar | st-opt | 2 / 2.6 | 0 / 0.8 | 0 / 0.0 | 1 / 1.2 | 6218 / 8933.0 | 1 / 0.8 | 0 / 0.0 |
+| windowmove | st-interp | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 22 / 18.6 | 0 / 0.2 |
+| windowmove | st-jit | 34 / 9.6 | 0 / 0.0 | 0 / 0.0 | 0 / 0.0 | 47364 / 10412.2 | 22 / 18.6 | 0 / 0.2 |
+| windowmove | st-opt | 35 / 11.2 | 0 / 0.0 | 0 / 0.8 | 5 / 2.0 | 46911 / 11640.0 | 22 / 19.0 | 0 / 0.2 |
+
+
+- **Translations do not converge on system code or on CD**: in the steady half (iterations 6 to
+  10), `windowmove` still makes about 10 translations and 10 000 VM instructions of code per
+  iteration, `grammar` 2.6 and 9 000, `sheet` 5 to 6 and 5 000, CD 3.4 to 3.8 and 2 000. Richards
+  and NBody settle (0 to 0.2 per iteration). The added code is never freed (AGENTS.md, "added VM
+  code only grows"), and each translation is a Cranelift compilation for the VM JIT.
+- The optimizer makes few versions (Richards 3 then 0.4 per iteration) and refuses about one per
+  iteration on `sheet`, `grammar` and `windowmove` (reasons: `Optimizer reasons`).
+
+**VM Cranelift JIT** (whole process):
+
+| benchmark | implementation | regions | instructions | failed | flushes | compile ms |
+|---|---|---:|---:|---:|---:|---:|
+| richards | st-interp | 299 | 36583 | 0 | 1 | 72 |
+| richards | st-jit | 455 | 85011 | 0 | 1 | 153 |
+| richards | st-opt | 575 | 125193 | 0 | 1 | 213 |
+| json | st-interp | 323 | 37832 | 0 | 1 | 87 |
+| json | st-jit | 459 | 82597 | 0 | 1 | 306 |
+| json | st-opt | 547 | 108123 | 0 | 1 | 302 |
+| cd | st-interp | 324 | 38989 | 0 | 1 | 92 |
+| cd | st-jit | 510 | 99518 | 0 | 1 | 178 |
+| cd | st-opt | 565 | 125982 | 0 | 1 | 217 |
+| nbody | st-interp | 331 | 40465 | 0 | 1 | 74 |
+| nbody | st-jit | 463 | 84948 | 0 | 1 | 240 |
+| nbody | st-opt | 508 | 107011 | 0 | 1 | 296 |
+| sheet | st-interp | 319 | 38060 | 0 | 1 | 91 |
+| sheet | st-jit | 528 | 123127 | 0 | 1 | 215 |
+| sheet | st-opt | 586 | 148818 | 0 | 1 | 251 |
+| grammar | st-interp | 319 | 38144 | 0 | 1 | 50 |
+| grammar | st-jit | 550 | 156760 | 0 | 1 | 169 |
+| grammar | st-opt | 595 | 175489 | 0 | 1 | 197 |
+| windowmove | st-interp | 417 | 47221 | 0 | 1 | 73 |
+| windowmove | st-jit | 793 | 284924 | 0 | 1 | 313 |
+| windowmove | st-opt | 830 | 312553 | 0 | 1 | 291 |
+
+
+One flush per process everywhere: installing a translation appends code and does not flush,
+so the step-5 hypothesis is refuted. Compile time is 50 to 310 ms per process, at most a few
+percent of these runs; the method JIT doubles to quadruples the VM instructions compiled
+(`windowmove`: 47 000 to 285 000).
+
+**Hardware counters** (whole process, 10 iterations plus start-up):
+
+| benchmark | implementation | Gcycles | Ginstr | IPC | branch misses / kinstr | cache misses / kinstr |
+|---|---|---:|---:|---:|---:|---:|
+| richards | st-interp | 23.84 | 75.60 | 3.17 | 0.60 | 0.76 |
+| richards | st-jit | 17.61 | 49.30 | 2.80 | 0.68 | 1.26 |
+| richards | st-opt | 25.76 | 70.53 | 2.74 | 0.78 | 0.61 |
+| json | st-interp | 13.51 | 33.63 | 2.49 | 0.87 | 0.83 |
+| json | st-jit | 12.79 | 30.35 | 2.37 | 1.05 | 1.14 |
+| json | st-opt | 12.68 | 29.23 | 2.31 | 1.16 | 1.22 |
+| cd | st-interp | 10.17 | 25.21 | 2.48 | 1.18 | 1.03 |
+| cd | st-jit | 13.34 | 33.11 | 2.48 | 1.06 | 1.24 |
+| cd | st-opt | 12.54 | 29.21 | 2.33 | 1.18 | 0.98 |
+| nbody | st-interp | 12.17 | 31.89 | 2.62 | 0.71 | 1.01 |
+| nbody | st-jit | 10.55 | 26.84 | 2.55 | 1.08 | 1.20 |
+| nbody | st-opt | 5.72 | 17.47 | 3.05 | 0.60 | 0.76 |
+| sheet | st-interp | 14.12 | 37.69 | 2.67 | 0.90 | 1.33 |
+| sheet | st-jit | 13.48 | 31.19 | 2.31 | 1.56 | 1.75 |
+| sheet | st-opt | 16.34 | 35.53 | 2.17 | 1.22 | 1.81 |
+| grammar | st-interp | 11.96 | 28.84 | 2.41 | 1.07 | 0.96 |
+| grammar | st-jit | 12.88 | 29.12 | 2.26 | 1.87 | 1.27 |
+| grammar | st-opt | 8.43 | 22.78 | 2.70 | 1.02 | 0.70 |
+| windowmove | st-interp | 49.89 | 136.65 | 2.74 | 1.21 | 1.03 |
+| windowmove | st-jit | 52.33 | 124.63 | 2.38 | 1.67 | 1.86 |
+| windowmove | st-opt | 35.23 | 101.18 | 2.87 | 1.05 | 0.76 |
+
+
+- `st-interp` runs at 2.4 to 3.2 machine instructions per cycle: the interpreter is not stalled,
+  it executes too many instructions (Richards: 75.6 billion machine instructions for 8.8 billion
+  VM instructions plus start-up, about 8 per VM instruction).
+- The method JIT lowers IPC (2.3 to 2.8) and raises branch and cache misses per instruction:
+  translated code is larger and less predictable. NBody `st-opt` is the exception (IPC 3.05,
+  half the cycles of `st-interp`).
+
+**Leads.**
+- **Translation churn**: find why `windowmove`, `grammar`, `sheet` and CD keep translating after
+  warm-up (methods reaching the threshold late, retranslations after invalidation, or blocks).
+  The harness counters make it measurable per iteration; a cheap check is the share of
+  retranslations of the same method. Not investigated further here.
+- **Machine instructions per VM instruction** (about 8 in `st-interp`): the VM-level cost of the
+  interpreter's dispatch, to compare with Pharo's interpreter in step 3.
