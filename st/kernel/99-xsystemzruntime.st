@@ -13268,16 +13268,45 @@ Object subclass: SysRuntime [
     l >= n ifTrue: [^0].
     ^(self youngLargest) > l
   ]
-  SysRtGc class >> gcPromoteGuard [
+  SysRtGc class >> isGcPromoteShort: tenure [
+    <lisp: ''gc-promote-short?''>
+    "a minor collection could need more old room than is left: the old space, grown to its maximum,
+     holds less than the young objects that the to-space cannot take (it takes none with tenure 1)"
+    | need |
+    need := ((Lisp at: ''om-free'') - (Lisp at: ''eden-base'')) + ((Lisp at: ''surv-free'') - (Lisp at: ''surv-from'')).
+    tenure ~= 1 ifTrue: [need := need - (Lisp at: ''surv-size'')].
+    ^((self oldFreeBytes) + ((Lisp at: ''sth-max'') - (Lisp at: ''sth-end''))) < need
+  ]
+  SysRtGc class >> gcReclaimOld [
+    <lisp: ''gc-reclaim-old!''>
+    "reclaims the old space without a minor collection, which may be what cannot promote: a sweep in
+     progress is finished; if that is not enough, a marking in progress is dropped and a whole cycle runs
+     at once, the young objects, eden included (dead ones too), roots of the marking, then its sweep"
+    (Lisp at: ''gc-phase'') = 2 ifTrue: [self gcSweepStep: (Lisp at: ''sth-end''). (self isGcPromoteShort: 0) ifFalse: [^0]].
+    self gcAbortCycle.
+    Lisp at: ''gc-pt-remark'' put: (Lisp call: ''instr-count'').
+    self gcStartCycle.
+    [(Memory at: (Lisp at: ''gc-stack'') + 8) > 0] whileTrue: [self gcMarkPop].
+    self gcRemarkRest: (self gcClock).
+    ^self gcSweepStep: (Lisp at: ''sth-end'')
+  ]
+  SysRtGc class >> gcPromoteGuard: tenure [
     <lisp: ''gc-promote-guard!''>
-    "before a minor collection: it promotes young objects of up to young-max bytes, and when to-space
-     already holds survivors it has no other place for them. With the heap at its maximum and its free
-     space in pieces smaller than a young object (the free lists of the last sweep, even during a
-     marking), its promotion would be fatal (gc-heap-full! in mn-copy). The old space is then compacted first,
-     without a minor collection (a marking in progress is dropped). Answers 1 when it compacted"
-    (self isGcPromoteBlocked) ifFalse: [^0].
-    (Lisp at: ''gc-phase'') = 2 ifTrue: [self gcSweepStep: (Lisp at: ''sth-end''). (self isGcPromoteBlocked) ifFalse: [^0]].
-    (self oldFreeBytes) < (self youngLargest) ifTrue: [^0].
+    "before a minor collection (tenure as in gc-minor-inner!): it promotes young objects of up to
+     young-max bytes, and when to-space already holds survivors it has no other place for them. Two cases
+     would make its promotion fatal (gc-heap-full! in mn-copy), the heap being at its maximum:
+     - the old space has less free room than the young objects to promote (gc-promote-short?), while
+       a full collection could free some: the old space is reclaimed first (gc-reclaim-old!);
+     - its free space is in pieces smaller than a young object (the free lists of the last sweep, even
+       during a marking): the old space is compacted first, without a minor collection (a marking in
+       progress is dropped).
+     Answers 1 when the cycle in progress ended (reclaimed or compacted)"
+    | r |
+    r := 0.
+    (self isGcPromoteShort: tenure) ifTrue: [r := (Lisp at: ''gc-phase'') = 1. self gcReclaimOld].
+    (self isGcPromoteBlocked) ifFalse: [^r].
+    (Lisp at: ''gc-phase'') = 2 ifTrue: [self gcSweepStep: (Lisp at: ''sth-end''). (self isGcPromoteBlocked) ifFalse: [^r]].
+    (self oldFreeBytes) < (self youngLargest) ifTrue: [^r].
     self gcCompactInner: -1.
     ^1
   ]
@@ -13371,7 +13400,7 @@ Object subclass: SysRuntime [
   SysRtGc class >> gcMinorInner: tenure [
     <lisp: ''gc-minor-inner!''>
     | n0 over o i e scan p i2 j n e2 bc |
-    self gcPromoteGuard.
+    self gcPromoteGuard: tenure.
     Lisp at: ''gc-pt-minor'' put: (Lisp call: ''instr-count'').
     Lisp at: ''ctx-touched'' put: 0.
     (Lisp at: ''rs-len'') > (Lisp at: ''gc-rs-max'') ifTrue: [Lisp at: ''gc-rs-max'' put: (Lisp at: ''rs-len'')].
@@ -13533,12 +13562,20 @@ Object subclass: SysRuntime [
   ]
   SysRtGc class >> gcRemark [
     <lisp: ''gc-remark!''>
-    | t i e o o2 n d |
-    "the compaction made for the minor collection of the remark drops the marking: nothing left to remark"
-    (self gcPromoteGuard) ifTrue: [^0].
+    | t |
+    "the compaction or the reclaim made for the minor collection of the remark ends the marking: nothing left to remark"
+    (self gcPromoteGuard: 0) ifTrue: [^0].
     Lisp at: ''gc-pt-remark'' put: (Lisp call: ''instr-count'').
     t := self gcClock.
     self gcMinorInner: 0.
+    ^self gcRemarkRest: t
+  ]
+  SysRtGc class >> gcRemarkRest: t [
+    <lisp: ''gc-remark-rest!''>
+    "the end of a marking: roots, shared segment, remembered contexts, the young objects (the survivors;
+     the eden, empty after the minor collection of the remark, all of it for gc-reclaim-old!), then the
+     sweep is due"
+    | i e o o2 n d |
     self gcMapRoots: #gcMarkVal:.
     (Lisp at: ''gc-perm-pos'') >= 0 ifTrue: [self gcPermStep: (Lisp at: ''perm-ncards'')].
     i := 0.
@@ -13546,6 +13583,8 @@ Object subclass: SysRuntime [
     (Lisp at: ''rs-overflow'') ifTrue: [o := self oldSkip: (Lisp at: ''sth-base''). [o] whileTrue: [((self isGcCtx: o) and: [self isGcMarked: o]) ifTrue: [self gcMarkFields: o]. o := self oldSkip: (self heapNext: o)]].
     o2 := self survFirst.
     [o2] whileTrue: [self gcMarkFields: o2. n := self heapNext: o2. o2 := n < (Lisp at: ''surv-free'') ifTrue: [n] ifFalse: [0]].
+    o2 := (Lisp at: ''eden-base'').
+    [o2 < (Lisp at: ''om-free'')] whileTrue: [self gcMarkFields: o2. o2 := self heapNext: o2].
     [(Memory at: (Lisp at: ''gc-stack'') + 8) > 0] whileTrue: [self gcMarkPop].
     self weakOld.
     self rsKeepMarked.
@@ -13619,7 +13658,8 @@ Object subclass: SysRuntime [
   ]
   SysRtGc class >> lowSpaceNotify [
     <lisp: ''low-space-notify!''>
-    (Lisp at: ''low-space-due'') ifTrue: [Lisp at: ''low-space-due'' put: 0. ((Lisp at: ''gc-runaway-fatal'') and: [(Lisp at: ''low-space-level'') = 3]) ifTrue: [Lisp call: ''st-puts'' with: ''GC : emballement (tas au maximum, le GC prend presque tout pour presque rien)''. Sys putChar: 10. self gcHeapFull]. (Lisp at: ''low-space-sem'') ifTrue: [^Lisp call: ''sem-signal!'' with: (Lisp at: ''low-space-sem'')]. ^0].
+    "a fatal runaway (containers) that a process of a light vat drives stops the vat, not the VM"
+    (Lisp at: ''low-space-due'') ifTrue: [Lisp at: ''low-space-due'' put: 0. ((Lisp at: ''gc-runaway-fatal'') and: [(Lisp at: ''low-space-level'') = 3]) ifTrue: [(self isGcVatProc) ifTrue: [Sys raise: self vatHeapVector] ifFalse: [Lisp call: ''st-puts'' with: ''GC : emballement (tas au maximum, le GC prend presque tout pour presque rien)''. Sys putChar: 10. self gcHeapFull]]. (Lisp at: ''low-space-sem'') ifTrue: [^Lisp call: ''sem-signal!'' with: (Lisp at: ''low-space-sem'')]. ^0].
     ^0
   ]
   SysRtGc class >> lowSpaceSpareSize [
@@ -13935,6 +13975,45 @@ Object subclass: SysRuntime [
       ^0].
     ^0
   ]
+  SysRtGc class >> isGcVatProc [
+    <lisp: ''gc-vat-proc?''>
+    "the active process belongs to a light vat"
+    | p v |
+    p := (Lisp at: ''ip-proc'') as: ''Word''.
+    (p = 0 or: [(self oopSize: p) <= (Lisp at: ''proc-vat'')]) ifTrue: [^0].
+    v := self oopAt: p i: (Lisp at: ''proc-vat'').
+    ^(self isPtr: v) and: [v ~= (Lisp at: ''st-nil'')]
+  ]
+  SysRtGc class >> gcRoom [
+    <lisp: ''gc-room''>
+    "free bytes of the old space, growth up to its maximum included"
+    ^(self oldFreeBytes) + ((Lisp at: ''sth-max'') - (Lisp at: ''sth-end''))
+  ]
+  SysRtGc class >> gcVatFloor [
+    <lisp: ''gc-vat-floor''>
+    "room that the processes of light vats leave to the host: the low-space spare, then as much again
+     (at least 1 MB, 1/32 of the maximum, two nurseries: a minor collection always promotes)"
+    ^(self lowSpaceSpareSize) + (self max: (self max: 1048576 b: (((Lisp at: ''sth-max'') - (Lisp at: ''sth-base'')) quo: 32)) b: 2 * ((Lisp at: ''nur-hi'') - (Lisp at: ''nur-lo'')))
+  ]
+  SysRtGc class >> vatHeapVector [
+    <constant>
+    "software interrupt only (SIGABRT has no host mapping): a process of a light vat ran the heap down
+     to gc-vat-floor"
+    ^6
+  ]
+  SysRtGc class >> gcVatCheck [
+    <lisp: ''gc-vat-check!''>
+    "after the work of a slow path (not in a primitive: bounded work only there): when a process of a
+     light vat allocates while less than gc-vat-floor is left after a full collection, the vat is out of
+     the heap; the vector vatHeapVector is raised in its process (Vat>>heapExhausted stops the vat) instead of letting
+     it fill the heap up to a fatal trap 2"
+    (Lisp at: ''gc-bounded'') ifTrue: [^0].
+    (self isGcVatProc) ifFalse: [^0].
+    (self gcRoom) >= (self gcVatFloor) ifTrue: [^0].
+    self gc.
+    (self gcRoom) >= (self gcVatFloor) ifTrue: [^0].
+    ^Sys raise: self vatHeapVector
+  ]
   SysRtGc class >> gcCheckSlow [
     <lisp: ''gc-check-slow!''>
     | t0 |
@@ -13942,6 +14021,7 @@ Object subclass: SysRuntime [
     Lisp call: ''alloc-check!''.
     t0 := Lisp call: ''instr-count''.
     (Lisp at: ''prof-on'') ifTrue: [Lisp call: ''prof-gc-check!''] ifFalse: [self gcCheckSlowRun].
+    self gcVatCheck.
     ^self gcWorkNote: t0
   ]
   SysRtGc class >> gcEnsureSlow: bytes [
@@ -13951,6 +14031,7 @@ Object subclass: SysRuntime [
     Lisp call: ''alloc-check!''.
     t0 := Lisp call: ''instr-count''.
     (Lisp at: ''prof-on'') ifTrue: [Lisp call: ''prof-gc-ensure!'' with: bytes] ifFalse: [self gcEnsureSlowRun: bytes].
+    self gcVatCheck.
     ^self gcWorkNote: t0
   ]
   SysRtGc class >> gcWorkNote: t0 [
@@ -14004,6 +14085,8 @@ Object subclass: SysRuntime [
     <lisp: ''gc-ensure-bounded!''>
     Lisp at: ''gc-bounded'' put: 1.
     Lisp at: ''gc-ensure-ok'' put: ((bytes > (Lisp at: ''young-max'') and: [((Lisp at: ''low-space-spare-on'')) and: [(((self oldFreeBytes) + ((Lisp at: ''sth-max'') - (Lisp at: ''sth-end''))) - (self lowSpaceSpareSize)) < bytes]]) ifTrue: [0] ifFalse: [1]).
+    "a process of a light vat never takes a big object out of the room kept for the host"
+    ((bytes > (Lisp at: ''young-max'')) and: [(self isGcVatProc) and: [((self gcRoom) - (self gcVatFloor)) < bytes]]) ifTrue: [Lisp at: ''gc-ensure-ok'' put: 0].
     (Lisp at: ''gc-ensure-ok'') ifTrue: [self gcEnsure: bytes].
     Lisp at: ''gc-bounded'' put: 0.
     ((Lisp at: ''gc-ensure-ok'') and: [(bytes > (Lisp at: ''young-max'')) and: [((Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'')) < bytes]]) ifTrue: [Lisp at: ''gc-ensure-ok'' put: 0].
@@ -14018,7 +14101,7 @@ Object subclass: SysRuntime [
     f := (Lisp at: ''gc-alloc-failed'').
     Lisp at: ''gc-alloc-failed'' put: 0.
     Lisp at: ''gc-alloc-seq'' put: (((Lisp at: ''ip-proc'') as: ''Word'') ifTrue: [self intVal: (self oopAt: ((Lisp at: ''ip-proc'') as: ''Word'') i: 4)] ifFalse: [0]).
-    (f and: [(Lisp at: ''gc-alloc-retries'') < 2 or: [(Lisp at: ''gc-alloc-retries'') = 2 and: [self lowSpaceSpareTake]]]) ifTrue: [(Lisp at: ''gc-alloc-retries'') = 2 ifTrue: [self lowSpaceNotify]. Lisp at: ''gc-alloc-retries'' put: (Lisp at: ''gc-alloc-retries'') + 1. ^1].
+    (f and: [(Lisp at: ''gc-alloc-retries'') < 2 or: [(Lisp at: ''gc-alloc-retries'') = 2 and: [(self isGcVatProc) not and: [self lowSpaceSpareTake]]]]) ifTrue: [(Lisp at: ''gc-alloc-retries'') = 2 ifTrue: [self lowSpaceNotify]. Lisp at: ''gc-alloc-retries'' put: (Lisp at: ''gc-alloc-retries'') + 1. ^1].
     (f and: [(Lisp at: ''gc-alloc-retries'') < 4]) ifTrue: [Lisp at: ''gc-alloc-retries'' put: 4. ^2].
     Lisp at: ''gc-alloc-retries'' put: 0.
     f ifTrue: [^-1].

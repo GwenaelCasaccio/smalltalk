@@ -74,9 +74,10 @@ Eval [
   (try value: [w evaluate: '| v | v := Vat light: ''mem''. (v evaluate: ''| c | c := OrderedCollection new. [c add: (Array new: 100000)] repeat'') waitMs: 300000' timeoutMs: 300000]) displayNl.
   {w isAlive. w deathReason} printNl.
   w := VmWorld new.
-  "récursion sans fin : le tas se remplit de contextes vivants ; ≈ 12 s de temps virtuel, ≈ 80 s avec
-   un eden de 64 Ko (ST_GC_YOUNG : chaque collecte mineure reparcourt les contextes anciens, tous
-   mémorisés) : délai large"
+  "endless recursion: the heap fills with live contexts until the room kept for the host, then the
+   vat is stopped (heap exhausted) and the container survives (it died of a full heap before); ≈ 12 s
+   of virtual time, ≈ 80 s with a 64 KB eden (ST_GC_YOUNG: every minor collection rescans the old
+   contexts, all remembered): long timeout"
   (try value: [w evaluate: '| v | v := Vat light: ''rec''. (v evaluate: ''| b | b := nil. b := [:n | 1 + (b value: n + 1)]. b value: 0'') waitMs: 300000' timeoutMs: 300000]) displayNl.
   {w isAlive. w deathReason} printNl.
   w := VmWorld new.
