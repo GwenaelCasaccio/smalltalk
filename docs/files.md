@@ -39,6 +39,17 @@ The Kind column and the glyph before each name come from the file's **name**, th
 
 **Fichier › Launch with…** lists the internal tools that claim the file, then the host's applications for its kind (desktop entries, the default first, as `mimeapps.list` and `mimeinfo.cache` say); the chosen one opens the selection. A host application is started directly (never through a shell), one process a file when its `Exec` line takes one file; one that runs in a terminal, or without a graphical session, is refused with a message.
 
+### Archives
+
+The **Archive** menu works on the selection:
+
+| Menu | What |
+|---|---|
+| Archive › Extract here | each selected archive (`.zip`, `.tar`, `.tar.gz`/`.tgz`, `.gz`) into a new folder next to it, named after it (a free name when taken); a `.gz` alone gives a file |
+| Archive › Compress… | the selection into an archive whose name says the format (`.zip`, `.tar`, `.tar.gz`/`.tgz`; `.gz` for a single file) |
+
+Both are jobs: they show in the jobs panel, can be paused or cancelled (a cancelled or failed job leaves nothing behind) and undone. Archives from elsewhere are treated as hostile: an entry with an absolute name, a `..` segment, a backslash, or that goes through a link, a link pointing out of the folder, a hard link or a device is **not written** (the job lists it among its refusals); an archive with more than 10 000 entries, more than 1 GiB once extracted, or a compression ratio above 200 (a zip bomb) **fails** without leaving anything. Only permission bits are kept (no setuid). Zip64, encrypted and multi-disk zips are refused.
+
 ### Search
 
 **Ctrl-F** (Go › Search…) searches under the shown folder: a **name** (a glob when it has `*`, `?` or `[`, otherwise a part of the name), **containing** (text in the files), **match case**. Results stream into the view as they are found, named by their path under the folder; the status line says `N items found (searching…)` until the end. Any navigation, or F5, leaves the search; Ctrl-F proposes the last criteria again. A search is a job (`IoSearchJob`): pause or cancel it in the jobs panel. There is no index: the tree is walked, links are not followed, a binary file (a NUL in its first 64 KiB) is not searched for text, and at most 10 000 results are kept.

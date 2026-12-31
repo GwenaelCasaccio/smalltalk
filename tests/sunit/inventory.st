@@ -150,9 +150,11 @@ TestCase subclass: InventoryTest [
    #serviceMethods 941 -> 951: step 9's file kinds (FileKind, MimeApps and DesktopEntry read the
    host's shared-mime-info and desktop entries through Fs, Platform gives the XDG folders and
    launches entries as Jobs); #stateClassVariables 25 -> 26: FileKind Current, the MIME database of a
-   domain (a DomainLocal; step 9)"
+   domain (a DomainLocal; step 9);
+   #serviceMethods 951 -> 963: step 10's archive jobs (extraction and compression read and write
+   through the job's Fs calls, the Archive menu)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 951) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 963) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 26) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

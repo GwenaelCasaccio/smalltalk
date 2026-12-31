@@ -814,6 +814,11 @@ Application subclass: FileManager [
     ((a name: #editLocation label: 'Location…' do: [:app | app editLocation]) category: 'Go'; yourself).
     "step 8: search (initial S in Go), the trash place (Undelete U, Wipe the trash W in Fichier)"
     ((a name: #search label: 'Search…' do: [:app | app openSearch]) category: 'Go'; shortcutText: 'Ctrl-F'; yourself).
+    "step 10: archives, in their own menu (Extract E, Compress C)"
+    ((a name: #extractHere label: 'Extract here' do: [:app | app extractSelection]) category: 'Archive'; yourself)
+      enabled: [:app | app hasArchiveSelected].
+    ((a name: #compress label: 'Compress…' do: [:app | app compressSelection]) category: 'Archive'; yourself)
+      enabled: [:app | app hasSelection].
     "Launch with… (initial L in Fichier: Open has the O)"
     ((a name: #launchWith label: 'Launch with…' do: [:app | app launchWith]) category: 'Fichier'; yourself)
       enabled: [:app | app hasSelection].
@@ -1053,6 +1058,24 @@ Application subclass: FileManager [
     (app isKindOf: Application) ifFalse: [^app].
     app isAsync ifTrue: [app post: [app openDocument: aPath]] ifFalse: [app openDocument: aPath].
     ^app
+  ]
+  "--- archives (step 10): extraction and compression are jobs; an extraction lists the entries it
+   refused in its end message"
+  hasArchiveSelected [ ^self selectionPaths anySatisfy: [:p | (ArchiveFormat ofName: p) notNil] ]
+  extractSelection [
+    | js |
+    js := (self selectionPaths select: [:p | (ArchiveFormat ofName: p) notNil]) collect: [:p | self submit: (IoExtractJob archive: p)].
+    ^js isEmpty ifTrue: [nil] ifFalse: [js]
+  ]
+  compressSelection [
+    | ps initial |
+    ps := self selectionPaths.
+    ps isEmpty ifTrue: [^nil].
+    initial := (ps size = 1 ifTrue: [Fs basename: ps first] ifFalse: ['Archive']) , '.zip'.
+    ^self ask: 'Archive name (.zip, .tar, .tar.gz, .tgz; .gz for one file)' initial: initial title: 'Compress' then: [:n |
+      (ArchiveFormat ofName: n) isNil
+        ifTrue: [self notify: n , ': not an archive name (.zip, .tar, .tar.gz, .tgz, .gz)' severity: #error]
+        ifFalse: [self submit: (IoCompressJob sources: ps to: (Fs join: self activeDir with: n))]]
   ]
   "--- launch with (step 9): the internal tools that claim the file, then the host's applications
    for its kind (desktop entries, the default first); the choice opens it"
@@ -1663,7 +1686,7 @@ IoTreeJob extend [
 Eval [ Application register: FileManager ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Association Attr Breadcrumb Checkbox ConfirmDialog DesktopEntry Dialog Constraint Date Delay Dialog Dictionary DomainLocal
-  Error FileEntry FileError FileKind FileWatcher FormDialog Fs Horizontal IdentitySet Input InputDialog IoCopyJob IoDeleteJob IoJob IoManager
+"requires: Application ArchiveFormat Array Association Attr Breadcrumb Checkbox ConfirmDialog DesktopEntry Dialog Constraint Date Delay Dialog Dictionary DomainLocal
+  Error FileEntry FileError FileKind FileWatcher FormDialog Fs Horizontal IdentitySet Input InputDialog IoCompressJob IoCopyJob IoDeleteJob IoExtractJob IoJob IoManager
   Integer IoMkdirJob IoMoveJob IoNewFileJob IoRenameJob IoRestoreJob IoScanJob IoScanResult IoSearchJob IoTrashDeleteJob IoTrashJob IoTreeJob IoUndoJob Key Label ListView Object
   OrderedCollection Platform PollFileEvents Processor Rect Set String TextView Trash Utf8 Vertical Widget WriteStream Character"

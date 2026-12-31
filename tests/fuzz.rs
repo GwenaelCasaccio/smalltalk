@@ -1090,6 +1090,58 @@ text/plain=b.desktop
     budget: 400_000_000,
 };
 
+const ARCHIVE: Target = Target {
+    name: "archive",
+    // archives (st/kernel/86-archives.st, epic #573 step 10): raw deflate, gzip, tar (inside gzip or
+    // not) and zip only raise ArchiveError, never more output than allowed; accepted names made
+    // safe stay relative without dot segments; a zip entry's data inflates to at most its size
+    driver: r#"
+Eval [
+  | gz |
+  gz := GzipWriter gzip: 'hello hello hello'.
+  Fuzz seeds: {gz. Deflater deflate: 'abcabcabcabc'.
+    (TarWriter headerFor: 'a/b' type: $0 size: 2 mode: 8r644 mtime: 0 link: nil) , (TarWriter padded: 'hi') , TarWriter end}.
+  Fuzz run: [:in | | bad |
+    bad := nil.
+    [| out | out := Inflater inflate: in maxOutput: 100000. out size > 100000 ifTrue: [bad := 'inflate past its bound']]
+      on: ArchiveError do: [:x | nil].
+    [GzipSource gunzip: in maxOutput: 100000] on: ArchiveError do: [:x | nil].
+    [| t e n |
+      t := TarReader on: (ByteSource on: in).
+      n := 0.
+      [(e := t nextEntry) notNil and: [n < 50]] whileTrue: [| s |
+        n := n + 1.
+        s := ArchiveFormat safeName: e name.
+        (s notNil and: [s first = $/ or: [(s splitOn: $/) anySatisfy: [:x | x = '..' or: [x = '.']]]]) ifTrue: [bad := 'unsafe name accepted: ' , s].
+        e isFile ifTrue: [t read: 4096]]]
+      on: ArchiveError do: [:x | nil].
+    [| z |
+      z := ZipReader on: in.
+      (z entries copyFrom: 1 to: (z entries size min: 20)) do: [:e | | d |
+        d := (z sourceOf: e) next: e size + 1.
+        d size > e size ifTrue: [bad := 'zip entry longer than its size']]]
+      on: ArchiveError do: [:x | nil].
+    bad]
+]
+"#,
+    lisp: &["wd-"],
+    dictionary: &[
+        b"\x1f\x8b\x08\x00",
+        b"PK\x03\x04",
+        b"PK\x01\x02",
+        b"PK\x05\x06",
+        b"ustar\x0000",
+        b"../",
+        b"/etc",
+        b"\x00\x00\x00\x00",
+        b"\xff\xff\xff\xff",
+        b"0000644\x00",
+        b"00000000012\x00",
+    ],
+    max_len: 4096,
+    budget: 600_000_000,
+};
+
 const PLACES: Target = Target {
     name: "places",
     // places files of the file manager (st/kernel/94-filemanager.st, epic #573 step 6): the settings
@@ -2442,6 +2494,7 @@ fn target_named(n: &str) -> &'static Target {
         "trashinfo" => &TRASHINFO,
         "mimedata" => &MIMEDATA,
         "desktopentry" => &DESKTOPENTRY,
+        "archive" => &ARCHIVE,
         "shell" => &SHELL,
         "font" => &FONT,
         "reflector" => &REFLECTOR,
@@ -2458,7 +2511,7 @@ fn target_named(n: &str) -> &'static Target {
         "x11" => &X11,
         "wm" => &WM,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places trashinfo mimedata desktopentry shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places trashinfo mimedata desktopentry archive shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm)"
         ),
     }
 }
@@ -2629,6 +2682,14 @@ fn ics_smoke() {
 fn places_smoke() {
     let (e, found) = campaign(&PLACES, 1, 300, 900);
     let r = report(&PLACES, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn archive_smoke() {
+    let (e, found) = campaign(&ARCHIVE, 1, 300, 900);
+    let r = report(&ARCHIVE, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

@@ -710,6 +710,310 @@ IoTreeJob subclass: IoSearchJob [
   touchedDirectories [ ^#() ]
 ]
 
+"An archive (tar, tar.gz, gz, zip; by its name) extracted into a new folder next to it (or into a
+ given folder): the stem of its name, a free name when taken; a .gz alone gives a file. Written into
+ a hidden part renamed at the end, removed on a failure or a cancel. Hostile entries are never
+ written, and are listed in refusals with the reason (the job goes on): an absolute name, a . or ..
+ segment, a backslash or a control character, a name of more than 4096 bytes or 64 segments, a
+ path through a link the archive made, a link pointing out of the folder, hard links, devices.
+ Limits make the job fail: more than maxEntries entries (10 000), more than maxBytes bytes out (1 GiB
+ by default, and the declared sizes of a zip checked before anything is written), a compression
+ ratio above maxRatio (200) once more than 1 MiB came out (a zip bomb). Modes keep only the
+ permission bits. Undo removes what was made."
+IoTreeJob subclass: IoExtractJob [
+  | archive dest format maxEntries maxBytes maxRatio ratioFloor refusals made part outBytes inBytes madeLinks |
+  IoExtractJob class >> archive: aPath [ ^self archive: aPath into: (Fs dirname: (Fs absolute: aPath)) ]
+  IoExtractJob class >> archive: aPath into: aDir [ ^(self sources: {aPath}) setArchive: aPath dest: aDir ]
+  setArchive: aPath dest: aDir [
+    archive := Fs absolute: aPath. dest := Fs absolute: aDir.
+    format := ArchiveFormat ofName: archive.
+    maxEntries := 10000. maxBytes := 1073741824. maxRatio := 200. ratioFloor := 1048576.
+    refusals := OrderedCollection new. outBytes := 0. inBytes := 0. madeLinks := Set new
+  ]
+  verb [ ^'Extract' ]
+  undoKind [ ^#copy ]
+  maxEntries: n [ maxEntries := n ]
+  maxBytes: n [ maxBytes := n ]
+  maxRatio: n [ maxRatio := n ]
+  "the ratio is checked once this many bytes came out (1 MiB)"
+  ratioFloor: n [ ratioFloor := n ]
+  "{entry name. reason} of the entries not written"
+  refusals [ ^refusals asArray ]
+  "the folder (or the file of a .gz) made"
+  made [ ^made ]
+  prescan [ progress itemsTotal: 0 ]
+  fail: aString [ ^ArchiveError new signal: aString ]
+  work [
+    | f |
+    format isNil ifTrue: [^self fail: 'not an archive: ' , (Fs basename: archive)].
+    f := self stat: archive.
+    progress bytesTotal: (f at: 5).
+    made := Fs join: dest with: (IoJob freeName: (ArchiveFormat stemOf: (Fs basename: archive)) taken: [:n | self exists: (Fs join: dest with: n)]).
+    part := IoJob partFor: made.
+    [format == #gz
+       ifTrue: [self gunzipSize: (f at: 5)]
+       ifFalse: [
+         self call: 7 a: part b: nil.
+         format == #zip ifTrue: [self unzipSize: (f at: 5)] ifFalse: [self untarSize: (f at: 5)]].
+     self call: 10 a: part b: made.
+     part := nil.
+     self call: 55 a: dest b: nil.
+     self recordCreated: made]
+      ensure: [part isNil ifFalse: [self removeMade: part]].
+    result := made
+  ]
+  "removes the part after a failure or a cancel: Sys calls only, no checkpoint (a cancellation is
+   under way), errors ignored"
+  removeMade: p [
+    | fl raw i f |
+    fl := [self lstatOrNil: p] on: FileError do: [:e | e return: nil].
+    fl isNil ifTrue: [^self].
+    (self isDir: fl) ifFalse: [^self sys: 8 a: p b: nil].
+    raw := [self listing: p] on: FileError do: [:e | e return: nil].
+    raw isNil ifFalse: [
+      i := 1.
+      [(f := Fs statFieldsIn: raw at: i named: true) notNil] whileTrue: [
+        i := f at: 10.
+        self removeMade: (Fs join: p with: (f at: 1))]].
+    self sys: 9 a: p b: nil
+  ]
+  "a source of the archive's bytes read with the job's capability, a checkpoint a chunk"
+  fileSourceSize: n [
+    ^ByteSource reading: [:pos :k | | c |
+        self checkpoint.
+        c := self data: 44 a: archive b: pos printString , ' ' , k printString.
+        inBytes := inBytes + c size.
+        progress addBytes: c size.
+        c]
+      size: n
+  ]
+  "--- limits"
+  countEntry [
+    progress addItems: 1.
+    progress itemsDone > maxEntries ifTrue: [^self fail: 'more than ' , maxEntries printString , ' entries']
+  ]
+  wrote: n [
+    outBytes := outBytes + n.
+    outBytes > maxBytes ifTrue: [^self fail: 'more than ' , maxBytes printString , ' bytes once extracted'].
+    (outBytes > ratioFloor and: [outBytes > (maxRatio * (inBytes max: 1))])
+      ifTrue: [^self fail: 'compression ratio above ' , maxRatio printString , ' (a zip bomb?)']
+  ]
+  refuse: aName because: aString [ refusals add: {aName. aString} ]
+  "--- formats"
+  gunzipSize: n [
+    | g |
+    g := GzipSource on: (self fileSourceSize: n) maxOutput: maxBytes.
+    part := IoJob partFor: made.
+    self writeFile: part reader: [:k | g next: k] mode: 8r644
+  ]
+  untarSize: n [
+    | src t e |
+    src := self fileSourceSize: n.
+    format == #tgz ifTrue: [src := GzipSource on: src maxOutput: maxBytes].
+    t := TarReader on: src.
+    [(e := t nextEntry) notNil] whileTrue: [
+      self countEntry.
+      self extract: e from: [:k | t read: k]]
+  ]
+  unzipSize: n [
+    | z total |
+    z := ZipReader reading: [:pos :k | | c |
+        self checkpoint.
+        c := self data: 44 a: archive b: pos printString , ' ' , k printString.
+        c]
+      size: n.
+    z entries size > maxEntries ifTrue: [^self fail: 'more than ' , maxEntries printString , ' entries'].
+    total := 0.
+    z entries do: [:e |
+      total := total + e size.
+      (e size > ratioFloor and: [e size > (maxRatio * (e csize max: 1))]) ifTrue: [^self fail: 'compression ratio above ' , maxRatio printString , ' (a zip bomb?)']].
+    total > maxBytes ifTrue: [^self fail: 'more than ' , maxBytes printString , ' bytes once extracted'].
+    z entries do: [:e | | s crc |
+      self countEntry.
+      inBytes := inBytes + e csize.
+      progress addBytes: e csize.
+      e isFile
+        ifTrue: [
+          crc := 0.
+          s := nil.
+          self extract: e from: [:k | | c |
+            s isNil ifTrue: [s := z sourceOf: e].
+            c := s next: k.
+            crc := Crc32 update: crc with: c.
+            (c isEmpty and: [crc ~= e crc]) ifTrue: [^self fail: 'CRC mismatch in ' , e name].
+            c]]
+        ifFalse: [
+          e isSymlink
+            ifTrue: [| l | l := (z sourceOf: e) next: 4097. e setName: e name kind: #symlink size: 0 mode: e mode link: l]
+            ifFalse: [nil].
+          self extract: e from: [:k | '']]]
+  ]
+  "--- one entry"
+  extract: e from: aReader [
+    | name path |
+    name := ArchiveFormat safeName: e name.
+    name isNil ifTrue: [^self refuse: e name because: 'unsafe name'].
+    path := Fs join: part with: name.
+    (self throughLink: name) ifTrue: [^self refuse: e name because: 'goes through a link'].
+    self makeParentsOf: name.
+    e isDirectory ifTrue: [^self makeDir: path].
+    e isFile ifTrue: [^self writeEntry: path from: aReader mode: e mode].
+    e isSymlink ifTrue: [
+      (ArchiveFormat safeLink: e link from: name) ifFalse: [^self refuse: e name because: 'link out of the folder'].
+      (self lstatOrNil: path) isNil ifFalse: [^self refuse: e name because: 'already there'].
+      self call: 26 a: e link b: path.
+      madeLinks add: name.
+      ^self].
+    ^self refuse: e name because: (e kind == #hardlink ifTrue: ['hard link'] ifFalse: ['special file'])
+  ]
+  "is a parent of name a link made by this archive (or not a folder)?"
+  throughLink: name [
+    | segs p |
+    segs := name splitOn: $/.
+    p := ''.
+    1 to: segs size - 1 do: [:i |
+      p := p isEmpty ifTrue: [segs at: i] ifFalse: [p , '/' , (segs at: i)].
+      (madeLinks includes: p) ifTrue: [^true]].
+    ^false
+  ]
+  makeParentsOf: name [
+    | segs p |
+    segs := name splitOn: $/.
+    p := part.
+    1 to: segs size - 1 do: [:i |
+      p := Fs join: p with: (segs at: i).
+      self makeDir: p]
+  ]
+  makeDir: p [
+    | f |
+    f := self lstatOrNil: p.
+    f isNil ifTrue: [^self call: 7 a: p b: nil].
+    (self isDir: f) ifFalse: [^self fail: 'a file and a folder of the same name: ' , p]
+  ]
+  writeEntry: path from: aReader mode: m [
+    | f |
+    f := self lstatOrNil: path.
+    "a name met twice: the later one wins, as tar does"
+    f isNil ifFalse: [(self isDir: f) ifTrue: [^self fail: 'a file and a folder of the same name: ' , path]. self call: 8 a: path b: nil].
+    self writeFile: path reader: aReader mode: m
+  ]
+  "the file path from aReader (a block answering up to k bytes, empty at the end)"
+  writeFile: path reader: aReader mode: m [
+    | c |
+    self call: 12 a: path b: ''.
+    [c := aReader value: 65536. c isEmpty] whileFalse: [
+      self wrote: c size.
+      self call: 13 a: path b: c.
+      self checkpoint].
+    self call: 24 a: path b: ((m = 0 ifTrue: [8r644] ifFalse: [m]) bitAnd: 8r777) printString
+  ]
+  touchedDirectories [ ^Set with: dest ]
+]
+
+"Items packed into an archive (its name says the format: .zip, .tar, .tar.gz or .tgz; .gz for a
+ single file): folders with their contents, names under the items' folder, links kept as links in
+ tar and zip. Written into a hidden part renamed at the end (a free name when the archive's name
+ is taken), removed on a failure or a cancel; undo removes the archive."
+IoTreeJob subclass: IoCompressJob [
+  | archive format out zip deflater crc size made part |
+  IoCompressJob class >> sources: paths to: anArchive [ ^(self sources: paths) setArchive: anArchive ]
+  setArchive: aPath [ archive := Fs absolute: aPath. format := ArchiveFormat ofName: archive ]
+  verb [ ^'Compress' ]
+  undoKind [ ^#copy ]
+  made [ ^made ]
+  defaultTitle [ ^'Compress into ' , (Fs basename: archive) ]
+  work [
+    | dir |
+    format isNil ifTrue: [^ArchiveError new signal: 'unknown archive format: ' , (Fs basename: archive)].
+    (format == #gz and: [sources size ~= 1]) ifTrue: [^ArchiveError new signal: 'gzip packs a single file'].
+    dir := Fs dirname: archive.
+    made := Fs join: dir with: (IoJob freeName: (Fs basename: archive) taken: [:n | self exists: (Fs join: dir with: n)]).
+    part := IoJob partFor: made.
+    [self call: 12 a: part b: ''.
+     size := 0. crc := 0.
+     (format == #tgz or: [format == #gz]) ifTrue: [deflater := Deflater new. self emit: GzipWriter header].
+     format == #zip ifTrue: [zip := ZipWriter new].
+     format == #gz
+       ifTrue: [| f | f := self stat: sources first. (self isDir: f) ifTrue: [^ArchiveError new signal: 'gzip packs a single file'].
+         self streamFile: sources first size: (f at: 5) into: [:c | self pack: c]]
+       ifFalse: [sources do: [:s | | f |
+         f := self attempt: [self lstatOrNil: s] path: s ifSkipped: [nil].
+         f isNil ifFalse: [self add: s fields: f name: (Fs basename: s)]]].
+     self finishArchive.
+     self call: 24 a: part b: '420'.
+     self call: 55 a: part b: nil.
+     self call: 10 a: part b: made.
+     part := nil.
+     self call: 55 a: dir b: nil.
+     self recordCreated: made]
+      ensure: [part isNil ifFalse: [self removePart: part]].
+    result := made
+  ]
+  "bytes of the archive stream: through gzip for tgz and gz"
+  emit: bytes [ bytes isEmpty ifFalse: [self call: 13 a: part b: bytes] ]
+  pack: bytes [
+    deflater isNil ifTrue: [^self emit: bytes].
+    crc := Crc32 update: crc with: bytes.
+    size := size + bytes size.
+    self emit: (deflater deflate: bytes)
+  ]
+  streamFile: p size: n into: aBlock [
+    | pos |
+    pos := 0.
+    [pos < n] whileTrue: [| c |
+      self checkpoint.
+      c := self data: 44 a: p b: pos printString , ' ' , (65536 min: n - pos) printString.
+      c isEmpty ifTrue: [^FileError code: 5 path: p].
+      progress addBytes: c size.
+      aBlock value: c.
+      pos := pos + c size]
+  ]
+  add: p fields: f name: n [
+    | kind |
+    self startItem: p.
+    kind := (f at: 2) = 1 ifTrue: [#directory] ifFalse: [(f at: 2) = 2 ifTrue: [#symlink] ifFalse: [#file]].
+    format == #zip ifTrue: [self zipAdd: p fields: f name: n kind: kind] ifFalse: [self tarAdd: p fields: f name: n kind: kind].
+    progress addItems: 1.
+    kind == #directory ifTrue: [| raw |
+      raw := self attempt: [self listing: p] path: p ifSkipped: [nil].
+      raw isNil ifFalse: [self entriesIn: raw do: [:m :g | self add: (Fs join: p with: m) fields: g name: n , '/' , m]]]
+  ]
+  tarAdd: p fields: f name: n kind: kind [
+    kind == #directory ifTrue: [^self pack: (TarWriter headerFor: n , '/' type: $5 size: 0 mode: (f at: 7) mtime: (f at: 6) link: nil)].
+    kind == #symlink ifTrue: [^self pack: (TarWriter headerFor: n type: $2 size: 0 mode: 8r777 mtime: (f at: 6) link: (f at: 9))].
+    self pack: (TarWriter headerFor: n type: $0 size: (f at: 5) mode: (f at: 7) mtime: (f at: 6) link: nil).
+    self attempt: [self streamFile: p size: (f at: 5) into: [:c | self pack: c]] path: p ifSkipped: [nil].
+    self pack: (String new: (512 - ((f at: 5) \\ 512)) \\ 512 withAll: (Character value: 0))
+  ]
+  zipAdd: p fields: f name: n kind: kind [
+    | b c u d x |
+    kind == #directory ifTrue: [
+      b := zip begin: n , '/' directory: true mode: (f at: 7) method: 0.
+      self zipEmit: b first.
+      ^self zipEmit: (zip end: b crc: 0 csize: 0 usize: 0)].
+    kind == #symlink ifTrue: [
+      b := zip begin: n directory: false mode: 8r120777 method: 0.
+      self zipEmit: b first.
+      self zipEmit: (f at: 9).
+      ^self zipEmit: (zip end: b crc: (Crc32 of: (f at: 9)) csize: (f at: 9) size usize: (f at: 9) size)].
+    b := zip begin: n directory: false mode: (f at: 7) method: 8.
+    self zipEmit: b first.
+    d := Deflater new. x := 0. u := 0. c := 0.
+    self attempt: [self streamFile: p size: (f at: 5) into: [:chunk | | z |
+        x := Crc32 update: x with: chunk. u := u + chunk size.
+        z := d deflate: chunk. c := c + z size. self zipEmit: z]] path: p ifSkipped: [nil].
+    d := d finish. c := c + d size. self zipEmit: d.
+    self zipEmit: (zip end: b crc: x csize: c usize: u)
+  ]
+  zipEmit: bytes [ zip wrote: bytes size. self emit: bytes ]
+  finishArchive [
+    format == #zip ifTrue: [^self emit: zip finish].
+    (format == #tar or: [format == #tgz]) ifTrue: [self pack: TarWriter end].
+    deflater isNil ifFalse: [self emit: deflater finish. self emit: (GzipWriter trailerCrc: crc size: size)]
+  ]
+  touchedDirectories [ ^Set with: (Fs dirname: archive) ]
+]
+
 "Totals of trees (size, counts, largest files): the prescan alone. Result: an IoScanResult."
 IoTreeJob subclass: IoScanJob [
   | current |
@@ -888,5 +1192,6 @@ Command subclass: IoCommand [
 Eval [ Smalltalk at: 'io' put: IoCommand new ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Character Command Dictionary Error FileEntry FileError Fs Glob IoError IoJob IoManager IoQuestion Object
-  OrderedCollection Set Smalltalk Trash"
+"requires: ArchiveError ArchiveFormat Array ByteSource Character Command Crc32 Deflater Dictionary Error FileEntry FileError
+  Fs Glob GzipSource GzipWriter IoError IoJob IoManager IoQuestion Object OrderedCollection Set Smalltalk String TarReader
+  TarWriter Trash ZipReader ZipWriter"
