@@ -178,8 +178,10 @@ Class extend [
     <primitive: #classBasicNewSized>
     ^self basicNew: size
   ]
-  "what the adaptive optimizer inlines for a send of new that reaches Class>>new (Optimizer>>calleeFor:selector:)"
+  "what the adaptive optimizer inlines for a send of new or new: that reaches Class>>new or Class>>new:
+   (Optimizer>>calleeFor:selector:)"
   inlinedNew [ ^self basicNew ]
+  inlinedNewSized: size [ ^self basicNew: size ]
   basicNew [
     <primitive: #classBasicNew>
     ^self allocationFallback == #retry ifTrue: [self basicNew] ifFalse: [self error: 'cannot instantiate']
