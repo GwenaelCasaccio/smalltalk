@@ -16,7 +16,7 @@ Eval [ | r lp big text |
   big := lp first.
   big key printNl.
   (big value > 20000) printNl.
-  ((lp detect: [:a | a key = 'Class>>basicNew:']) value < 5000) printNl.
+  ((lp detect: [:a | a key = 'Class>>new:']) value < 5000) printNl.
   text := r reportString.
   ((text indexOfSubstring: 'Primitives les plus longues') > 0) printNl.
   "sans comptes exacts : ni arcs ni maxima"
