@@ -288,6 +288,10 @@ case drivers/ in "$only"*)
     check drivers/7-shared tests/os/drivers/7-shared $?
     run_script tests/os/drivers/7-shared.st --net user -- -serial null -device edu,dma_mask=0xffffffff -smp 4
     check drivers/7-shared-ioapic tests/os/drivers/7-shared $?
+    # the PCI device manager (#622): edu behind a PCI bridge, bound and driven by interrupt
+    run_script tests/os/drivers/9-pci.st --net user -- -serial null -device pci-bridge,id=br1,chassis_nr=1 \
+      -device edu,bus=br1,addr=1,dma_mask=0xffffffff
+    check drivers/9-pci tests/os/drivers/9-pci $?
   else
     echo "skip drivers/4-edu: this QEMU has no edu device"
   fi

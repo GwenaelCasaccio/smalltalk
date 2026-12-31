@@ -132,6 +132,7 @@ const KERNEL_PORTS: &[(u16, u16)] = &[
     (0x61, 0x63),   // system control port B (speaker, timer 2), next to the PS/2 controller
     (0xA0, 0xA1),   // slave interrupt controller
     (0xF4, 0xF4),   // QEMU's exit port
+    (0xCF8, 0xCFF), // PCI configuration: through /dev/pci, checked per function (#622)
     (0x3F8, 0x3FF), // first serial port: the console
 ];
 
@@ -229,23 +230,24 @@ fn kernel_device(d: &crate::pci::Device) -> bool {
         || (d.class == 3 && matches!((d.vendor, d.device), (0x1234, 0x1111) | (0x80EE, 0xBEEF)))
 }
 
-/// Sizes the memory BARs of the other functions of bus 0 (before the VM runs: writing ones to a
+/// Sizes the memory BARs of the other functions, on bus 0 and behind bridges (before the VM runs: writing ones to a
 /// BAR moves it for a moment, its decoding off meanwhile), keeping those below 4 GiB.
 pub fn init() {
     let mut w = Vec::new();
     for d in crate::pci::devices().filter(|d| !kernel_device(d) && d.class != 6) {
-        let cmd = crate::pci::read(0, d.dev, d.func, 4);
-        crate::pci::write(0, d.dev, d.func, 4, cmd & !0x2 & 0xFFFF);
+        let (bus, dev, func) = (d.bus, d.dev, d.func);
+        let cmd = crate::pci::read(bus, dev, func, 4);
+        crate::pci::write(bus, dev, func, 4, cmd & !0x2 & 0xFFFF);
         let mut i = 0u8;
         while i < 6 {
             let reg = 0x10 + 4 * i;
-            let bar = crate::pci::read(0, d.dev, d.func, reg);
+            let bar = crate::pci::read(bus, dev, func, reg);
             let wide = bar & 1 == 0 && (bar >> 1) & 3 == 2;
             if bar & 1 == 0 {
-                crate::pci::write(0, d.dev, d.func, reg, 0xFFFF_FFFF);
-                let mask = crate::pci::read(0, d.dev, d.func, reg) & !0xF;
-                crate::pci::write(0, d.dev, d.func, reg, bar);
-                let high = if wide { crate::pci::read(0, d.dev, d.func, reg + 4) } else { 0 };
+                crate::pci::write(bus, dev, func, reg, 0xFFFF_FFFF);
+                let mask = crate::pci::read(bus, dev, func, reg) & !0xF;
+                crate::pci::write(bus, dev, func, reg, bar);
+                let high = if wide { crate::pci::read(bus, dev, func, reg + 4) } else { 0 };
                 let base = (u64::from(high) << 32) | u64::from(bar & !0xF);
                 let size = u64::from((!mask).wrapping_add(1));
                 if mask != 0 && base != 0 && size <= 1 << 30 && base + size <= 1 << 32 {
@@ -254,7 +256,7 @@ pub fn init() {
             }
             i += if wide { 2 } else { 1 };
         }
-        crate::pci::write(0, d.dev, d.func, 4, cmd & 0xFFFF);
+        crate::pci::write(bus, dev, func, 4, cmd & 0xFFFF);
     }
     *WINDOWS.lock().unwrap() = w;
 }
@@ -486,13 +488,14 @@ pub fn names() -> impl Iterator<Item = &'static str> {
         "irq0", "irq1", "irq2", "irq3", "irq4", "irq5", "irq6", "irq7", "irq8", "irq9", "irq10", "irq11", "irq12", "irq13", "irq14",
         "irq15",
     ];
-    ["port", "mem", "dma", "drivers", "irqs"].into_iter().chain(IRQS)
+    ["port", "mem", "dma", "drivers", "irqs", "pci"].into_iter().chain(IRQS)
 }
 
 /// The call `op` on `/dev/NAME`, if NAME is one of these files.
 pub fn call(op: u64, name: &str, b: &[u8]) -> Option<(i64, Vec<u8>)> {
     match name {
         "port" => return Some(port(op, b)),
+        "pci" => return Some(pci(op, b)),
         "mem" => return Some(mem(op, b)),
         "drivers" => {
             return Some(match op {
@@ -673,6 +676,97 @@ fn irq(op: u64, n: u8, b: &[u8]) -> (i64, Vec<u8>) {
             }
             SHARE.fetch_and(!bit, Ordering::Relaxed);
             (0, Vec::new())
+        }
+        _ => err(fs::EPERM),
+    }
+}
+
+/// A configuration register of `/dev/pci`: bus, device, function, register from an address
+/// `bus << 16 | device << 11 | function << 8 | register` (the mechanism-1 layout, no enable bit),
+/// and a width of 1, 2 or 4 bytes aligned on it. `None` if malformed.
+fn pci_address(a: u64, w: u64) -> Option<(u8, u8, u8, u8, u8)> {
+    if a >> 24 != 0 || !matches!(w, 1 | 2 | 4) || !a.is_multiple_of(w) {
+        return None;
+    }
+    Some(((a >> 16) as u8, ((a >> 11) & 31) as u8, ((a >> 8) & 7) as u8, a as u8, w as u8))
+}
+
+/// Registers a driver may write: command and status, cache line size and latency timer, the
+/// interrupt line, and everything from 0x40 (capabilities: power management, MSI; the device's
+/// own). Not the identity, class, header type, BIST, base address registers (sized by the kernel
+/// at boot: `/dev/mem`'s windows), subsystem, expansion ROM, capability pointer or pin.
+fn pci_writable(reg: u8, w: u8) -> bool {
+    let last = u16::from(reg) + u16::from(w) - 1;
+    let within = |a: u16, b: u16| u16::from(reg) >= a && last <= b;
+    within(0x04, 0x07) || within(0x0C, 0x0D) || within(0x3C, 0x3C) || within(0x40, 0xFF)
+}
+
+/// `/dev/pci` (#622): the configuration space for drivers in Smalltalk, instead of the raw ports
+/// 0xCF8-0xCFF (now the kernel's). A read of the file lists the functions, one line each:
+/// `BB:DD.F VVVV:DDDD CCSSPP OWNER LINE PIN` (hex; OWNER `kernel` for the functions it drives,
+/// `bridge` for bridges (host, ISA, PCI: their registers route the machine), else `free`). `READ_AT 'address width'` reads any register of a
+/// present function; `WRITE_AT 'address bytes'` writes one of a free function, only the registers
+/// of `pci_writable`: a driver cannot turn the kernel's disk controller off, move a window the
+/// kernel sized, or renumber a bridge's buses.
+fn pci(op: u64, b: &[u8]) -> (i64, Vec<u8>) {
+    let present = |bus: u8, dev: u8, func: u8| crate::pci::read(bus, dev, func, 0) & 0xFFFF != 0xFFFF;
+    match op {
+        fs::STAT_KIND | fs::LSTAT_KIND | fs::STAT_SIZE => (0, Vec::new()),
+        fs::READ_FILE => {
+            let mut t = alloc::string::String::new();
+            for d in crate::pci::devices() {
+                let owner = if kernel_device(&d) {
+                    "kernel"
+                } else if d.class == 6 {
+                    "bridge"
+                } else {
+                    "free"
+                };
+                let irq = crate::pci::read(d.bus, d.dev, d.func, 0x3C);
+                t.push_str(&alloc::format!(
+                    "{:02x}:{:02x}.{} {:04x}:{:04x} {:02x}{:02x}{:02x} {owner} {:x} {:x}\n",
+                    d.bus,
+                    d.dev,
+                    d.func,
+                    d.vendor,
+                    d.device,
+                    d.class,
+                    d.subclass,
+                    d.prog_if,
+                    irq & 0xFF,
+                    (irq >> 8) & 0xFF
+                ));
+            }
+            (t.len() as i64, t.into_bytes())
+        }
+        fs::READ_AT => {
+            let Some((a, w)) = fs::parse_range(b) else { return err(fs::EINVAL) };
+            let Some((bus, dev, func, reg, w)) = pci_address(a, w) else {
+                return err(fs::EINVAL);
+            };
+            if !present(bus, dev, func) {
+                return err(fs::ENOENT);
+            }
+            let v = crate::pci::read_width(bus, dev, func, reg, w);
+            (i64::from(w), v.to_le_bytes()[..w as usize].to_vec())
+        }
+        fs::WRITE_AT => {
+            let Some((a, bytes)) = fs::parse_write_at(b) else {
+                return err(fs::EINVAL);
+            };
+            let Some((bus, dev, func, reg, w)) = pci_address(a, bytes.len() as u64) else {
+                return err(fs::EINVAL);
+            };
+            let Some(d) = crate::pci::devices().find(|d| (d.bus, d.dev, d.func) == (bus, dev, func)) else {
+                return err(fs::ENOENT);
+            };
+            if kernel_device(&d) || d.class == 6 || !pci_writable(reg, w) {
+                return err(fs::EPERM);
+            }
+            let mut v = [0u8; 4];
+            v[..bytes.len()].copy_from_slice(bytes);
+            crate::pci::write_width(bus, dev, func, reg, w, u32::from_le_bytes(v));
+            (i64::from(w), Vec::new())
         }
         _ => err(fs::EPERM),
     }

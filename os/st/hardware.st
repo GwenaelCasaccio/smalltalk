@@ -9,6 +9,10 @@
                  'level' asks for that on any line, 'share' (before the first read) lets a driver
                  hold the line of a kernel device
    /dev/irqs     the lines, 'N STATE TRIGGER' each (kernel, free, claimed, held; edge, level)
+   /dev/pci      the PCI configuration space (#622): a read lists the functions; READ_AT 'address
+                 width' reads a register, WRITE_AT 'address bytes' writes one of a free
+                 function (command, status, interrupt line, capabilities); ports 16rCF8-16rCFF
+                 are the kernel's
    /dev/mem      the memory-mapped registers of PCI devices: READ_AT 'address width' (1, 2, 4 or
                  8 bytes, aligned), WRITE_AT 'address bytes', only inside the memory BARs of the
                  devices the kernel does not drive; a read lists them ('base size' lines)
@@ -45,7 +49,7 @@ Object subclass: Hardware [
   read: op a: a b: b [
     | st |
     st := Fs primSys: op a: a b: b cap: cap.
-    st < 0 ifTrue: [^HardwareError signal: a , ': ' , (self errorText: st)].
+    st < 0 ifTrue: [^HardwareError signal: a , ': ' , ((st = -2 and: [a = '/dev/pci']) ifTrue: ['no such function'] ifFalse: [self errorText: st])].
     ^Fs primFetch
   ]
   "ports base to base + n - 1"
@@ -58,8 +62,23 @@ Object subclass: Hardware [
     (n between: 0 and: 15) ifFalse: [^HardwareError signal: 'no such interrupt line'].
     ^InterruptLine new setHardware: self number: n
   ]
-  "the PCI bus through its configuration ports (mechanism 1, 16rCF8 and 16rCFC)"
-  pci [ ^PciBus on: (self ports: 16rCF8 size: 8) ]
+  "the PCI configuration space, through /dev/pci (#622)"
+  pci [ ^PciBus on: self ]
+  "a configuration register (address: bus << 16 | device << 11 | function << 8 | register) of
+   1, 2 or 4 bytes"
+  pciRead: address width: w [
+    | b v |
+    b := self read: 44 a: '/dev/pci' b: address printString , ' ' , w printString.
+    v := 0.
+    b size to: 1 by: -1 do: [:i | v := (v bitShift: 8) + (b at: i) value].
+    ^v
+  ]
+  pciWrite: address width: w value: v [
+    | st |
+    st := self sys: 96 a: '/dev/pci' b: address printString , ' ' , (self bytesOf: v width: w).
+    st < 0 ifTrue: [^HardwareError signal: 'PCI register ' , (address printString: 16) , ': ' , (self errorText: st)].
+    ^v
+  ]
   "one port of width 1, 2 or 4 bytes"
   inPort: p width: w [
     | b v |
@@ -374,50 +393,48 @@ Object subclass: InterruptSet [
   printOn: aStream [ aStream nextPutAll: 'InterruptSet '; print: (lines collect: [:l | l number]) ]
 ]
 
-"The PCI configuration space, walked from bus 0 through the bridges"
+"The PCI configuration space, through the kernel's /dev/pci (#622): the functions as the kernel
+ found them (bus 0 and behind bridges, each with its owner: kernel, bridge or free); any register
+ read, only some written (command and status, the interrupt line, capabilities from 16r40) and
+ only on free functions: the kernel's disk controller, network card and display, and bridges,
+ cannot be changed from Smalltalk"
 Object subclass: PciBus [
-  | ports |
-  PciBus class >> on: anIoPorts [ ^self new setPorts: anIoPorts ]
-  setPorts: p [ ports := p ]
-  configAt: bus device: dev function: fn register: reg [
-    ports longAt: 0 put: (((16r80000000 bitOr: (bus bitShift: 16)) bitOr: (dev bitShift: 11)) bitOr: ((fn bitShift: 8) bitOr: (reg bitAnd: 16rFC))).
-    ^ports longAt: 4
+  | hw |
+  PciBus class >> on: aHardware [ ^self new setHardware: aHardware ]
+  setHardware: h [ hw := h ]
+  address: bus device: dev function: fn register: reg [ ^(((bus bitShift: 16) bitOr: (dev bitShift: 11)) bitOr: (fn bitShift: 8)) bitOr: reg ]
+  configAt: bus device: dev function: fn register: reg width: w [
+    ^hw pciRead: (self address: bus device: dev function: fn register: reg) width: w
   ]
-  configAt: bus device: dev function: fn register: reg put: v [
-    ports longAt: 0 put: (((16r80000000 bitOr: (bus bitShift: 16)) bitOr: (dev bitShift: 11)) bitOr: ((fn bitShift: 8) bitOr: (reg bitAnd: 16rFC))).
-    ^ports longAt: 4 put: v
+  configAt: bus device: dev function: fn register: reg width: w put: v [
+    ^hw pciWrite: (self address: bus device: dev function: fn register: reg) width: w value: v
   ]
-  "every function present: PciFunctions"
+  configAt: bus device: dev function: fn register: reg [ ^self configAt: bus device: dev function: fn register: (reg bitAnd: 16rFC) width: 4 ]
+  configAt: bus device: dev function: fn register: reg put: v [ ^self configAt: bus device: dev function: fn register: (reg bitAnd: 16rFC) width: 4 put: v ]
+  "every function present: PciFunctions (the kernel's walk: bus 0, then behind each bridge)"
   functions [
-    | out buses seen |
-    out := OrderedCollection new.
-    buses := OrderedCollection with: 0.
-    seen := Set new.
-    [buses isEmpty] whileFalse: [ | bus |
-      bus := buses removeFirst.
-      (seen includes: bus) ifFalse: [
-        seen add: bus.
-        0 to: 31 do: [:dev | | id multi |
-          id := self configAt: bus device: dev function: 0 register: 0.
-          (id bitAnd: 16rFFFF) = 16rFFFF ifFalse: [
-            multi := ((self configAt: bus device: dev function: 0 register: 12) bitAnd: 16r800000) ~= 0.
-            0 to: (multi ifTrue: [7] ifFalse: [0]) do: [:fn | | f |
-              id := self configAt: bus device: dev function: fn register: 0.
-              (id bitAnd: 16rFFFF) = 16rFFFF ifFalse: [
-                f := PciFunction new setBus: self bus: bus device: dev function: fn.
-                out add: f.
-                f isBridge ifTrue: [buses add: f secondaryBus]]]]]]].
-    ^out asArray
+    ^((hw read: 11 a: '/dev/pci' b: '') splitLines reject: [:l | l isEmpty]) asArray collect: [:l | | f loc |
+      f := l substrings.
+      loc := String new: f first size.
+      1 to: loc size do: [:i | | c | c := f first at: i. loc at: i put: ((c = $: or: [c = $.]) ifTrue: [$ ] ifFalse: [c])].
+      loc := loc substrings collect: [:x | Integer readFrom: x radix: 16].
+      PciFunction new setBus: self bus: loc first device: (loc at: 2) function: (loc at: 3) owner: (f at: 4) asSymbol]
   ]
 ]
 
 Object subclass: PciFunction [
-  | pci bus device function |
-  setBus: p bus: b device: d function: f [ pci := p. bus := b. device := d. function := f ]
+  | pci bus device function owner |
+  setBus: p bus: b device: d function: f owner: o [ pci := p. bus := b. device := d. function := f. owner := o ]
   bus [ ^bus ]
   device [ ^device ]
   function [ ^function ]
+  "#kernel (a device the kernel drives), #bridge (host, ISA or PCI bridge) or #free; the
+   registers of the first two cannot be written"
+  owner [ ^owner ]
+  isFree [ ^owner == #free ]
   config: reg [ ^pci configAt: bus device: device function: function register: reg ]
+  config: reg width: w [ ^pci configAt: bus device: device function: function register: reg width: w ]
+  config: reg width: w put: v [ ^pci configAt: bus device: device function: function register: reg width: w put: v ]
   vendorId [ ^(self config: 0) bitAnd: 16rFFFF ]
   deviceId [ ^(self config: 0) bitShift: -16 ]
   classCode [ ^(self config: 8) bitShift: -24 ]
@@ -434,8 +451,10 @@ Object subclass: PciFunction [
     ((b bitShift: -1) bitAnd: 3) = 2 ifTrue: [^(b bitAnd: 16rFFFFFFF0) + ((self bar: i + 1) bitShift: 32)].
     ^b bitAnd: 16rFFFFFFF0
   ]
+  command [ ^self config: 4 width: 2 ]
+  command: v [ ^self config: 4 width: 2 put: v ]
   "memory decoding and bus mastering (DMA) on"
-  enableMemoryAndDma [ pci configAt: bus device: device function: function register: 4 put: (((self config: 4) bitAnd: 16rFFFF) bitOr: 6) ]
+  enableMemoryAndDma [ self command: (self command bitOr: 6) ]
   interruptLine [ ^(self config: 16r3C) bitAnd: 255 ]
   "1 to 4 for INTA# to INTD#, 0 when the function has no interrupt"
   interruptPin [ ^((self config: 16r3C) bitShift: -8) bitAnd: 255 ]
@@ -447,6 +466,71 @@ Object subclass: PciFunction [
       nextPutAll: (self hex: self vendorId digits: 4); nextPut: $:; nextPutAll: (self hex: self deviceId digits: 4);
       nextPutAll: ' class '; nextPutAll: (self hex: self classCode digits: 2); nextPutAll: (self hex: self subclassCode digits: 2)
   ]
+]
+
+"A PCI driver as the device manager binds it (#622): a name, which functions it drives (vendor and
+ device, or class and subclass, or any test), and how it runs: grant: makes its narrow objects
+ from the function and the hardware, run: is its loop (in a supervised light vat:
+ DriverSupervisor)"
+Object subclass: PciDriver [
+  | name match grant body |
+  PciDriver class >> name: aString vendor: v device: d [ ^self new setName: aString match: [:f | f vendorId = v and: [f deviceId = d]] ]
+  PciDriver class >> name: aString class: c subclass: sc [ ^self new setName: aString match: [:f | f classCode = c and: [f subclassCode = sc]] ]
+  PciDriver class >> name: aString match: aBlock [ ^self new setName: aString match: aBlock ]
+  setName: aString match: aBlock [ name := aString. match := aBlock ]
+  name [ ^name ]
+  matches: aPciFunction [ ^match value: aPciFunction ]
+  "grant: [:function :hardware | the driver's objects], run: [:objects | its loop]"
+  grant: g run: r [ grant := g. body := r ]
+  supervisorFor: aPciFunction on: aHardware [
+    ^DriverSupervisor
+      name: name , ' ' , (aPciFunction hex: aPciFunction bus digits: 2) , ':' , (aPciFunction hex: aPciFunction device digits: 2) , '.' , aPciFunction function printString
+      grant: [grant value: aPciFunction value: aHardware]
+      run: body
+  ]
+]
+
+"Where PCI drivers bind (#622): the drivers are registered, scan matches each free function with
+ the first driver that drives it and starts it, supervised, with the objects its grant: block
+ makes. The kernel's functions and bridges are never offered. report says which driver has which
+ function."
+Object subclass: DeviceManager [
+  | hw drivers bindings |
+  DeviceManager class >> on: aHardware [ ^self new setHardware: aHardware ]
+  setHardware: h [ hw := h. drivers := OrderedCollection new. bindings := OrderedCollection new ]
+  register: aPciDriver [ drivers add: aPciDriver ]
+  "function -> supervisor, for the functions bound"
+  bindings [ ^bindings copy ]
+  supervisorOf: aPciFunction [
+    ^(bindings detect: [:a | a key bus = aPciFunction bus and: [a key device = aPciFunction device and: [a key function = aPciFunction function]]] ifNone: [^nil]) value
+  ]
+  isBound: f [ ^(self supervisorOf: f) notNil ]
+  "binds and starts a driver for every free function that one drives and none has yet: the
+   supervisors started"
+  scan [
+    | started |
+    started := OrderedCollection new.
+    hw pci functions do: [:f |
+      (f isFree and: [(self isBound: f) not]) ifTrue: [
+        (drivers detect: [:d | d matches: f] ifNone: [nil]) ifNotNil: [:d | | sup |
+          sup := d supervisorFor: f on: hw.
+          bindings add: f -> sup.
+          started add: sup.
+          sup start]]].
+    ^started asArray
+  ]
+  "a line per function: its place and identity, then the kernel, bridge, its driver or nothing"
+  report [
+    ^String new: 0 streamContents: [:s |
+      hw pci functions do: [:f | | sup |
+        s print: f; nextPutAll: ': '.
+        sup := self supervisorOf: f.
+        s nextPutAll: (f isFree
+          ifTrue: [sup isNil ifTrue: ['no driver'] ifFalse: [sup printString]]
+          ifFalse: [f owner asString]).
+        s nl]]
+  ]
+  stop [ bindings do: [:a | a value stop]. bindings := OrderedCollection new ]
 ]
 
 "A 16550 serial port (UART), driven from Smalltalk: ports base to base + 7 and its interrupt line
