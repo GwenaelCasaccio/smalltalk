@@ -204,7 +204,9 @@ Object subclass: IoJob [
    scripts): it shows with the other jobs, goes to the history and the undo stack; Ctrl-C cancels
    it; a failure is raised again in the caller (a file error as the FileError it was)"
   runInShell [
-    | e |
+    | e a |
+    "an interactive shell answers the questions the policies leave (#ask) at a prompt"
+    ((onConflict == #ask or: [onError == #ask]) and: [(a := IoPromptAnswerer current) notNil]) ifTrue: [self observe: a].
     IoManager default runInPlace: self.
     state == #failed ifFalse: [^self].
     e := errors first.
@@ -369,5 +371,5 @@ IoJob subclass: IoCopyFile [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Delay Error Exception FileError Fs IoManager IoObserverLink Object OrderedCollection Semaphore String
+"requires: Array Delay Error Exception FileError Fs IoManager IoObserverLink IoPromptAnswerer Object OrderedCollection Semaphore String
   WriteStream"

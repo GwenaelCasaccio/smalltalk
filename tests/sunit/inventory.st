@@ -129,9 +129,17 @@ TestCase subclass: InventoryTest [
    882 -> 886 (TLS epic #587, step 2): TlsStream class >> sys:a:b:,
    fetch and absolute: name the file system, BytePipe >> waitUntil:timeoutMs: the clock (Delay)
    886 -> 887 (2026-12-31): VmChannel class >> atomically:, the table of child-VM channels read and
-   written without preemption (flaky 99-vmworld-nested, journal conteneurs.md)"
+   written without preemption (flaky 99-vmworld-nested, journal conteneurs.md);
+   #serviceMethods 887 -> 889: (files epic #573, step 5, the rest) IoPromptAnswerer, the terminal
+   prompt of a job's questions (the conflict's names, the shell's reader and Transcript);
+   #serviceMethods 889 -> 911: the file manager of 94-filemanager.st (listings, places, location
+   completion, settings and status line name Fs, Platform, Processor; step 6) and NativePlatform >>
+   volumes;
+   #serviceMethods 911 -> 918: the file system events of 94-filewatcher.st (watcher and polling
+   processes, stamps and names of the folder, the helper's transport; step 12) and NativePlatform >>
+   ffiTransport"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 887) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 918) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 23) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

@@ -9,6 +9,7 @@ Discussion — ok
 Domaines — ok
     prim 189 ×4  HeapWalker>>primWalk:limit:
 Editeur de texte — ok
+Files — ok
 Fonctions du runtime — ok
 Forum (serveur de discussion) — ok
     fs (3 '/home' )

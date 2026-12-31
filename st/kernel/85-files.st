@@ -96,6 +96,10 @@ Object subclass: MemFsControl [
   MemFsControl class >> volume: p [ self run: {'memfs-volume'. self absolute: p} ]
   "a file of n bytes computed from (offset, seed), read without being stored (n up to 2^63 - 1)"
   MemFsControl class >> pattern: p size: n seed: s [ self run: {'memfs-pattern'. self absolute: p. n printString. s printString} ]
+  "n empty files p/f0000001… in the existing directory p (huge folders)"
+  MemFsControl class >> populate: p count: n [ self run: {'memfs-populate'. self absolute: p. n printString} ]
+  "removes what populate:count: made"
+  MemFsControl class >> unpopulate: p count: n [ self run: {'memfs-unpopulate'. self absolute: p. n printString} ]
   "files written under p keep only their size and digest"
   MemFsControl class >> sink: p [ self run: {'memfs-sink'. self absolute: p} ]
   "'size hex' of a file, a pattern or a sink file: equal for equal bytes"
@@ -498,9 +502,11 @@ Object subclass: Fs [
   ]
 ]
 
-"Un fichier ou répertoire avec ses attributs (instantané au moment de la création)"
+"Un fichier ou répertoire avec ses attributs (instantané au moment de la création).
+ An entry of a listing keeps its directory and name; its path is joined on first use (a large
+ listing does not pay one string concatenation per entry: epic #573, step 6)"
 Object subclass: FileEntry [
-  | path label isDir size modified mode owner link |
+  | path label isDir size modified mode owner link dir |
   FileEntry class >> path: p [ ^self path: p label: (Fs basename: p) ]
   FileEntry class >> path: p label: l [ ^self basicNew setPath: p label: l ]
   "entrées d'un répertoire (cachées incluses si hidden), attributs lus en un appel"
@@ -516,14 +522,20 @@ Object subclass: FileEntry [
     [(f := Fs statFieldsIn: raw at: i named: true) notNil] whileTrue: [
       n := f at: 1.
       (hidden or: [(n at: 1) ~= $.]) ifTrue: [
-        p := Fs join: dir with: n.
         "une seule chaîne par propriétaire consécutif (gros répertoires : mémoire)"
         (own notNil and: [own = (f at: 8)]) ifTrue: [f at: 8 put: own] ifFalse: [own := f at: 8].
-        r add: (self basicNew setPath: p label: (full ifTrue: [p] ifFalse: [n]) fields: f)].
+        full
+          ifTrue: [p := Fs join: dir with: n. r add: (self basicNew setPath: p label: p fields: f)]
+          ifFalse: [r add: (self basicNew setDir: dir name: n fields: f)]].
       i := f at: 10].
     ^r
   ]
   setPath: p label: l [ ^self setPath: p label: l fields: (Fs statAll: p) ]
+  "an entry of the listing of directory d: its path is joined when first asked"
+  setDir: d name: n fields: f [
+    self setPath: nil label: n fields: f.
+    dir := d
+  ]
   "f = {nom. nature (lien non suivi). cible existe. répertoire. taille. date. droits. propriétaire
    et groupe. cible du lien ou nil. suivant} (Fs statFieldsIn:at:named:)"
   setPath: p label: l fields: f [
@@ -533,8 +545,11 @@ Object subclass: FileEntry [
       ifTrue: [isDir := (f at: 4) = 1. size := f at: 5. modified := f at: 6. mode := f at: 7. owner := f at: 8]
       ifFalse: [isDir := false. size := 0. modified := 0. mode := 511. owner := '? ?']
   ]
-  path [ ^path ]
-  name [ ^Fs basename: path ]
+  path [
+    path isNil ifTrue: [path := Fs join: dir with: label].
+    ^path
+  ]
+  name [ ^path isNil ifTrue: [label] ifFalse: [Fs basename: path] ]
   label [ ^label ]
   isDirectory [ ^isDir ]
   isFile [ ^isDir not ]
@@ -558,12 +573,12 @@ Object subclass: FileEntry [
     ^r
   ]
   isHidden [ ^self name first = $. ]
-  contents [ ^Fs read: path ]
+  contents [ ^Fs read: self path ]
   lines [ ^self contents splitLines ]
-  children [ ^isDir ifTrue: [FileEntry entriesIn: path hidden: true] ifFalse: [OrderedCollection new] ]
+  children [ ^isDir ifTrue: [FileEntry entriesIn: self path hidden: true] ifFalse: [OrderedCollection new] ]
   displayString [ ^label ]
   printOn: aStream [
-    aStream nextPutAll: (link notNil ifTrue: ['Link('] ifFalse: [isDir ifTrue: ['Directory('] ifFalse: ['File(']]); nextPutAll: path; nextPut: $)
+    aStream nextPutAll: (link notNil ifTrue: ['Link('] ifFalse: [isDir ifTrue: ['Directory('] ifFalse: ['File(']]); nextPutAll: self path; nextPut: $)
   ]
 ]
 
@@ -708,14 +723,15 @@ Command subclass: Rm [
 Command subclass: Cp [
   helpText [ ^'cp from: a to: b     copy a file or directory (recursive); b may be a directory
   cp from: a to: b onConflict: #skip   #replace (default: files replaced, directories merged),
-                      #skip or #rename (« name 2.ext ») when the target exists
+                      #skip or #rename (« name 2.ext ») when the target exists, or #ask
+                      (a prompt in an interactive shell, a dialog on the desktop)
   cp matching: glob to: dir   copy the files matching a pattern into a directory
   see also: io (jobs, undo)' ]
   value [ ^self helpText ]
   "a copy job of the I/O manager run in this process (shown with the other jobs, interrupted by
    Ctrl-C, undoable): files replaced, directories merged, the first error raised"
   from: source to: target [ ^self from: source to: target onConflict: #replace ]
-  "onConflict: #replace (merge directories), #skip or #rename"
+  "onConflict: #replace (merge directories), #skip, #rename or #ask"
   from: source to: target onConflict: aSymbol [
     | job dest |
     dest := self destinationOf: source in: target.
@@ -734,7 +750,7 @@ Command subclass: Cp [
 
 Command subclass: Mv [
   helpText [ ^'mv from: a to: b     move or rename; b may be a directory (also to another file system)
-  mv from: a to: b onConflict: #skip   #replace (default), #skip or #rename
+  mv from: a to: b onConflict: #skip   #replace (default), #skip, #rename or #ask
   mv matching: glob to: dir   move the files matching a pattern into a directory
   see also: io (jobs, undo)' ]
   value [ ^self helpText ]

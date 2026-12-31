@@ -188,6 +188,23 @@ static GIFunctionInfo *find_method(GIBaseInfo *info, const char *name) {
   return NULL;
 }
 
+/* a method of an interface the object's runtime type implements: a private class (GLocalFile)
+   has no introspection data, its nearest described parent (GObject) does not list the interface
+   (GFile), so its methods are found through the type system's list of interfaces */
+static GIFunctionInfo *find_interface_method(GType t, const char *name) {
+  guint n = 0;
+  GType *ifaces = g_type_interfaces(t, &n);
+  GIFunctionInfo *f = NULL;
+  for (guint k = 0; k < n && f == NULL; k++) {
+    GIBaseInfo *i = gi_repository_find_by_gtype(repo, ifaces[k]);
+    if (i == NULL) continue;
+    if (GI_IS_INTERFACE_INFO(i)) f = gi_interface_info_find_method((GIInterfaceInfo *)i, name);
+    gi_base_info_unref(i);
+  }
+  g_free(ifaces);
+  return f;
+}
+
 /* --- valeurs : Wire <-> GIArgument */
 
 static int arg_from_wire(GITypeInfo *ti, GITransfer transfer, gboolean nullable, const wval *v, GIArgument *a,
@@ -822,6 +839,7 @@ static int do_call(const wval *a, wbuf *r, err_t *e) {
     if (i == NULL) return set_err(e, "%s has no introspection data", G_OBJECT_TYPE_NAME(o));
     fi = find_method(i, method);
     gi_base_info_unref(i);
+    if (fi == NULL) fi = find_interface_method(G_OBJECT_TYPE(o), method);
     if (fi == NULL) return set_err(e, "no method %s in %s", method, G_OBJECT_TYPE_NAME(o));
   }
   int rc = do_invoke(fi, o, &a->items[2], r, e);

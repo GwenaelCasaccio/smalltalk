@@ -956,6 +956,48 @@ Eval [
     budget: 400_000_000,
 };
 
+const PLACES: Target = Target {
+    name: "places",
+    // places files of the file manager (st/kernel/94-filemanager.st, epic #573 step 6): the settings
+    // file and GTK bookmarks only raise FilePlacesError; settings read are printed, read again and
+    // printed the same
+    driver: r#"
+Eval [
+  Fuzz seeds: {'bookmark file:///home/u/a%20b Projets' , (String with: (Character value: 10)) , 'view icons -size file:///home/u' , (String with: (Character value: 10)).
+    'file:///tmp/x%C3%A9 Tmp' , (String with: (Character value: 10)) , 'sftp://host/x' , (String with: (Character value: 10))}.
+  Fuzz run: [:in | | bad s t again |
+    bad := nil.
+    [FilePlacesFile parseBookmarks: in] on: FilePlacesError do: [:x | nil].
+    s := [FilePlacesFile parseSettings: in] on: FilePlacesError do: [:x | #refused].
+    s == #refused ifFalse: [
+      t := FilePlacesFile printBookmarks: s first views: s last.
+      again := [FilePlacesFile parseSettings: t] on: FilePlacesError do: [:x | bad := 'printed settings refused: ' , x messageText. nil].
+      (again notNil and: [(FilePlacesFile printBookmarks: again first views: again last) ~= t]) ifTrue: [bad := 'printed settings read back differently']].
+    bad]
+]
+"#,
+    lisp: &["wd-"],
+    dictionary: &[
+        b"bookmark ",
+        b"view ",
+        b"details ",
+        b"icons ",
+        b"list ",
+        b"-name ",
+        b"size ",
+        b"modified ",
+        b"file:///",
+        b"%2F",
+        b"%00",
+        b"%",
+        b"\n",
+        b"\r\n",
+        b"# ",
+    ],
+    max_len: 2048,
+    budget: 400_000_000,
+};
+
 const FONT: Target = Target {
     name: "font",
     // polices (st/kernel/91-fonts.st) : une police forgée (TrueType glyf, OpenType CFF) est lue,
@@ -2262,6 +2304,7 @@ fn target_named(n: &str) -> &'static Target {
         "typedecode" => &TYPEDECODE,
         "calendar" => &CALENDAR,
         "ics" => &ICS,
+        "places" => &PLACES,
         "shell" => &SHELL,
         "font" => &FONT,
         "reflector" => &REFLECTOR,
@@ -2278,7 +2321,7 @@ fn target_named(n: &str) -> &'static Target {
         "x11" => &X11,
         "wm" => &WM,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm)"
         ),
     }
 }
@@ -2441,6 +2484,14 @@ fn calendar_smoke() {
 fn ics_smoke() {
     let (e, found) = campaign(&ICS, 1, 200, 900);
     let r = report(&ICS, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn places_smoke() {
+    let (e, found) = campaign(&PLACES, 1, 300, 900);
+    let r = report(&PLACES, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

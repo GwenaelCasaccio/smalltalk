@@ -500,7 +500,8 @@ Collapsible extend [ cursorWhenEnabled [ ^#hand ] ]
 
 "Fichiers déposés depuis le système (écran natif, version 6) sur la cellule (x, y) : chemins non
  fiables, gardés s'ils existent ; donnés (accordés à son accès) à l'application de la fenêtre
- dessous si elle les prend (acceptsDroppedFiles), sinon ouverts chacun dans l'éditeur (8 au plus)"
+ dessous si elle les prend (acceptsDroppedFiles), sinon ouverts chacun dans l'éditeur (8 au plus) ;
+ an application that shows a folder (dropDirectory) gets a copy job into it instead"
 Desktop extend [
   dropFiles: paths atX: x y: y [
     | ok w app files |
@@ -508,6 +509,12 @@ Desktop extend [
     ok isEmpty ifTrue: [^self].
     w := self windowAtX: x y: y.
     app := w isNil ifTrue: [nil] ifFalse: [w application].
+    "an application that shows a folder (a file manager): a copy job into it, by its process"
+    (app notNil and: [(app respondsTo: #dropDirectory) and: [app dropDirectory notNil]]) ifTrue: [
+      Capability system isNil ifFalse: [ok do: [:p | app grantPath: p by: Capability system]].
+      self activate: w.
+      app isAsync ifTrue: [app post: [app copyDroppedFiles: ok]] ifFalse: [app copyDroppedFiles: ok].
+      ^self].
     (app notNil and: [app appClass acceptsDroppedFiles]) ifTrue: [
       Capability system isNil ifFalse: [ok do: [:p | app grantPath: p by: Capability system]].
       self activate: w.

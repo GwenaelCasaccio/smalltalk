@@ -23,11 +23,7 @@ Dialog subclass: IoQuestionDialog [
     ^d
   ]
   "button labels, distinct first letters"
-  IoQuestionDialog class >> labelOf: aChoice [
-    #(#(#replace 'Replace') #(#merge 'Merge') #(#skip 'Skip') #(#rename 'Keep both') #(#cancel 'Cancel')
-      #(#retry 'Retry') #(#skipAll 'Ignore all')) do: [:e | e first == aChoice ifTrue: [^e last]].
-    ^aChoice asString
-  ]
+  IoQuestionDialog class >> labelOf: aChoice [ ^IoPromptAnswerer labelOf: aChoice ]
   IoQuestionDialog class >> linesFor: aQuestion [
     | s |
     s := aQuestion subject.
@@ -169,14 +165,16 @@ Application subclass: IoJobsTool [
   jobEnded: aJob [
     self refresh.
     desktop isNil ifTrue: [^self].
-    desktop notify: aJob title , ': ' , (self endText: aJob)
-      severity: (aJob state == #done ifTrue: [#success] ifFalse: [aJob state == #failed ifTrue: [#error] ifFalse: [#warning]])
-      ms: 4000
+    desktop notify: aJob title , ': ' , (IoJobsTool endTextOf: aJob) severity: (IoJobsTool severityOf: aJob) ms: 4000
   ]
-  endText: aJob [
+  IoJobsTool class >> endTextOf: aJob [
     aJob state == #done ifTrue: [^'done'].
     aJob state == #cancelled ifTrue: [^'cancelled'].
     ^'failed (' , (aJob errors isEmpty ifTrue: ['?'] ifFalse: [aJob errors first messageText ifNil: ['?']]) , ')'
+  ]
+  IoJobsTool class >> severityOf: aJob [
+    aJob state == #done ifTrue: [^#success].
+    ^aJob state == #failed ifTrue: [#error] ifFalse: [#warning]
   ]
   "the question of aJob in a dialog of the panel's window (one at a time per question)"
   ask: aJob [
@@ -191,7 +189,110 @@ Application subclass: IoJobsTool [
   askPending [ self manager jobs do: [:j | j question isNil ifFalse: [self ask: j]] ]
 ]
 
+"The desktop's side of the I/O manager: the jobs indicator of the top bar (running jobs and their
+ aggregate percent; a click opens the panel), and while the panel is closed, a notification and the
+ panel opened when a question waits (the panel asks it), and a notification at the end of a job that
+ ran at least notifyAfterMs. It observes the manager through the desktop (deferUI:): its events run
+ in the compositor, never in a job's process, and never wait for anything."
+IoJobObserver subclass: IoDesktopWatcher [
+  | desktop manager text |
+  IoDesktopWatcher class >> on: aDesktop manager: aManager [ ^self new setDesktop: aDesktop manager: aManager ]
+  "virtual ms: a shorter job ends without a notification (a shell cp, a quick drop)"
+  IoDesktopWatcher class >> notifyAfterMs [ ^2000 ]
+  setDesktop: aDesktop manager: aManager [
+    desktop := aDesktop.
+    manager := aManager.
+    manager observe: self in: self.
+    self update
+  ]
+  manager [ ^manager ]
+  stop [ manager unobserve: self ]
+  "the poster of its observer link: the compositor"
+  post: aBlock [ desktop deferUI: aBlock ]
+  "the indicator, nil without a running job: ' Jobs 2 · 45 % '"
+  text [ ^text ]
+  computeText [
+    | js done total pct |
+    js := manager running.
+    js isEmpty ifTrue: [^nil].
+    done := 0. total := 0.
+    js do: [:j | | p | p := j progress. total := total + p bytesTotal. done := done + (p bytesDone min: p bytesTotal)].
+    pct := total > 0
+      ifTrue: [done * 100 // total]
+      ifFalse: [(js inject: 0 into: [:a :j | a + j progress percent]) // js size].
+    ^' Jobs ' , js size printString , ' · ' , pct printString , ' % '
+  ]
+  update [
+    | t |
+    t := self computeText.
+    t = text ifTrue: [^self].
+    text := t.
+    desktop invalidate
+  ]
+  panel [ ^desktop applicationOfClass: IoJobsTool ]
+  answersIoQuestions [ ^true ]
+  jobStarted: aJob [ self update ]
+  jobProgress: aJob [ self update ]
+  jobItem: aJob [ self update ]
+  jobState: aJob [ self update ]
+  jobFinished: aJob [ self update ]
+  "the panel asks the question (it opens on it)"
+  jobQuestion: aJob [
+    self update.
+    self panel isNil ifFalse: [^self].
+    desktop notify: aJob title , ': a question is waiting' severity: #warning ms: 4000.
+    desktop openJobsPanelOn: manager
+  ]
+  jobEnded: aJob [
+    | t |
+    self update.
+    self panel isNil ifFalse: [^self].
+    t := aJob progress startTime.
+    (t isNil or: [Delay clock - t < (IoDesktopWatcher notifyAfterMs * 1000)]) ifTrue: [^self].
+    desktop notify: aJob title , ': ' , (IoJobsTool endTextOf: aJob) severity: (IoJobsTool severityOf: aJob) ms: 4000
+  ]
+]
+
+"The jobs watcher of a desktop (started by Desktop>>run on the manager of its domain), the top-bar
+ indicator, the panel"
+Desktop extend [
+  jobsWatcher [ ^self propertyAt: #jobsWatcher ]
+  watchJobs: aManager [
+    self unwatchJobs.
+    self propertyAt: #jobsWatcher put: (IoDesktopWatcher on: self manager: aManager)
+  ]
+  unwatchJobs [
+    | w |
+    w := self jobsWatcher.
+    w isNil ifTrue: [^self].
+    w stop.
+    self propertyAt: #jobsWatcher put: nil
+  ]
+  startJobsWatcher [ self jobsWatcher isNil ifTrue: [self watchJobs: IoManager default] ]
+  "opens the jobs panel (or brings it to the front) on aManager; the panel asks the waiting questions"
+  openJobsPanelOn: aManager [
+    | app |
+    app := self launch: IoJobsTool.
+    (app isNil or: [(app isKindOf: IoJobsTool) not]) ifTrue: [^app].
+    app isAsync ifTrue: [app post: [app watch: aManager]] ifFalse: [app watch: aManager].
+    ^app
+  ]
+  openJobsPanel [
+    | w |
+    w := self jobsWatcher.
+    ^self openJobsPanelOn: (w isNil ifTrue: [IoManager default] ifFalse: [w manager])
+  ]
+]
+
+"Files dropped from the host system on a window whose application shows a folder (dropDirectory):
+ a copy job into it, submitted by the application's process (its authority), shown by the panel"
+Application extend [
+  dropDirectory [ ^nil ]
+  copyDroppedFiles: paths [ ^IoManager default submit: (IoCopyJob sources: paths into: self dropDirectory) ]
+]
+
 Eval [ Application register: IoJobsTool ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Checkbox Constraint DataTable Date Dialog Fs IoJob IoManager Label Set Vertical"
+"requires: Application Array Checkbox Constraint DataTable Date Delay Desktop Dialog Fs IoCopyJob IoJob IoJobObserver IoManager
+  IoPromptAnswerer Label Set Vertical"
