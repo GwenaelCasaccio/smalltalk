@@ -16,7 +16,7 @@ st programme.st                                        # départ 64 Mo, maximum 
 Les tailles sont en octets.
 
 Seules les pages touchées coûtent de la mémoire réelle. Les harnais de test partent de 16 Mo, avec
-un maximum de 128 Mo (64 Mo jusqu'au 2026-12-31 : importing a whole image needs about twice the live
+un maximum de 128 Mo, 64 Mo sur wasm32 (64 Mo partout jusqu'au 2026-12-31 : importing a whole image needs about twice the live
 heap, which left 1-2 MB of margin).
 
 `Smalltalk gcStats` (et `Smalltalk memoryReport`) donnent notamment :

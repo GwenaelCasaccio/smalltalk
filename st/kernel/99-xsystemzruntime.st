@@ -13326,7 +13326,15 @@ Object subclass: SysRuntime [
     s := self gcPromoteSure: tenure l: l.
     s >= need ifTrue: [^0].
     (s + (self flRoom: l goal: need - s)) >= need ifTrue: [^0].
-    ^1
+    "a compaction makes one block of all the free bytes: blocked when that block surely takes the young
+     bytes; otherwise (most young bytes are dead ones, counted here) only when no free block takes the
+     largest young object, as a compaction at each minor collection near the maximum would cost much
+     for nothing"
+    (((self oldFreeBytes) - l) + s) >= need ifTrue: [^1].
+    ((Lisp at: ''ol-limit'') - (Lisp at: ''ol-free'')) >= n ifTrue: [^0].
+    ((Lisp at: ''sth-max'') - (Lisp at: ''sth-end'')) >= n ifTrue: [^0].
+    n := self flLargest.
+    ^l > n
   ]
   SysRtGc class >> isGcPromoteBlocked [
     <lisp: ''gc-promote-blocked?''>
@@ -18090,7 +18098,7 @@ Object subclass: SysRuntime [
    chaque élément L (texte à charger), R (boucle interactive) ou G (bureau)"
   SysRtCli class >> testMain [
     <lisp: ''stt-main!''>
-    | cfg nk after n stjit i s c |
+    | cfg nk after n stjit i s c hm |
     cfg := Lisp call: ''boot-item'' with: 0.
     nk := Lisp call: ''boot-int'' with: cfg with: 0.
     after := Lisp call: ''boot-int'' with: cfg with: 1.
@@ -18099,7 +18107,9 @@ Object subclass: SysRuntime [
     Lisp call: ''stjit-configure!'' with: stjit.
     (self bootImageLoad) = 0 ifTrue: [
       Lisp at: ''gc-heap-initial'' put: 16777216.
-      Lisp call: ''om-init!'' with: 134217728.
+      "heap maximum: field 9 (tests/common ST_HEAP_MAX), 64 MB when absent"
+      hm := Lisp call: ''boot-int'' with: cfg with: 9.
+      Lisp call: ''om-init!'' with: (hm > 0 ifTrue: [hm] ifFalse: [67108864]).
       (Lisp call: ''st-load-kernel-items!'' with: nk) = 0 ifTrue: [Sys trap: 9].
       Lisp call: ''st-kernel-loaded!''.
       self bootImageSave].

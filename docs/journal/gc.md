@@ -644,6 +644,12 @@ Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VE
     `gc-promote-guard!` (now passing its tenure) compacts as before. A first version that counted
     the to-space as `surv-size - young-max` even for small young objects compacted in the setup of
     `tests/st/50-gc.st testPromotionIntoFragmentedOldSpace`, where the to-space fallback was enough.
+    The need counts dead young objects too, so near the maximum (old free bytes below the eden) it
+    is rarely covered: it answers "blocked" (compact) only when one block of all the free bytes
+    surely takes the need; otherwise it keeps the old rule (no free block takes the largest young
+    object). Without that, the sealed 4 MB container of `54-outline-sandbox.st`, filling its heap
+    with arrays, compacted at each minor collection and reached its 3 s time limit before its
+    memory limit (CI of this PR).
   - Cost: nothing while the heap can still grow by the need (the usual case: the first test); at the
     maximum, a walk of the free lists that stops once the need is covered, biggest bins first. A
     compaction leaves the free space in one block, so the next minor collections take the first
@@ -658,14 +664,18 @@ Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VE
 - **`gcStats`**: new key `#oldLargestFreeBytes`, the largest free block of the old space alone
   (`#largestFreeBytes` also counts the room left in the eden, which an object over `young-max` bytes
   cannot use); `gcStats` tolerates an older runtime's shorter array.
-- **Harness heap**: `stt-main!` sets up a 128 MB maximum (was 64 MB; start unchanged at 16 MB, eden
-  unchanged), the VM memory of the kernel harnesses is `ST_HEAP_CELLS = 1 << 26` in
-  `tests/common/mod.rs` (512 MB, paid only where touched: `om-init!` takes the maximum twice).
+- **Harness heap**: `stt-main!` takes the heap maximum from field 9 of its first boot item (64 MB
+  when absent), which `tests/common/mod.rs` sets to `ST_HEAP_MAX`: 128 MB natively (was 64 MB;
+  start unchanged at 16 MB, eden unchanged) with VM memory `ST_HEAP_CELLS = 1 << 26` (512 MB, paid
+  only where touched: `om-init!` takes the maximum twice); 64 MB and `1 << 25` on wasm32, where a
+  first version with 128 MB everywhere stopped the wasip1 `89-replica` run on `unreachable` (several
+  such VMs in a 4 GB address space).
   Reason (from PR #683): importing a whole image needs about twice the live heap, the objects
   section being relocated in place as the new world while the old one is still alive; that left
   1-2 MB of margin. Tests that hard-coded the 64 MB maximum now read `#heapMaxBytes`:
   `15-gcfallbackcopy.st` (a copy of half the maximum), `88-vatmemory.st` (an array of almost the
-  whole maximum); `15-gcbig.txt` prints the new maximum.
+  whole maximum), `23-bigstring.st` (a string larger than the maximum: 100 MB now fit);
+  `15-gcbig.txt` prints the new maximum.
 - **Test**: `tests/stl/15-gcpromotefrag.st`, sized from `gcStats`: fills the heap to its maximum
   with 1 KB objects, frees every other one (half of the heap free, in 1 KB pieces), takes every free
   block of `young-max` bytes or more, frees two holes of almost two young objects, then six live

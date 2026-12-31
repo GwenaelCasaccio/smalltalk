@@ -40,7 +40,8 @@ Dans le dépôt, les fichiers `tests/sunit/*.st` sont lancés par `cargo test --
 smalltalk_suites` (`SUNIT_ONLY=nom` : quelques fichiers ; `SUNIT_VERBOSE=1` : rapport de chacun).
 
 The harnesses run on `MemFs` and a virtual clock, with a Smalltalk heap that starts at 16 MB and
-grows up to 128 MB (`stt-main!`; VM memory `ST_HEAP_CELLS` in `tests/common/mod.rs`). Tests that
+grows up to 128 MB, 64 MB on wasm32 (`ST_HEAP_MAX`, passed to `stt-main!` in the first boot item;
+VM memory `ST_HEAP_CELLS` in `tests/common/mod.rs`). Tests that
 depend on the maximum read it from `Smalltalk gcStats at: #heapMaxBytes` rather than hard-coding it.
 
 ### Dans le bureau
