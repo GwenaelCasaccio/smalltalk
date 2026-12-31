@@ -13015,7 +13015,27 @@ Object subclass: SysRuntime [
   ]
   SysRtGc class >> isGcCtxKeep: o [
     <lisp: ''gc-ctx-keep?''>
-    ^(self isGcCtx: o) and: [(Lisp at: ''gc-marking'') or: [o = ((Lisp at: ''ip-ctx'') as: ''Word'')]]
+    "the active context stays remembered (written without barrier); during the marking, a context
+     the minor collection forgets goes to the remark list instead (ctx-remark-note!)"
+    ^(self isGcCtx: o) and: [o = ((Lisp at: ''ip-ctx'') as: ''Word'')]
+  ]
+  SysRtGc class >> ctxRemarkNote: c [
+    <lisp: ''ctx-remark-note!''>
+    "during the marking, a marked context that a minor collection forgets: it may have received a white
+     object without barrier while it was active, so the remark reads it again. Kept out of the remembered
+     set, which every minor collection reads: a long marking used to make each one read every context
+     promoted or resumed since the cycle began. A white context needs nothing: the marking reads it
+     later, as it is then. Past rs-cap entries, the remark walks the old space for the marked contexts"
+    ((Lisp at: ''gc-marking'') and: [(self isGcCtx: c) and: [self isGcMarked: c]]) ifFalse: [^0].
+    (Lisp at: ''ctx-remark-over'') ifTrue: [^0].
+    (Lisp at: ''ctx-remark'') = 0 ifTrue: [Lisp at: ''ctx-remark'' put: (SysRtBase vecNew)].
+    (Memory at: (Lisp at: ''ctx-remark'') + 8) >= (Lisp at: ''rs-cap'') ifTrue: [^Lisp at: ''ctx-remark-over'' put: 1].
+    ^SysRtBase vecPush: (Lisp at: ''ctx-remark'') x: c
+  ]
+  SysRtGc class >> ctxRemarkReset [
+    <lisp: ''ctx-remark-reset!''>
+    (Lisp at: ''ctx-remark'') ifTrue: [Memory at: (Lisp at: ''ctx-remark'') + 8 put: 0].
+    ^Lisp at: ''ctx-remark-over'' put: 0
   ]
   SysRtGc class >> ctxOldAdd: c [
     <lisp: ''ctx-old-add!''>
@@ -13056,6 +13076,7 @@ Object subclass: SysRuntime [
     Lisp at: ''gc-trigger'' put: (((Lisp at: ''sth-end'') - (Lisp at: ''sth-base'')) quo: 2).
     Lisp at: ''gc-phase'' put: 0.
     Lisp at: ''gc-marking'' put: 0.
+    self ctxRemarkReset.
     p := (Lisp at: ''om-other'') + (8 * self flNbins).
     bits := 8 * (((size >> 6) + 7) >> 3).
     Lisp at: ''rs-bits'' put: p.
@@ -13320,6 +13341,7 @@ Object subclass: SysRuntime [
       o := self oldSkip: (Lisp at: ''sth-base'').
       [o] whileTrue: [m := Memory at: o + 16. (m bitAnd: self metaMark) ifTrue: [Memory at: o + 16 put: (m bitAnd: (-1 bitXor: self metaMark))]. o := self oldSkip: (self heapNext: o)].
       Memory at: (Lisp at: ''gc-stack'') + 8 put: 0.
+      self ctxRemarkReset.
       Lisp at: ''gc-marking'' put: 0.
       Lisp at: ''gc-perm-pos'' put: -1.
       Lisp at: ''gc-marked-cycle'' put: 0.
@@ -13419,7 +13441,7 @@ Object subclass: SysRuntime [
     self gcMapRoots: #mnFwd:.
     n0 := (Lisp at: ''rs-len'').
     over := (Lisp at: ''rs-overflow'').
-    over ifTrue: [o := self oldSkip: (Lisp at: ''sth-base''). self rsClearBits. Lisp at: ''rs-len'' put: 0. Lisp at: ''rs-overflow'' put: 0. n0 := 0. [o] whileTrue: [self mnScan: o. ((Lisp at: ''mn-young'') or: [self isGcCtxKeep: o]) ifTrue: [self remember: o]. o := self oldSkip: (self heapNext: o)]] ifFalse: [i := 0. [i < n0] whileTrue: [e := self rsAt: i. ((Lisp at: ''by-n'') and: [self isBy: e]) not ifTrue: [(self isCtBig: e) ifTrue: [self mnScanCards: e] ifFalse: [self mnScan: e]. ((Lisp at: ''mn-young'') or: [self isGcCtxKeep: e]) not ifTrue: [self forget: e. Memory at: (Lisp at: ''rs-data'') + (8 * i) put: 0]]. i := i + 1]].
+    over ifTrue: [(Lisp at: ''gc-marking'') ifTrue: [Lisp at: ''ctx-remark-over'' put: 1]. o := self oldSkip: (Lisp at: ''sth-base''). self rsClearBits. Lisp at: ''rs-len'' put: 0. Lisp at: ''rs-overflow'' put: 0. n0 := 0. [o] whileTrue: [self mnScan: o. ((Lisp at: ''mn-young'') or: [self isGcCtxKeep: o]) ifTrue: [self remember: o]. o := self oldSkip: (self heapNext: o)]] ifFalse: [i := 0. [i < n0] whileTrue: [e := self rsAt: i. ((Lisp at: ''by-n'') and: [self isBy: e]) not ifTrue: [(self isCtBig: e) ifTrue: [self mnScanCards: e] ifFalse: [self mnScan: e]. ((Lisp at: ''mn-young'') or: [self isGcCtxKeep: e]) not ifTrue: [self forget: e. self ctxRemarkNote: e. Memory at: (Lisp at: ''rs-data'') + (8 * i) put: 0]]. i := i + 1]].
     (Lisp at: ''by-kept'') = 0 ifTrue: [Lisp at: ''by-kept'' put: (SysRtBase vecNew)].
     scan := (Lisp at: ''mn-to'').
     [scan < (Lisp at: ''mn-to-free'') or: [((Memory at: (Lisp at: ''mn-promoted'') + 8) > 0) or: [(Memory at: (Lisp at: ''by-kept'') + 8) > 0]]] whileTrue: [self byScanKept. [scan < (Lisp at: ''mn-to-free'')] whileTrue: [self mnScan: scan. scan := self heapNext: scan]. [(Memory at: (Lisp at: ''mn-promoted'') + 8) > 0] whileTrue: [p := SysRtBase vecPop: (Lisp at: ''mn-promoted''). self mnScan: p. (self isGcCtx: p) ifTrue: [self ctxOldAdd: p]. ((Lisp at: ''mn-young'') or: [self isGcCtxKeep: p]) ifTrue: [self remember: p]]].
@@ -13580,7 +13602,8 @@ Object subclass: SysRuntime [
     (Lisp at: ''gc-perm-pos'') >= 0 ifTrue: [self gcPermStep: (Lisp at: ''perm-ncards'')].
     i := 0.
     [i < (Lisp at: ''rs-len'')] whileTrue: [e := self rsAt: i. ((self isGcMarked: e) and: [(self isCtBig: e) not]) ifTrue: [self gcMarkFields: e]. i := i + 1].
-    (Lisp at: ''rs-overflow'') ifTrue: [o := self oldSkip: (Lisp at: ''sth-base''). [o] whileTrue: [((self isGcCtx: o) and: [self isGcMarked: o]) ifTrue: [self gcMarkFields: o]. o := self oldSkip: (self heapNext: o)]].
+    ((Lisp at: ''rs-overflow'') or: [Lisp at: ''ctx-remark-over'']) ifTrue: [o := self oldSkip: (Lisp at: ''sth-base''). [o] whileTrue: [((self isGcCtx: o) and: [self isGcMarked: o]) ifTrue: [self gcMarkFields: o]. o := self oldSkip: (self heapNext: o)]] ifFalse: [(Lisp at: ''ctx-remark'') ifTrue: [i := 0. [i < (Memory at: (Lisp at: ''ctx-remark'') + 8)] whileTrue: [self gcMarkFields: (SysRtBase vecGet: (Lisp at: ''ctx-remark'') i: i). i := i + 1]]].
+    self ctxRemarkReset.
     o2 := self survFirst.
     [o2] whileTrue: [self gcMarkFields: o2. n := self heapNext: o2. o2 := n < (Lisp at: ''surv-free'') ifTrue: [n] ifFalse: [0]].
     o2 := (Lisp at: ''eden-base'').
@@ -18777,6 +18800,8 @@ global by-threshold 0
 global by-kept 0
 global ctx-touched 0
 global ctx-old 0
+global ctx-remark 0
+global ctx-remark-over 0
 global mn-tenure 0
 global mn-to 0
 global mn-to-free 0

@@ -259,9 +259,10 @@ SysModule subclass: RtGcIncremental [
     ^0
   ]
   "étape 8.3 : contexte ancien actif pendant le marquage, qui reçoit sans barrière une valeur
-   blanche, puis devient appelant (plus le contexte actif) avant une collecte mineure : il n'est pas
-   oublié tant que le marquage dure, la remarque le relit. Hors du marquage, propre et inactif, une
-   collecte mineure l'oublie"
+   blanche, puis devient appelant (plus le contexte actif) avant une collecte mineure : the minor
+   collection forgets it (a long marking made every minor read every such context again), but it
+   goes to the remark list (ctx-remark), and the remark reads it. Hors du marquage, propre et
+   inactif, une collecte mineure l'oublie"
   RtGcIncremental class >> testOldActiveContext [
     | cyr cy wj |
     Lisp call: 'gc-finish-cycle!'.
@@ -274,8 +275,16 @@ SysModule subclass: RtGcIncremental [
     self drain.
     Lisp call: 'ctx-at-put!' with: cy with: 10 with: (self weak: wj).
     Lisp call: 'gc-minor!'.
-    Rt eq: (Lisp call: 'remembered?' with: cy) to: 1.
+    Rt eq: (Lisp call: 'remembered?' with: cy) to: 0.
+    Rt eq: (Memory at: (Lisp at: 'ctx-remark') + 8) to: 1.
+    Rt eq: (Lisp call: 'vec-get' with: (Lisp at: 'ctx-remark') with: 0) to: cy.
+    "more minor collections: nothing read again, nothing added"
+    Lisp call: 'gc-minor!'.
+    Lisp call: 'gc-minor!'.
+    Rt eq: (Lisp call: 'remembered?' with: cy) to: 0.
+    Rt eq: (Memory at: (Lisp at: 'ctx-remark') + 8) to: 1.
     Lisp call: 'gc-finish-cycle!'.
+    Rt eq: (Memory at: (Lisp at: 'ctx-remark') + 8) to: 0.
     Rt eq: (self alive: wj) to: 1.
     Rt eq: (Lisp call: 'st-str=' with: (self at: (self at: cy i: 10) i: 0) with: 'empilé puis appelant') to: 1.
     Lisp call: 'gc-finish-cycle!'.
