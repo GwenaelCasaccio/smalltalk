@@ -1145,6 +1145,10 @@ Object subclass: FileAccess [
   FileAccess class >> writeOps [ ^#(7 8 9 12 13 24 25 55 56 57) ]
   FileAccess class >> execOps [ ^#(14 22 30 31 32 33 34 35 36 37 38 39 40 41 42 75) ]
   FileAccess class >> netOps [ ^#(45 46 47 48 49 50 51 52 54) ]
+  "TLS (epic #587, step 5): the session ops and the anchor sets are computation over bytes and
+   numbers the caller holds (the VM's numbers are sparse: holding one is the authority); what
+   names files (a server's cert= and key=, an identity loaded or saved) needs these files"
+  FileAccess class >> tlsOps [ ^#(97 98 99 100 101 102 103 104 105 106) ]
   permits: op a: a b: b [
     capability isRevoked ifTrue: [^false].
     (FileAccess freeOps includes: op) ifTrue: [^true].
@@ -1158,7 +1162,20 @@ Object subclass: FileAccess [
     op = 10 ifTrue: [^(self covers: a write: true) and: [self covers: b write: true]].
     (FileAccess execOps includes: op) ifTrue: [^exec].
     (FileAccess netOps includes: op) ifTrue: [^self permitsNet: op a: a b: b].
+    (FileAccess tlsOps includes: op) ifTrue: [^self permitsTls: op a: a].
     ^false
+  ]
+  "TLS_NEW and TLS_IDENTITY: every cert= and key= of the options covered (written by save)"
+  permitsTls: op a: a [
+    | words write |
+    (op = 97 or: [op = 105]) ifFalse: [^true].
+    a isString ifFalse: [^false].
+    words := a substrings.
+    write := op = 105 and: [words notEmpty and: [words first = 'save']].
+    ^words allSatisfy: [:w |
+      ((w startsWith: 'cert=') or: [w startsWith: 'key='])
+        ifTrue: [self covers: (w copyFrom: (w indexOf: $=) + 1 to: w size) write: write]
+        ifFalse: [true]]
   ]
   permitsNet: op a: a b: b [
     (network == #any or: [network notEmpty]) ifFalse: [^false].

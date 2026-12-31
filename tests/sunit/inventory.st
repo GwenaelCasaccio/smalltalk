@@ -137,9 +137,12 @@ TestCase subclass: InventoryTest [
    volumes;
    #serviceMethods 911 -> 918: the file system events of 94-filewatcher.st (watcher and polling
    processes, stamps and names of the folder, the helper's transport; step 12) and NativePlatform >>
-   ffiTransport"
+   ffiTransport;
+   918 -> 919 (TLS step 3): TlsAnchorSet class >> system asks Platform current for the files of the
+   system's trust anchors; 919 -> 920 (TLS step 8): Node >> connect:config:timeoutMs: opens its
+   Socket itself to put a TlsStream over it"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 918) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 920) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 23) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [

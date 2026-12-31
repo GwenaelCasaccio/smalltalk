@@ -124,6 +124,9 @@ Object subclass: VatTransportChannel [
    n secret: 'cookie'.                     authentification mutuelle (facultative)
    srv := n listenOn: 7000.                (listenOn:host:options: — 'tls cert=… key=…')
    p := n connect: 'hôte:7000'.            (connect:options: — 'tls pin=EMPREINTE') : un NodePeer
+   srv := n listenOn: 7000 host: h config: (TlsConfig server: id) requireClientCertificate: t
+   p := n connect: 'hôte:7000' config: (TlsConfig client: 'hôte' trust: t) identity: id2
+                                           TLS in the image, st-captp/1, mutual: p peerSpki
    p := n rendezvous: 'salle'.             (page web) deux nœuds se rejoignent par le relais
    p root                                  FarRef vers le service du pair
    p remoteName   p isAlive   p downReason   p whenDown: [:raison | …]   p close
@@ -178,6 +181,17 @@ Object subclass: Node [
     srv start.
     ^srv
   ]
+  "TLS in the image (epic #587, step 8): the server presents aTlsConfig's identity and agrees on
+   the protocol st-captp/1 (ALPN); with requireClientCertificate: both ends are authenticated
+   (mutual TLS), and each peer answers the other's key (NodePeer>>peerSpki)"
+  listenOn: port host: host config: aTlsConfig [
+    | srv |
+    aTlsConfig alpn: #('st-captp/1').
+    srv := NodeServer node: self socket: (TlsServer on: (ServerSocket listenOn: port host: host options: '') config: aTlsConfig).
+    lock critical: [servers add: srv].
+    srv start.
+    ^srv
+  ]
   servers [ ^lock critical: [servers asArray] ]
   "--- connexion (attend la poignée de main ; NodeError si elle échoue)"
   connect: anAddress [ ^self connect: anAddress options: '' ]
@@ -187,6 +201,18 @@ Object subclass: Node [
     t := [RpcStreamTransport connectAddress: anAddress options: opts timeoutMs: ms]
       on: NetError do: [:e | ^NodeError signal: 'connexion à ' , anAddress , ' : ' , e messageText].
     ^self handshakeOn: t address: anAddress
+  ]
+  "over TLS in the image (aTlsConfig: TlsConfig client: NAME trust: …, with identity: for mutual
+   TLS); NodeError if the connection, the TLS handshake (its reason in the text) or the node's
+   handshake fails"
+  connect: anAddress config: aTlsConfig [ ^self connect: anAddress config: aTlsConfig timeoutMs: 30000 ]
+  connect: anAddress config: aTlsConfig timeoutMs: ms [
+    | s |
+    aTlsConfig alpn: #('st-captp/1').
+    aTlsConfig hostKey isNil ifTrue: [aTlsConfig hostKey: anAddress].
+    s := [(TlsStream on: ((Socket connectAddress: anAddress options: '') waitConnectedMs: ms) config: aTlsConfig) waitConnectedMs: ms]
+      on: NetError do: [:e | ^NodeError signal: 'connexion à ' , anAddress , ' : ' , e messageText].
+    ^self handshakeOn: (RpcStreamTransport on: s) address: anAddress
   ]
   "étape 8 : rendez-vous dans une salle (page web : par le relais, wasm/relay.mjs ; tests : réseau
    simulé) : le premier nœud entré attend le deuxième, au plus ms millisecondes ; la poignée de
@@ -272,7 +298,9 @@ Object subclass: NodeServer [
     process resume
   ]
   serve: aSocket [
-    [[node handshakeOn: (RpcStreamTransport on: aSocket) address: aSocket peer]
+    [[(aSocket isKindOf: TlsStream) ifTrue: [
+        [aSocket waitConnectedMs: node handshakeMs] on: TlsError do: [:e | NodeError signal: e messageText]].
+      node handshakeOn: (RpcStreamTransport on: aSocket) address: aSocket peer]
       on: NodeError do: [:e | refused := refused + 1. aSocket close]] fork
   ]
   close [ socket close ]
@@ -292,6 +320,16 @@ Object subclass: NodePeer [
   address [ ^address ]
   remoteName [ ^remoteName ]
   channel [ ^channel ]
+  "the TLS connection under the peer (nil without TLS in the image)"
+  tlsStream [
+    | s |
+    (transport respondsTo: #stream) ifFalse: [^nil].
+    s := transport stream.
+    ^(s isKindOf: TlsStream) ifTrue: [s] ifFalse: [nil]
+  ]
+  "the peer's public key (SHA-256 of its SPKI) when TLS authenticated it: the server's for a
+   client, the client's certificate for a server (nil without one)"
+  peerSpki [ | s | s := self tlsStream. ^s isNil ifTrue: [nil] ifFalse: [s peerSpki] ]
   "--- poignée de main (sur le transport, avant tout message des vats)"
   sendControl: anArray [ transport send: 'H' , (Wire encode: anArray) ]
   "message de contrôle suivant ; NodeError à la fin du transport ou si ce n'est pas le message attendu"
@@ -905,4 +943,4 @@ Object subclass: SimNetwork [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array BlockClosure Crypto Delay Dictionary Error Exception FarRef Framing NetError NetWatch Object
   OrderedCollection Promise PromiseResolver RpcStreamTransport Semaphore ServerSocket SharedQueue
-  Vat VatConnection VatError VmWorld Wire WorldError"
+  Socket TlsError TlsServer TlsStream Vat VatConnection VatError VmWorld Wire WorldError"

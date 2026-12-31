@@ -87591,7 +87591,7 @@ end
 sym do:
 end
 endclass
-file 85-files.st 56196 999800423
+file 85-files.st 57147 331454002
 class extend Object - 3 -
 method i
 cm 1 0 3 136 primFail: Object 0 0
@@ -91794,12 +91794,30 @@ int 51
 int 52
 int 54
 end
+method c
+cm 0 0 3 -1000003 tlsOps FileAccess 1 1
+src at 53875 53926
+lines 0 1
+temps
+code 04001112
+array 10
+int 97
+int 98
+int 99
+int 100
+int 101
+int 102
+int 103
+int 104
+int 105
+int 106
+end
 method i
-cm 3 0 6 0 permits:a:b: FileAccess 0 17
-src at 53575 54424
-lines 0 2 16 3 37 4 59 7 118 8 145 9 172 11 210 12 232 13 262 14
+cm 3 0 6 0 permits:a:b: FileAccess 0 19
+src at 53929 54852
+lines 0 2 16 3 37 4 59 7 118 8 145 9 172 11 210 12 232 13 262 14 290 15
 temps op a b
-code 06000f0000150e00031101140f00010d07010f020005000f0301152300021101142400010d07010f040005000f030115390006041101143a00010d050004051a0606165d00050004071a0606165900050004081a0606145a0002145e0002156a000005010f0901146b0003157400021101147500010d07010f0a0005000f0301158f00000501030f0b021101149000010d07010f0c0005000f030115aa00000501020f0b02110114ab00010d0500040d1a060615d000000501020f0b0215ca00000502020f0b0214cb0003110114d100010d07010f0e0005000f030115e6000602110114e700010d07010f0f0005000f0301150401000500050105020f10031101140501010d031112
+code 06000f0000150e00031101140f00010d07010f020005000f0301152300021101142400010d07010f040005000f030115390006041101143a00010d050004051a0606165d00050004071a0606165900050004081a0606145a0002145e0002156a000005010f0901146b0003157400021101147500010d07010f0a0005000f0301158f00000501030f0b021101149000010d07010f0c0005000f030115aa00000501020f0b02110114ab00010d0500040d1a060615d000000501020f0b0215ca00000502020f0b0214cb0003110114d100010d07010f0e0005000f030115e6000602110114e700010d07010f0f0005000f0301150401000500050105020f10031101140501010d07010f110005000f030115200100050005010f12021101142101010d031112
 sym isRevoked
 global FileAccess
 sym freeOps
@@ -91817,10 +91835,45 @@ int 10
 sym execOps
 sym netOps
 sym permitsNet:a:b:
+sym tlsOps
+sym permitsTls:a:
+end
+method i
+cm 2 2 4 0 permitsTls:a: FileAccess 0 10
+src at 54947 55375
+lines 0 3 32 4 48 5 56 6 95 7 97 10
+temps op a words write
+code 050004001a0106161400050004021a010614150002151c0001141f000211010d05010f0300152c0001142f000311010d05010f040009020d050004021a0106155b0005020f050015570005020f060004071a010614580003145c000309030d050217080f09011112
+int 97
+sym =
+int 105
+sym isString
+sym substrings
+sym notEmpty
+sym first
+str 73617665
+block
+cm 1 0 6 0 . FileAccess 0 10
+src -
+lines 0 8 24 9 56 10
+temps w
+code 050004000f0101161400050004020f010114150002153800000500050004030f040104051a060005001c07000f08020801030f09021439000213
+str 636572743d
+sym startsWith:
+str 6b65793d
+char 61
+sym indexOf:
+int 1
+sym +
+sym size
+sym copyFrom:to:
+sym covers:write:
+end
+sym allSatisfy:
 end
 method i
 cm 3 0 5 0 permitsNet:a:b: FileAccess 0 9
-src at 54427 54830
+src at 55378 55781
 lines 0 2 30 4 82 5 106 7
 temps op a b
 code 060304001a010916120006030f020014130002151a0001141d000311010d050004031a0406163200050004051a040614330002155000060304001a0109164a00060305010f0601144b00021101145100010d050004071a0406156800000501020f08021101146900010d060505010f06011112
@@ -91836,7 +91889,7 @@ sym covers:write:
 end
 method i
 cm 5 3 9 0 run:a:b:dir:env: FileAccess 0 19
-src at 54833 55607
+src at 55784 56558
 lines 0 4 10 5 66 6 88 8 96 9 116 10 158 11 225 12
 temps op a0 b0 d e r a b
 code 050109060d050209070d07000f010005000f020116320007000f030005000f0201162e00050004041a0506142f00021433000215400005010f06000906144100010d050004041a050615560005020f06000907145700010d05040f070015740007080500050605070503050406000f0906149b0005030f0700158e000708050005060507050306000f0a05149b00070805000506050706000f0b0409050d0500040c1a050616c0000500040d1a050616bc000500040e1a050614bd000214c1000215ce000505040f1a100514cf000315df00060505050f11000f120114e000010d05051112
@@ -91862,7 +91915,7 @@ sym add:
 end
 method i
 cm 1 0 5 0 printOn: FileAccess 0 11
-src at 55610 55886
+src at 56561 56837
 lines 0 2 17 3 34 4 68 5
 temps aStream
 code 05000e04000f01010d000f02000f03010d0602152000050004040f0101142100010d060304051a060916340006030f070014350002154200050004080f0101144300010d000f09001555000500040a0f0101145600010d12
@@ -147570,7 +147623,7 @@ sym handleEvents
 end
 sym onSignal:do:
 end
-file 88-net.st 12657 923717159
+file 88-net.st 14419 469148404
 class define NetError Error 8 -
 endclass
 class define Socket Object 10 -
@@ -147616,15 +147669,21 @@ str
 sym connectAddress:options:
 end
 method c
-cm 2 1 6 0 connectAddress:options: Socket 1 13
-src at 1496 1727
-lines 0 3 18 4 51 5
+cm 2 1 6 0 connectAddress:options: Socket 1 19
+src at 1496 1831
+lines 0 3 18 4 60 5 93 6
 temps anAddress opts st
-code 000400070105000f020105010f030309020d050204041a0502153100070604070005020f08010f09010f0a011101143200010d000f0b0005020f0c011112
+code 000400070105000f020105010f030309020d050204041a050615290005010f060004070f0801142a0003153a0000050005010f09021101143b00010d0502040a1a0b02155b00070c040d0005020f0e010f0f010f10011101145c00010d000f110005020f12011112
 int 47
 global Socket
 sym absoluteAddress:
 sym sys:a:b:
+int -95
+sym =
+sym substrings
+str 746c73
+sym includes:
+sym tlsOver:options:
 int 0
 sym <
 global NetError
@@ -147636,8 +147695,57 @@ sym basicNew
 sym setId:
 end
 method c
+cm 2 3 7 0 tlsOver:options: Socket 1 22
+src at 2169 2663
+lines 0 3 4 4 15 5 23 6 67 7 89 8 91 9 99 10
+temps anAddress opts pin i host
+code 0109020d05010f000017010f02010d05001c030009030d050304041a0503153000050005031c060104071a080714310003154100050304091a0a0109030d141700010d05000409050304091a0a010f0b02170c0f0d0109040d070e000500040f0f10020711050405020f12020e05000f13010d0f14000f15021112
+sym substrings
+block
+cm 1 0 5 0 . Socket 1 5
+src -
+lines 0 4
+temps w
+code 050004000f0101151c000500040205001c03000f04020c0102141d000113
+str 70696e3d
+sym startsWith:
+int 5
+sym size
+sym copyFrom:to:
+end
+sym do:
+sym size
+int 0
+sym >
+sym at:
+char 58
+sym ~=
+int 1
+sym -
+sym copyFrom:to:
+block
+cm 1 0 4 0 . Socket 1 3
+src -
+lines 0 7
+temps c
+code 050004001a0106161400050004021a01061415000213
+char 91
+sym =
+char 93
+end
+sym reject:
+global TlsStream
+str 
+sym connectAddress:options:
+global TlsConfig
+sym client:pin:
+sym hostKey:
+sym yourself
+sym on:config:
+end
+method c
 cm 1 0 7 0 absoluteAddress: Socket 1 9
-src at 1828 2008
+src at 2764 2944
 lines 0 2 10 3 35 4
 temps anAddress
 code 050004000f0101152300040207030500040405001c05000f06020f07010f080114250005001112
@@ -147653,7 +147761,7 @@ sym ,
 end
 method c
 cm 3 0 7 0 tlsTo:port:pin: Socket 1 5
-src at 2131 2297
+src at 3067 3233
 lines 0 2
 temps host port aStringOrNil
 code 000500050105020f00001512000401141900040205020f03010f04031112
@@ -147665,7 +147773,7 @@ sym connectTo:port:options:
 end
 method c
 cm 1 1 5 0 errorText: Socket 1 9
-src at 2379 2520
+src at 3315 3456
 lines 0 3 8 4
 temps st t
 code 07000f010009010d05010f020015180005010f03001419000315210005011430000404040505001a06010f07000f08011112
@@ -147681,7 +147789,7 @@ sym ,
 end
 method i
 cm 1 0 4 0 setId: Socket 0 7
-src at 2647 2768
+src at 3583 3704
 lines 0 1
 temps n
 code 05000a000d05000f00000a050d040106050f02010a060d07030f04000a010d04050a020d04060a030d030a040d12
@@ -147695,21 +147803,21 @@ int 1
 end
 method i
 cm 0 0 3 -2 id Socket 0 0
-src at 2771 2781
+src at 3707 3717
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -8 waitKey Socket 0 0
-src at 2878 2895
+src at 3814 3831
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 0 0 3 0 wake Socket 0 1
-src at 2898 2917
+src at 3834 3853
 lines 0 1
 temps
 code 06010f00000d12
@@ -147717,7 +147825,7 @@ sym signal
 end
 method i
 cm 0 0 6 0 state Socket 0 5
-src at 2934 3003
+src at 3870 3939
 lines 0 1
 temps
 code 0604150c0004001101140d00010d070104020605010f030304000f04011112
@@ -147729,7 +147837,7 @@ sym max:
 end
 method i
 cm 0 0 4 0 isConnected Socket 0 5
-src at 3006 3042
+src at 3942 3978
 lines 0 1
 temps
 code 000f000004011c020104031a04061112
@@ -147741,7 +147849,7 @@ sym =
 end
 method i
 cm 0 0 4 0 isConnecting Socket 0 7
-src at 3045 3088
+src at 3981 4024
 lines 0 1
 temps
 code 000f000004011c020104031c040104051a06061112
@@ -147755,7 +147863,7 @@ sym =
 end
 method i
 cm 0 0 4 0 hasError Socket 0 7
-src at 3091 3129
+src at 4027 4065
 lines 0 1
 temps
 code 000f000004011c020104031c040104051a06061112
@@ -147769,14 +147877,14 @@ sym =
 end
 method i
 cm 0 0 3 -6 isClosed Socket 0 0
-src at 3132 3152
+src at 4068 4088
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 0 0 4 0 ended Socket 0 5
-src at 3241 3292
+src at 4177 4228
 lines 0 1
 temps
 code 0604161600000f000004011c020104031a0403141700021112
@@ -147788,7 +147896,7 @@ sym >
 end
 method i
 cm 0 0 4 0 atEnd Socket 0 5
-src at 3345 3402
+src at 4281 4338
 lines 0 1
 temps
 code 000f00000d000f010004021a0306151800000f0400141900031112
@@ -147800,7 +147908,7 @@ sym ended
 end
 method i
 cm 1 1 6 0 info: Socket 0 7
-src at 3405 3543
+src at 4341 4479
 lines 0 3 13 4 27 5 45 6
 temps key st
 code 0604150b00011101140c00010d07000401060505000f020309010d050104031a0402152b00011101142c00010d07050f06001112
@@ -147814,7 +147922,7 @@ sym primFetch
 end
 method i
 cm 0 0 4 0 error Socket 0 2
-src at 3546 3575
+src at 4482 4511
 lines 0 1
 temps
 code 0004000f01011112
@@ -147823,7 +147931,7 @@ sym info:
 end
 method i
 cm 0 0 4 0 peer Socket 0 2
-src at 3578 3605
+src at 4514 4541
 lines 0 1
 temps
 code 0004000f01011112
@@ -147832,7 +147940,7 @@ sym info:
 end
 method i
 cm 0 0 4 0 localAddress Socket 0 2
-src at 3608 3644
+src at 4544 4580
 lines 0 1
 temps
 code 0004000f01011112
@@ -147841,7 +147949,7 @@ sym info:
 end
 method i
 cm 0 0 4 0 fingerprint Socket 0 2
-src at 3715 3756
+src at 4651 4692
 lines 0 1
 temps
 code 0004000f01011112
@@ -147850,7 +147958,7 @@ sym info:
 end
 method i
 cm 1 0 5 0 waitUntil: Socket 0 7
-src at 4440 4636
+src at 5376 5572
 lines 0 2 25 3 31 4 52 5
 temps aBlock
 code 060104000f01010d07020006060f03020d05000f040016320006010f05000d05000f0400152d00001101142e00010d140000010d07020006060f06020d12
@@ -147864,7 +147972,7 @@ sym removeWaiter:key:
 end
 method i
 cm 2 2 5 0 waitUntil:timeoutMs: Socket 0 14
-src at 4708 5037
+src at 5644 5973
 lines 0 3 13 4 57 5 83 6 92 7
 temps aBlock ms end ok
 code 07000f010005011a020009020d060104030f04010d07050006060f06020d05000f0700090316350007000f010005021a0805143600021651000601050207000f01001a0901040a0f0b010f0c010d140d00010d07050006060f0d020d05031112
@@ -147885,7 +147993,7 @@ sym removeWaiter:key:
 end
 method i
 cm 0 0 4 0 waitConnected Socket 0 2
-src at 5040 5086
+src at 5976 6022
 lines 0 1
 temps
 code 0004000f01011112
@@ -147894,7 +148002,7 @@ sym waitConnectedMs:
 end
 method i
 cm 1 1 6 0 waitConnectedMs: Socket 0 12
-src at 5089 5384
+src at 6025 6320
 lines 0 2 15 3 30 4 73 5
 temps ms e
 code 00170005000f0102150f0001141d00000f02000d070304040f050111010d000f0600154700000f070009010d000f02000d07030408050117090f0a010f0b010f05011101144800010d001112
@@ -147928,7 +148036,7 @@ sym ,
 end
 method i
 cm 0 0 4 0 buffered Socket 0 4
-src at 5438 5470
+src at 6374 6406
 lines 0 1
 temps
 code 06021c000006031a010104021a03001112
@@ -147939,7 +148047,7 @@ sym +
 end
 method i
 cm 0 0 4 0 pull Socket 0 2
-src at 5473 5499
+src at 6409 6435
 lines 0 1
 temps
 code 0004000f01011112
@@ -147948,7 +148056,7 @@ sym pull:
 end
 method i
 cm 1 1 6 0 pull: Socket 0 17
-src at 5889 6184
+src at 6825 7120
 lines 0 3 13 4 50 5 92 6 105 7
 temps n st
 code 0604150b00001101140c00010d000f000005001a0102152e0007020403060504040f0503090104061a0703142f0003157e00060306021c080004091c0a011a0703155a000602060306021c08000f0b020a020d040c0a03145b00010d0602070d0f0e000f0f010a020d050104101a0102157900001101147a00010d140d00010d12
@@ -147972,7 +148080,7 @@ int 65536
 end
 method i
 cm 1 1 6 0 take: Socket 0 4
-src at 6187 6281
+src at 7123 7217
 lines 0 3 22 4 32 5
 temps n r
 code 06020603060305001a000004011a02010f030209010d060305001a00000a030d05011112
@@ -147983,7 +148091,7 @@ sym copyFrom:to:
 end
 method i
 cm 0 0 4 0 receiveAvailable Socket 0 3
-src at 6333 6390
+src at 7269 7326
 lines 0 1
 temps
 code 000f00000d00000f01000f02011112
@@ -147993,7 +148101,7 @@ sym take:
 end
 method i
 cm 0 0 4 0 receive Socket 0 3
-src at 6432 6541
+src at 7368 7477
 lines 0 2 7 3
 temps
 code 0017000f01010d000f02001112
@@ -148014,7 +148122,7 @@ sym receiveAvailable
 end
 method i
 cm 1 0 5 0 receive: Socket 0 5
-src at 6586 6714
+src at 7522 7650
 lines 0 2 7 3
 temps n
 code 0017000f01010d000500000f02000f03010f04011112
@@ -148036,7 +148144,7 @@ sym take:
 end
 method i
 cm 0 3 6 0 nextLine Socket 0 22
-src at 6796 7299
+src at 7732 8235
 lines 0 3 15 4 22 5 34 6 75 7 94 8 114 9 166 10
 temps i l nl
 code 0700070104020f03010f040109020d0017050f06010d0602050206030f070209000d050004081a0906154900000f0a0004081a0b0315430000000f0a000f0c01144400011101144a00010d00050006031a0d01040e1a0f000f0c0109010d0501040e05011c1000040e1a0d010f110209010d05010f1200158a0005010f13000f140004151a0906148b000315a4000501040e05011c1000040e1a0d010f1102090114a500010d05011112
@@ -148079,7 +148187,7 @@ int 13
 end
 method i
 cm 1 1 6 0 send: Socket 0 9
-src at 7350 7561
+src at 8286 8497
 lines 0 3 19 4 33 5 57 6
 temps aString st
 code 0604151100070004010f02011101141200010d07030404060505000f050309010d050104061a0702153700070004080f02011101143800010d05001112
@@ -148095,7 +148203,7 @@ str 73656e643a20736f636b657420636c6f736564
 end
 method i
 cm 1 0 7 0 sendLine: Socket 0 7
-src at 7564 7644
+src at 8500 8580
 lines 0 1
 temps aString
 code 0005000700070104020f03010f04010f05010f06011112
@@ -148109,7 +148217,7 @@ sym send:
 end
 method i
 cm 0 0 6 0 close Socket 0 4
-src at 7647 7741
+src at 8583 8677
 lines 0 2 24 3
 temps
 code 060415090001141700070004010605010f02030d020a040d06010f03000d12
@@ -148120,7 +148228,7 @@ sym signal
 end
 method i
 cm 1 0 7 0 printOn: Socket 0 11
-src at 7744 7902
+src at 8680 8838
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06000f02010d0e0604151b0004031429000404000f050017060f07010f08010f01010d04090f0a010d12
@@ -148144,11 +148252,11 @@ char 41
 sym nextPut:
 end
 endclass
-class define ServerSocket Object 163 -
+class define ServerSocket Object 179 -
 ivars id sem closed ids wkey
 method c
 cm 1 0 6 0 listenOn: ServerSocket 1 3
-src at 8087 8154
+src at 9023 9090
 lines 0 1
 temps port
 code 000500040004010f02031112
@@ -148158,7 +148266,7 @@ sym listenOn:host:options:
 end
 method c
 cm 3 0 5 0 listenOn:host:options: ServerSocket 1 4
-src at 8179 8287
+src at 9115 9223
 lines 0 1
 temps port host opts
 code 00050104000f010105000f02000f010105020f03021112
@@ -148168,15 +148276,21 @@ sym printString
 sym listenAddress:options:
 end
 method c
-cm 2 1 6 0 listenAddress:options: ServerSocket 1 13
-src at 8369 8602
-lines 0 3 19 4 53 5
+cm 2 1 6 0 listenAddress:options: ServerSocket 1 19
+src at 9305 9642
+lines 0 3 19 4 61 5 95 6
 temps anAddress opts st
-code 07000401070005000f020105010f030309020d050204041a050215330007060407070005020f08010f09010f0a011101143400010d000f0b0005020f0c011112
+code 07000401070005000f020105010f030309020d050204041a0506152a0005010f060004070f0801142b0003153b0000050005010f09021101143c00010d0502040a1a0b02155d00070c040d070005020f0e010f0f010f10011101145e00010d000f110005020f12011112
 global Socket
 int 45
 sym absoluteAddress:
 sym sys:a:b:
+int -95
+sym =
+sym substrings
+str 746c73
+sym includes:
+sym tlsOver:options:
 int 0
 sym <
 global NetError
@@ -148188,8 +148302,42 @@ sym basicNew
 sym setId:
 end
 method c
+cm 2 2 8 0 tlsOver:options: ServerSocket 1 14
+src at 9843 10322
+lines 0 3 5 5 11 6 13 7 21 8 43 9 53 10
+temps anAddress opts cert key
+code 05010f000017010f02010d070300050004040f0502070605020f070016270005030f070014280002153500070804090f0a01143e000708050205030f0b020f0c010f0d021112
+sym substrings
+block
+cm 1 0 5 0 . ServerSocket 1 7
+src -
+lines 0 4 30 5
+temps w
+code 050004000f0101151c000500040205001c03000f04020c0102141d00010d050004050f0101153a000500040605001c03000f04020c0103143b000113
+str 636572743d
+sym startsWith:
+int 6
+sym size
+sym copyFrom:to:
+str 6b65793d
+int 5
+end
+sym do:
+global TlsServer
+str 
+sym listenAddress:options:
+global TlsConfig
+sym isNil
+global TlsIdentity
+str 6c6f63616c686f7374
+sym generateFor:
+sym certificate:key:
+sym server:
+sym on:config:
+end
+method c
 cm 1 0 5 0 listenOnUnix: ServerSocket 1 4
-src at 8733 8805
+src at 10453 10525
 lines 0 1
 temps aPath
 code 00040005000f010104020f03021112
@@ -148200,7 +148348,7 @@ sym listenAddress:options:
 end
 method c
 cm 4 0 8 0 tlsOn:host:cert:key: ServerSocket 1 6
-src at 8883 9057
+src at 10603 10777
 lines 0 2
 temps port host certPath keyPath
 code 00050005010400070105020f02010f030104040f0301070105030f02010f03010f05031112
@@ -148213,7 +148361,7 @@ sym listenOn:host:options:
 end
 method i
 cm 1 0 4 0 setId: ServerSocket 0 5
-src at 9060 9160
+src at 10780 10880
 lines 0 1
 temps n
 code 05000a000d05000f00000a030d040106030f02010a040d07030f04000a010d030a020d12
@@ -148225,21 +148373,21 @@ sym new
 end
 method i
 cm 0 0 3 -2 id ServerSocket 0 0
-src at 9163 9173
+src at 10883 10893
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -6 waitKey ServerSocket 0 0
-src at 9270 9287
+src at 10990 11007
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 0 0 3 0 wake ServerSocket 0 1
-src at 9290 9309
+src at 11010 11029
 lines 0 1
 temps
 code 06010f00000d12
@@ -148247,7 +148395,7 @@ sym signal
 end
 method i
 cm 0 0 6 0 state ServerSocket 0 5
-src at 9312 9381
+src at 11032 11101
 lines 0 1
 temps
 code 0602150c0004001101140d00010d070104020603010f030304000f04011112
@@ -148259,7 +148407,7 @@ sym max:
 end
 method i
 cm 0 0 4 0 hasPending ServerSocket 0 7
-src at 9384 9425
+src at 11104 11145
 lines 0 1
 temps
 code 000f000004011c020104031c040104051a06061112
@@ -148273,7 +148421,7 @@ sym =
 end
 method i
 cm 1 1 6 0 info: ServerSocket 0 7
-src at 9428 9566
+src at 11148 11286
 lines 0 3 13 4 27 5 45 6
 temps key st
 code 0602150b00011101140c00010d07000401060305000f020309010d050104031a0402152b00011101142c00010d07050f06001112
@@ -148287,7 +148435,7 @@ sym primFetch
 end
 method i
 cm 0 0 4 0 localAddress ServerSocket 0 2
-src at 9569 9605
+src at 11289 11325
 lines 0 1
 temps
 code 0004000f01011112
@@ -148296,7 +148444,7 @@ sym info:
 end
 method i
 cm 0 2 5 0 port ServerSocket 0 13
-src at 9608 9809
+src at 11328 11529
 lines 0 3 7 4 23 5 31 6 75 7
 temps a i
 code 000f000009000d05000f0100151500011101141600010d05001c020009010d050104031a0403153800050005011c050104061a070714390003154900050104081a090109010d141f00010d0500050104081a0a0005001c02000f0b020f0c001112
@@ -148316,7 +148464,7 @@ sym asInteger
 end
 method i
 cm 0 0 4 0 fingerprint ServerSocket 0 2
-src at 9812 9853
+src at 11532 11573
 lines 0 1
 temps
 code 0004000f01011112
@@ -148325,7 +148473,7 @@ sym info:
 end
 method i
 cm 0 1 6 0 acceptNow ServerSocket 0 7
-src at 9918 10069
+src at 11638 11789
 lines 0 3 13 4 26 5 44 6
 temps st
 code 0602150b00011101140c00010d070004010603010f020309000d050004031a0402152a00011101142b00010d07000f050005000f06011112
@@ -148339,7 +148487,7 @@ sym setId:
 end
 method i
 cm 0 1 5 0 accept ServerSocket 0 8
-src at 10137 10326
+src at 11857 12046
 lines 0 3 49 4 58 5
 temps s
 code 060104000f01010d07020006040f03020d0602162200000f040009000f050014230002162f0006010f06000d140000010d07020006040f07020d05001112
@@ -148354,7 +148502,7 @@ sym removeWaiter:key:
 end
 method i
 cm 0 0 6 0 close ServerSocket 0 4
-src at 10329 10423
+src at 12049 12143
 lines 0 2 24 3
 temps
 code 060215090001141700070004010603010f02030d020a020d06010f03000d12
@@ -148365,14 +148513,14 @@ sym signal
 end
 method i
 cm 0 0 3 -4 isClosed ServerSocket 0 0
-src at 10426 10446
+src at 12146 12166
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 1 0 6 0 printOn: ServerSocket 0 7
-src at 10449 10569
+src at 12169 12289
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e000f020017030f04010f01010d04050f06010d12
@@ -148392,10 +148540,10 @@ char 41
 sym nextPut:
 end
 endclass
-class define Crypto Object 229 -
+class define Crypto Object 259 -
 method c
 cm 2 1 6 0 run:data: Crypto 1 10
-src at 10678 10832
+src at 12398 12552
 lines 0 3 14 4 43 5
 temps cmd aString st
 code 07000401050005010f020309020d050204031a04021529000705040605000f07010f08011101142a00010d07000f09001112
@@ -148412,7 +148560,7 @@ sym primFetch
 end
 method c
 cm 1 0 5 0 sha256: Crypto 1 2
-src at 10851 10904
+src at 12571 12624
 lines 0 1
 temps aString
 code 00040005000f01021112
@@ -148421,7 +148569,7 @@ sym run:data:
 end
 method c
 cm 1 0 5 0 randomHex: Crypto 1 5
-src at 10976 11038
+src at 12696 12758
 lines 0 1
 temps n
 code 00040005000f01000f020104030f04021112
@@ -148433,7 +148581,7 @@ sym run:data:
 end
 method c
 cm 3 0 5 0 pbkdf2:salt:iterations: Crypto 1 5
-src at 11114 11230
+src at 12834 12950
 lines 0 1
 temps password saltHex n
 code 00040005020f01000f020104030f020105010f020105000f04021112
@@ -148445,7 +148593,7 @@ sym run:data:
 end
 method c
 cm 2 0 5 0 seal:key: Crypto 1 3
-src at 11411 11482
+src at 13131 13202
 lines 0 1
 temps aString keyHex
 code 00040005010f010105000f02021112
@@ -148455,7 +148603,7 @@ sym run:data:
 end
 method c
 cm 2 0 5 0 open:key: Crypto 1 4
-src at 11584 11685
+src at 13304 13405
 lines 0 1
 temps aString keyHex
 code 1700070117020f03021112
@@ -148481,7 +148629,7 @@ sym on:do:
 end
 method c
 cm 2 0 7 0 keyFor:room: Crypto 1 5
-src at 11809 11934
+src at 13529 13654
 lines 0 2
 temps aSecret aName
 code 00050000040005010f01010f020104030f04031112
@@ -148493,7 +148641,7 @@ sym pbkdf2:salt:iterations:
 end
 method c
 cm 2 1 6 0 newCertificateIn:hosts: Crypto 1 12
-src at 12030 12222
+src at 13750 13942
 lines 0 3 14 4 48 5
 temps dir aString st
 code 07000401050005010f020309020d050204031a0402152e0007050406070705020f08010f09010f0a011101142f00010d07000f0b001112
@@ -148512,7 +148660,7 @@ sym primFetch
 end
 method c
 cm 2 3 6 0 constantTimeEquals:with: Crypto 1 10
-src at 12297 12489
+src at 14017 14209
 lines 0 3 24 4 34 5 98 6
 temps a b d i
 code 05001c000005011c00001a0106151400011417000311010d040209020d040309030d05001c000009040d050305041a04041560000502050005031c05010f0600050105031c05010f06001c07011c080109020d050304031a090009030d142a00010d050204021a01061112
@@ -148743,7 +148891,7 @@ global Open
 sym new
 sym at:put:
 end
-file 88-platform.st 8453 202788813
+file 88-platform.st 9148 875577455
 class define Platform Object 5 -
 method c
 cm 0 0 4 0 current Platform 1 8
@@ -148824,8 +148972,16 @@ code 04001112
 str 6c6f63616c686f73743a37343030
 end
 method i
+cm 0 0 3 -1000003 tlsAnchorPaths Platform 0 1
+src at 1606 1629
+lines 0 1
+temps
+code 04001112
+array 0
+end
+method i
 cm 0 0 3 0 clipboardBackend Platform 0 1
-src at 1491 1540
+src at 1695 1744
 lines 0 1
 temps
 code 000f00001112
@@ -148833,7 +148989,7 @@ sym subclassResponsibility
 end
 method i
 cm 0 0 3 -1000003 volumes Platform 0 1
-src at 1635 1651
+src at 1839 1855
 lines 0 1
 temps
 code 04001112
@@ -148841,14 +148997,14 @@ array 0
 end
 method i
 cm 0 0 3 -1000000 ffiTransport Platform 0 0
-src at 1747 1768
+src at 1951 1972
 lines 0 1
 temps
 code 011112
 end
 method i
 cm 0 1 4 0 preferencesDirectory Platform 0 6
-src at 1843 1968
+src at 2047 2172
 lines 0 3 10 4
 temps home
 code 070004010f020109000d05000f030015160001141d00050004040f05011112
@@ -148861,7 +149017,7 @@ sym ,
 end
 method i
 cm 0 0 4 0 uiPreferencesPath Platform 0 2
-src at 1971 2028
+src at 2175 2232
 lines 0 1
 temps
 code 0004000f01011112
@@ -148870,7 +149026,7 @@ sym preferencePath:
 end
 method i
 cm 1 1 4 0 preferencePath: Platform 0 4
-src at 2031 2144
+src at 2235 2348
 lines 0 1
 temps aName d
 code 000f000009010d05010f010015130001141f00050104020f030105000f03011112
@@ -148881,7 +149037,7 @@ sym ,
 end
 method i
 cm 1 1 4 0 readPreference: Platform 0 5
-src at 2240 2386
+src at 2444 2590
 lines 0 3 9 4
 temps aName p
 code 0005000f000109010d05010f0100151b00070205010f0301141c0003152900070205010f0401142a00011112
@@ -148893,7 +149049,7 @@ sym read:
 end
 method i
 cm 2 1 5 0 writePreference:with: Platform 0 8
-src at 2490 2706
+src at 2694 2910
 lines 0 3 7 4 23 5 45 6 65 7
 temps aName aString d
 code 000f000009020d05020f0100151500031101141600010d070205020f030115250001142c00070205020f04010d0702050204050f060105000f060105010f07020d021112
@@ -148908,42 +149064,42 @@ sym write:with:
 end
 method i
 cm 0 0 3 -1000000 x11DisplayName Platform 0 0
-src at 2935 2958
+src at 3139 3162
 lines 0 1
 temps
 code 011112
 end
 method i
 cm 0 0 3 -1000000 x11AuthorityPath Platform 0 0
-src at 2961 2986
+src at 3165 3190
 lines 0 1
 temps
 code 011112
 end
 method i
 cm 0 0 3 -1000000 x11SocketDirectory Platform 0 0
-src at 2989 3016
+src at 3193 3220
 lines 0 1
 temps
 code 011112
 end
 method i
 cm 0 0 3 -1000000 hostName Platform 0 0
-src at 3019 3036
+src at 3223 3240
 lines 0 1
 temps
 code 011112
 end
 method i
 cm 1 0 3 -1000002 killProcess: Platform 0 0
-src at 3199 3226
+src at 3403 3430
 lines 0 1
 temps pid
 code 031112
 end
 method i
 cm 1 0 5 0 printOn: Platform 0 6
-src at 3229 3312
+src at 3433 3516
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e000f02000f03010d04040f05010d12
@@ -148955,25 +149111,39 @@ char 41
 sym nextPut:
 end
 endclass
-class define NativePlatform Platform 67 -
+class define NativePlatform Platform 70 -
 method i
 cm 0 0 3 -1000003 name NativePlatform 0 1
-src at 3416 3433
+src at 3620 3637
 lines 0 1
 temps
 code 04001112
 sym native
 end
 method i
+cm 0 0 3 -1000003 tlsAnchorPaths NativePlatform 0 1
+src at 3782 4000
+lines 0 3
+temps
+code 04001112
+array 6
+str 2f6574632f73736c2f63657274732f63612d6365727469666963617465732e637274
+str 2f6574632f706b692f746c732f63657274732f63612d62756e646c652e637274
+str 2f6574632f73736c2f63612d62756e646c652e70656d
+str 2f6574632f73736c2f636572742e70656d
+str 2f7573722f6c6f63616c2f73686172652f63657274732f63612d726f6f742d6e73732e637274
+str 2f6574632f73742f746c732f616e63686f72732e70656d
+end
+method i
 cm 0 0 3 -1 warmUpImage NativePlatform 0 0
-src at 3629 3650
+src at 4196 4217
 lines 0 1
 temps
 code 001112
 end
 method i
 cm 0 0 4 0 warmUpBinaryImage NativePlatform 0 3
-src at 3848 3908
+src at 4415 4475
 lines 0 1
 temps
 code 070004010f02010d12
@@ -148985,7 +149155,7 @@ sym prewarmScales:
 end
 method i
 cm 1 2 9 0 displayTransport: NativePlatform 0 30
-src at 4086 4747
+src at 4653 5314
 lines 0 3 8 4 21 5 36 6 51 7 59 8 71 9
 temps options candidates path
 code 07000f010009010d070204030f040117050f06010d0707040817090f0a02170b0f06010d0707040c170d0f0a02170e0f06010d0501040f0f10010d0501171117120f130209020d071407150716071704180f19010e041805020f1a020d05000f1b010f1c010f1d010f1d011112
@@ -149078,14 +149248,14 @@ sym on:
 end
 method i
 cm 0 0 3 -1000001 isNative NativePlatform 0 0
-src at 4750 4768
+src at 5317 5335
 lines 0 1
 temps
 code 021112
 end
 method i
 cm 0 0 3 0 clipboardBackend NativePlatform 0 2
-src at 4771 4821
+src at 5338 5388
 lines 0 1
 temps
 code 07000f01001112
@@ -149094,7 +149264,7 @@ sym detectNative
 end
 method i
 cm 0 1 4 0 x11DisplayName NativePlatform 0 5
-src at 4824 4929
+src at 5391 5496
 lines 0 1
 temps d
 code 070004010f020109000d05000f0300161a0005000f0400141b00021522000114240005001112
@@ -149106,7 +149276,7 @@ sym isEmpty
 end
 method i
 cm 0 2 4 0 x11AuthorityPath NativePlatform 0 9
-src at 4967 5179
+src at 5534 5746
 lines 0 3 10 4 39 5 49 6
 temps a home
 code 070004010f020109000d05000f0300151a0005000f0400141b000315250005001101142600010d070004050f020109010d05010f0600153d0001144400050104070f08011112
@@ -149122,7 +149292,7 @@ sym ,
 end
 method i
 cm 0 0 3 -1000003 x11SocketDirectory NativePlatform 0 1
-src at 5182 5222
+src at 5749 5789
 lines 0 1
 temps
 code 04001112
@@ -149130,7 +149300,7 @@ str 2f746d702f2e5831312d756e6978
 end
 method i
 cm 0 0 4 0 hostName NativePlatform 0 3
-src at 5225 5407
+src at 5792 5974
 lines 0 2 2 3 8 4
 temps
 code 040017010f02010d011112
@@ -149153,7 +149323,7 @@ sym do:
 end
 method i
 cm 1 0 7 0 killProcess: NativePlatform 0 14
-src at 5457 5600
+src at 6024 6167
 lines 0 2 30 3 76 4
 temps pid
 code 05000f0000151200050004011a020314130003151a0001141d000311010d0703070404050f06010e040104070f08020d0e0409040a0f08020d0e040505000f0b000f08020d0f0c010f0d000d021112
@@ -149174,7 +149344,7 @@ sym wait
 end
 method i
 cm 0 2 9 0 ffiTransport NativePlatform 0 29
-src at 5782 6361
+src at 6349 6928
 lines 0 3 8 4 21 5 36 6 51 7 59 8 71 9
 temps candidates path
 code 07000f010009000d070204030f040117050f06010d0707040817090f0a02170b0f06010d0707040c170d0f0a02170e0f06010d0500040f0f10010d0500171117120f130209010d071407150716071704180f19010e041805010f1a020d0f1b010f1c010f1c011112
@@ -149280,7 +149450,7 @@ sym on:
 end
 method i
 cm 0 2 7 0 volumes NativePlatform 0 19
-src at 6447 6912
+src at 7014 7479
 lines 0 3 10 4 18 5 71 8 77 9
 temps user r
 code 070004010f020109000d07030f040009010d05000f0500151f000406144200070704080f09010e040a040b05000f0c010f0d020d0e0408040e05000f0c010f0d020d040f0f0c0117100f11010d05010f12001112
@@ -149364,10 +149534,10 @@ sym do:
 sym asArray
 end
 endclass
-class define WebPlatform Platform 138 -
+class define WebPlatform Platform 147 -
 method i
 cm 0 0 3 -1000003 name WebPlatform 0 1
-src at 7235 7249
+src at 7802 7816
 lines 0 1
 temps
 code 04001112
@@ -149375,14 +149545,14 @@ sym web
 end
 method i
 cm 0 0 3 -1000001 isWeb WebPlatform 0 0
-src at 7252 7267
+src at 7819 7834
 lines 0 1
 temps
 code 021112
 end
 method i
 cm 0 0 3 -1000003 templatePlacement WebPlatform 0 1
-src at 7422 7450
+src at 7989 8017
 lines 0 1
 temps
 code 04001112
@@ -149390,22 +149560,30 @@ str 646574
 end
 method i
 cm 0 0 3 -1000002 runsPrograms WebPlatform 0 0
-src at 7453 7476
+src at 8020 8043
 lines 0 1
 temps
 code 031112
 end
 method i
 cm 0 0 3 -1000003 reflectorAddress WebPlatform 0 1
-src at 7479 7513
+src at 8046 8080
 lines 0 1
 temps
 code 04001112
 str 7265666c6563746f723a
 end
 method i
+cm 0 0 3 -1000003 tlsAnchorPaths WebPlatform 0 1
+src at 8185 8208
+lines 0 1
+temps
+code 04001112
+array 0
+end
+method i
 cm 0 0 3 -1000003 clipboardBackend WebPlatform 0 1
-src at 7516 7544
+src at 8211 8239
 lines 0 1
 temps
 code 04001112
@@ -149413,7 +149591,7 @@ sym osc52
 end
 method i
 cm 0 0 3 -1000003 preferencesDirectory WebPlatform 0 1
-src at 7547 7579
+src at 8242 8274
 lines 0 1
 temps
 code 04001112
@@ -149421,7 +149599,7 @@ str 2f2e7374
 end
 method i
 cm 0 0 4 0 warmUpImage WebPlatform 0 3
-src at 7820 7874
+src at 8515 8569
 lines 0 1
 temps
 code 070004010f02010d12
@@ -149433,7 +149611,7 @@ sym prewarmScales:
 end
 method i
 cm 1 1 5 0 displayTransport: WebPlatform 0 7
-src at 8024 8176
+src at 8719 8871
 lines 0 3 12 4 18 5
 temps options s
 code 0700040104020f030209010d05010f04000d070505010f06011112
@@ -151367,116 +151545,1072 @@ char 41
 sym nextPut:
 end
 endclass
-file 88-tls.st 10991 87624068
-class define TlsError NetError 10 -
-endclass
-class define TlsConfig Object 12 -
-ivars role serverName pin certPath keyPath provider
+file 88-tls.st 33011 472611997
+class define TlsError NetError 21 -
+ivars reason
 method c
-cm 1 0 5 0 client: TlsConfig 1 3
-src at 1032 1097
+cm 2 0 5 0 reason:text: TlsError 1 3
+src at 1667 1743
 lines 0 1
-temps aHostName
-code 000f0000040105000f02021112
+temps aSymbol aString
+code 000f00000e05000f01010d05010f02011112
 sym new
-str 636c69656e74
-sym setRole:name:
+sym reason:
+sym signal:
 end
-method c
-cm 2 0 5 0 client:pin: TlsConfig 1 3
-src at 1119 1212
+method i
+cm 0 0 3 -5 reason TlsError 0 0
+src at 1746 1764
 lines 0 1
-temps aHostName aStringOrNil
-code 0005000f00010e05010f01010d0f02001112
-sym client:
-sym pin:
-sym yourself
+temps
+code 06031112
 end
+method i
+cm 1 0 3 -1003 reason: TlsError 0 0
+src at 1767 1804
+lines 0 1
+temps aSymbol
+code 05000a030d12
+end
+endclass
+class define TlsIdentity Object 30 -
+ivars handle fingerprint certPath keyPath
 method c
-cm 2 0 6 0 serverCert:key: TlsConfig 1 3
-src at 1322 1415
+cm 2 0 6 0 certificate:key: TlsIdentity 1 4
+src at 2178 2301
 lines 0 1
 temps certPath keyPath
-code 000f00000401050005010f02031112
+code 000f0000070105000f0201070105010f02010f03021112
 sym new
-str 736572766572
-sym setRole:cert:key:
+global TlsStream
+sym absolute:
+sym setCert:key:
 end
-method i
-cm 2 0 3 0 setRole:name: TlsConfig 0 0
-src at 1418 1495
+method c
+cm 1 0 6 0 generateFor: TlsIdentity 1 4
+src at 2522 2595
 lines 0 1
-temps aString aHostName
-code 05000a000d05010a010d12
+temps names
+code 0004000005000f01010f02010f03011112
+str 6e616d65733d
+sym namesText:
+sym ,
+sym generate:
 end
-method i
-cm 3 0 3 0 setRole:cert:key: TlsConfig 0 0
-src at 1498 1578
+method c
+cm 1 0 6 0 authorityNamed: TlsIdentity 1 6
+src at 2677 2771
 lines 0 1
-temps aString c k
-code 05000a000d05010a030d05020a040d12
+temps aName
+code 000400070105000f02010f030104040f03010f05011112
+str 6e616d65733d
+global TlsConfig
+sym word:
+sym ,
+str 2063612075736167653d616e79
+sym generate:
 end
-method i
-cm 0 0 3 -2 role TlsConfig 0 0
-src at 1581 1595
+method c
+cm 1 1 6 0 generate: TlsIdentity 1 10
+src at 2875 3041
+lines 0 3 18 4 42 5
+temps options st
+code 07000401040205000f0301010f040309010d050104051a0602152800070005010f07011101142900010d000f080005010f09011112
+global TlsStream
+int 105
+str 67656e657261746520
+sym ,
+sym sys:a:b:
+int 0
+sym <
+sym fail:
+sym new
+sym setHandle:
+end
+method c
+cm 1 1 4 0 namesText: TlsIdentity 1 6
+src at 3065 3263
+lines 0 3 22 4 27 5 35 6
+temps names t
+code 05000f0000151400070105000f02011101141500010d040309010d050017040f05010d05011112
+sym isString
+global TlsConfig
+sym word:
+str 
+block
+cm 1 0 5 0 . TlsIdentity 1 6
+src -
+lines 0 5
+temps n
+code 0801010801010f0000151100040114130004020f0301070405000f05010f03010c010113
+sym isEmpty
+str 
+str 2c
+sym ,
+global TlsConfig
+sym word:
+end
+sym do:
+end
+method c
+cm 0 0 3 -1000002 dbStorable TlsIdentity 1 0
+src at 3342 3363
 lines 0 1
 temps
-code 06001112
+code 031112
 end
 method i
-cm 0 0 4 0 isClient TlsConfig 0 2
-src at 1598 1627
+cm 2 0 3 0 setCert:key: TlsIdentity 0 1
+src at 3366 3428
 lines 0 1
-temps
-code 060004001a01061112
-str 636c69656e74
+temps c k
+code 05000a020d05010a030d000f00000d12
+sym handle
+end
+method i
+cm 1 0 4 0 setHandle: TlsIdentity 0 2
+src at 3431 3510
+lines 0 2 5 3
+temps n
+code 05000a000d0004000f01010a010d12
+str 66696e6765727072696e74
+sym info:
+end
+method i
+cm 1 1 6 0 info: TlsIdentity 0 10
+src at 3513 3668
+lines 0 3 31 4 49 5
+temps key st
+code 07000401040206000f03000f040104050f040105000f0401010f060309010d050104071a0802152f00011101143000010d07000f09001112
+global TlsStream
+int 105
+str 696e666f20
+sym printString
+sym ,
+str 20
+sym sys:a:b:
+int 0
+sym <
+sym fetch
+end
+method i
+cm 0 1 7 0 handle TlsIdentity 0 24
+src at 3824 4482
+lines 0 3 35 4 59 5 97 6 121 7 126 8 152 9 168 10 177 11
+temps st
+code 06000f00001516000004010f020106011a03061417000315210006001101142200010d06020f04001539000705040604070f08021101143a00010d0709040a040b070c06020f0d010f0e01040f0f0e01070c06030f0d010f0e01010f100309000d050004111a1202157700070905000f13011101147800010d05000a000d06010f00001594000004140f020106011a15071495000315a6000705040604160f0802110114a700010d0004170f02010a010d06001112
+sym notNil
+str 66696e6765727072696e74
+sym info:
 sym =
+sym isNil
+global TlsError
+sym identityLost
+str 746c733a206964656e74697479206c6f7374202867656e6572617465642c206e657665722073617665643a20736565207361766543657274696669636174653a6b65793a29
+sym reason:text:
+global TlsStream
+int 105
+str 6c6f616420636572743d
+global TlsConfig
+sym word:
+sym ,
+str 206b65793d
+sym sys:a:b:
+int 0
+sym <
+sym fail:
+str 66696e6765727072696e74
+sym ~=
+str 746c733a207468652066696c6573206f6620746865206964656e74697479206368616e676564
+str 66696e6765727072696e74
 end
 method i
-cm 0 0 3 -3 serverName TlsConfig 0 0
-src at 1630 1656
+cm 0 0 3 0 fingerprint TlsIdentity 0 1
+src at 4556 4597
 lines 0 1
 temps
-code 06011112
+code 000f00000d06011112
+sym handle
 end
 method i
-cm 0 0 3 -4 pin TlsConfig 0 0
-src at 1659 1671
+cm 0 0 4 0 spkiPin TlsIdentity 0 2
+src at 4600 4632
+lines 0 1
+temps
+code 0004000f01011112
+str 73706b69
+sym infoOf:
+end
+method i
+cm 0 0 4 0 chainPem TlsIdentity 0 2
+src at 4677 4711
+lines 0 1
+temps
+code 0004000f01011112
+str 636861696e
+sym infoOf:
+end
+method i
+cm 1 0 4 0 infoOf: TlsIdentity 0 2
+src at 4714 4758
+lines 0 1
+temps key
+code 000f00000d0005000f01011112
+sym handle
+sym info:
+end
+method i
+cm 2 0 6 0 issueFor:usage: TlsIdentity 0 9
+src at 4882 5048
+lines 0 2
+temps names aSymbol
+code 07000401070005000f02010f030104040f030105010f030104050f0301000f06000f07000f03010f08011112
+global TlsIdentity
+str 6e616d65733d
+sym namesText:
+sym ,
+str 2075736167653d
+str 206973737565723d
+sym handle
+sym printString
+sym generate:
+end
+method i
+cm 1 0 6 0 issueAuthorityNamed: TlsIdentity 0 9
+src at 5051 5197
+lines 0 2
+temps aName
+code 07000401070205000f03010f040104050f0401000f06000f07000f04010f08011112
+global TlsIdentity
+str 6e616d65733d
+global TlsConfig
+sym word:
+sym ,
+str 2063612075736167653d616e79206973737565723d
+sym handle
+sym printString
+sym generate:
+end
+method i
+cm 2 3 7 0 saveCertificate:key: TlsIdentity 0 15
+src at 5325 5652
+lines 0 3 20 4 73 5 97 6
+temps c k st cp kp
+code 070005000f010109030d070005010f010109040d070004020403000f04000f05000f060104070f0601070805030f09010f0601040a0f0601070805040f09010f0601010f0b0309020d0502040c1a0d02155f00070005020f0e011101146000010d05030a020d05040a030d12
+global TlsStream
+sym absolute:
+int 105
+str 7361766520
+sym handle
+sym printString
+sym ,
+str 20636572743d
+global TlsConfig
+sym word:
+str 206b65793d
+sym sys:a:b:
+int 0
+sym <
+sym fail:
+end
+method i
+cm 0 0 3 -4 certificatePath TlsIdentity 0 0
+src at 5655 5684
 lines 0 1
 temps
 code 06021112
 end
 method i
-cm 1 0 3 -1002 pin: TlsConfig 0 0
-src at 1674 1715
+cm 2 0 3 0 handleFor:alpn: TlsIdentity 0 1
+src at 5819 5867
 lines 0 1
-temps aStringOrNil
-code 05000a020d12
+temps aRole alpnList
+code 000f00001112
+sym handle
 end
 method i
-cm 1 0 3 -1005 provider: TlsConfig 0 0
-src at 1790 1841
+cm 1 0 5 0 restrictedTo: TlsIdentity 0 1
+src at 6021 6080
 lines 0 1
-temps aStringOrNil
-code 05000a050d12
+temps aRole
+code 000500010f00021112
+sym restrictedTo:alpn:
 end
 method i
-cm 0 0 3 -7 provider TlsConfig 0 0
-src at 1844 1866
+cm 2 0 6 0 restrictedTo:alpn: TlsIdentity 0 2
+src at 6083 6175
+lines 0 1
+temps aRole alpnList
+code 070000050005010f01031112
+global TlsIdentityFacet
+sym on:role:alpn:
+end
+method i
+cm 0 0 6 0 release TlsIdentity 0 7
+src at 6222 6330
 lines 0 1
 temps
-code 06051112
+code 06000f0000150c000114220007010402040306000f04000f0501010f06030d010a000d12
+sym isNil
+global TlsStream
+int 105
+str 64726f7020
+sym printString
+sym ,
+sym sys:a:b:
 end
 method i
-cm 1 0 5 0 word: TlsConfig 0 9
-src at 1932 2129
-lines 0 2 34 3 56 4
-temps aString
-code 05000f0000161e0005000f0100161a00050017020f0301141b0002141f00021536000704040505000f06000f07010f08011101143700010d05001112
+cm 1 0 7 0 printOn: TlsIdentity 0 9
+src at 6333 6490
+lines 0 1
+temps aStream
+code 05000e04000f01010d0e06010f020015170004031420000601040404050f06020f01010d04070f08010d12
+str 546c734964656e7469747928
+sym nextPutAll:
+sym isNil
+str 3f
+int 1
+int 16
+sym copyFrom:to:
+char 41
+sym nextPut:
+end
+endclass
+class define TlsIdentityFacet Object 118 -
+ivars identity role alpn
+method c
+cm 3 0 6 0 on:role:alpn: TlsIdentityFacet 1 2
+src at 6772 6878
+lines 0 1
+temps anIdentity aRole alpnList
+code 000f00000500050105020f01031112
+sym new
+sym setIdentity:role:alpn:
+end
+method c
+cm 0 0 3 -1000002 dbStorable TlsIdentityFacet 1 0
+src at 6907 6928
+lines 0 1
+temps
+code 031112
+end
+method i
+cm 3 0 3 0 setIdentity:role:alpn: TlsIdentityFacet 0 0
+src at 6931 7041
+lines 0 1
+temps anIdentity aRole alpnList
+code 05000a000d05010a010d05020a020d12
+end
+method i
+cm 2 0 6 0 handleFor:alpn: TlsIdentityFacet 0 17
+src at 7044 7507
+lines 0 2 51 3 100 4 124 5
+temps aRole alpnList
+code 06010f000015150006010f010005001a02071416000315310007030404040506010f060104070f06010f08021101143200010d06020f000015600005010f0900164b0005010f0a00144c0002165c000501170b0f0c010f0d00145d000214610003157a0007030404040e06020f0f000f06010f08021101147b00010d0600050005010f10021112
+sym notNil
+sym asString
+sym ~=
+global TlsError
+sym refused
+str 746c733a206964656e74697479207265737472696374656420746f2074686520
+sym ,
+str 2073696465
+sym reason:text:
 sym isNil
 sym isEmpty
 block
-cm 1 0 4 0 . TlsConfig 0 3
+cm 1 0 4 0 . TlsIdentityFacet 0 1
+src -
+lines 0 3
+temps p
+code 060205000f000113
+sym includes:
+end
+sym allSatisfy:
+sym not
+str 746c733a206964656e74697479207265737472696374656420746f207468652070726f746f636f6c7320
+sym printString
+sym handleFor:alpn:
+end
+method i
+cm 0 0 3 0 fingerprint TlsIdentityFacet 0 1
+src at 7510 7547
+lines 0 1
+temps
+code 06000f00001112
+sym fingerprint
+end
+method i
+cm 0 0 3 0 spkiPin TlsIdentityFacet 0 1
+src at 7550 7579
+lines 0 1
+temps
+code 06000f00001112
+sym spkiPin
+end
+method i
+cm 0 0 3 0 chainPem TlsIdentityFacet 0 1
+src at 7582 7613
+lines 0 1
+temps
+code 06000f00001112
+sym chainPem
+end
+method i
+cm 2 0 6 0 restrictedTo:alpn: TlsIdentityFacet 0 2
+src at 7616 7708
+lines 0 1
+temps aRole alpnList
+code 070000050005010f01031112
+global TlsIdentityFacet
+sym on:role:alpn:
+end
+method i
+cm 1 0 5 0 printOn: TlsIdentityFacet 0 5
+src at 7711 7797
+lines 0 1
+temps aStream
+code 05000e04000f01010d0e06010f02010d04030f04010d12
+str 546c734964656e74697479466163657428
+sym nextPutAll:
+sym print:
+char 41
+sym nextPut:
+end
+endclass
+class define TlsAnchorSet Object 138 -
+ivars pem handle count
+method c
+cm 1 0 4 0 fromPem: TlsAnchorSet 1 2
+src at 7990 8036
+lines 0 1
+temps aString
+code 000f000005000f01011112
+sym new
+sym setPem:
+end
+method c
+cm 1 1 7 0 fromFile: TlsAnchorSet 1 18
+src at 8061 8362
+lines 0 3 18 4 42 5 88 6
+temps aPath st
+code 07000401070005000f0201010f030309010d050104041a0506152800070005010f06011101142900010d050104071a08021556000709040a040b05000f0c01040d0f0c01070005010f0e010f0c010f0f021101145700010d0007000f10000f11011112
+global TlsStream
+int 11
+sym absolute:
+sym sys:a:b:
+int -1
+sym =
+sym fail:
+int 0
+sym <
+global TlsError
+sym badConfiguration
+str 746c733a20616e63686f72733a20
+sym ,
+str 3a20
+sym errorText:
+sym reason:text:
+sym fetch
+sym fromPem:
+end
+method c
+cm 0 0 4 0 system TlsAnchorSet 1 5
+src at 8486 8659
+lines 0 2 8 4 14 5
+temps
+code 07000f01000f020017030f04010d011112
+global Platform
+sym current
+sym tlsAnchorPaths
+block
+cm 1 1 6 0 . TlsAnchorSet 1 7
+src -
+lines 0 3 13 4
+temps p st
+code 070004010500010f020309010d050104031a04031526000007000f05000f06011b13011427000113
+global TlsStream
+int 11
+sym sys:a:b:
+int 0
+sym >
+sym fetch
+sym fromPem:
+end
+sym do:
+end
+method c
+cm 1 1 4 0 of: TlsAnchorSet 1 4
+src at 8746 8857
+lines 0 3 5 4 13 5
+temps identities t
+code 040009010d050017010f02010d0005010f03011112
+str 
+block
+cm 1 0 4 0 . TlsAnchorSet 1 2
+src -
+lines 0 4
+temps i
+code 08010105000f00000f01010c010113
+sym chainPem
+sym ,
+end
+sym do:
+sym fromPem:
+end
+method i
+cm 1 0 3 0 setPem: TlsAnchorSet 0 1
+src at 8860 8907
+lines 0 1
+temps aString
+code 05000a000d000f00000d12
+sym handle
+end
+method i
+cm 0 0 3 -2 pem TlsAnchorSet 0 0
+src at 8910 8922
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 1 6 0 handle TlsAnchorSet 0 18
+src at 8925 9293
+lines 0 3 39 4 72 5 86 6 110 7 115 8 132 9
+temps st
+code 06010f0000153b0007010402040306010f04000f050104060f0501010f070304081a090315370007010f0a0006020f04001a0b0614380003143c000315460006011101144700010d07010402040c06000f070309000d050004081a0d02156c00070105000f0e011101146d00010d05000a010d07010f0a000f0f000f10000f11000a020d06011112
+sym notNil
+global TlsStream
+int 106
+str 696e666f20
+sym printString
+sym ,
+str 20636f756e74
+sym sys:a:b:
+int 0
+sym >
+sym fetch
+sym =
+str 616464
+sym <
+sym fail:
+sym substrings
+sym first
+sym asInteger
+end
+method i
+cm 0 0 3 0 size TlsAnchorSet 0 1
+src at 9296 9324
+lines 0 1
+temps
+code 000f00000d06021112
+sym handle
+end
+method i
+cm 1 0 5 0 printOn: TlsAnchorSet 0 5
+src at 9327 9410
+lines 0 1
+temps aStream
+code 05000e04000f01010d0e06020f02010d04030f04010d12
+str 546c73416e63686f7253657428
+sym nextPutAll:
+sym print:
+char 41
+sym nextPut:
+end
+endclass
+class define TlsKnownHosts Object 182 -
+ivars path pins onNew onChanged
+method c
+cm 0 0 4 0 inMemory TlsKnownHosts 1 2
+src at 9826 9861
+lines 0 1
+temps
+code 000f0000010f01011112
+sym new
+sym setPath:
+end
+method c
+cm 1 0 5 0 file: TlsKnownHosts 1 4
+src at 9887 9949
+lines 0 1
+temps aPath
+code 000f0000070105000f02010f03011112
+sym new
+global TlsStream
+sym absolute:
+sym setPath:
+end
+method i
+cm 1 0 3 0 setPath: TlsKnownHosts 0 5
+src at 9952 10095
+lines 0 2 13 3 23 4
+temps p
+code 05000a000d07000f01000a010d17020a020d17030a030d000f04000d12
+global Dictionary
+sym new
+block
+cm 2 0 3 0 . TlsKnownHosts 0 0
+src -
+lines 0 3
+temps host pin
+code 0213
+end
+block
+cm 3 0 3 0 . TlsKnownHosts 0 0
+src -
+lines 0 3
+temps host old new
+code 0313
+end
+sym load
+end
+method c
+cm 1 1 4 0 parse: TlsKnownHosts 1 5
+src at 10285 10502
+lines 0 3 8 4 13 6 19 7
+temps aString d
+code 07000f010009010d05000f020017030f04010d05011112
+global Dictionary
+sym new
+sym splitLines
+block
+cm 1 1 6 0 . TlsKnownHosts 1 8
+src -
+lines 0 5 8 6
+temps l w
+code 05000f000009010d05011c010004021a030615230000050104021c04010f050114240003153e00080101050104061c0401050104021c04011c0702143f000113
+sym substrings
+sym size
+int 2
+sym =
+sym at:
+sym isPin:
+int 1
+sym at:put:
+end
+sym do:
+end
+method c
+cm 1 2 5 0 isPin: TlsKnownHosts 1 9
+src at 10528 10689
+lines 0 2 26 3 79 4
+temps aString i
+code 05001c000004011a0206151100011414000311010d040309010d040109020d050105021a0404154d000405050005011c06010f0701153c0001143f000311010d050104031a080009010d141f00010d021112
+sym size
+int 64
+sym =
+int 1
+sym <=
+str 30313233343536373839616263646566
+sym at:
+sym includes:
+sym +
+end
+method c
+cm 1 1 4 0 textOf: TlsKnownHosts 1 10
+src at 10756 11010
+lines 0 3 13 4 23 5 29 6
+temps aDictionary w
+code 070007010f02000f030109010d05000f040017050f060117070f08010d05010f09001112
+global WriteStream
+global String
+sym new
+sym on:
+sym keys
+block
+cm 2 0 4 0 . TlsKnownHosts 1 1
+src -
+lines 0 4
+temps a b
+code 050005011a000413
+sym <=
+end
+sym asSortedCollection:
+block
+cm 1 0 6 0 . TlsKnownHosts 1 7
+src -
+lines 0 5
+temps k
+code 0801010e05000f00010d0e0f01000d0e08010005001c02010f00010d070304040f05010f060113
+sym nextPutAll:
+sym space
+sym at:
+global Character
+int 10
+sym value:
+sym nextPut:
+end
+sym do:
+sym contents
+end
+method i
+cm 0 1 6 0 load TlsKnownHosts 0 9
+src at 11013 11187
+lines 0 3 16 4 29 5 47 6
+temps st
+code 06000f0000150e00001101140f00010d070104020600010f030309000d050004041a0502152d00001101142e00010d070607010f07000f08010a010d12
+sym isNil
+global TlsStream
+int 11
+sym sys:a:b:
+int 0
+sym <
+global TlsKnownHosts
+sym fetch
+sym parse:
+end
+method i
+cm 0 0 7 0 save TlsKnownHosts 0 6
+src at 11190 11294
+lines 0 2 16 3
+temps
+code 06000f0000150e00001101140f00010d070104020600070306010f04010f05030d12
+sym isNil
+global TlsStream
+int 12
+global TlsKnownHosts
+sym textOf:
+sym sys:a:b:
+end
+method i
+cm 1 0 5 0 pinFor: TlsKnownHosts 0 2
+src at 11297 11346
+lines 0 1
+temps aHost
+code 0601050017000f01021112
+block
+cm 0 0 3 0 . TlsKnownHosts 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym at:ifAbsent:
+end
+method i
+cm 2 0 5 0 remember:pin: TlsKnownHosts 0 2
+src at 11349 11414
+lines 0 1
+temps aHost aPin
+code 0601050005011c00020d000f01000d12
+sym at:put:
+sym save
+end
+method i
+cm 1 0 5 0 forget: TlsKnownHosts 0 3
+src at 11417 11483
+lines 0 1
+temps aHost
+code 0601050017000f01020d000f02000d12
+block
+cm 0 0 3 0 . TlsKnownHosts 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym removeKey:ifAbsent:
+sym save
+end
+method i
+cm 1 0 3 -1002 onNew: TlsKnownHosts 0 0
+src at 11583 11616
+lines 0 1
+temps aBlock
+code 05000a020d12
+end
+method i
+cm 1 0 3 -1003 onChanged: TlsKnownHosts 0 0
+src at 11703 11744
+lines 0 1
+temps aBlock
+code 05000a030d12
+end
+method i
+cm 2 0 5 0 acceptNew:pin: TlsKnownHosts 0 2
+src at 11747 11819
+lines 0 1
+temps aHost aPin
+code 0602050005010f0002021a01091112
+sym value:value:
+sym ==
+end
+method i
+cm 3 0 6 0 acceptChange:from:to: TlsKnownHosts 0 2
+src at 11822 11919
+lines 0 1
+temps aHost old new
+code 06030500050105020f0003021a01091112
+sym value:value:value:
+sym ==
+end
+method i
+cm 0 0 3 0 hosts TlsKnownHosts 0 1
+src at 11922 11942
+lines 0 1
+temps
+code 06010f00001112
+sym keys
+end
+endclass
+class define TlsTrust Object 238 -
+ivars anchors certPins spkiPins firstUse knownHosts
+method c
+cm 1 0 5 0 anchors: TlsTrust 1 4
+src at 12127 12202
+lines 0 1
+temps aTlsAnchorSet
+code 000f00000f01000e05000f02010d0f03001112
+sym new
+sym setUp
+sym anchors:
+sym yourself
+end
+method c
+cm 0 1 5 0 system TlsTrust 1 8
+src at 12282 12451
+lines 0 3 8 4 32 5
+temps a
+code 07000f010009000d05000f0200151e000703040404050f06021101141f00010d0005000f07011112
+global TlsAnchorSet
+sym system
+sym isNil
+global TlsError
+sym badConfiguration
+str 746c733a206e6f2073797374656d20747275737420616e63686f7273
+sym reason:text:
+sym anchors:
+end
+method c
+cm 1 0 5 0 pinCertificate: TlsTrust 1 4
+src at 12472 12562
+lines 0 1
+temps aFingerprint
+code 000f00000f01000e05000f02010d0f03001112
+sym new
+sym setUp
+sym addCertificatePin:
+sym yourself
+end
+method c
+cm 1 0 5 0 pinSpki: TlsTrust 1 4
+src at 12583 12643
+lines 0 1
+temps aPin
+code 000f00000f01000e05000f02010d0f03001112
+sym new
+sym setUp
+sym addSpkiPin:
+sym yourself
+end
+method c
+cm 1 0 5 0 knownHosts: TlsTrust 1 4
+src at 12664 12747
+lines 0 1
+temps aTlsKnownHosts
+code 000f00000f01000e05000f02010d0f03001112
+sym new
+sym setUp
+sym knownHosts:
+sym yourself
+end
+method c
+cm 0 0 3 0 firstUse TlsTrust 1 3
+src at 12907 12947
+lines 0 1
+temps
+code 000f00000f01000f02001112
+sym new
+sym setUp
+sym setFirstUse
+end
+method i
+cm 0 0 3 0 setUp TlsTrust 0 2
+src at 12950 13047
+lines 0 1
+temps
+code 07000f01000a010d07000f01000a020d030a030d12
+global OrderedCollection
+sym new
+end
+method i
+cm 0 0 3 0 setFirstUse TlsTrust 0 0
+src at 13050 13082
+lines 0 1
+temps
+code 020a030d12
+end
+method i
+cm 1 0 3 -1000 anchors: TlsTrust 0 0
+src at 13085 13112
+lines 0 1
+temps a
+code 05000a000d12
+end
+method i
+cm 0 0 3 -2 anchors TlsTrust 0 0
+src at 13115 13135
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 1 0 5 0 addCertificatePin: TlsTrust 0 3
+src at 13138 13196
+lines 0 1
+temps p
+code 0601070005000f01010f02010d12
+global TlsConfig
+sym word:
+sym add:
+end
+method i
+cm 1 0 5 0 addSpkiPin: TlsTrust 0 3
+src at 13199 13250
+lines 0 1
+temps p
+code 0602070005000f01010f02010d12
+global TlsConfig
+sym word:
+sym add:
+end
+method i
+cm 1 0 3 -1004 knownHosts: TlsTrust 0 0
+src at 13253 13286
+lines 0 1
+temps k
+code 05000a040d12
+end
+method i
+cm 0 0 3 -6 knownHosts TlsTrust 0 0
+src at 13289 13315
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 0 0 3 -5 isFirstUse TlsTrust 0 0
+src at 13318 13342
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 2 2 5 0 optionsPrefixed:for: TlsTrust 0 25
+src at 13457 14142
+lines 0 3 5 4 48 5 90 6 132 7 161 8 173 9 183 10 236 11 260 12
+temps prefix hostKey t pin
+code 040009020d06000f010015110001142f00050204020f030105000f030104040f030106000f05000f06000f030109020d06010f0700153c0001145900050204080f030105000f030104090f0301070a06010f0b010f030109020d06020f0700156600011483000502040c0f030105000f0301040d0f0301070a06020f0b010f030109020d0603159f000502040e0f030105000f0301040f0f0301090214a000010d06040f010015ad000114eb00060405010f100109030d05030f010015d300050204110f030105000f030104120f030114e900050204130f030105000f030104140f030105030f030109020d05020f07001502010715041604170f18021101140301010d05021112
+str 
+sym isNil
+str 20
+sym ,
+str 616e63686f72733d
+sym handle
+sym printString
+sym isEmpty
+str 20
+str 70696e3d
+global TlsTrust
+sym join:
+str 20
+str 73706b693d
+str 20
+str 66697273742d757365
+sym pinFor:
+str 20
+str 66697273742d757365
+str 20
+str 73706b693d
+global TlsError
+sym badConfiguration
+str 746c733a20616e20656d707479207472757374
+sym reason:text:
+end
+method c
+cm 1 1 4 0 join: TlsTrust 1 3
+src at 14163 14297
+lines 0 3 5 4 13 5
+temps aCollection t
+code 040009010d050017010f02010d05011112
+str 
+block
+cm 1 0 4 0 . TlsTrust 1 4
+src -
+lines 0 4
+temps x
+code 0801010801010f0000151100040114130004020f030105000f03010c010113
+sym isEmpty
+str 
+str 2c
+sym ,
+end
+sym do:
+end
+endclass
+class define TlsConfig Object 286 -
+ivars role serverName trust provider alpn identity names clientTrust clientRequired policy noSni hostKey
+method c
+cm 2 0 6 0 client:trust: TlsConfig 1 3
+src at 14520 14619
+lines 0 1
+temps aHostName aTlsTrust
+code 000f00000401050005010f02031112
+sym new
+str 636c69656e74
+sym setRole:name:trust:
+end
+method c
+cm 2 0 6 0 client:pin: TlsConfig 1 5
+src at 14821 14995
+lines 0 2
+temps aHostName aStringOrNil
+code 00050005010f000015130007010f0200141a00070105010f03010f04021112
+sym isNil
+global TlsTrust
+sym firstUse
+sym pinCertificate:
+sym client:trust:
+end
+method c
+cm 1 0 5 0 client: TlsConfig 1 1
+src at 15017 15071
+lines 0 1
+temps aHostName
+code 000500010f00021112
+sym client:pin:
+end
+method c
+cm 1 0 5 0 server: TlsConfig 1 3
+src at 15130 15205
+lines 0 1
+temps aTlsIdentity
+code 000f0000040105000f02021112
+sym new
+str 736572766572
+sym setRole:identity:
+end
+method c
+cm 2 0 6 0 serverCert:key: TlsConfig 1 3
+src at 15315 15415
+lines 0 1
+temps certPath keyPath
+code 000700050005010f01020f02011112
+global TlsIdentity
+sym certificate:key:
+sym server:
+end
+method c
+cm 1 0 6 0 word: TlsConfig 1 10
+src at 15500 15721
+lines 0 2 34 3 58 4
+temps aString
+code 05000f0000161e0005000f0100161a00050017020f0301141b0002141f000215380007040405040605000f07000f08010f09021101143900010d05001112
+sym isNil
+sym isEmpty
+block
+cm 1 0 4 0 . TlsConfig 1 3
 src -
 lines 0 2
 temps c
@@ -151487,36 +152621,279 @@ sym <=
 end
 sym anySatisfy:
 global TlsError
+sym badConfiguration
 str 746c733a20626164206f7074696f6e20
 sym printString
 sym ,
-sym signal:
+sym reason:text:
 end
 method i
-cm 0 1 6 0 optionsText TlsConfig 0 12
-src at 2211 2601
-lines 0 3 7 4 48 5 86 6 117 7
+cm 3 0 3 0 setRole:name:trust: TlsConfig 0 1
+src at 15724 15866
+lines 0 1
+temps aString aHostName aTrust
+code 05000a000d05010a010d05020a020d05010a0b0d000f00000d12
+sym setUp
+end
+method i
+cm 2 0 3 0 setRole:identity: TlsConfig 0 1
+src at 15869 15962
+lines 0 1
+temps aString anIdentity
+code 05000a000d05010a050d000f00000d12
+sym setUp
+end
+method i
+cm 0 0 3 0 setUp TlsConfig 0 2
+src at 15965 16021
+lines 0 1
+temps
+code 07000f01000a060d030a0a0d12
+global OrderedCollection
+sym new
+end
+method i
+cm 0 0 3 -2 role TlsConfig 0 0
+src at 16024 16038
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 4 0 isClient TlsConfig 0 2
+src at 16041 16070
+lines 0 1
+temps
+code 060004001a01061112
+str 636c69656e74
+sym =
+end
+method i
+cm 0 0 3 -3 serverName TlsConfig 0 0
+src at 16073 16099
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 trust TlsConfig 0 0
+src at 16102 16118
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -13 hostKey TlsConfig 0 0
+src at 16206 16226
+lines 0 1
+temps
+code 060b1112
+end
+method i
+cm 1 0 3 -1011 hostKey: TlsConfig 0 0
+src at 16229 16268
+lines 0 1
+temps aString
+code 05000a0b0d12
+end
+method i
+cm 1 0 4 0 pin: TlsConfig 0 4
+src at 16334 16460
+lines 0 1
+temps aStringOrNil
+code 05000f000015100007010f0200141700070105000f03010a020d12
+sym isNil
+global TlsTrust
+sym firstUse
+sym pinCertificate:
+end
+method i
+cm 1 0 3 -1003 provider: TlsConfig 0 0
+src at 16535 16586
+lines 0 1
+temps aStringOrNil
+code 05000a030d12
+end
+method i
+cm 0 0 3 -5 provider TlsConfig 0 0
+src at 16589 16611
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 1 0 4 0 alpn: TlsConfig 0 3
+src at 16759 16866
+lines 0 1
+temps aCollection
+code 05000f0000151200070105000f020114140005000a040d12
+sym isString
+global Array
+sym with:
+end
+method i
+cm 0 0 3 -6 alpn TlsConfig 0 0
+src at 16869 16883
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 1 0 3 -1005 identity: TlsConfig 0 0
+src at 16978 17029
+lines 0 1
+temps aTlsIdentity
+code 05000a050d12
+end
+method i
+cm 0 0 3 -7 identity TlsConfig 0 0
+src at 17032 17054
+lines 0 1
+temps
+code 06051112
+end
+method i
+cm 2 0 5 0 identity:forName: TlsConfig 0 2
+src at 17134 17208
+lines 0 1
+temps aTlsIdentity aName
+code 0606050105000f00010f01010d12
+sym ->
+sym add:
+end
+method i
+cm 1 0 3 0 requireClientCertificate: TlsConfig 0 0
+src at 17297 17385
+lines 0 1
+temps aTlsTrust
+code 05000a070d020a080d12
+end
+method i
+cm 1 0 3 0 acceptClientCertificate: TlsConfig 0 0
+src at 17388 17476
+lines 0 1
+temps aTlsTrust
+code 05000a070d030a080d12
+end
+method i
+cm 0 0 3 -9 clientTrust TlsConfig 0 0
+src at 17479 17507
+lines 0 1
+temps
+code 06071112
+end
+method i
+cm 1 0 3 -1009 policy: TlsConfig 0 0
+src at 17607 17644
+lines 0 1
+temps aSymbol
+code 05000a090d12
+end
+method i
+cm 0 0 3 0 withoutSni TlsConfig 0 0
+src at 17685 17713
+lines 0 1
+temps
+code 020a0a0d12
+end
+method i
+cm 0 1 7 0 optionsText TlsConfig 0 32
+src at 17743 18726
+lines 0 3 7 5 33 6 55 7 88 8 106 10 132 11 164 12 213 13 245 14 277 15
 temps t
-code 000f000015300004010006010f02010f030106020f0400151f000405142a0004060006020f02010f03010f0301145300040700070806030f09010f02010f0301040a0f030100070806040f09010f02010f030109000d06050f0400156200011474000500040b0f03010006050f02010f030109000d05001112
+code 000f0000156a0006020f0100151d000702040304040f05021101141e00010d0406070706010f08010f09010602040a060b0f0b020f090106050f0100154400040c145500040d0605040e06040f0f020f10000f09010f0901060a156200041114640004120f090114a10006050f01001580000702040304130f05021101148100010d04140605041506040f0f020f10000f0901000f16000f0901000f17000f090109000d06040f010016b40006040f180014b5000215bc000114d400050004190f0901071a0604171b0f1c010f1d010f090109000d06090f010015e1000114f4000500041e0f0901070706090f08010f090109000d06030f0100150101011414010500041f0f0901070706030f08010f090109000d05001112
 sym isClient
+sym isNil
+global TlsError
+sym badConfiguration
+str 746c733a206120636c69656e74206e656564732061207472757374
+sym reason:text:
 str 636c69656e74206e616d653d
+global TlsConfig
 sym word:
 sym ,
-sym isNil
 str 
-str 2070696e3d
-str 73657276657220636572743d
-global TlsStream
-sym absolute:
-str 206b65793d
+sym optionsPrefixed:for:
+str 
+str 206964656e746974793d
+str 636c69656e74
+sym handleFor:alpn:
+sym printString
+str 206e6f2d736e69
+str 
+str 746c733a206120736572766572206e6565647320616e206964656e74697479
+str 736572766572206964656e746974793d
+str 736572766572
+sym sniText
+sym clientAuthText
+sym isEmpty
+str 20616c706e3d
+global TlsTrust
+block
+cm 1 0 4 0 . TlsConfig 0 2
+src -
+lines 0 12
+temps a
+code 070005000f010113
+global TlsConfig
+sym word:
+end
+sym collect:
+sym join:
+str 20706f6c6963793d
 str 2070726f76696465723d
 end
 method i
+cm 0 0 6 0 sniText TlsConfig 0 8
+src at 18729 18916
+lines 0 2 17 3
+temps
+code 06060f0000150f0004011101141000010d04020703060617040f05010f06010f07011112
+sym isEmpty
+str 
+str 20736e693d
+global TlsTrust
+block
+cm 1 0 6 0 . TlsConfig 0 9
+src -
+lines 0 3
+temps a
+code 070005000f01000f020104030f040105000f0500040606040f07020f08000f040113
+global TlsConfig
+sym key
+sym word:
+str 3a
+sym ,
+sym value
+str 736572766572
+sym handleFor:alpn:
+sym printString
+end
+sym collect:
+sym join:
+sym ,
+end
+method i
+cm 0 0 6 0 clientAuthText TlsConfig 0 8
+src at 18919 19111
+lines 0 2 17 3
+temps
+code 06070f0000150f0004011101141000010d04020608151d000403141f0004040f050106070406010f07020f05011112
+sym isNil
+str 
+str 20636c69656e742d617574683d
+str 7265717569726564
+str 6f7074696f6e616c
+sym ,
+str 636c69656e742d
+sym optionsPrefixed:for:
+end
+method i
 cm 1 0 5 0 printOn: TlsConfig 0 7
-src at 2604 2770
+src at 19114 19280
 lines 0 1
 temps aStream
-code 05000e04000f01010d0e06000f01010d0e04020f01010d0e000f0300152400060114260006030f04010d04050f06010d12
+code 05000e04000f01010d0e06000f01010d0e04020f01010d0e000f0300152400060114260006050f04010d04050f06010d12
 str 546c73436f6e66696728
 sym nextPutAll:
 str 20
@@ -151526,11 +152903,11 @@ char 41
 sym nextPut:
 end
 endclass
-class define TlsStream Object 48 -
-ivars stream config session ids buf pos closed pendingIn eofSent
+class define TlsStream Object 366 -
+ivars stream config session ids buf pos closed pendingIn eofSent verified
 method c
 cm 3 0 6 0 sys:a:b: TlsStream 1 2
-src at 2957 3004
+src at 19476 19523
 lines 0 1
 temps op a b
 code 07000500050105020f01031112
@@ -151539,7 +152916,7 @@ sym primSys:a:b:
 end
 method c
 cm 0 0 3 0 fetch TlsStream 1 2
-src at 3026 3049
+src at 19545 19568
 lines 0 1
 temps
 code 07000f01001112
@@ -151548,7 +152925,7 @@ sym primFetch
 end
 method c
 cm 1 0 4 0 absolute: TlsStream 1 2
-src at 3071 3110
+src at 19590 19629
 lines 0 1
 temps aPath
 code 070005000f01011112
@@ -151556,8 +152933,23 @@ global Fs
 sym absolute:
 end
 method c
+cm 1 0 6 0 fail: TlsStream 1 8
+src at 19787 19939
+lines 0 2 26 3
+temps st
+code 050004001a01061518000702040304040f05021101141900010d070204060005000f07010f05021112
+int -1
+sym =
+global TlsError
+sym refused
+str 746c733a2072656675736564
+sym reason:text:
+sym badConfiguration
+sym errorText:
+end
+method c
 cm 1 1 5 0 errorText: TlsStream 1 9
-src at 3197 3341
+src at 20026 20170
 lines 0 3 8 4
 temps st t
 code 07000f010009010d05010f020015180005010f03001419000315210005011430000404040505001a06010f07000f08011112
@@ -151573,7 +152965,7 @@ sym ,
 end
 method c
 cm 2 0 5 0 on:config: TlsStream 1 2
-src at 3450 3545
+src at 20279 20374
 lines 0 1
 temps aByteStream aTlsConfig
 code 000f0000050005010f01021112
@@ -151581,23 +152973,35 @@ sym basicNew
 sym setStream:config:
 end
 method c
-cm 3 0 7 0 connectTo:port:pin: TlsStream 1 5
-src at 3606 3757
+cm 3 0 8 0 connectTo:port:pin: TlsStream 1 3
+src at 20435 20573
 lines 0 2
 temps host port aStringOrNil
-code 000700050005010f01020702050005020f03020f04021112
-global Socket
-sym connectTo:port:
+code 00050005010700050005020f01020f02031112
 global TlsConfig
 sym client:pin:
+sym connectTo:port:config:
+end
+method c
+cm 3 0 6 0 connectTo:port:config: TlsStream 1 7
+src at 20673 20848
+lines 0 2 21 3
+temps host port aTlsConfig
+code 0502050004000f010105010f02000f01010f03010d000704050005010f050205020f06021112
+str 3a
+sym ,
+sym printString
+sym hostKey:
+global Socket
+sym connectTo:port:
 sym on:config:
 end
 method i
-cm 2 1 6 0 setStream:config: TlsStream 0 15
-src at 3760 4127
-lines 0 3 10 4 33 5 50 6 79 7 92 8
+cm 2 1 6 0 setStream:config: TlsStream 0 21
+src at 20851 21437
+lines 0 3 10 4 33 5 50 6 74 7 87 9 109 10 142 11
 temps aByteStream aTlsConfig st
-code 05000a000d05010a010d04000a040d04010a050d030a060d04020a070d030a080d0703040405010f050004060f070309020d050204081a0902154d00070a070305020f0b010f0c011101144e00010d05020a020d05020f0d000a030d000f0e000d12
+code 05000a000d05010a010d04000a040d04010a050d030a060d04020a070d030a080d0703040405010f050004060f070309020d050204081a0902154800070305020f0a011101144900010d05020a020d05020f0b000a030d05010f0c0015870005010f0d000f0e000f0f0015830005010f0d000f0e0005010f10000f11010f120014840003148800030f13000a090d000f14000d12
 str 
 int 1
 str 
@@ -151608,36 +153012,42 @@ str
 sym sys:a:b:
 int 0
 sym <
-global TlsError
-sym errorText:
-sym signal:
+sym fail:
 sym printString
+sym isClient
+sym trust
+sym knownHosts
+sym notNil
+sym hostKey
+sym pinFor:
+sym isNil
+sym not
 sym pump
 end
 method i
 cm 0 0 3 -2 stream TlsStream 0 0
-src at 4130 4148
+src at 21440 21458
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 config TlsStream 0 0
-src at 4151 4169
+src at 21461 21479
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 session TlsStream 0 0
-src at 4172 4192
+src at 21482 21502
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 1 6 0 state TlsStream 0 6
-src at 4309 4439
+src at 21619 21749
 lines 0 3 14 4 27 5
 temps st
 code 0606150c0004001101140d00010d070104020603010f030309000d050004001a0402152a000405142c0005001112
@@ -151650,7 +153060,7 @@ int 16
 end
 method i
 cm 0 0 4 0 isConnected TlsStream 0 5
-src at 4442 4485
+src at 21752 21795
 lines 0 1
 temps
 code 000f000004011c020104031a04031112
@@ -151661,8 +153071,27 @@ int 0
 sym >
 end
 method i
+cm 0 0 3 0 isConnecting TlsStream 0 3
+src at 21798 21858
+lines 0 1
+temps
+code 000f00000f0100151400000f02000f0100141500031112
+sym isConnected
+sym not
+sym ended
+end
+method i
+cm 0 0 4 0 localAddress TlsStream 0 2
+src at 21861 21958
+lines 0 1
+temps
+code 060004000f010115120006000f0000141300011112
+sym localAddress
+sym respondsTo:
+end
+method i
 cm 0 0 4 0 hasError TlsStream 0 5
-src at 4488 4529
+src at 21961 22002
 lines 0 1
 temps
 code 000f000004011c020104031a04031112
@@ -151674,14 +153103,14 @@ sym >
 end
 method i
 cm 0 0 3 -8 isClosed TlsStream 0 0
-src at 4532 4552
+src at 22005 22025
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 0 0 4 0 ended TlsStream 0 5
-src at 4637 4688
+src at 22110 22161
 lines 0 1
 temps
 code 0606161600000f000004011c020104031a0403141700021112
@@ -151693,7 +153122,7 @@ sym >
 end
 method i
 cm 0 0 4 0 atEnd TlsStream 0 5
-src at 4756 4813
+src at 22229 22286
 lines 0 1
 temps
 code 000f00000d000f010004021a0306151800000f0400141900031112
@@ -151705,7 +153134,7 @@ sym ended
 end
 method i
 cm 1 1 6 0 info: TlsStream 0 6
-src at 4816 4961
+src at 22289 22434
 lines 0 3 13 4 27 5 45 6
 temps key st
 code 0606150b00011101140c00010d07000401060305000f020309010d050104031a0402152b00011101142c00010d07000f05001112
@@ -151718,7 +153147,7 @@ sym fetch
 end
 method i
 cm 0 0 6 0 error TlsStream 0 8
-src at 4964 5120
+src at 22437 22593
 lines 0 2 13 3 40 4
 temps
 code 0606150b00011101140c00010d070004010603010f020304031a040215260004051101142700010d0004060f07011112
@@ -151732,8 +153161,19 @@ str 6572726f72
 sym info:
 end
 method i
+cm 0 1 4 0 reason TlsStream 0 4
+src at 22653 22740
+lines 0 1
+temps r
+code 0004000f010109000d05000f020015150001141a0005000f03001112
+str 726561736f6e
+sym info:
+sym isNil
+sym asSymbol
+end
+method i
 cm 0 0 4 0 fingerprint TlsStream 0 2
-src at 5183 5224
+src at 22818 22859
 lines 0 1
 temps
 code 0004000f01011112
@@ -151741,8 +153181,44 @@ str 66696e6765727072696e74
 sym info:
 end
 method i
+cm 0 0 4 0 spkiPin TlsStream 0 2
+src at 22862 22892
+lines 0 1
+temps
+code 0004000f01011112
+str 73706b69
+sym info:
+end
+method i
+cm 0 0 4 0 peerFingerprint TlsStream 0 2
+src at 23024 23074
+lines 0 1
+temps
+code 0004000f01011112
+str 706565722d66696e6765727072696e74
+sym info:
+end
+method i
+cm 0 0 4 0 peerSpki TlsStream 0 2
+src at 23077 23113
+lines 0 1
+temps
+code 0004000f01011112
+str 706565722d73706b69
+sym info:
+end
+method i
+cm 0 0 4 0 peerCertificateChain TlsStream 0 2
+src at 23116 23165
+lines 0 1
+temps
+code 0004000f01011112
+str 706565722d636861696e
+sym info:
+end
+method i
 cm 0 0 4 0 version TlsStream 0 2
-src at 5227 5260
+src at 23168 23201
 lines 0 1
 temps
 code 0004000f01011112
@@ -151750,8 +153226,16 @@ str 76657273696f6e
 sym info:
 end
 method i
+cm 0 0 3 0 protocolVersion TlsStream 0 1
+src at 23204 23237
+lines 0 1
+temps
+code 000f00001112
+sym version
+end
+method i
 cm 0 0 4 0 suite TlsStream 0 2
-src at 5263 5292
+src at 23240 23269
 lines 0 1
 temps
 code 0004000f01011112
@@ -151759,8 +153243,34 @@ str 7375697465
 sym info:
 end
 method i
+cm 0 0 3 0 cipherSuite TlsStream 0 1
+src at 23272 23299
+lines 0 1
+temps
+code 000f00001112
+sym suite
+end
+method i
+cm 0 0 4 0 alpn TlsStream 0 2
+src at 23358 23385
+lines 0 1
+temps
+code 0004000f01011112
+str 616c706e
+sym info:
+end
+method i
+cm 0 0 4 0 serverName TlsStream 0 2
+src at 23462 23502
+lines 0 1
+temps
+code 0004000f01011112
+str 7365727665722d6e616d65
+sym info:
+end
+method i
 cm 0 0 4 0 peer TlsStream 0 2
-src at 5295 5368
+src at 23505 23578
 lines 0 1
 temps
 code 060004000f010115120006000f0000141300011112
@@ -151768,11 +153278,13 @@ sym peer
 sym respondsTo:
 end
 method i
-cm 0 2 6 0 flush TlsStream 0 12
-src at 5640 5836
-lines 0 3 25 5 33 6
+cm 0 2 6 0 flush TlsStream 0 14
+src at 23850 24278
+lines 0 5 30 6 55 8 63 9
 temps st out
-code 07000401060304020f0301010f0403090004051a0603152e0007000f070009010d17080709170a0f0b020d140000010d12
+code 060004000f010115120006000f000014130003151c00001101141d00010d07020403060304040f0501010f0603090004071a0803154c0007020f090009010d170a070b170c0f0d020d141e00010d12
+sym isConnecting
+sym respondsTo:
 global TlsStream
 int 99
 str 203635353336
@@ -151784,7 +153296,7 @@ sym fetch
 block
 cm 0 0 4 0 . TlsStream 0 1
 src -
-lines 0 6
+lines 0 9
 temps
 code 06000801010f000113
 sym send:
@@ -151793,7 +153305,7 @@ global NetError
 block
 cm 1 0 3 0 . TlsStream 0 0
 src -
-lines 0 6
+lines 0 9
 temps e
 code 001b130113
 end
@@ -151801,7 +153313,7 @@ sym on:do:
 end
 method i
 cm 0 1 6 0 pump TlsStream 0 16
-src at 5839 6296
+src at 24281 24738
 lines 0 3 13 4 18 5 38 6 50 7 64 8 98 9 130 10 134 11 150 12
 temps st
 code 0606150b00001101140c00010d000f00000d06070f010015240006000f02000a07142500010d06070f01001532000114610007030404060306070f050309000d050004061a07031560000607050004081a090006071c0a000f0b020a07146100010d06070f0100157e0006080f0c00157a0006000f0d00147b0003147f0003159400020a080d0703040e0603040f0f0503149500010d000f00000d12
@@ -151824,7 +153336,7 @@ str 656f66
 end
 method i
 cm 1 0 4 0 waitUntil: TlsStream 0 2
-src at 6374 6440
+src at 24816 24882
 lines 0 1
 temps aBlock
 code 060017000f01011112
@@ -151841,7 +153353,7 @@ sym waitUntil:
 end
 method i
 cm 2 0 5 0 waitUntil:timeoutMs: TlsStream 0 2
-src at 6443 6537
+src at 24885 24979
 lines 0 1
 temps aBlock ms
 code 0600170005010f01021112
@@ -151858,7 +153370,7 @@ sym waitUntil:timeoutMs:
 end
 method i
 cm 0 0 4 0 waitConnected TlsStream 0 2
-src at 6540 6586
+src at 24982 25028
 lines 0 1
 temps
 code 0004000f01011112
@@ -151866,11 +153378,11 @@ int 30000
 sym waitConnectedMs:
 end
 method i
-cm 1 1 5 0 waitConnectedMs: TlsStream 0 10
-src at 6589 6906
-lines 0 3 15 4 30 5 45 6 52 7 57 8
-temps ms e
-code 00170005000f0102150f0001141d00000f02000d070304040f050111010d000f0600152b00001101142c00010d000f070009010d000f02000d0703050117080f09010f05011112
+cm 1 2 6 0 waitConnectedMs: TlsStream 0 17
+src at 25031 25489
+lines 0 3 15 4 32 5 50 6 64 7 85 8 90 9
+temps ms e r
+code 00170005000f0102150f0001141f00000f02000d0703040404050f060211010d000f0700153000000f08001101143100010d000f090009010d000f0a0009020d0502040b1a0c09155300000f0d000902145400010d000f02000d07030502170e0f0f01050117100f0f010f06021112
 block
 cm 0 0 3 0 . TlsStream 0 2
 src -
@@ -151883,23 +153395,77 @@ end
 sym waitUntil:timeoutMs:
 sym close
 global TlsError
+sym timeout
 str 746c733a2068616e647368616b652074696d656f7574
-sym signal:
+sym reason:text:
 sym isConnected
+sym checkKnownHost
 sym error
+sym reason
+sym pinMismatch
+sym ==
+sym keyChanged
 block
 cm 0 0 3 0 . TlsStream 0 1
 src -
-lines 0 8
+lines 0 9
+temps
+code 040013
+sym handshakeFailure
+end
+sym ifNil:
+block
+cm 0 0 3 0 . TlsStream 0 1
+src -
+lines 0 9
 temps
 code 040013
 str 746c733a2068616e647368616b65206661696c6564
 end
-sym ifNil:
+end
+method i
+cm 0 3 6 0 keyChanged TlsStream 0 12
+src at 25656 25998
+lines 0 3 23 4 40 5 60 6 106 7
+temps k old new
+code 06010f000015130006010f01000f02001414000109000d05000f030015260004041101142700010d050006010f05000f060109010d000f070009020d05020f0800155500050006010f0500050105020f090314560003156800050006010f050005020f0a02146900010d040b1112
+sym isClient
+sym trust
+sym knownHosts
+sym isNil
+sym pinMismatch
+sym hostKey
+sym pinFor:
+sym peerSpki
+sym notNil
+sym acceptChange:from:to:
+sym remember:pin:
+sym keyChanged
+end
+method i
+cm 0 2 6 0 checkKnownHost TlsStream 0 14
+src at 26094 26465
+lines 0 3 13 4 24 5 31 6 62 7 67 8 92 9 105 10
+temps k pin
+code 0609150b00001101140c00010d06010f00000f010009000d000f020009010d05010f0300153600050006010f040005010f050214370003153e0001145b00000f06000d07070408040906010f04000f0a01040b0f0a010f0c0211010d050006010f040005010f0d020d020a090d12
+sym trust
+sym knownHosts
+sym spkiPin
+sym notNil
+sym hostKey
+sym acceptNew:pin:
+sym close
+global TlsError
+sym unknownHost
+str 746c733a20756e6b6e6f776e20686f737420
+sym ,
+str 2072656675736564
+sym reason:text:
+sym remember:pin:
 end
 method i
 cm 0 0 4 0 buffered TlsStream 0 4
-src at 6953 6985
+src at 26512 26544
 lines 0 1
 temps
 code 06041c000006051a010104021a03001112
@@ -151910,7 +153476,7 @@ sym +
 end
 method i
 cm 0 0 4 0 pull TlsStream 0 2
-src at 6988 7014
+src at 26547 26573
 lines 0 1
 temps
 code 0004000f01011112
@@ -151919,7 +153485,7 @@ sym pull:
 end
 method i
 cm 1 1 6 0 pull: TlsStream 0 16
-src at 7017 7385
+src at 26576 26944
 lines 0 3 13 4 18 5 59 6 101 7 114 9
 temps n st
 code 0606150b00001101140c00010d000f00000d000f010005001a020215370007030404060304050f0601010f0703090104081a090314380003157a00060506041c0a00040b1c0c011a09031563000604060506041c0a000f0d020a040d040e0a05146400010d060407030f0f000f06010a040d000f00000d141200010d12
@@ -151942,7 +153508,7 @@ sym fetch
 end
 method i
 cm 1 1 6 0 take: TlsStream 0 4
-src at 7388 7482
+src at 26947 27041
 lines 0 3 22 4 32 5
 temps n r
 code 06040605060505001a000004011a02010f030209010d060505001a00000a050d05011112
@@ -151953,7 +153519,7 @@ sym copyFrom:to:
 end
 method i
 cm 0 0 4 0 receiveAvailable TlsStream 0 3
-src at 7485 7542
+src at 27044 27101
 lines 0 1
 temps
 code 000f00000d00000f01000f02011112
@@ -151963,7 +153529,7 @@ sym take:
 end
 method i
 cm 0 0 4 0 receive TlsStream 0 3
-src at 7579 7688
+src at 27138 27247
 lines 0 2 7 3
 temps
 code 0017000f01010d000f02001112
@@ -151984,7 +153550,7 @@ sym receiveAvailable
 end
 method i
 cm 1 0 5 0 receive: TlsStream 0 5
-src at 7730 7858
+src at 27289 27417
 lines 0 2 7 3
 temps n
 code 0017000f01010d000500000f02000f03010f04011112
@@ -152006,7 +153572,7 @@ sym take:
 end
 method i
 cm 0 3 6 0 nextLine TlsStream 0 22
-src at 7938 8441
+src at 27497 28000
 lines 0 3 15 4 22 5 34 6 75 7 94 8 114 9 166 10
 temps i l nl
 code 0700070104020f03010f040109020d0017050f06010d0604050206050f070209000d050004081a0906154900000f0a0004081a0b0315430000000f0a000f0c01144400011101144a00010d00050006051a0d01040e1a0f000f0c0109010d0501040e05011c1000040e1a0d010f110209010d05010f1200158a0005010f13000f140004151a0906148b000315a4000501040e05011c1000040e1a0d010f1102090114a500010d05011112
@@ -152048,14 +153614,16 @@ sym value
 int 13
 end
 method i
-cm 1 3 6 0 send: TlsStream 0 17
-src at 8539 8971
-lines 0 3 19 4 24 5 37 6 72 7 86 8 120 9 130 10 140 11
+cm 1 3 7 0 send: TlsStream 0 22
+src at 28098 28625
+lines 0 3 21 4 35 5 40 6 53 7 88 8 102 9 145 10 155 11 165 12
 temps aString off st rest
-code 0606151100070004010f02011101141200010d040309010d050105001c04001a0502158a00050104031a060615340005001445000500050104071a080005001c04000f090209030d070a040b060305030f0c0309020d050204031a05021576000700040d070a05020f0e010f0f010f02011101147700010d050105021a080009010d000f10000d141800010d05001112
+code 06061513000700040104020f03021101141400010d0609151e0001142200000f04000d040509010d050105001c06001a070215a300050104051a080615440005001455000500050104091a0a0005001c06000f0b0209030d070c040d060305030f0e0309020d050204051a0702158f000700000f0f0017100f11010412070c05020f13010f14010f03021101149000010d050105021a0a0009010d000f15000d142800010d05001112
 global TlsError
+sym closed
 str 73656e643a20746c732073747265616d20636c6f736564
-sym signal:
+sym reason:text:
+sym waitConnected
 int 0
 sym size
 sym <
@@ -152066,6 +153634,16 @@ sym copyFrom:to:
 global TlsStream
 int 100
 sym sys:a:b:
+sym reason
+block
+cm 0 0 3 0 . TlsStream 0 1
+src -
+lines 0 9
+temps
+code 040013
+sym closed
+end
+sym ifNil:
 str 73656e643a20
 sym errorText:
 sym ,
@@ -152073,7 +153651,7 @@ sym pump
 end
 method i
 cm 1 0 7 0 sendLine: TlsStream 0 7
-src at 8974 9054
+src at 28628 28708
 lines 0 1
 temps aString
 code 0005000700070104020f03010f04010f05010f06011112
@@ -152087,7 +153665,7 @@ sym send:
 end
 method i
 cm 0 0 6 0 close TlsStream 0 7
-src at 9147 9324
+src at 28801 28978
 lines 0 2 9 3 21 4 26 5 38 6 42 7
 temps
 code 060615090001142f0007000401060304020f03030d000f04000d07000401060304050f03030d020a060d06000f06000d12
@@ -152101,7 +153679,7 @@ sym close
 end
 method i
 cm 1 0 5 0 printOn: TlsStream 0 7
-src at 9327 9465
+src at 28981 29119
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06020f02010d0e0606151b000403141d0004040f01010d04050f06010d12
@@ -152114,11 +153692,224 @@ char 41
 sym nextPut:
 end
 endclass
-class define BytePipe Object 216 -
+class define TlsServer Object 592 -
+ivars listener config handlers process
+method c
+cm 2 0 5 0 on:config: TlsServer 1 2
+src at 29487 29583
+lines 0 1
+temps aServerSocket aTlsConfig
+code 000f0000050005010f01021112
+sym new
+sym setListener:config:
+end
+method i
+cm 2 0 3 0 setListener:config: TlsServer 0 2
+src at 29586 29669
+lines 0 1
+temps l c
+code 05000a000d05010a010d07000f01000a020d12
+global Dictionary
+sym new
+end
+method i
+cm 0 0 3 -2 listener TlsServer 0 0
+src at 29672 29694
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 config TlsServer 0 0
+src at 29697 29715
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 1 5 0 accept TlsServer 0 4
+src at 29806 29923
+lines 0 3 8 4
+temps s
+code 06000f000009000d05000f010015140001141d000702050006010f03021112
+sym accept
+sym isNil
+global TlsStream
+sym on:config:
+end
+method i
+cm 2 0 5 0 at:handle: TlsServer 0 8
+src at 30019 30210
+lines 0 2 23 3
+temps aStringOrNil aBlock
+code 060205000f0000150f000401141100050005011c02020d060106020f030017040f05010f06000f07010d12
+sym isNil
+str 
+sym at:put:
+sym keys
+block
+cm 1 0 3 0 . TlsServer 0 1
+src -
+lines 0 3
+temps k
+code 05000f000013
+sym isEmpty
+end
+sym reject:
+sym asArray
+sym alpn:
+end
+method i
+cm 0 0 3 0 serve TlsServer 0 2
+src at 30340 30446
+lines 0 1
+temps
+code 17000f01000a030d12
+block
+cm 0 1 4 0 . TlsServer 0 4
+src -
+lines 0 1
+temps t
+code 000f000009000d05000f0100151300011419000005000f02010d05000f03001600000113
+sym accept
+sym isNil
+sym spawn:
+sym notNil
+end
+sym fork
+end
+method i
+cm 1 0 3 0 spawn: TlsServer 0 2
+src at 30449 30501
+lines 0 1
+temps aTlsStream
+code 17000f01000d12
+block
+cm 0 0 4 0 . TlsServer 0 1
+src -
+lines 0 1
+temps
+code 000801000f000113
+sym handle:
+end
+sym fork
+end
+method i
+cm 1 2 5 0 handle: TlsServer 0 11
+src at 30504 30768
+lines 0 3 10 4 18 5 43 6 63 7
+temps aTlsStream h p
+code 1700070117020f03020d05000f040009020d060205020f05001521000406142300050217070f080209010d05010f0500153d0005000f09001101143e00010d050105000f0a011112
+block
+cm 0 0 3 0 . TlsServer 0 1
+src -
+lines 0 3
+temps
+code 0801000f000013
+sym waitConnected
+end
+global TlsError
+block
+cm 1 0 3 0 . TlsServer 0 0
+src -
+lines 0 3
+temps e
+code 011b130113
+end
+sym on:do:
+sym alpn
+sym isNil
+str 
+block
+cm 0 0 3 0 . TlsServer 0 0
+src -
+lines 0 5
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym close
+sym value:
+end
+method i
+cm 0 0 3 0 close TlsServer 0 1
+src at 30771 30795
+lines 0 1
+temps
+code 06000f00000d12
+sym close
+end
+method i
+cm 0 1 5 0 acceptNow TlsServer 0 4
+src at 30916 31039
+lines 0 3 8 4
+temps s
+code 06000f000009000d05000f010015140001141d000702050006010f03021112
+sym acceptNow
+sym isNil
+global TlsStream
+sym on:config:
+end
+method i
+cm 0 0 3 0 hasPending TlsServer 0 1
+src at 31042 31077
+lines 0 1
+temps
+code 06000f00001112
+sym hasPending
+end
+method i
+cm 0 0 3 0 port TlsServer 0 1
+src at 31080 31103
+lines 0 1
+temps
+code 06000f00001112
+sym port
+end
+method i
+cm 0 0 3 0 localAddress TlsServer 0 1
+src at 31106 31145
+lines 0 1
+temps
+code 06000f00001112
+sym localAddress
+end
+method i
+cm 0 0 3 0 isClosed TlsServer 0 1
+src at 31148 31179
+lines 0 1
+temps
+code 06000f00001112
+sym isClosed
+end
+method i
+cm 0 0 3 0 fingerprint TlsServer 0 3
+src at 31256 31347
+lines 0 1
+temps
+code 06010f00000f0100150f000114170006010f00000f02001112
+sym identity
+sym isNil
+sym fingerprint
+end
+method i
+cm 1 0 5 0 printOn: TlsServer 0 5
+src at 31350 31433
+lines 0 1
+temps aStream
+code 05000e04000f01010d0e06000f02010d04030f04010d12
+str 546c7353657276657228
+sym nextPutAll:
+sym print:
+char 41
+sym nextPut:
+end
+endclass
+class define BytePipe Object 640 -
 ivars inbox peer sem closed peerClosed
 method c
 cm 0 2 5 0 pair BytePipe 1 5
-src at 9746 9891
+src at 31714 31859
 lines 0 3 10 4 20 5 28 6 36 7
 temps a b
 code 000f00000f010009000d000f00000f010009010d050005010f02010d050105000f02010d0703050005010f04021112
@@ -152130,7 +153921,7 @@ sym with:with:
 end
 method i
 cm 0 0 3 0 setUp BytePipe 0 3
-src at 9894 9975
+src at 31862 31943
 lines 0 1
 temps
 code 04000a000d07010f02000a020d030a030d030a040d12
@@ -152140,14 +153931,14 @@ sym new
 end
 method i
 cm 1 0 3 -1001 setPeer: BytePipe 0 0
-src at 9978 10010
+src at 31946 31978
 lines 0 1
 temps aPipe
 code 05000a010d12
 end
 method i
 cm 1 0 4 0 deliver: BytePipe 0 2
-src at 10013 10070
+src at 31981 32038
 lines 0 1
 temps aString
 code 060005000f00010a000d06020f01000d12
@@ -152156,7 +153947,7 @@ sym signal
 end
 method i
 cm 0 0 3 0 peerHasClosed BytePipe 0 1
-src at 10073 10121
+src at 32041 32089
 lines 0 1
 temps
 code 020a040d06020f00000d12
@@ -152164,7 +153955,7 @@ sym signal
 end
 method i
 cm 1 0 4 0 send: BytePipe 0 4
-src at 10124 10262
+src at 32092 32230
 lines 0 2 28 3 36 4
 temps aString
 code 0603160a000604140b0002151a00070004010f02011101141b00010d060105000f03010d05001112
@@ -152175,7 +153966,7 @@ sym deliver:
 end
 method i
 cm 0 1 3 0 receiveAvailable BytePipe 0 1
-src at 10265 10319
+src at 32233 32287
 lines 0 1
 temps r
 code 060009000d04000a000d05001112
@@ -152183,14 +153974,14 @@ str
 end
 method i
 cm 0 0 3 0 ended BytePipe 0 0
-src at 10322 10356
+src at 32290 32324
 lines 0 1
 temps
 code 0603160a000604140b00021112
 end
 method i
 cm 0 0 3 0 atEnd BytePipe 0 2
-src at 10359 10401
+src at 32327 32369
 lines 0 1
 temps
 code 06000f0000150f00000f0100141000031112
@@ -152199,7 +153990,7 @@ sym ended
 end
 method i
 cm 1 0 3 0 waitUntil: BytePipe 0 2
-src at 10404 10463
+src at 32372 32431
 lines 0 1
 temps aBlock
 code 05000f000016110006020f01000d140000010d12
@@ -152208,7 +153999,7 @@ sym wait
 end
 method i
 cm 2 2 5 0 waitUntil:timeoutMs: BytePipe 0 9
-src at 10466 10701
+src at 32434 32669
 lines 0 3 13 4 66 5
 temps aBlock ms end ok
 code 07000f010005011a020009020d05000f0300090316240007000f010005021a0405142500021640000602050207000f01001a050104060f07010f08010d140d00010d05031112
@@ -152224,7 +154015,7 @@ sym waitTimeoutMs:
 end
 method i
 cm 0 0 3 0 close BytePipe 0 2
-src at 10704 10788
+src at 32672 32756
 lines 0 2 19 3
 temps
 code 060315090001141200020a030d06010f00000d06020f01000d12
@@ -152233,7 +154024,7 @@ sym signal
 end
 method i
 cm 0 0 3 -5 isClosed BytePipe 0 0
-src at 10791 10811
+src at 32759 32779
 lines 0 1
 temps
 code 06031112
@@ -202264,11 +204055,11 @@ char 41
 sym nextPut:
 end
 endclass
-file 89-dbweb.st 11123 876296212
-class extend DbLockTable - 20 -
+file 89-dbweb.st 11965 1006203538
+class extend DbLockTable - 21 -
 method i
 cm 0 0 4 0 counts DbLockTable 0 2
-src at 1472 1527
+src at 1570 1625
 lines 0 1
 temps
 code 060017000f01011112
@@ -202288,10 +204079,10 @@ end
 sym critical:
 end
 endclass
-class extend DbStone - 25 -
+class extend DbStone - 26 -
 method i
 cm 0 2 5 0 monitor DbStone 0 7
-src at 1550 2450
+src at 1648 2548
 lines 0 3 18 4 20 17 26 18
 temps r l
 code 0700040106000f02000f03010f040109000d060117050f06010d05001112
@@ -202358,7 +204149,7 @@ sym critical:
 end
 method i
 cm 1 0 7 0 noteStat: DbStone 0 5
-src at 2453 2535
+src at 2551 2633
 lines 0 1
 temps aSymbol
 code 061105000611050017000f010204021a03001c04020d12
@@ -202376,10 +204167,10 @@ sym +
 sym at:put:
 end
 endclass
-class extend DbGemPool - 48 -
+class extend DbGemPool - 49 -
 method i
 cm 0 1 6 0 monitor DbGemPool 0 12
-src at 2560 2803
+src at 2658 2901
 lines 0 3 10 4 22 5 35 6 45 7 67 8
 temps r
 code 070004010f020109000d05000403001c04000f05020d0500040606031c04000f05020d0500040706070f05020d050004080608001c04001a0901040a0f0b010f05020d05001112
@@ -202397,11 +204188,11 @@ int 0
 sym max:
 end
 endclass
-class define DbWebServer Object 60 -
+class define DbWebServer Object 61 -
 ivars pool app server process running served errors open timeoutMs
 method c
 cm 2 0 5 0 on:app: DbWebServer 1 2
-src at 2928 2998
+src at 3026 3096
 lines 0 1
 temps aPool aClassName
 code 000f0000050005010f01021112
@@ -202410,7 +204201,7 @@ sym setPool:app:
 end
 method c
 cm 0 0 3 -1000003 maxHead DbWebServer 1 1
-src at 3022 3040
+src at 3120 3138
 lines 0 1
 temps
 code 04001112
@@ -202418,7 +204209,7 @@ int 16384
 end
 method c
 cm 0 0 3 -1000003 maxBody DbWebServer 1 1
-src at 3064 3084
+src at 3162 3182
 lines 0 1
 temps
 code 04001112
@@ -202426,7 +204217,7 @@ int 1048576
 end
 method i
 cm 2 0 4 0 setPool:app: DbWebServer 0 11
-src at 3087 3446
+src at 3185 3544
 lines 0 2 53 3 63 4 73 5 88 6
 temps aPool aClassName
 code 05010f0000152d0005010f010015290005010f02000f0300152500050117040f050114260003142a0003142e000315350001143e00070604070f080111010d05000a000d05010a010d04090a050d04090a060d04090a070d040a0a080d12
@@ -202452,14 +204243,14 @@ int 10000
 end
 method i
 cm 1 0 3 -1008 timeoutMs: DbWebServer 0 0
-src at 3526 3559
+src at 3624 3657
 lines 0 1
 temps ms
 code 05000a080d12
 end
 method i
 cm 3 0 6 0 receive:upTo:deadline: DbWebServer 0 14
-src at 3660 3951
+src at 3758 4049
 lines 0 2 29 3 41 4
 temps aSocket n end
 code 05001700050207010f02001a030104040f05010f0602151d00011428000707040804090f0a0211010d0500050105000f0b000f0c010f0d011112
@@ -202491,7 +204282,7 @@ sym take:
 end
 method i
 cm 1 0 5 0 listenOn: DbWebServer 0 2
-src at 3993 4050
+src at 4091 4148
 lines 0 1
 temps port
 code 00050004000f01021112
@@ -202499,14 +204290,38 @@ str 3132372e302e302e31
 sym listenOn:host:
 end
 method i
-cm 2 0 6 0 listenOn:host: DbWebServer 0 10
-src at 4053 4390
-lines 0 2 14 3 18 6 26 7 39 8 45 9
+cm 2 0 7 0 listenOn:host: DbWebServer 0 4
+src at 4151 4247
+lines 0 1
 temps port host
-code 07000500050104010f02030a020d020a040d17030f04000a030d0603040506010f06010f07010d06030f08000d06020f09001112
+code 0007000500050104010f02030f03011112
 global ServerSocket
 str 
 sym listenOn:host:options:
+sym listen:
+end
+method i
+cm 3 0 8 0 listenOn:host:config: DbWebServer 0 8
+src at 4419 4611
+lines 0 2 8 3
+temps port host aTlsConfig
+code 050204000f01010d00070207030500050104040f050305020f06020f07011112
+array 1
+str 687474702f312e31
+sym alpn:
+global TlsServer
+global ServerSocket
+str 
+sym listenOn:host:options:
+sym on:config:
+sym listen:
+end
+method i
+cm 1 0 5 0 listen: DbWebServer 0 7
+src at 4693 4989
+lines 0 2 5 3 9 6 17 7 30 8 36 9
+temps aServerSocket
+code 05000a020d020a040d17000f01000a030d0603040206010f03010f04010d06030f05000d06020f06001112
 block
 cm 0 1 4 0 . DbWebServer 0 3
 src -
@@ -202526,7 +204341,7 @@ sym port
 end
 method i
 cm 1 0 3 0 spawn: DbWebServer 0 2
-src at 4521 4566
+src at 5120 5165
 lines 0 1
 temps aSocket
 code 17000f01000d12
@@ -202542,7 +204357,7 @@ sym fork
 end
 method i
 cm 0 0 3 0 port DbWebServer 0 2
-src at 4569 4628
+src at 5168 5227
 lines 0 1
 temps
 code 06020f0000150c000114110006020f01001112
@@ -202551,7 +204366,7 @@ sym port
 end
 method i
 cm 0 0 3 0 close DbWebServer 0 2
-src at 4631 4695
+src at 5230 5294
 lines 0 1
 temps
 code 030a040d06020f00001510000114150006020f01000d12
@@ -202560,21 +204375,21 @@ sym close
 end
 method i
 cm 0 0 3 -7 served DbWebServer 0 0
-src at 4698 4716
+src at 5297 5315
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 3 -8 errors DbWebServer 0 0
-src at 4719 4737
+src at 5318 5336
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 0 1 5 0 monitor DbWebServer 0 10
-src at 4740 4969
+src at 5339 5568
 lines 0 3 15 4 27 5 37 6 47 7 57 8
 temps r
 code 0700040106010f02010f030109000d05000404000f05000f06020d0500040706070f06020d0500040806050f06020d0500040906060f06020d05001112
@@ -202590,23 +204405,43 @@ str 72c3a9706f6e736573
 str 65727265757273
 end
 method i
-cm 1 1 4 0 serve: DbWebServer 0 5
-src at 4972 5341
-lines 0 3 10 7 12 8
+cm 1 1 5 0 serve: DbWebServer 0 11
+src at 5571 6154
+lines 0 4 10 5 24 6 34 10 36 11
 temps aSocket resp
-code 060704001a01000a070d170217030f04010d12
+code 050007000f01011516001702070317040f0502141700010d060704061a07000a070d170817090f0a010d12
+global TlsStream
+sym isKindOf:
+block
+cm 0 0 4 0 . DbWebServer 0 1
+src -
+lines 0 5
+temps
+code 08010006080f000113
+sym waitConnectedMs:
+end
+global TlsError
+block
+cm 1 0 3 0 . DbWebServer 0 1
+src -
+lines 0 5
+temps e
+code 0801000f00001b130113
+sym close
+end
+sym on:do:
 int 1
 sym +
 block
 cm 0 0 5 0 . DbWebServer 0 11
 src -
-lines 0 4 13 5 43 6 53 7
+lines 0 7 13 8 43 9 53 10
 temps
 code 1700070117020f03020c01010d08010104041c050104061a0705152900060604041a08000a06142a00010d060504041a08000a050d17090701170a0f030213
 block
 cm 0 0 5 0 . DbWebServer 0 2
 src -
-lines 0 4
+lines 0 7
 temps
 code 00000802000f00010f010113
 sym readRequest:
@@ -202616,7 +204451,7 @@ global Error
 block
 cm 1 0 5 0 . DbWebServer 0 2
 src -
-lines 0 4
+lines 0 7
 temps e
 code 05000005000f00010f010113
 sym errorResponse:
@@ -202631,7 +204466,7 @@ sym +
 block
 cm 0 0 5 0 . DbWebServer 0 2
 src -
-lines 0 7
+lines 0 10
 temps
 code 080200000802010f00010f010113
 sym render:
@@ -202640,7 +204475,7 @@ end
 block
 cm 1 0 3 0 . DbWebServer 0 0
 src -
-lines 0 7
+lines 0 10
 temps e
 code 0113
 end
@@ -202648,7 +204483,7 @@ end
 block
 cm 0 0 4 0 . DbWebServer 0 3
 src -
-lines 0 8
+lines 0 11
 temps
 code 060704001a01010a070d0801000f020013
 int 1
@@ -202659,7 +204494,7 @@ sym ensure:
 end
 method i
 cm 1 0 6 0 errorResponse: DbWebServer 0 14
-src at 5434 5604
+src at 6247 6417
 lines 0 2 57 3
 temps anError
 code 050007000f0101153700070204030f04010e040505000f06000f07020d0e040804090f07020d0e040305000f0a000f07020d1101143800010d070204030f04010e0405040b0f07020d0e0408040c0f07020d0e0403040d0f07020d1112
@@ -202680,7 +204515,7 @@ str 696e7465726e616c206572726f72
 end
 method i
 cm 1 15 7 0 readRequest: DbWebServer 0 81
-src at 5648 8160
+src at 6461 8973
 lines 0 3 13 4 35 5 40 6 62 7 94 8 107 9 131 10 146 11 175 12 195 13 212 14 224 15 232 16 261 17 274 18 322 19 353 20 404 21 417 22 435 23 445 24 455 25 481 26 539 27 565 28 577 29 632 30 640 31 669 32 698 33 711 34 732 35 756 36 771 37
 temps aSocket head i lines line parts headers n body crlf end chunk k - c rest
 code 07000f010006081a0200090a0d0703070404050f0601070404070f06010f080209090d040909010d0501050905090f0a010f0b010902040c1a0d0615900005011c0e00070f0f10001a1103155c000712041304140f15021101145d00010d0005000416050a0f1703090b0d050b0f180015810007120419041a0f15021101148200010d0501050b0f0a0109010d142800010d0502070f0f10001a110315ad0007120413041b0f1502110114ae00010d05010502041c1a020005011c0e000f1d0209080d0501041e0502041e1a1f010f1d0209010d0501070404070f06010f200117210f220109030d05031c0e0004231a11031503010712041304240f15021101140401010d05030f250004260f200109050d05051c0e0004271a0d06152e01050504271c280104290f2a01142f01031536010114410107120419042b0f150211010d042c0505041e1c28010f2d01155501011460010712042e042f0f150211010d050504301c28010f3100158001050504301c28010f250004321a0d0614810103158801011493010712041904330f150211010d07340f350009060d0430090c0d05031c0e00090d0d050c050d1a36041519020503050c1c280109040d050404370f3801090e0d050e04301a390215df0107120419043a0f1502110114e001010d05060504041e050e041e1a1f010f1d020f3b000504050e041e1a020005041c0e000f1d020f3c001c3d020d050c041e1a0200090c0d14a901010d0506043e0f3f011533020712041904400f15021101143402010d0506044117420f430209070d05070f310015640205071c0e0004441a3604156002050717450f46011461020314650203156c02011477020712041904470f150211010d05070f480009070d0507070f0f49001a1103159b020712044a044b0f15021101149c02010d05081c0e0005071a110315b80207120419044c0f1502110114b902010d05081c0e0005071a3902150103000500050705081c0e001a1f01050a0f1703090f0d050f0f180015f20207120419044d0f1502110114f302010d0508050f0f0a0109080d14ba02010d074e041c0f4f010e041e0505041e1c28010f50020d0e0430050504301c28010f50020d0e042705060f50020d0e041c05080f50020d1112
@@ -202802,7 +204637,7 @@ sym basicAt:put:
 end
 method i
 cm 1 3 7 0 respondTo: DbWebServer 0 34
-src at 8236 8957
+src at 9049 9770
 lines 0 3 10 5 63 6 89 7 133 8 192 9 271 10 349 11
 temps aRequest m src r
 code 050004001c010109010d040206010f030104040f0301050104051a0606152500040714270005010f08000f030104090f03010500040a1c01010f08000f0301040b0f03010500040c1c01010f08000f0301040d0f030109020d0501040e1a0606166d000501040f1a0606146e0002157b00060005020f1001148200060005020f110109030d05030f1200159a0005031c130004141a0606149b000315e200050304001c01010f150015bc00050304001c0101041604170f180214bd000315de000503040a1c01010f190015da00050304141c01010f190014db000314df000314e3000315ea0001140e01071a04140f1b010e0400041c0f1d020d0e040a041e0f1d020d0e0414041f0f1d020d11010d050104201a0606155b01071a040c0f1b010e0400050304001c01010f1d020d0e040a0503040a1c01010f1d020d0e041404210f1d020d0e040c050304141c01011c13000f1d020d1101145c01010d05031112
@@ -202843,7 +204678,7 @@ str
 end
 method i
 cm 1 2 7 0 render: DbWebServer 0 26
-src at 8960 9646
+src at 9773 10459
 lines 0 3 22 4 35 5 85 6 112 8 165 9 187 10 200 11
 temps aResponse w crlf
 code 0700070104020f0301070104040f03010f050209020d070607000f07000f080109010d05010e04090f0a010d0e0500040b1c0c010f0d010d0e040e0f0f010d0e000500040b1c0c010f10010f0a010d05020f0a010d05010e04110f0a010d0e050004121c0c010f0a010d05020f0a010d05010e04130f0a010d0e05001c140004151a1606159100050004151c0c01149b00050004171c0c011c14000f0d010d05020f0a010d05010e04180f0a010d0e05020f0a010d05020f0a010d0501050004171c0c010f0a010d05010f19001112
@@ -202876,7 +204711,7 @@ sym contents
 end
 method i
 cm 1 1 5 0 reasonOf: DbWebServer 0 8
-src at 9649 10112
+src at 10462 10925
 lines 0 5 2 6 12 7
 temps aStatus e
 code 0400170117020f030209010d05010f04001519000405142000050104061c07011112
@@ -202945,7 +204780,7 @@ sym at:
 end
 method i
 cm 1 0 5 0 printOn: DbWebServer 0 7
-src at 10115 10241
+src at 10928 11054
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06010f01010d0e04020f01010d0e000f03000f04010d04050f06010d12
@@ -202958,11 +204793,11 @@ char 41
 sym nextPut:
 end
 endclass
-class define DbWebError Error 198 -
+class define DbWebError Error 210 -
 ivars status
 method c
 cm 2 0 5 0 status:signal: DbWebError 1 3
-src at 10361 10427
+src at 11174 11240
 lines 0 1
 temps n aString
 code 000f00000e05000f01010d05010f02011112
@@ -202972,23 +204807,23 @@ sym signal:
 end
 method i
 cm 0 0 3 -5 status DbWebError 0 0
-src at 10430 10448
+src at 11243 11261
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 3 -1003 status: DbWebError 0 0
-src at 10451 10476
+src at 11264 11289
 lines 0 1
 temps n
 code 05000a030d12
 end
 endclass
-class extend OdbCommand - 205 -
+class extend OdbCommand - 217 -
 method i
 cm 0 1 4 0 monitor OdbCommand 0 19
-src at 10565 10954
+src at 11378 11767
 lines 0 3 8 4 24 5 35 6 46 7 63 8
 temps r
 code 07000f010009000d07020f030017040f050117060f07010d07080f030017090f07010d070a0f0300170b0f07010d05000f0c00153d00040d1101143e00010d05001c0e00040f1a100615540005000f110014590005000f12001112
@@ -216596,7 +218431,7 @@ sym names:
 sym asArray
 end
 endclass
-file 89-vatnode.st 44142 264726174
+file 89-vatnode.st 46459 1700894
 class define VatTransportChannel Object 19 -
 ivars id transport connection reader closed lock controlHandler endHandler lastHeard sent sentBytes received receivedBytes
 method c
@@ -216982,13 +218817,13 @@ sym nextPutAll:
 str 20286665726dc3a929
 end
 endclass
-class define NodeError Error 139 -
+class define NodeError Error 142 -
 endclass
-class define Node Object 141 -
+class define Node Object 144 -
 ivars name secret service servers peers lock heartbeatMs timeoutMs handshakeMs registry
 method c
 cm 1 0 5 0 named: Node 1 4
-src at 6895 6966
+src at 7172 7243
 lines 0 1
 temps aString
 code 0700000f010005000f02010f03011112
@@ -216999,7 +218834,7 @@ sym register:
 end
 method i
 cm 1 0 3 0 setName: Node 0 7
-src at 6969 7201
+src at 7246 7478
 lines 0 2 5 3 13 4 21 5 29 6 34 7 39 8
 temps aString
 code 05000a000d07000f01000a030d07000f01000a040d07020f03000a050d04040a060d04050a070d04060a080d12
@@ -217013,21 +218848,21 @@ int 10000
 end
 method i
 cm 0 0 3 -2 name Node 0 0
-src at 7204 7218
+src at 7481 7495
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 1 0 3 -1001 secret: Node 0 0
-src at 7221 7268
+src at 7498 7545
 lines 0 1
 temps aStringOrNil
 code 05000a010d12
 end
 method i
 cm 0 0 3 0 hasSecret Node 0 1
-src at 7271 7299
+src at 7548 7576
 lines 0 1
 temps
 code 06010f00001112
@@ -217035,7 +218870,7 @@ sym notNil
 end
 method i
 cm 4 0 7 0 proofFor:first:second:name: Node 0 1
-src at 7375 7483
+src at 7652 7760
 lines 0 1
 temps aPeer n1 n2 aName
 code 050006010501050205030f00041112
@@ -217043,14 +218878,14 @@ sym proofOf:first:second:name:
 end
 method i
 cm 1 0 3 -1002 service: Node 0 0
-src at 7570 7625
+src at 7847 7902
 lines 0 1
 temps anObjectOrBlock
 code 05000a020d12
 end
 method i
 cm 1 0 4 0 serviceFor: Node 0 3
-src at 7628 7733
+src at 7905 8010
 lines 0 1
 temps aPeer
 code 060207000f0101151400060205000f020114160006021112
@@ -217060,49 +218895,49 @@ sym value:
 end
 method i
 cm 0 0 3 -8 heartbeatMs Node 0 0
-src at 7736 7764
+src at 8013 8041
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 1 0 3 -1006 heartbeatMs: Node 0 0
-src at 7767 7802
+src at 8044 8079
 lines 0 1
 temps n
 code 05000a060d12
 end
 method i
 cm 0 0 3 -9 timeoutMs Node 0 0
-src at 7805 7829
+src at 8082 8106
 lines 0 1
 temps
 code 06071112
 end
 method i
 cm 1 0 3 -1007 timeoutMs: Node 0 0
-src at 7832 7863
+src at 8109 8140
 lines 0 1
 temps n
 code 05000a070d12
 end
 method i
 cm 0 0 3 -10 handshakeMs Node 0 0
-src at 7866 7894
+src at 8143 8171
 lines 0 1
 temps
 code 06081112
 end
 method i
 cm 1 0 3 -1008 handshakeMs: Node 0 0
-src at 7897 7932
+src at 8174 8209
 lines 0 1
 temps n
 code 05000a080d12
 end
 method i
 cm 0 0 4 0 peers Node 0 2
-src at 7935 7976
+src at 8212 8253
 lines 0 1
 temps
 code 060517000f01011112
@@ -217118,7 +218953,7 @@ sym critical:
 end
 method i
 cm 1 0 5 0 peerNamed: Node 0 4
-src at 7979 8065
+src at 8256 8342
 lines 0 1
 temps aString
 code 000f0000170117020f03021112
@@ -217143,7 +218978,7 @@ sym detect:ifNone:
 end
 method i
 cm 1 0 4 0 addPeer: Node 0 2
-src at 8068 8120
+src at 8345 8397
 lines 0 1
 temps aPeer
 code 060517000f01010d12
@@ -217159,7 +218994,7 @@ sym critical:
 end
 method i
 cm 1 0 4 0 removePeer: Node 0 2
-src at 8123 8197
+src at 8400 8474
 lines 0 1
 temps aPeer
 code 060517000f01010d12
@@ -217182,7 +219017,7 @@ sym critical:
 end
 method i
 cm 1 0 6 0 listenOn: Node 0 3
-src at 8216 8283
+src at 8493 8560
 lines 0 1
 temps port
 code 000500040004010f02031112
@@ -217192,7 +219027,7 @@ sym listenOn:host:options:
 end
 method i
 cm 3 0 5 0 listenOn:host:options: Node 0 4
-src at 8286 8394
+src at 8563 8671
 lines 0 1
 temps port host opts
 code 00050104000f010105000f02000f010105020f03021112
@@ -217203,7 +219038,7 @@ sym listenAddress:options:
 end
 method i
 cm 2 1 7 0 listenAddress:options: Node 0 7
-src at 8397 8612
+src at 8674 8889
 lines 0 3 18 4 26 5 32 6
 temps anAddress opts srv
 code 0700000701050005010f02020f030209020d060517040f05010d05020f06000d05021112
@@ -217223,8 +219058,35 @@ sym critical:
 sym start
 end
 method i
+cm 3 1 9 0 listenOn:host:config: Node 0 12
+src at 9160 9453
+lines 0 3 8 4 35 5 43 6 49 7
+temps port host aTlsConfig srv
+code 050204000f01010d070200070307040500050104050f060305020f07020f080209030d060517090f0a010d05030f0b000d05031112
+array 1
+str 73742d63617074702f31
+sym alpn:
+global NodeServer
+global TlsServer
+global ServerSocket
+str 
+sym listenOn:host:options:
+sym on:config:
+sym node:socket:
+block
+cm 0 0 4 0 . Node 0 1
+src -
+lines 0 5
+temps
+code 06030801030f000113
+sym add:
+end
+sym critical:
+sym start
+end
+method i
 cm 0 0 4 0 servers Node 0 2
-src at 8615 8660
+src at 9456 9501
 lines 0 1
 temps
 code 060517000f01011112
@@ -217240,7 +219102,7 @@ sym critical:
 end
 method i
 cm 1 0 5 0 connect: Node 0 2
-src at 8738 8797
+src at 9579 9638
 lines 0 1
 temps anAddress
 code 00050004000f01021112
@@ -217249,7 +219111,7 @@ sym connect:options:
 end
 method i
 cm 2 0 6 0 connect:options: Node 0 2
-src at 8800 8892
+src at 9641 9733
 lines 0 1
 temps anAddress opts
 code 000500050104000f01031112
@@ -217258,7 +219120,7 @@ sym connect:options:timeoutMs:
 end
 method i
 cm 3 1 5 0 connect:options:timeoutMs: Node 0 5
-src at 8895 9187
+src at 9736 10028
 lines 0 3 2 4 12 5
 temps anAddress opts ms t
 code 1700070117020f030209030d00050305000f04021112
@@ -217289,8 +219151,61 @@ sym on:do:
 sym handshakeOn:address:
 end
 method i
+cm 2 0 6 0 connect:config: Node 0 2
+src at 10245 10347
+lines 0 1
+temps anAddress aTlsConfig
+code 000500050104000f01031112
+int 30000
+sym connect:config:timeoutMs:
+end
+method i
+cm 3 1 5 0 connect:config:timeoutMs: Node 0 12
+src at 10350 10831
+lines 0 3 8 4 31 5 33 6 43 7
+temps anAddress aTlsConfig ms s
+code 050104000f01010d05010f02000f0300151d00050105000f0401141e00010d1705070617070f080209030d00070905030f0a0105000f0b021112
+array 1
+str 73742d63617074702f31
+sym alpn:
+sym hostKey
+sym isNil
+sym hostKey:
+block
+cm 0 0 6 0 . Node 0 6
+src -
+lines 0 5
+temps
+code 0700070108010004020f03020801020f04010801010f05020801020f040113
+global TlsStream
+global Socket
+str 
+sym connectAddress:options:
+sym waitConnectedMs:
+sym on:config:
+end
+global NetError
+block
+cm 1 0 5 0 . Node 0 6
+src -
+lines 0 6
+temps e
+code 070004010801000f020104030f020105000f04000f02010f05011b130113
+global NodeError
+str 636f6e6e6578696f6e20c3a020
+sym ,
+str 203a20
+sym messageText
+sym signal:
+end
+sym on:do:
+global RpcStreamTransport
+sym on:
+sym handshakeOn:address:
+end
+method i
 cm 1 0 5 0 rendezvous: Node 0 2
-src at 9469 9531
+src at 11113 11175
 lines 0 1
 temps aRoom
 code 00050004000f01021112
@@ -217299,7 +219214,7 @@ sym rendezvous:timeoutMs:
 end
 method i
 cm 2 0 6 0 rendezvous:timeoutMs: Node 0 4
-src at 9534 9632
+src at 11178 11276
 lines 0 1
 temps aRoom ms
 code 00040005000f0101040205010f03031112
@@ -217310,7 +219225,7 @@ sym connect:options:timeoutMs:
 end
 method i
 cm 2 1 6 0 handshakeOn:address: Node 0 5
-src at 9736 9923
+src at 11380 11567
 lines 0 3 13 4 19 5 26 6 32 7
 temps aTransport anAddress p
 code 070000050005010f010309020d05020f02000d0005020f03010d05020f04000d05021112
@@ -217322,7 +219237,7 @@ sym start
 end
 method i
 cm 0 0 4 0 close Node 0 5
-src at 9926 10008
+src at 11570 11652
 lines 0 2 10 3
 temps
 code 000f000017010f02010d000f030017040f02010d12
@@ -217348,7 +219263,7 @@ end
 end
 method i
 cm 0 0 4 0 registry Node 0 2
-src at 10035 10095
+src at 11679 11739
 lines 0 1
 temps
 code 060917000f01011112
@@ -217365,7 +219280,7 @@ sym ifNil:
 end
 method i
 cm 2 0 5 0 register:as: Node 0 2
-src at 10098 10174
+src at 11742 11818
 lines 0 1
 temps anObject aName
 code 000f0000050005010f01021112
@@ -217374,7 +219289,7 @@ sym register:as:
 end
 method i
 cm 1 0 4 0 unregister: Node 0 2
-src at 10177 10231
+src at 11821 11875
 lines 0 1
 temps aName
 code 000f000005000f01011112
@@ -217383,7 +219298,7 @@ sym unregister:
 end
 method i
 cm 1 0 4 0 whereis: Node 0 2
-src at 10234 10282
+src at 11878 11926
 lines 0 1
 temps aName
 code 000f000005000f01011112
@@ -217392,7 +219307,7 @@ sym whereis:
 end
 method i
 cm 1 2 6 0 globalWhereis: Node 0 10
-src at 10466 10710
+src at 12110 12354
 lines 0 3 9 4 31 5 39 6 55 7
 temps aName r local
 code 0005000f000109020d05020f010015150001141e00070205020f030111010d07040f050009010d00000f06000f0700050005010f08030d05010f09001112
@@ -217409,7 +219324,7 @@ sym promise
 end
 method i
 cm 3 1 5 0 ask:for:resolver: Node 0 8
-src at 10713 11052
+src at 12357 12696
 lines 0 3 21 4 29 5 39 6 41 7
 temps somePeers aName r p
 code 05000f00001513000502010f01011101141400010d05000f020009030d05030f030005010f0401170517060f07020d12
@@ -217440,7 +219355,7 @@ sym then:catch:
 end
 method i
 cm 1 0 5 0 printOn: Node 0 5
-src at 11055 11146
+src at 12699 12790
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06000f02000f01010d04030f04010d12
@@ -217451,11 +219366,11 @@ char 41
 sym nextPut:
 end
 endclass
-class define NodeRegistry Object 238 -
+class define NodeRegistry Object 264 -
 ivars names lock
 method c
 cm 0 0 3 0 new NodeRegistry 1 2
-src at 11496 11523
+src at 13140 13167
 lines 0 1
 temps
 code 000f00000f01001112
@@ -217464,7 +219379,7 @@ sym init
 end
 method i
 cm 0 0 3 0 init NodeRegistry 0 4
-src at 11526 11596
+src at 13170 13240
 lines 0 1
 temps
 code 07000f01000a000d07020f03000a010d12
@@ -217475,7 +219390,7 @@ sym forMutualExclusion
 end
 method i
 cm 2 1 5 0 register:as: NodeRegistry 0 11
-src at 11599 12014
+src at 13243 13658
 lines 0 3 8 4 10 6 16 7 54 8 68 9
 temps anObject aName k
 code 05010f000009020d060117010f02010d070305000f0401163200050004050f0601152e00050004070f0601142f0003143300021542000708050017090f0a02144300010d05001112
@@ -217512,7 +219427,7 @@ sym on:do:
 end
 method i
 cm 1 0 4 0 unregister: NodeRegistry 0 2
-src at 12017 12104
+src at 13661 13748
 lines 0 1
 temps aName
 code 060117000f01011112
@@ -217536,7 +219451,7 @@ sym critical:
 end
 method i
 cm 2 0 4 0 unregister:ifSame: NodeRegistry 0 2
-src at 12107 12237
+src at 13751 13881
 lines 0 2
 temps k anObject
 code 060117000f01010d12
@@ -217561,7 +219476,7 @@ sym critical:
 end
 method i
 cm 1 0 4 0 whereis: NodeRegistry 0 2
-src at 12240 12317
+src at 13884 13961
 lines 0 1
 temps aName
 code 060117000f01011112
@@ -217585,7 +219500,7 @@ sym critical:
 end
 method i
 cm 0 0 4 0 names NodeRegistry 0 2
-src at 12320 12385
+src at 13964 14029
 lines 0 1
 temps
 code 060117000f01011112
@@ -217602,11 +219517,11 @@ end
 sym critical:
 end
 endclass
-class define NodeServer Object 261 -
+class define NodeServer Object 287 -
 ivars node socket process refused
 method c
 cm 2 0 5 0 node:socket: NodeServer 1 2
-src at 12576 12665
+src at 14220 14309
 lines 0 1
 temps aNode aServerSocket
 code 000f0000050005010f01021112
@@ -217615,7 +219530,7 @@ sym setNode:socket:
 end
 method i
 cm 2 0 3 0 setNode:socket: NodeServer 0 1
-src at 12668 12761
+src at 14312 14405
 lines 0 1
 temps aNode aServerSocket
 code 05000a000d05010a010d04000a030d12
@@ -217623,14 +219538,14 @@ int 0
 end
 method i
 cm 0 0 3 -3 socket NodeServer 0 0
-src at 12764 12782
+src at 14408 14426
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 0 port NodeServer 0 1
-src at 12785 12806
+src at 14429 14450
 lines 0 1
 temps
 code 06010f00001112
@@ -217638,14 +219553,14 @@ sym port
 end
 method i
 cm 0 0 3 -5 refusedCount NodeServer 0 0
-src at 12891 12916
+src at 14535 14560
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 5 0 start NodeServer 0 7
-src at 12919 13087
+src at 14563 14731
 lines 0 2 8 3 24 4
 temps
 code 17000f01000a020d0602040206000f03000f04010f05010d06020f06000d12
@@ -217668,22 +219583,45 @@ sym resume
 end
 method i
 cm 1 0 3 0 serve: NodeServer 0 2
-src at 13090 13265
-lines 0 3
+src at 14734 15065
+lines 0 5
 temps aSocket
 code 17000f01000d12
 block
 cm 0 0 5 0 . NodeServer 0 4
 src -
-lines 0 2 2 3
+lines 0 4 2 5
 temps
 code 1700070117020f030213
 block
-cm 0 0 5 0 . NodeServer 0 4
+cm 0 0 5 0 . NodeServer 0 10
 src -
-lines 0 2
+lines 0 2 11 3 25 4
 temps
-code 060007000802000f01010802000f02000f030213
+code 08020007000f01011517001702070317040f0502141800010d060007060802000f07010802000f08000f090213
+global TlsStream
+sym isKindOf:
+block
+cm 0 0 4 0 . NodeServer 0 2
+src -
+lines 0 3
+temps
+code 08030006000f00000f010113
+sym handshakeMs
+sym waitConnectedMs:
+end
+global TlsError
+block
+cm 1 0 4 0 . NodeServer 0 3
+src -
+lines 0 3
+temps e
+code 070005000f01000f020113
+global NodeError
+sym messageText
+sym signal:
+end
+sym on:do:
 global RpcStreamTransport
 sym on:
 sym peer
@@ -217693,7 +219631,7 @@ global NodeError
 block
 cm 1 0 4 0 . NodeServer 0 3
 src -
-lines 0 3
+lines 0 5
 temps e
 code 060304001a01000a030d0802000f020013
 int 1
@@ -217706,7 +219644,7 @@ sym fork
 end
 method i
 cm 0 0 3 0 close NodeServer 0 1
-src at 13268 13290
+src at 15068 15090
 lines 0 1
 temps
 code 06010f00000d12
@@ -217714,7 +219652,7 @@ sym close
 end
 method i
 cm 1 0 6 0 printOn: NodeServer 0 10
-src at 13293 13448
+src at 15093 15248
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06000f02000f03010d0e04040f01010d0e06010f050017060f07010f01010d04080f09010d12
@@ -217737,11 +219675,11 @@ char 41
 sym nextPut:
 end
 endclass
-class define NodePeer Object 283 -
+class define NodePeer Object 311 -
 ivars node transport address channel remoteName nonce remoteNonce downReason downBlocks heart plock
 method c
 cm 3 0 6 0 node:transport:address: NodePeer 1 2
-src at 13665 13792
+src at 15465 15592
 lines 0 1
 temps aNode aTransport anAddress
 code 000f00000500050105020f01031112
@@ -217750,7 +219688,7 @@ sym setNode:transport:address:
 end
 method i
 cm 3 0 3 0 setNode:transport:address: NodePeer 0 4
-src at 13795 14005
+src at 15595 15805
 lines 0 2 15 3 23 4
 temps aNode aTransport anAddress
 code 05000a000d05010a010d05020a020d07000f01000a080d07020f03000a0a0d12
@@ -217761,35 +219699,56 @@ sym forMutualExclusion
 end
 method i
 cm 0 0 3 -2 node NodePeer 0 0
-src at 14008 14022
+src at 15808 15822
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -4 address NodePeer 0 0
-src at 14025 14045
+src at 15825 15845
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -6 remoteName NodePeer 0 0
-src at 14048 14074
+src at 15848 15874
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 0 0 3 -5 channel NodePeer 0 0
-src at 14077 14097
+src at 15877 15897
 lines 0 1
 temps
 code 06031112
 end
 method i
+cm 0 1 4 0 tlsStream NodePeer 0 4
+src at 15969 16130
+lines 0 3 18 4 26 5
+temps s
+code 060104000f0101150e00011411000111010d06010f000009000d050007020f03011529000500142a00011112
+sym stream
+sym respondsTo:
+global TlsStream
+sym isKindOf:
+end
+method i
+cm 0 1 3 0 peerSpki NodePeer 0 3
+src at 16294 16378
+lines 0 1
+temps s
+code 000f000009000d05000f01001513000114180005000f02001112
+sym tlsStream
+sym isNil
+sym peerSpki
+end
+method i
 cm 1 0 6 0 sendControl: NodePeer 0 5
-src at 14173 14242
+src at 16454 16523
 lines 0 1
 temps anArray
 code 06010400070105000f02010f03010f04010d12
@@ -217801,7 +219760,7 @@ sym send:
 end
 method i
 cm 1 1 5 0 receiveControl: NodePeer 0 25
-src at 14351 15064
+src at 16632 17345
 lines 0 3 12 4 34 5 75 6 87 7 130 8 183 9 206 10
 temps aSymbol m
 code 1700070117020f030209010d05010f0400152000070504060f07011101142100010d05010f0800153900050104091c0a01040b1a0c09143a000315410001144a000705040d0f070111010d170e0701170f0f030209010d050107100f1101157a0005010f080015760005010f120005001a0c0914770003147b00031582000114cd00050107100f110115a50005010f080015a10005010f120004131a0c0914a2000314a6000315b500070504140f0701110114b600010d0705041505000f16000f170104180f17010f070111010d05011112
@@ -217866,7 +219825,7 @@ str 20617474656e6475
 end
 method i
 cm 4 0 7 0 proofOf:first:second:name: NodePeer 0 5
-src at 15067 15203
+src at 17348 17484
 lines 0 2
 temps aSecret n1 n2 aName
 code 07000500050105020f0101070005030f02010f010104030f04031112
@@ -217878,7 +219837,7 @@ sym pbkdf2:salt:iterations:
 end
 method i
 cm 0 4 4 0 handshake NodePeer 0 5
-src at 15206 16575
+src at 17487 18856
 lines 0 3 4 4 12 5 16 21 18 22
 temps done timer m ok
 code 0309000d17000f010009010d0309030d170217030f04010d12
@@ -217982,7 +219941,7 @@ sym ensure:
 end
 method i
 cm 0 0 5 0 refuse NodePeer 0 4
-src at 16578 16645
+src at 18859 18926
 lines 0 1
 temps
 code 1700070117020f03020d12
@@ -218008,7 +219967,7 @@ sym on:do:
 end
 method i
 cm 0 0 6 0 start NodePeer 0 18
-src at 16737 17123
+src at 19018 19404
 lines 0 2 10 3 18 4 26 5 38 6 46 7 62 8 68 9
 temps
 code 070006010f01010a030d060317020f03010d060317040f05010d06030600000f06010f07010d17080f09000a090d0609040a06040f0b000f0c010f0d010d06090f0e000d070f04100006040f11030d12
@@ -218055,7 +220014,7 @@ sym notify:source:detail:
 end
 method i
 cm 1 1 5 0 handleControl: NodePeer 0 12
-src at 17126 17344
+src at 19407 19625
 lines 0 3 12 4 42 5
 temps aString m
 code 1700070117020f030209010d050107040f0501151e0005010f0600141f0003152600011429000011010d05010f070004081a090915420000040a0f0b011101144300010d12
@@ -218089,7 +220048,7 @@ sym down:
 end
 method i
 cm 0 0 5 0 heartLoop NodePeer 0 16
-src at 17347 17707
+src at 19628 19988
 lines 0 2 8 3 22 4 30 5 54 6 63 7
 temps
 code 06070f0000155000070106000f02000f03010f04000d06070f0000154b0007010f050006030f06001a070106000f08001a0903153f0000040a0f0b01144800170c070d170e0f0f02144c00010d140000010d12
@@ -218133,7 +220092,7 @@ sym on:do:
 end
 method i
 cm 0 0 3 0 root NodePeer 0 1
-src at 17756 17784
+src at 20037 20065
 lines 0 1
 temps
 code 06030f00001112
@@ -218141,7 +220100,7 @@ sym remoteRoot
 end
 method i
 cm 1 0 5 0 spawnWith: NodePeer 0 4
-src at 17875 17950
+src at 20156 20231
 lines 0 1
 temps classes
 code 000f0000070105000f02010f03011112
@@ -218152,7 +220111,7 @@ sym spawnWithCode:
 end
 method c
 cm 1 1 5 0 codeOf: NodePeer 1 7
-src at 18050 18406
+src at 20331 20687
 lines 0 3 13 4 16 6 28 7
 temps classes cs
 code 050017000f01010f020009010d05010e17030f04010d0f050009010d050117060f01010f02001112
@@ -218203,7 +220162,7 @@ end
 end
 method i
 cm 0 0 3 0 isAlive NodePeer 0 1
-src at 18409 18438
+src at 20690 20719
 lines 0 1
 temps
 code 06070f00001112
@@ -218211,14 +220170,14 @@ sym isNil
 end
 method i
 cm 0 0 3 -9 downReason NodePeer 0 0
-src at 18441 18467
+src at 20722 20748
 lines 0 1
 temps
 code 06071112
 end
 method i
 cm 1 1 4 0 whenDown: NodePeer 0 6
-src at 18575 18776
+src at 20856 21057
 lines 0 3 10 4
 temps aBlock now
 code 060a17000f010109010d0501151c0007020f030017040f0501141d00010d12
@@ -218246,7 +220205,7 @@ sym enqueue:
 end
 method i
 cm 1 1 6 0 down: NodePeer 0 10
-src at 18779 19155
+src at 21060 21436
 lines 0 3 2 6 10 7 26 8 33 9 51 10 59 11
 temps aReason bs
 code 060a17000f010109010d05010f0200151800001101141900010d0600000f03010d06030f0200152d000114320006030f04000d050117050f06010d070704080005000f09030d12
@@ -218287,7 +220246,7 @@ sym notify:source:detail:
 end
 method i
 cm 0 2 6 0 stats NodePeer 0 18
-src at 19356 19636
+src at 21637 21917
 lines 0 3 75 4 83 5 104 6
 temps c q
 code 06030f0000154900070104020f03010e040404050f06020d0e040704050f06020d0e040804050f06020d0e040904050f06020d0e040a04050f06020d0e0402010f06020d1101144a00010d06030f0b0009000d05000f0000156000040514650005000f0c0009010d070104020f03010e040406030f0d000f06020d0e040706030f0e000f06020d0e040806030f0f000f06020d0e040906030f10000f06020d0e040a05010f06020d0e040206030f11000f06020d1112
@@ -218312,7 +220271,7 @@ sym lastHeard
 end
 method i
 cm 1 0 5 0 closeWith: NodePeer 0 8
-src at 19639 19828
+src at 21920 22109
 lines 0 2 16 3 40 4
 temps aReason
 code 06070f0000150c0001140f000011010d050004011a02091526001703070417050f0602142700010d0005000f07010d12
@@ -218346,7 +220305,7 @@ sym down:
 end
 method i
 cm 0 0 4 0 close NodePeer 0 2
-src at 19831 19863
+src at 22112 22144
 lines 0 1
 temps
 code 0004000f01010d12
@@ -218355,7 +220314,7 @@ sym closeWith:
 end
 method i
 cm 1 0 5 0 printOn: NodePeer 0 9
-src at 19866 20088
+src at 22147 22369
 lines 0 2 32 3 59 4
 temps aStream
 code 05000e04000f01010d0e06000f02000f03010d0e04040f01010d06040f03010d06070f0500152c0001143a0005000e04060f01010d06070f03010d050004070f08010d12
@@ -218370,11 +220329,11 @@ char 41
 sym nextPut:
 end
 endclass
-class define NodeService Object 430 -
+class define NodeService Object 468 -
 ivars peer factory worlds maxVms timeLimitMs lispQuota sealed lock node
 method c
 cm 0 0 3 0 new NodeService 1 2
-src at 21317 21344
+src at 23598 23625
 lines 0 1
 temps
 code 000f00000f01001112
@@ -218383,7 +220342,7 @@ sym init
 end
 method c
 cm 1 1 4 0 forPeer: NodeService 1 2
-src at 21430 21490
+src at 23711 23771
 lines 0 1
 temps aPeer s
 code 000f000009010d050105000f01010d05011112
@@ -218392,7 +220351,7 @@ sym setPeer:
 end
 method i
 cm 0 0 4 0 init NodeService 0 10
-src at 21493 21706
+src at 23774 23987
 lines 0 2 5 3 13 4 42 5
 temps
 code 17000a010d07010f02000a020d04030a030d04040a040d040504061a070804061a07080a050d020a060d07080f09000a070d12
@@ -218417,7 +220376,7 @@ sym forMutualExclusion
 end
 method i
 cm 1 0 4 0 setPeer: NodeService 0 3
-src at 21709 21798
+src at 23990 24079
 lines 0 1
 temps aPeer
 code 05000a000d05000f00000a080d050017010f02010d12
@@ -218434,14 +220393,14 @@ sym whenDown:
 end
 method i
 cm 1 0 3 -1008 node: NodeService 0 0
-src at 21881 21910
+src at 24162 24191
 lines 0 1
 temps aNode
 code 05000a080d12
 end
 method i
 cm 1 0 4 0 whereis: NodeService 0 2
-src at 21913 21979
+src at 24194 24260
 lines 0 1
 temps aName
 code 06080f0000150e00011101140f00010d060805000f01011112
@@ -218450,7 +220409,7 @@ sym whereis:
 end
 method i
 cm 0 0 3 0 names NodeService 0 4
-src at 21982 22039
+src at 24263 24320
 lines 0 1
 temps
 code 06080f0000150f0004011101141000010d06080f02000f03001112
@@ -218461,42 +220420,42 @@ sym names
 end
 method i
 cm 1 0 3 -1001 factory: NodeService 0 0
-src at 22105 22142
+src at 24386 24423
 lines 0 1
 temps aBlock
 code 05000a010d12
 end
 method i
 cm 1 0 3 -1003 maxVms: NodeService 0 0
-src at 22145 22170
+src at 24426 24451
 lines 0 1
 temps n
 code 05000a030d12
 end
 method i
 cm 1 0 3 -1004 timeLimitMs: NodeService 0 0
-src at 22173 22208
+src at 24454 24489
 lines 0 1
 temps n
 code 05000a040d12
 end
 method i
 cm 1 0 3 -1005 lispQuota: NodeService 0 0
-src at 22211 22242
+src at 24492 24523
 lines 0 1
 temps n
 code 05000a050d12
 end
 method i
 cm 1 0 3 -1006 sealed: NodeService 0 0
-src at 22245 22284
+src at 24526 24565
 lines 0 1
 temps aBoolean
 code 05000a060d12
 end
 method i
 cm 0 0 4 0 liveWorlds NodeService 0 2
-src at 22327 22401
+src at 24608 24682
 lines 0 1
 temps
 code 060717000f01011112
@@ -218521,7 +220480,7 @@ sym critical:
 end
 method i
 cm 0 0 4 0 killAll NodeService 0 3
-src at 22404 22449
+src at 24685 24730
 lines 0 1
 temps
 code 000f000017010f02010d12
@@ -218538,7 +220497,7 @@ sym do:
 end
 method i
 cm 1 1 3 0 later: NodeService 0 5
-src at 22527 22633
+src at 24808 24914
 lines 0 3 8 4 14 5
 temps aBlock r
 code 07000f010009010d17020f03000d05010f04001112
@@ -218557,7 +220516,7 @@ sym promise
 end
 method i
 cm 0 0 4 0 spawn NodeService 0 2
-src at 22636 22670
+src at 24917 24951
 lines 0 1
 temps
 code 0004000f01011112
@@ -218566,7 +220525,7 @@ sym spawnWithCode:
 end
 method i
 cm 1 0 4 0 spawnWithCode: NodeService 0 2
-src at 22767 22906
+src at 25048 25187
 lines 0 1
 temps anArray
 code 0017000f01011112
@@ -218587,7 +220546,7 @@ sym later:
 end
 method i
 cm 1 2 6 0 newWorldWithCode: NodeService 0 15
-src at 22909 23611
+src at 25190 25892
 lines 0 3 24 4 26 8 32 14 34 15 42 16
 temps anArray w report
 code 050007000f0101150e0001141700070204030f040111010d060717050f06010d1707070817090f0a020d0700040b0f0c010e040d05010f0e020d0e040b05020f0e020d1112
@@ -218654,7 +220613,7 @@ sym basicAt:put:
 end
 method i
 cm 2 2 5 0 load:in: NodeService 0 19
-src at 23715 24836
+src at 25996 27117
 lines 0 3 17 4 31 5 41 6 56 7 64 8 68 15 74 16 89 18 99 21
 temps anArray w hashes states
 code 05000f0000150f0004011101141000010d050017020f0301151f0001142800070404050f060111010d0501050017070f08010f090109020d070a0f0b0009030d05000502170c0f0d020d05010500170e0f08010f090109020d040f05031c10000f110117120f08011112
@@ -218783,11 +220742,11 @@ sym failed
 end
 end
 endclass
-class define RemoteVm Object 509 -
+class define RemoteVm Object 547 -
 ivars world service report
 method c
 cm 3 0 6 0 on:service:report: RemoteVm 1 2
-src at 25042 25160
+src at 27323 27441
 lines 0 1
 temps aVmWorld aService anArray
 code 000f00000500050105020f01031112
@@ -218796,14 +220755,14 @@ sym setWorld:service:report:
 end
 method i
 cm 3 0 3 0 setWorld:service:report: RemoteVm 0 0
-src at 25163 25249
+src at 27444 27530
 lines 0 1
 temps w s anArray
 code 05000a000d05010a010d05020a020d12
 end
 method i
 cm 1 0 5 0 evaluate: RemoteVm 0 9
-src at 25252 25432
+src at 27533 27713
 lines 0 2 30 3
 temps aString
 code 05000f0000150c0001141d00070107020f030004040f05010f060111010d060117070f08011112
@@ -218826,7 +220785,7 @@ sym later:
 end
 method i
 cm 0 0 3 0 root RemoteVm 0 1
-src at 25513 25533
+src at 27794 27814
 lines 0 1
 temps
 code 06000f00001112
@@ -218834,7 +220793,7 @@ sym root
 end
 method i
 cm 0 0 3 0 kill RemoteVm 0 1
-src at 25536 25562
+src at 27817 27843
 lines 0 1
 temps
 code 06000f00000d021112
@@ -218842,7 +220801,7 @@ sym kill
 end
 method i
 cm 0 0 3 0 state RemoteVm 0 1
-src at 25565 25587
+src at 27846 27868
 lines 0 1
 temps
 code 06000f00001112
@@ -218850,7 +220809,7 @@ sym state
 end
 method i
 cm 0 0 3 0 isAlive RemoteVm 0 1
-src at 25590 25616
+src at 27871 27897
 lines 0 1
 temps
 code 06000f00001112
@@ -218858,7 +220817,7 @@ sym isAlive
 end
 method i
 cm 0 0 3 0 deathReason RemoteVm 0 1
-src at 25619 25653
+src at 27900 27934
 lines 0 1
 temps
 code 06000f00001112
@@ -218866,7 +220825,7 @@ sym deathReason
 end
 method i
 cm 0 0 3 0 output RemoteVm 0 1
-src at 25656 25680
+src at 27937 27961
 lines 0 1
 temps
 code 06000f00001112
@@ -218874,14 +220833,14 @@ sym output
 end
 method i
 cm 0 0 3 -4 codeReport RemoteVm 0 0
-src at 25770 25792
+src at 28051 28073
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 1 0 5 0 monitor: RemoteVm 0 3
-src at 25870 25956
+src at 28151 28237
 lines 0 1
 temps aCallback
 code 0700060017010f02020d021112
@@ -218898,7 +220857,7 @@ sym whenDead:do:
 end
 method i
 cm 1 0 5 0 printOn: RemoteVm 0 5
-src at 25959 26040
+src at 28240 28321
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06000f02010d04030f04010d12
@@ -218909,11 +220868,11 @@ char 41
 sym nextPut:
 end
 endclass
-class define VmMonitor Object 543 -
+class define VmMonitor Object 581 -
 ivars target block fired lock
 method c
 cm 2 0 5 0 on:do: VmMonitor 1 2
-src at 27006 27072
+src at 29287 29353
 lines 0 1
 temps aVm aBlock
 code 000f0000050005010f01021112
@@ -218922,7 +220881,7 @@ sym setTarget:block:
 end
 method c
 cm 2 0 4 0 whenDead:do: VmMonitor 1 8
-src at 27175 27384
+src at 29456 29665
 lines 0 2 25 3
 temps aVmWorld aBlock
 code 05000f0000150c000114180007010f020017030f040111010d05000f050017060f07010d12
@@ -218953,7 +220912,7 @@ sym whenBroken:
 end
 method c
 cm 1 0 4 0 reasonOf: VmMonitor 1 3
-src at 27406 27470
+src at 29687 29751
 lines 0 1
 temps aVmWorld
 code 05000f000017010f02011112
@@ -218970,7 +220929,7 @@ sym ifNil:
 end
 method c
 cm 1 0 3 0 kill: VmMonitor 1 1
-src at 27560 27582
+src at 29841 29863
 lines 0 1
 temps aVm
 code 05000f00000d12
@@ -218978,7 +220937,7 @@ sym kill
 end
 method i
 cm 2 0 5 0 setTarget:block: VmMonitor 0 15
-src at 27585 28037
+src at 29866 30318
 lines 0 2 14 3 22 4 32 6 40 7 54 9 64 10 74 11
 temps aVm aBlock
 code 05000a000d05010a010d030a020d07000f01000a030d070205000f0301153600050017040f05010d05000706000f07010f0801145300050004090f0a01154a000500170b0f0901145300070c0500170d0f0e020d12
@@ -219022,21 +220981,21 @@ sym whenDead:do:
 end
 method i
 cm 0 0 3 -2 target VmMonitor 0 0
-src at 28040 28058
+src at 30321 30339
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -4 hasFired VmMonitor 0 0
-src at 28061 28080
+src at 30342 30361
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 1 1 4 0 fire: VmMonitor 0 3
-src at 28083 28232
+src at 30364 30513
 lines 0 3 10 4
 temps aReason go
 code 060317000f010109010d0501151900060105000f0201141a00010d12
@@ -219052,7 +221011,7 @@ sym value:
 end
 method i
 cm 0 0 4 0 cancel VmMonitor 0 2
-src at 28235 28276
+src at 30516 30557
 lines 0 1
 temps
 code 060317000f01010d12
@@ -219066,11 +221025,11 @@ end
 sym critical:
 end
 endclass
-class define VmDownCallback Object 577 -
+class define VmDownCallback Object 615 -
 ivars monitor
 method c
 cm 1 0 4 0 on: VmDownCallback 1 2
-src at 28436 28488
+src at 30717 30769
 lines 0 1
 temps aMonitor
 code 000f000005000f01011112
@@ -219079,25 +221038,25 @@ sym setMonitor:
 end
 method i
 cm 1 0 3 -1000 setMonitor: VmDownCallback 0 0
-src at 28491 28535
+src at 30772 30816
 lines 0 1
 temps aMonitor
 code 05000a000d12
 end
 method i
 cm 1 0 4 0 vmDown: VmDownCallback 0 1
-src at 28538 28586
+src at 30819 30867
 lines 0 1
 temps aReason
 code 060005000f00010d021112
 sym fire:
 end
 endclass
-class define VmLink Object 584 -
+class define VmLink Object 622 -
 ivars a b trap ma mb
 method c
 cm 2 0 6 0 link:with: VmLink 1 1
-src at 28655 28710
+src at 30936 30991
 lines 0 1
 temps a b
 code 0005000501010f00031112
@@ -219105,7 +221064,7 @@ sym link:with:trapExit:
 end
 method c
 cm 3 0 6 0 link:with:trapExit: VmLink 1 2
-src at 28729 28816
+src at 31010 31097
 lines 0 1
 temps a b aBlockOrNil
 code 000f00000500050105020f01031112
@@ -219114,7 +221073,7 @@ sym setA:b:trap:
 end
 method i
 cm 3 0 5 0 setA:b:trap: VmLink 0 4
-src at 28819 29025
+src at 31100 31306
 lines 0 2 15 3 27 4
 temps x y aBlock
 code 05000a000d05010a010d05020a020d0700060017010f02020a030d0700060117030f02020a040d12
@@ -219139,7 +221098,7 @@ end
 end
 method i
 cm 3 0 5 0 died:reason:other: VmLink 0 7
-src at 29028 29216
+src at 31309 31497
 lines 0 2 12 3 20 4 32 5
 temps dead r other
 code 06030f00000d06040f00000d06020f01001520001702070317040f05021429000602050005010f06020d12
@@ -219167,18 +221126,18 @@ sym value:value:
 end
 method i
 cm 0 0 3 0 unlink VmLink 0 1
-src at 29219 29250
+src at 31500 31531
 lines 0 1
 temps
 code 06030f00000d06040f00000d12
 sym cancel
 end
 endclass
-class define SupervisorChild Object 616 -
+class define SupervisorChild Object 654 -
 ivars id startBlock restart vm monitor generation lastReason starts
 method c
 cm 3 0 6 0 id:start:restart: SupervisorChild 1 2
-src at 30399 30500
+src at 32680 32781
 lines 0 1
 temps anId aBlock aSymbol
 code 000f00000500050105020f01031112
@@ -219187,7 +221146,7 @@ sym setId:start:restart:
 end
 method i
 cm 3 0 3 0 setId:start:restart: SupervisorChild 0 1
-src at 30503 30632
+src at 32784 32913
 lines 0 1
 temps anId aBlock aSymbol
 code 05000a000d05010a010d05020a020d04000a050d04000a070d12
@@ -219195,63 +221154,63 @@ int 0
 end
 method i
 cm 0 0 3 -2 id SupervisorChild 0 0
-src at 30635 30645
+src at 32916 32926
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 startBlock SupervisorChild 0 0
-src at 30648 30674
+src at 32929 32955
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 restart SupervisorChild 0 0
-src at 30677 30697
+src at 32958 32978
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -5 vm SupervisorChild 0 0
-src at 30700 30710
+src at 32981 32991
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 3 -1003 vm: SupervisorChild 0 0
-src at 30713 30730
+src at 32994 33011
 lines 0 1
 temps x
 code 05000a030d12
 end
 method i
 cm 0 0 3 -6 monitor SupervisorChild 0 0
-src at 30733 30753
+src at 33014 33034
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 1 0 3 -1004 monitor: SupervisorChild 0 0
-src at 30756 30783
+src at 33037 33064
 lines 0 1
 temps m
 code 05000a040d12
 end
 method i
 cm 0 0 3 -7 generation SupervisorChild 0 0
-src at 30786 30812
+src at 33067 33093
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 4 0 bump SupervisorChild 0 2
-src at 30815 30865
+src at 33096 33146
 lines 0 1
 temps
 code 060504001a01000a050d06051112
@@ -219260,14 +221219,14 @@ sym +
 end
 method i
 cm 0 0 3 -9 starts SupervisorChild 0 0
-src at 30948 30966
+src at 33229 33247
 lines 0 1
 temps
 code 06071112
 end
 method i
 cm 0 0 4 0 noteStart SupervisorChild 0 2
-src at 30969 31003
+src at 33250 33284
 lines 0 1
 temps
 code 060704001a01000a070d12
@@ -219276,24 +221235,24 @@ sym +
 end
 method i
 cm 0 0 3 -8 lastReason SupervisorChild 0 0
-src at 31006 31032
+src at 33287 33313
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 1 0 3 -1006 lastReason: SupervisorChild 0 0
-src at 31035 31068
+src at 33316 33349
 lines 0 1
 temps r
 code 05000a060d12
 end
 endclass
-class define Supervisor Object 636 -
+class define Supervisor Object 674 -
 ivars strategy maxRestarts periodMs specs restarts restartCount state deathReason deadBlocks history
 method c
 cm 3 0 7 0 strategy:maxRestarts:inMs: Supervisor 1 4
-src at 31225 31351
+src at 33506 33632
 lines 0 1
 temps aSymbol n ms
 code 0700000f01000500050105020f02030f03011112
@@ -219304,7 +221263,7 @@ sym register:
 end
 method i
 cm 3 0 5 0 setStrategy:maxRestarts:inMs: Supervisor 0 10
-src at 31354 31781
+src at 33635 34062
 lines 0 2 32 3 47 4 68 5
 temps aSymbol n ms
 code 040005000f0101150e0001141f000702040305000f04000f05010f060111010d05000a000d05010a010d05020a020d07070f08000a030d07070f08000a040d04090a050d04080a060d07070f08000a080d07070f08000a090d12
@@ -219324,7 +221283,7 @@ int 0
 end
 method i
 cm 2 0 6 0 child:start: Supervisor 0 2
-src at 31784 31865
+src at 34065 34146
 lines 0 1
 temps anId aBlock
 code 000500050104000f01031112
@@ -219333,7 +221292,7 @@ sym child:start:restart:
 end
 method i
 cm 3 0 7 0 child:start:restart: Supervisor 0 10
-src at 31868 32124
+src at 34149 34405
 lines 0 2 32 3
 temps anId aBlock aSymbol
 code 040005020f0101150e0001141f000702040305020f04000f05010f060111010d060307070500050105020f08030f09010d12
@@ -219353,7 +221312,7 @@ sym add:
 end
 method i
 cm 0 0 4 0 start Supervisor 0 8
-src at 32127 32278
+src at 34408 34559
 lines 0 2 24 3 29 4
 temps
 code 060604001a0109150e0001141700070204030f040111010d04050a060d060317060f07010d12
@@ -219375,7 +221334,7 @@ sym do:
 end
 method i
 cm 0 0 4 0 isAlive Supervisor 0 2
-src at 32281 32311
+src at 34562 34592
 lines 0 1
 temps
 code 060604001a01091112
@@ -219384,28 +221343,28 @@ sym ==
 end
 method i
 cm 0 0 3 -8 state Supervisor 0 0
-src at 32314 32330
+src at 34595 34611
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 0 0 3 -9 deathReason Supervisor 0 0
-src at 32333 32361
+src at 34614 34642
 lines 0 1
 temps
 code 06071112
 end
 method i
 cm 0 0 3 -7 restartCount Supervisor 0 0
-src at 32364 32394
+src at 34645 34675
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 4 0 children Supervisor 0 3
-src at 32397 32447
+src at 34678 34728
 lines 0 1
 temps
 code 060317000f01010f02001112
@@ -219422,7 +221381,7 @@ sym asArray
 end
 method i
 cm 1 0 5 0 childAt: Supervisor 0 4
-src at 32450 32521
+src at 34731 34802
 lines 0 1
 temps anId
 code 0603170017010f02020f03001112
@@ -219447,28 +221406,28 @@ sym vm
 end
 method i
 cm 0 0 3 -2 strategy Supervisor 0 0
-src at 32577 32599
+src at 34858 34880
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 maxRestarts Supervisor 0 0
-src at 32602 32630
+src at 34883 34911
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 periodMs Supervisor 0 0
-src at 32633 32655
+src at 34914 34936
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 0 childSpecs Supervisor 0 1
-src at 32742 32771
+src at 35023 35052
 lines 0 1
 temps
 code 06030f00001112
@@ -219476,7 +221435,7 @@ sym asArray
 end
 method i
 cm 1 0 5 0 childSpecAt: Supervisor 0 3
-src at 32774 32843
+src at 35055 35124
 lines 0 1
 temps anId
 code 0603170017010f02021112
@@ -219500,7 +221459,7 @@ sym detect:ifNone:
 end
 method i
 cm 0 0 3 0 history Supervisor 0 1
-src at 33022 33050
+src at 35303 35331
 lines 0 1
 temps
 code 06090f00001112
@@ -219508,7 +221467,7 @@ sym asArray
 end
 method i
 cm 3 0 7 0 note:reason:action: Supervisor 0 15
-src at 33053 33243
+src at 35334 35524
 lines 0 2 52 3
 temps anId aReason aSymbol
 code 0609070004010f02010e040307040f05000f06020d0e040705000f06020d0e040805010f06020d0e040105020f06020d0f09010d06091c0a00070b0f0c001a0d03154c0006090f0e00144d00010d12
@@ -219530,7 +221489,7 @@ sym removeFirst
 end
 method c
 cm 0 0 3 -1000003 maxHistory Supervisor 1 1
-src at 33266 33284
+src at 35547 35565
 lines 0 1
 temps
 code 04001112
@@ -219538,7 +221497,7 @@ int 32
 end
 method i
 cm 1 1 6 0 restartChild: Supervisor 0 15
-src at 33390 33713
+src at 35671 35994
 lines 0 3 24 4 33 5 63 6 70 7 81 8
 temps anId c
 code 060604001a0109150e0001141700070204030f040111010d0005000f050109010d05010f0600153d000702040705000f08000f09010f04011101143e00010d0005010f0a010d000500040b040c0f0d030d0005010f0e010d12
@@ -219560,7 +221519,7 @@ sym startChild:
 end
 method i
 cm 1 1 6 0 terminateChild: Supervisor 0 11
-src at 33783 34006
+src at 36064 36287
 lines 0 3 9 4 39 5 46 6
 temps anId c
 code 0005000f000109010d05010f01001525000702040305000f04000f05010f06011101142600010d0005010f07010d000500040804090f0a030d12
@@ -219578,7 +221537,7 @@ sym note:reason:action:
 end
 method i
 cm 3 0 6 0 addChild:start:restart: Supervisor 0 15
-src at 34079 34401
+src at 36360 36682
 lines 0 2 34 3 45 4
 temps anId aBlock aSymbol
 code 0005000f00010f0100151000011421000702040305000f04000f05010f060111010d000500050105020f07030d060604081a0909154e00000500040a040b0f0c030d0006030f0d000f0e01144f00010d12
@@ -219600,7 +221559,7 @@ sym startChild:
 end
 method i
 cm 1 2 6 0 startChild: Supervisor 0 14
-src at 34420 34920
+src at 36701 37201
 lines 0 3 8 4 14 5 28 6 40 7 50 8 54 9 62 10
 temps c g v
 code 05000f000009010d05000f01000d0500010f02010d0500010f03010d1704070517060f070209020d070805020f0901153e000502170a170b0f0c02144800000500050205010f0d030d12
@@ -219664,7 +221623,7 @@ sym child:started:generation:
 end
 method i
 cm 3 0 6 0 child:started:generation: Supervisor 0 12
-src at 34923 35168
+src at 37204 37449
 lines 0 2 43 3 51 4
 temps c aVm g
 code 060604000f0101161700050205000f02001a0307141800021529001704070517060f07021101142a00010d050005010f08010d050007090501170a0f07020f0b010d12
@@ -219704,7 +221663,7 @@ sym monitor:
 end
 method i
 cm 1 1 5 0 stopChild: Supervisor 0 11
-src at 35171 35374
+src at 37452 37655
 lines 0 3 6 4 30 5 38 6 52 7
 temps c v
 code 05000f00000d05000f01000f020015150001141d0005000f01000f03000d05000f040009010d0500010f05010d0500010f06010d05010f0200154000011449001707070817090f0a020d12
@@ -219736,7 +221695,7 @@ sym on:do:
 end
 method i
 cm 3 1 9 0 child:died:generation: Supervisor 0 39
-src at 35377 36339
+src at 37658 38620
 lines 0 3 35 4 57 5 101 6 115 7 158 8 192 9 206 10 243 11 266 12 276 13 284 14 307 15 318 16
 temps c aReason g affected
 code 060604000f0101161700050205000f02001a030714180002152100001101142200010d0500010f04010d0500010f05010d050005010f06010d05000f070004081a090916610005000f0700040a1a0909155d000501040b1a0909145e000314620002159c000005000f0c000501040d0f0e030d070f041000071104120f13010e041405000f0c000f15020d0e041205010f15020d0f16031101149d00010d000f170015a9000114bf000005000f0c00050104180f0e030d0004180f190111010d0005000f0c000501041a0f0e030d070f041b00071104120f13010e041405000f0c000f15020d0e041205010f15020d0f16030d0600041c1a09091508010005000f1d011101140901010d0600041e1a0909151c0106030f1f001430010603060305000f200106031c21000f22020f1f0009030d05030f230017240f25010d050317260f25010d12
@@ -219797,7 +221756,7 @@ end
 end
 method i
 cm 0 1 4 0 noteRestart Supervisor 0 9
-src at 36416 36635
+src at 38697 38916
 lines 0 3 8 4 18 5 26 6 36 7
 temps now
 code 07000f010009000d060417020f03010a040d060405000f04010d060504051a06000a050d06041c070006011a08041112
@@ -219821,7 +221780,7 @@ sym <=
 end
 method i
 cm 1 1 6 0 die: Supervisor 0 12
-src at 36650 37000
+src at 38931 39281
 lines 0 3 18 4 23 5 28 6 39 7 52 8 60 9
 temps aReason bs
 code 060604001a0109150e00011411000011010d04020a060d05000a070d06030f030017040f05010d060809010d07060f07000a080d050117080f05010d0709040a0005000f0b030d12
@@ -219864,7 +221823,7 @@ sym notify:source:detail:
 end
 method i
 cm 0 0 4 0 stop Supervisor 0 2
-src at 37003 37029
+src at 39284 39310
 lines 0 1
 temps
 code 0004000f01010d12
@@ -219873,7 +221832,7 @@ sym die:
 end
 method i
 cm 0 0 4 0 kill Supervisor 0 2
-src at 37032 37061
+src at 39313 39342
 lines 0 1
 temps
 code 0004000f01010d12
@@ -219882,7 +221841,7 @@ sym die:
 end
 method i
 cm 1 0 4 0 whenDead: Supervisor 0 7
-src at 37160 37290
+src at 39441 39571
 lines 0 2 27 3
 temps aBlock
 code 060604001a010915190007020f030017040f05011101141a00010d060805000f06010d12
@@ -219903,7 +221862,7 @@ sym add:
 end
 method i
 cm 1 0 5 0 printOn: Supervisor 0 6
-src at 37293 37410
+src at 39574 39691
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06000f02010d0e04030f01010d0e06060f02010d04040f05010d12
@@ -219915,11 +221874,11 @@ char 41
 sym nextPut:
 end
 endclass
-class define SimLink Object 784 -
+class define SimLink Object 822 -
 ivars delayMs held queues log
 method c
 cm 1 0 4 0 log: SimLink 1 2
-src at 38340 38395
+src at 40621 40676
 lines 0 1
 temps aCollection
 code 000f000005000f01011112
@@ -219928,7 +221887,7 @@ sym setLog:
 end
 method i
 cm 1 0 3 0 setLog: SimLink 0 1
-src at 38398 38469
+src at 40679 40750
 lines 0 1
 temps aCollection
 code 04000a000d030a010d05000a030d12
@@ -219936,45 +221895,45 @@ int 0
 end
 method i
 cm 0 0 3 -2 delayMs SimLink 0 0
-src at 38472 38492
+src at 40753 40773
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 1 0 3 -1000 delayMs: SimLink 0 0
-src at 38495 38522
+src at 40776 40803
 lines 0 1
 temps n
 code 05000a000d12
 end
 method i
 cm 0 0 3 -3 isHeld SimLink 0 0
-src at 38525 38541
+src at 40806 40822
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 1 0 3 -1001 held: SimLink 0 0
-src at 38544 38579
+src at 40825 40860
 lines 0 1
 temps aBoolean
 code 05000a010d12
 end
 method i
 cm 0 0 3 -5 log SimLink 0 0
-src at 38582 38594
+src at 40863 40875
 lines 0 1
 temps
 code 06031112
 end
 endclass
-class define SimTransport Object 798 -
+class define SimTransport Object 836 -
 ivars inbox peer link name outbox courier closed dead
 method c
 cm 3 2 6 0 pairOn:names:and: SimTransport 1 9
-src at 38988 39212
+src at 41269 41493
 lines 0 3 14 4 28 5 44 6 56 7
 temps aSimLink a b x y
 code 000f0000050005010f010209030d000f0000050005020f010209040d050305040f02010d050405030f02010d05030f03000d05040f03000d070404050f06010e040705030f08020d0e040505040f08020d1112
@@ -219990,7 +221949,7 @@ sym basicAt:put:
 end
 method i
 cm 2 0 3 0 setLink:name: SimTransport 0 2
-src at 39215 39375
+src at 41496 41656
 lines 0 2 10 3
 temps aSimLink aName
 code 05000a020d05010a030d07000f01000a000d07000f01000a040d030a060d030a070d12
@@ -219999,28 +221958,28 @@ sym new
 end
 method i
 cm 1 0 3 -1001 peer: SimTransport 0 0
-src at 39378 39417
+src at 41659 41698
 lines 0 1
 temps aTransport
 code 05000a010d12
 end
 method i
 cm 0 0 3 -2 inbox SimTransport 0 0
-src at 39420 39436
+src at 41701 41717
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -5 name SimTransport 0 0
-src at 39439 39453
+src at 41720 41734
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 8 0 send: SimTransport 0 20
-src at 39456 39678
+src at 41737 41959
 lines 0 2 19 3 78 4
 temps aString
 code 0606151100070004010f02011101141200010d06020f0300070404050f06010e040704080f09020d0e040a06030f09020d0e040b06010f0c000f09020d0e04050005000f0d010f09020d0f0e010d06040704040a0f06010e0407070f0f100006020f11001a12000f09020d0e040a05000f09020d0f13010d12
@@ -220047,7 +222006,7 @@ sym nextPut:
 end
 method i
 cm 0 0 3 0 receive SimTransport 0 1
-src at 39681 39734
+src at 41962 42015
 lines 0 1
 temps
 code 060715090001140e0006000f00001112
@@ -220055,7 +222014,7 @@ sym next
 end
 method i
 cm 1 1 5 0 kindOf: SimTransport 0 11
-src at 39832 40075
+src at 42113 42356
 lines 0 3 17 4 29 5
 temps aString m
 code 05000f0000150f0004011101141000010d1702070317040f050209010d050107060f0701153e0005010f0800153a0005010f09000f0a00143b0003143f0003154a0005010f0900144c0005011112
@@ -220089,7 +222048,7 @@ sym isSymbol
 end
 method i
 cm 0 0 5 0 startCourier SimTransport 0 6
-src at 40157 40736
+src at 42438 43017
 lines 0 11 8 12 21 13
 temps
 code 17000f01000a050d0605040206030f03010f04010d06050f05000d12
@@ -220128,7 +222087,7 @@ sym resume
 end
 method i
 cm 0 0 8 0 close SimTransport 0 16
-src at 40835 41029
+src at 43116 43310
 lines 0 2 13 3 17 4 63 5 105 6
 temps
 code 0606150b00001101140c00010d020a060d06020f0000070104020f03010e040404050f06020d0e040706030f06020d0e040206010f08000f06020d0f09010d0604070104070f03010e0404070a0f0b0006020f0c001a0d000f06020d0e0407040e0f06020d0f0f010d0600010f0f010d12
@@ -220151,7 +222110,7 @@ sym nextPut:
 end
 method i
 cm 0 0 4 0 endFromPeer SimTransport 0 1
-src at 41032 41082
+src at 43313 43363
 lines 0 1
 temps
 code 020a060d0600010f00010d12
@@ -220159,7 +222118,7 @@ sym nextPut:
 end
 method i
 cm 0 0 3 0 reset SimTransport 0 1
-src at 41184 41220
+src at 43465 43501
 lines 0 1
 temps
 code 000f00000d06010f00000d12
@@ -220167,18 +222126,18 @@ sym hardEnd
 end
 method i
 cm 0 0 4 0 hardEnd SimTransport 0 1
-src at 41223 41344
+src at 43504 43625
 lines 0 2 13 3 21 4 28 5
 temps
 code 0607150b00001101140c00010d020a070d020a060d0604010f00010d0600010f00010d12
 sym nextPut:
 end
 endclass
-class define SimNetwork Object 862 -
+class define SimNetwork Object 900 -
 ivars links log faults
 method c
 cm 0 0 4 0 new SimNetwork 1 4
-src at 41423 41469
+src at 43704 43750
 lines 0 1
 temps
 code 0700000f01000f02000f03011112
@@ -220189,7 +222148,7 @@ sym register:
 end
 method i
 cm 0 0 3 0 init SimNetwork 0 3
-src at 41472 41567
+src at 43753 43848
 lines 0 1
 temps
 code 07000f01000a000d07020f01000a010d07020f01000a020d12
@@ -220199,14 +222158,14 @@ global OrderedCollection
 end
 method i
 cm 0 0 3 -3 log SimNetwork 0 0
-src at 41570 41582
+src at 43851 43863
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 0 faults SimNetwork 0 1
-src at 41767 41793
+src at 44048 44074
 lines 0 1
 temps
 code 06020f00001112
@@ -220214,7 +222173,7 @@ sym asArray
 end
 method i
 cm 4 1 6 0 fault:between:and:detail: SimNetwork 0 19
-src at 41796 42042
+src at 44077 44323
 lines 0 3 64 4 72 5 95 6
 temps aSymbol a b x f
 code 070004010f02010e040307040f05000f06020d0e040705000f06020d0e040805010f09000f06020d0e040a05020f09000f06020d0e040105030f06020d09040d060205040f0b010d06021c0c00040d1a0e03155d0006020f0f00145e00010d071004110005040f12030d12
@@ -220240,7 +222199,7 @@ sym notify:source:detail:
 end
 method i
 cm 0 0 3 0 links SimNetwork 0 1
-src at 42103 42124
+src at 44384 44405
 lines 0 1
 temps
 code 06000f00001112
@@ -220248,7 +222207,7 @@ sym copy
 end
 method i
 cm 3 0 6 0 linkBetween:and:ifAbsent: SimNetwork 0 2
-src at 42127 42220
+src at 44408 44501
 lines 0 1
 temps a b aBlock
 code 060000050005010f000205020f01021112
@@ -220257,7 +222216,7 @@ sym at:ifAbsent:
 end
 method i
 cm 2 0 6 0 keyOf:and: SimNetwork 0 7
-src at 42223 42315
+src at 44504 44596
 lines 0 1
 temps a b
 code 05000f000005010f00001a0104153200070204030f04010e040505000f00000f06020d0e040305010f00000f06020d145100070204030f04010e040505010f00000f06020d0e040305000f00000f06020d1112
@@ -220271,7 +222230,7 @@ sym basicAt:put:
 end
 method i
 cm 2 0 6 0 linkBetween:and: SimNetwork 0 3
-src at 42318 42446
+src at 44599 44727
 lines 0 1
 temps a b
 code 060000050005010f000217010f02021112
@@ -220291,7 +222250,7 @@ sym at:ifAbsent:
 end
 method i
 cm 2 4 6 0 connect:to: SimNetwork 0 15
-src at 42557 43080
+src at 44838 45361
 lines 0 3 26 4 34 6 40 7 52 8 58 9 80 10
 temps a b pair done failure peer
 code 070000050005010f010205000f020005010f02000f030309020d07040f050009030d17060f07000d17080709170a0f0b0209050d05030f0c000d05040f0d0015460001144f00070905040f0e0111010d05051112
@@ -220365,7 +222324,7 @@ sym signal:
 end
 method i
 cm 3 0 7 0 delay:between:and: SimNetwork 0 4
-src at 43083 43204
+src at 45364 45485
 lines 0 1
 temps ms a b
 code 00050105020f000205000f01010d0004020501050205000f03040d12
@@ -220376,7 +222335,7 @@ sym fault:between:and:detail:
 end
 method i
 cm 2 0 7 0 partition:from: SimNetwork 0 12
-src at 43207 43364
+src at 45488 45645
 lines 0 1
 temps a b
 code 0601070004010f02010e040304040f05020d0e040605000f07000f05020d0e040105010f07000f05020d0f08010d00050005010f0902020f0a010d00040405000501010f0b040d12
@@ -220395,7 +222354,7 @@ sym fault:between:and:detail:
 end
 method i
 cm 2 0 7 0 heal:with: SimNetwork 0 12
-src at 43367 43510
+src at 45648 45791
 lines 0 1
 temps a b
 code 0601070004010f02010e040304040f05020d0e040605000f07000f05020d0e040105010f07000f05020d0f08010d00050005010f0902030f0a010d00040405000501010f0b040d12
@@ -220414,7 +222373,7 @@ sym fault:between:and:detail:
 end
 method i
 cm 2 0 7 0 reset:with: SimNetwork 0 15
-src at 43574 43777
+src at 45855 46058
 lines 0 2 46 3 58 4
 temps a b
 code 0601070004010f02010e040304040f05020d0e040605000f07000f05020d0e040105010f07000f05020d0f08010d00040405000501010f09040d05000f0a00170b0f0c01170d0f0e010d12

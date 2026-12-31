@@ -179,3 +179,204 @@ pub fn pem(label: &str, der: &[u8]) -> String {
     out.push_str(&format!("-----END {label}-----\n"));
     out
 }
+
+// --- reading certificates (untrusted bytes: every length checked against what remains)
+/// A DER element read from a buffer: (tag, the whole element, its content, the rest).
+pub type DerElement<'a> = (u8, &'a [u8], &'a [u8], &'a [u8]);
+
+/// The next DER element of `b`.
+pub fn der_next(b: &[u8]) -> Option<DerElement<'_>> {
+    let (&tag, rest) = b.split_first()?;
+    let (&l0, mut rest) = rest.split_first()?;
+    let len = if l0 < 0x80 {
+        usize::from(l0)
+    } else {
+        let n = usize::from(l0 & 0x7f);
+        if n == 0 || n > 4 || rest.len() < n {
+            return None;
+        }
+        let mut len = 0usize;
+        for &x in &rest[..n] {
+            len = (len << 8) | usize::from(x);
+        }
+        rest = &rest[n..];
+        len
+    };
+    if rest.len() < len {
+        return None;
+    }
+    let head = b.len() - rest.len();
+    Some((tag, &b[..head + len], &rest[..len], &rest[len..]))
+}
+
+/// The elements of a `TBSCertificate`: serial, signature algorithm, issuer, validity, subject,
+/// subject public key info (the optional version skipped), each as a whole DER element.
+fn tbs_fields(cert: &[u8]) -> Option<[&[u8]; 6]> {
+    let (0x30, _, c, _) = der_next(cert)? else { return None };
+    let (0x30, _, mut t, _) = der_next(c)? else { return None };
+    if t.first() == Some(&0xa0) {
+        t = der_next(t)?.3;
+    }
+    let mut out: [&[u8]; 6] = [&[]; 6];
+    for x in &mut out {
+        let (_, whole, _, rest) = der_next(t)?;
+        *x = whole;
+        t = rest;
+    }
+    Some(out)
+}
+
+/// The subject (a whole `Name` element) of a certificate.
+pub fn subject_of(cert: &[u8]) -> Option<&[u8]> {
+    tbs_fields(cert).map(|f| f[4])
+}
+
+/// The issuer (a whole `Name` element) of a certificate.
+pub fn issuer_of(cert: &[u8]) -> Option<&[u8]> {
+    tbs_fields(cert).map(|f| f[2])
+}
+
+/// Whether a certificate names itself as its issuer (a root).
+pub fn is_self_issued(cert: &[u8]) -> bool {
+    tbs_fields(cert).is_some_and(|f| f[2] == f[4])
+}
+
+/// The `SubjectPublicKeyInfo` (whole element) of a certificate.
+pub fn spki_of(cert: &[u8]) -> Option<&[u8]> {
+    tbs_fields(cert).map(|f| f[5])
+}
+
+// --- issuing certificates (a small certificate authority: test PKIs, node identities)
+/// What a certificate is for (extended key usage).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Usage {
+    /// TLS servers only.
+    Server,
+    /// TLS clients only.
+    Client,
+    /// Both.
+    Both,
+    /// No extended key usage extension (any use).
+    Any,
+}
+
+/// A certificate to make with [`issue`].
+pub struct Spec<'a> {
+    /// The first name is the common name; the names of an end entity are also its alternative
+    /// names (DNS names, or IP addresses).
+    pub names: &'a [&'a str],
+    /// The key of the certificate comes from this seed (`key_of`).
+    pub seed: [u8; 32],
+    pub not_before: u64,
+    pub not_after: u64,
+    /// A certificate authority (basic constraints `cA`, key usage `keyCertSign`).
+    pub ca: bool,
+    pub usage: Usage,
+    /// The issuer's certificate and key (PKCS#8 DER, ECDSA P-256); `None`: self-signed.
+    pub issuer: Option<(&'a [u8], &'a [u8])>,
+}
+
+const OID_BASIC_CONSTRAINTS: &[u8] = &[0x06, 0x03, 0x55, 0x1d, 0x13];
+const OID_KEY_USAGE: &[u8] = &[0x06, 0x03, 0x55, 0x1d, 0x0f];
+const OID_EXT_KEY_USAGE: &[u8] = &[0x06, 0x03, 0x55, 0x1d, 0x25];
+const OID_SERVER_AUTH: &[u8] = &[0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01];
+const OID_CLIENT_AUTH: &[u8] = &[0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x02];
+
+/// A certificate issued by `spec.issuer` (or self-signed) with an ECDSA P-256 key from
+/// `spec.seed`; rend (certificate DER, private key PKCS#8 DER).
+pub fn issue(spec: &Spec<'_>) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let Some(first) = spec.names.first() else {
+        return Err("certificate: no name".into());
+    };
+    if spec.names.len() > 64 || spec.names.iter().any(|n| n.is_empty() || n.len() > 253) {
+        return Err("certificate: bad name".into());
+    }
+    if spec.not_after < spec.not_before {
+        return Err("certificate: it ends before it starts".into());
+    }
+    let key = key_of(&spec.seed);
+    let point = key.verifying_key().to_sec1_point(false);
+    let spki = seq(&[&seq(&[OID_EC_PUBLIC_KEY, OID_PRIME256V1]), &bit_string(point.as_bytes())]);
+    let subject = name(first);
+    let (issuer_name, signer) = match spec.issuer {
+        None => (subject.clone(), key.clone()),
+        Some((cert, k)) => {
+            let n = subject_of(cert).ok_or("certificate: unreadable issuer certificate")?;
+            let k = <p256::ecdsa::SigningKey as p256::pkcs8::DecodePrivateKey>::from_pkcs8_der(k)
+                .map_err(|_| "certificate: the issuer's key is not an ECDSA P-256 PKCS#8 key".to_string())?;
+            let ik = spki_of(cert).ok_or("certificate: unreadable issuer certificate")?;
+            let mine = seq(&[
+                &seq(&[OID_EC_PUBLIC_KEY, OID_PRIME256V1]),
+                &bit_string(k.verifying_key().to_sec1_point(false).as_bytes()),
+            ]);
+            if ik != mine.as_slice() {
+                return Err("certificate: the issuer's key does not match its certificate".into());
+            }
+            (n.to_vec(), k)
+        }
+    };
+    let serial = {
+        use sha2::Digest;
+        let mut h = sha2::Sha256::new();
+        h.update(b"st-tls-issue-serial");
+        h.update(spec.seed);
+        h.update(&issuer_name);
+        let d = h.finalize();
+        let mut s = [0u8; 16];
+        s.copy_from_slice(&d[..16]);
+        s[0] &= 0x7f;
+        s[0] |= 0x40;
+        s
+    };
+    let mut exts: Vec<Vec<u8>> = Vec::new();
+    let critical = tlv(0x01, &[0xff]);
+    if spec.ca {
+        exts.push(seq(&[OID_BASIC_CONSTRAINTS, &critical, &tlv(0x04, &seq(&[&tlv(0x01, &[0xff])]))]));
+        // keyCertSign and cRLSign (bits 5 and 6)
+        exts.push(seq(&[OID_KEY_USAGE, &critical, &tlv(0x04, &tlv(0x03, &[1, 0x06]))]));
+    } else {
+        exts.push(seq(&[OID_BASIC_CONSTRAINTS, &critical, &tlv(0x04, &seq(&[]))]));
+        // digitalSignature (bit 0)
+        exts.push(seq(&[OID_KEY_USAGE, &critical, &tlv(0x04, &tlv(0x03, &[7, 0x80]))]));
+        let mut gn = Vec::new();
+        for n in spec.names {
+            match n.parse::<core::net::IpAddr>() {
+                Ok(core::net::IpAddr::V4(a)) => gn.extend(tlv(0x87, &a.octets())),
+                Ok(core::net::IpAddr::V6(a)) => gn.extend(tlv(0x87, &a.octets())),
+                Err(_) => gn.extend(tlv(0x82, n.as_bytes())),
+            }
+        }
+        exts.push(seq(&[OID_SUBJECT_ALT_NAME, &tlv(0x04, &tlv(0x30, &gn))]));
+    }
+    let eku: &[&[u8]] = match spec.usage {
+        Usage::Server => &[OID_SERVER_AUTH],
+        Usage::Client => &[OID_CLIENT_AUTH],
+        Usage::Both => &[OID_SERVER_AUTH, OID_CLIENT_AUTH],
+        Usage::Any => &[],
+    };
+    if !eku.is_empty() {
+        exts.push(seq(&[OID_EXT_KEY_USAGE, &tlv(0x04, &seq(eku))]));
+    }
+    let ext_refs: Vec<&[u8]> = exts.iter().map(Vec::as_slice).collect();
+    let alg = seq(&[OID_ECDSA_SHA256]);
+    let tbs = seq(&[
+        &tlv(0xa0, &integer(&[2])),
+        &integer(&serial),
+        &alg,
+        &issuer_name,
+        &seq(&[&time(spec.not_before), &time(spec.not_after)]),
+        &subject,
+        &spki,
+        &tlv(0xa3, &seq(&ext_refs)),
+    ]);
+    let sig: p256::ecdsa::DerSignature =
+        signature::Signer::try_sign(&signer, &tbs).map_err(|_| "certificate: signing failed".to_string())?;
+    let cert = seq(&[&tbs, &alg, &bit_string(sig.as_bytes())]);
+    let ec = seq(&[
+        &integer(&[1]),
+        &tlv(0x04, &key.to_bytes()),
+        &tlv(0xa1, &bit_string(point.as_bytes())),
+    ]);
+    let pkcs8 = seq(&[&integer(&[0]), &seq(&[OID_EC_PUBLIC_KEY, OID_PRIME256V1]), &tlv(0x04, &ec)]);
+    Ok((cert, pkcs8))
+}
