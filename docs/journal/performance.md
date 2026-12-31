@@ -240,3 +240,11 @@ Avec le noyau de l'épique #437, le banc `blocks` coûtait 2,2 % de plus que mas
 - **Cause.** La paire (BlockClosure, `#value:`) partageait l'indice d'une autre paire dans le cache des méthodes. Repoussée dans la seconde case, elle n'en sortait plus, et `send!` ne regarde en ligne que la première : `mc-probe` était appelé à chaque envoi (31 267 appels contre 1 365).
 - **Correction.** `mc-probe` échange les deux cases quand il trouve l'entrée dans la seconde. Deux paires de même indice employées tour à tour paient un échange par envoi, à peu près le prix de la sonde d'avant.
 - **Mesure.** Une boucle de 30 000 `value:` (interpréteur seul) : +1 290 105 instructions contre master avant la correction, +31 après ; `blocks` revient au niveau de master.
+
+## Cheaper activation and return without frames (epic #105, #678, 2026-12-31)
+
+Lazy pc/sp of a new context, fewer JIT-state tests, recycled contexts keep their header, a free list
+ending with 1, `activate!` inlined in `send!`, one `fetch16` per send, and inlined temporaries assigned
+before use no longer zeroed by `SysCompiler`: a send and return on `fib` goes from 592 to 502 VM
+instructions (-15.3 %), the `bench/` programs from -2.4 % to -8.6 %, AWFY -1.5 % to -6.2 % in the
+interpreter. Details and tables in [stack-frames.md](stack-frames.md#follow-up-cheaper-activation-and-return-without-frames-678).
