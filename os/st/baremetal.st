@@ -38,10 +38,11 @@ Platform subclass: BareMetalPlatform [
  the REPL): the network card's when the kernel leaves it to Smalltalk (#624), bound by the
  machine's DeviceManager and supervised; like the kernel's own driver did, the address (DHCP)
  is waited for, 3 s at most. Nothing on a host (no /dev/drivers). A failure is reported, never
- raised: the system boots without the driver. With the kernel word net=smalltalk (ST_NET), the
- card's frames go to the TCP/IP stack in Smalltalk instead of the kernel's, and the sockets of
- this VM to other machines through it (#628). Disks on the AHCI controllers other than the
- kernel's are driven from Smalltalk (#629)."
+ raised: the system boots without the driver. The card's frames go to the TCP/IP stack in
+ Smalltalk, and the sockets of this VM to other machines through it (#628; the default since
+ 2026-12-31); with the kernel word net=rust (ST_NET) they go to the kernel's smoltcp instead,
+ through the packet file, as before (net=smalltalk is still accepted). Disks on the AHCI
+ controllers other than the kernel's are driven from Smalltalk (#629)."
 BareMetalPlatform class extend [
   startDrivers [
     | hw dm p end |
@@ -50,7 +51,7 @@ BareMetalPlatform class extend [
     (Fs exists: '/dev/netif') ifFalse: [^self].
     [hw := Hardware system.
      (hw leavesToSmalltalk: 'e1000') ifFalse: [^self].
-     (Fs getenv: 'ST_NET') = 'smalltalk' ifTrue: [^self startStackInSmalltalk].
+     (Fs getenv: 'ST_NET') = 'rust' ifFalse: [^self startStackInSmalltalk].
      dm := DeviceManager system.
      dm register: E1000Driver pciDriver.
      dm scan.
