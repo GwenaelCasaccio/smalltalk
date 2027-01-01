@@ -1,0 +1,3 @@
+ready
+peer 10.0.0.2
+B read it all: true

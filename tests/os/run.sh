@@ -17,7 +17,9 @@
 # - network (tests/os/net/, an e1000 card): client.st connects to a server of the host through
 #   QEMU's user network, tls-client.st does the same over TLS in the image (epic #587), server.st
 #   is reached from the host by port forwarding, wire-a.st and
-#   wire-b.st are two machines on one wire (QEMU socket network, static addresses);
+#   wire-b.st are two machines on one wire (QEMU socket network, static addresses); the stack in
+#   Smalltalk (ip-*, udp-user, tcp-*: #625-#627) against QEMU's user network, servers of the host
+#   and the kernel's smoltcp on one wire;
 # - drivers written in Smalltalk (tests/os/drivers/, os/st/hardware.st): against a simulated 16550,
 #   then the PCI walk and the 16550 driver on COM2 (a pipe: the host sends a line, reads the
 #   answer), what a driver without the capability cannot touch, and device memory and DMA
@@ -135,6 +137,17 @@ case disk/ in "$only"*)
   status=$?
   grep -q '^st-os: image from the disk' "$tmp/out" || status=1
   check disk/boot tests/os/disk/boot $status
+  # a second disk on a second AHCI controller, driven from Smalltalk (#629); the sector it
+  # leaves is read from the disk file
+  truncate -s 32M "$tmp/disk.raw"
+  rm -f "$tmp/second.raw"
+  truncate -s 16M "$tmp/second.raw"
+  run_script tests/os/disk/ahci.st --disk "$tmp/disk.raw" -- -device ahci,id=ahci2 \
+    -drive "if=none,id=second,format=raw,file=$tmp/second.raw" -device ide-hd,drive=second,bus=ahci2.0
+  status=$?
+  [ "$(dd if="$tmp/second.raw" bs=512 skip=7 count=1 2>/dev/null | head -c 21)" = "written by AhciDriver" ] ||
+    { echo "disk/ahci: sector 7 not in the disk file"; status=1; }
+  check disk/ahci tests/os/disk/ahci $status
   ;;
 esac
 
@@ -202,6 +215,44 @@ for _ in range(int(sys.argv[2])):
 PY
   server=$!
   sleep 0.5
+}
+
+# a line server of the host on port $1, for one client: 'echo LINE' answered upper-cased, 'sink N'
+# by the SHA-256 of the N bytes it reads, 'source N' by N bytes i mod 256, 'end' closes
+line_server() {
+  python3 - "$1" <<'PY' &
+import hashlib, socket, sys
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1])))
+s.listen(1)
+s.settimeout(150)
+c, _ = s.accept()
+f = c.makefile("rb")
+while True:
+    line = f.readline()
+    if not line or line.strip() == b"end":
+        break
+    w = line.split()
+    if w[0] == b"echo":
+        c.sendall(line.upper())
+    elif w[0] == b"sink":
+        c.sendall(hashlib.sha256(f.read(int(w[1]))).hexdigest().encode() + b"\n")
+    elif w[0] == b"source":
+        n = int(w[1])
+        c.sendall(bytes(i % 256 for i in range(1, n + 1)))
+c.close()
+PY
+  tcp_server=$!
+  sleep 0.5
+}
+
+# once the machine prints "ready", the host sends a line to its forwarded port $1 and reads the answer
+host_line() {
+  if waitline "$tmp/out" '^ready'; then
+    python3 -c "import socket; s = socket.create_connection(('127.0.0.1', $1), 10); s.sendall(b'abcdef\n'); s.makefile().readline()" ||
+      echo "host client failed"
+  fi
 }
 
 case net/ in "$only"*)
@@ -283,22 +334,68 @@ PY
   run_script tests/os/net/udp-user.st --net user
   check net/udp-user tests/os/net/udp-user $?
   kill $udp_server 2>/dev/null
-  for pair in wire node ip; do
+  # TCP in Smalltalk (#627): a server of the host on 47316 ('echo', 'sink N' answered by the
+  # SHA-256 of what it read, 'source N' answered by N bytes i mod 256), then the machine's listener
+  # reached through port forwarding (host port 47317 to port 7) once it prints "ready"
+  line_server 47316
+  rm -f "$tmp/out"
+  OS_TIMEOUT=200 run_script tests/os/net/tcp-user.st --net user,hostfwd=tcp:127.0.0.1:47317-:7 &
+  qemu=$!
+  host_line 47317
+  wait $qemu
+  check net/tcp-user tests/os/net/tcp-user $?
+  kill $tcp_server 2>/dev/null
+  # sockets over TCP in Smalltalk (#628, net=smalltalk): the same server, a TLS server of the
+  # host on 47318 (a certificate made here by openssl; skipped without it), the machine's
+  # ServerSocket reached from the machine and from the host (47319 to port 7)
+  if command -v openssl >/dev/null; then
+    openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=host.test -keyout "$tmp/key.pem" \
+      -out "$tmp/cert.pem" 2>/dev/null
+    line_server 47316
+    python3 - "$tmp/cert.pem" "$tmp/key.pem" <<'PY' &
+import socket, ssl, sys
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(sys.argv[1], sys.argv[2])
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", 47318))
+s.listen(1)
+s.settimeout(150)
+c = ctx.wrap_socket(s.accept()[0], server_side=True)
+c.sendall(c.makefile("rb").readline().upper())
+c.close()
+PY
+    tls_server=$!
+    sleep 0.5
+    rm -f "$tmp/out"
+    OS_TIMEOUT=200 run_script tests/os/net/sockets-user.st --net user,hostfwd=tcp:127.0.0.1:47319-:7 --append net=smalltalk &
+    qemu=$!
+    host_line 47319
+    wait $qemu
+    check net/sockets-user tests/os/net/sockets-user $?
+    kill $tcp_server $tls_server 2>/dev/null
+  else
+    echo "skip net/sockets-user (no openssl)"
+  fi
+  # the pairs; wire and node again with both machines' sockets over TCP in Smalltalk (#628)
+  for pair in wire node ip tcp wire+st node+st; do
+    words=
+    case $pair in *+st) words=" net=smalltalk"; pair=${pair%+st} ;; esac
     rm -f "$tmp/out"
     ( OS_TIMEOUT=120 run_script "tests/os/net/$pair-a.st" --net socket,listen=127.0.0.1:47313 \
-        --mac 52:54:00:00:00:01 --append ip=10.0.0.1/24 ) &
+        --mac 52:54:00:00:00:01 --append "ip=10.0.0.1/24$words" ) &
     qemu=$!
     if waitline "$tmp/out" '^ready'; then
       tmp_a=$tmp
       tmp=$tmp/b
       mkdir -p "$tmp"
       OS_TIMEOUT=120 run_script "tests/os/net/$pair-b.st" --net socket,connect=127.0.0.1:47313 \
-        --mac 52:54:00:00:00:02 --append ip=10.0.0.2/24
-      check "net/$pair-b" "tests/os/net/$pair-b" $?
+        --mac 52:54:00:00:00:02 --append "ip=10.0.0.2/24$words"
+      check "net/$pair-b$words" "tests/os/net/$pair-b" $?
       tmp=$tmp_a
     fi
     wait $qemu
-    check "net/$pair-a" "tests/os/net/$pair-a" $?
+    check "net/$pair-a$words" "tests/os/net/$pair-a" $?
   done
   ;;
 esac

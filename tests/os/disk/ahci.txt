@@ -1,0 +1,14 @@
+kernel's controller: (#kernel #free )
+disks: 1
+AhciDriver QEMU HARDDISK, 32768 sectors, port 0
+the files on the kernel's disk
+300 sectors read back: true
+sector 250: true
+last sector: 512 bytes
+ahci: sectors 32767+2 outside the disk of 32768
+ahci: sectors -1+1 outside the disk of 32768
+ahci: whole sectors only
+commands: true, interrupts: true
+restarted: 1, a new driver: true
+read again: true
+the files on the kernel's disk

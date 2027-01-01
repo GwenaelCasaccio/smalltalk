@@ -1787,3 +1787,222 @@ Object subclass: IpStackLink [
   ]
   address [ ^nil ]
 ]
+
+"A request to an AhciDriver, from another process: the driver's process runs it and signals"
+Object subclass: AhciRequest [
+  | block done result error |
+  AhciRequest class >> on: aBlock [ ^self new setBlock: aBlock ]
+  setBlock: aBlock [ block := aBlock. done := Semaphore new ]
+  "in the driver's process"
+  runOn: aDriver [
+    [result := block value: aDriver] on: Error do: [:e | error := e messageText].
+    done signal
+  ]
+  "in the client's: the result, or a HardwareError (the driver's, or none within ms)"
+  waitTimeoutMs: ms [
+    (done waitTimeoutMs: ms) ifFalse: [^HardwareError signal: 'ahci: no answer within ' , ms printString , ' ms'].
+    error isNil ifFalse: [^HardwareError signal: error].
+    ^result
+  ]
+]
+
+"A SATA disk on an AHCI controller driven from Smalltalk (#629): the controllers the kernel leaves
+ (all but its disk's: the boot disk holds the image and the files the VM runs on, and every file
+ operation is a synchronous call into the kernel's file system, which cannot wait for a Smalltalk
+ process). The first port with a disk; its command list, received FIS and one command table in a
+ DMA page, the data through a DMA buffer of 64 KiB (128 sectors a command). A block device of
+ 512-byte sectors: read:count:, write:bytes:, flush, from any process (the driver's process runs
+ the commands in turn, supervised in its light vat). The device's answers are bounded: IDENTIFY
+ read at fixed places, the capacity and model checked, every command waited for 10 s at most."
+Object subclass: AhciDriver [
+  | regs line ctl data port sectors model function requests commands interrupts |
+  All := nil.
+  AhciDriver class >> sharedVariables [ ^#(#All) ]
+  "the disks driven, in the order they came up (a restarted driver replaces its disk)"
+  AhciDriver class >> all [ All isNil ifTrue: [All := OrderedCollection new]. ^All ]
+  AhciDriver class >> current [ ^self all isEmpty ifTrue: [nil] ifFalse: [self all first] ]
+  AhciDriver class >> dataBytes [ ^65536 ]
+  "every AHCI controller left to Smalltalk (class 1, subclass 6, interface 1)"
+  AhciDriver class >> pciDriver [
+    ^(PciDriver name: 'ahci' match: [:f | f classCode = 1 and: [f subclassCode = 6 and: [f progIf = 1]]])
+      grant: [:f :hw |
+        f enableMemoryAndDma.
+        {hw memoryOf: f bar: 5. self lineOf: f on: hw. hw dmaBuffer: 4096. hw dmaBuffer: self dataBytes. f}]
+      run: [:objs | | d |
+        d := self new setObjects: objs.
+        d setUp.
+        All := (self all reject: [:x | x function = d function]) asOrderedCollection.
+        All add: d.
+        d serve]
+      cleanup: [:objs |
+        [(self new setObjects: objs) stop] on: Error do: [:e | nil].
+        objs do: [:o | (o respondsTo: #release) ifTrue: [o release]]];
+      priority: 6;
+      yourself
+  ]
+  "its line, shared with the kernel's device when it is the line of the kernel's disk or card
+   (PCI lines are shared); nil without one (the driver then polls)"
+  AhciDriver class >> lineOf: f on: hw [
+    | n |
+    f interruptPin = 0 ifTrue: [^nil].
+    n := f interruptLine.
+    (n between: 0 and: 15) ifFalse: [^nil].
+    ((hw lineState: n) at: 2) = 'kernel' ifTrue: [^hw sharedIrq: n].
+    ^hw irq: n
+  ]
+  setObjects: objs [
+    regs := objs first. line := objs at: 2. ctl := objs at: 3. data := objs at: 4.
+    port := nil. sectors := 0. commands := 0. interrupts := 0.
+    function := (objs at: 5) printString.
+    model := ''.
+    requests := SharedQueue new
+  ]
+  "where it is on the PCI bus"
+  function [ ^function ]
+  "the port in use, its sectors, the disk's model"
+  port [ ^port ]
+  sectors [ ^sectors ]
+  blocks [ ^sectors ]
+  blockSize [ ^512 ]
+  model [ ^model ]
+  commands [ ^commands ]
+  interrupts [ ^interrupts ]
+  maxSectors [ ^self class dataBytes // 512 ]
+  pr: off [ ^regs longAt: 16r100 + (16r80 * port) + off ]
+  pr: off put: v [ ^regs longAt: 16r100 + (16r80 * port) + off put: v ]
+  "waits (1 ms steps, ms at most) until aBlock answers true: whether it did"
+  waitMs: ms until: aBlock [
+    1 to: ms do: [:i | aBlock value ifTrue: [^true]. (Delay forMilliseconds: 1) wait].
+    ^aBlock value
+  ]
+  le: v width: w [ | s x | s := String new: w. x := v. 1 to: w do: [:i | s basicAt: i put: (x bitAnd: 255). x := x bitShift: -8]. ^s ]
+  "AHCI mode; the first implemented port with a device present and an ATA signature; stopped,
+   given the DMA page, started; then IDENTIFY"
+  setUp [
+    | pi ssts a |
+    (ctl deviceAddress \\ 4096) = 0 ifFalse: [^HardwareError signal: 'ahci: a DMA page not aligned'].
+    regs longAt: 4 put: ((regs longAt: 4) bitOr: 16r80000000).
+    pi := regs longAt: 16rC.
+    port := (0 to: 31) detect: [:i |
+      (pi bitAnd: (1 bitShift: i)) ~= 0 and: [
+        ssts := regs longAt: 16r100 + (16r80 * i) + 16r28.
+        (ssts bitAnd: 15) = 3 and: [((ssts bitShift: -8) bitAnd: 15) = 1 and: [(regs longAt: 16r100 + (16r80 * i) + 16r24) = 16r101]]]]
+      ifNone: [^HardwareError signal: 'ahci: no disk on the controller'].
+    self stop.
+    a := ctl deviceAddress.
+    ctl bytesAt: 0 put: (String new: 4096).
+    self pr: 0 put: (a bitAnd: 16rFFFFFFFF).
+    self pr: 4 put: (a bitShift: -32).
+    self pr: 8 put: (a + 1024 bitAnd: 16rFFFFFFFF).
+    self pr: 16rC put: (a + 1024 bitShift: -32).
+    self pr: 16r30 put: 16rFFFFFFFF.
+    self pr: 16r10 put: 16rFFFFFFFF.
+    regs longAt: 8 put: 16rFFFFFFFF.
+    "device-to-host register FIS, PIO setup, DMA setup, set device bits, descriptor done, task file error"
+    self pr: 16r14 put: 2r101111 + (1 bitShift: 30).
+    self pr: 16r18 put: ((self pr: 16r18) bitOr: 16r10).
+    (self waitMs: 1000 until: [((self pr: 16r20) bitAnd: 16r88) = 0]) ifFalse: [^HardwareError signal: 'ahci: the disk stays busy'].
+    self pr: 16r18 put: ((self pr: 16r18) bitOr: 1).
+    line isNil ifFalse: [line count. regs longAt: 4 put: ((regs longAt: 4) bitOr: 2)].
+    self identify
+  ]
+  "the port stopped (command list, then FIS receive), 500 ms at most each"
+  stop [
+    port isNil ifTrue: [^self].
+    self pr: 16r18 put: ((self pr: 16r18) bitAnd: 16rFFFFFFFE).
+    (self waitMs: 500 until: [((self pr: 16r18) bitAnd: 16r8000) = 0]) ifFalse: [^HardwareError signal: 'ahci: the port does not stop'].
+    self pr: 16r18 put: ((self pr: 16r18) bitAnd: 16rFFFFFFEF).
+    (self waitMs: 500 until: [((self pr: 16r18) bitAnd: 16r4000) = 0]) ifFalse: [^HardwareError signal: 'ahci: the port does not stop']
+  ]
+  "the capacity (LBA48 or 28) and model from IDENTIFY's 512 bytes; logical sectors of 512 bytes only"
+  identify [
+    | id w n |
+    self command: 16rEC lba: 0 count: 0 write: false bytes: 512.
+    id := data bytesAt: 0 count: 512.
+    w := [:i | (id at: 2 * i + 1) value + ((id at: 2 * i + 2) value bitShift: 8)].
+    n := ((w value: 83) bitAnd: 1024) ~= 0
+      ifTrue: [(0 to: 3) inject: 0 into: [:s :i | s + ((w value: 100 + i) bitShift: 16 * i)]]
+      ifFalse: [(w value: 60) + ((w value: 61) bitShift: 16)].
+    (((w value: 106) bitAnd: 16rC000) = 16r4000 and: [((w value: 106) bitAnd: 4096) ~= 0])
+      ifTrue: [^HardwareError signal: 'ahci: logical sectors larger than 512 bytes'].
+    (n between: 1 and: (1 bitShift: 48) - 1) ifFalse: [^HardwareError signal: 'ahci: no capacity'].
+    sectors := n.
+    model := String new: 40.
+    0 to: 19 do: [:i |
+      model at: 2 * i + 1 put: (Character value: (id at: 55 + (2 * i) + 1) value).
+      model at: 2 * i + 2 put: (Character value: (id at: 55 + (2 * i)) value)].
+    1 to: 40 do: [:i | ((model at: i) value between: 32 and: 126) ifFalse: [model at: i put: $?]].
+    model := model trimSeparators
+  ]
+  "one command on slot 0, bytes moved through the data buffer; waited for 10 s at most (the
+   interrupt, or 1 ms polls without a line; under QEMU a command is mostly done by the first
+   look); a task file error or a timeout raises"
+  command: cmd lba: lba count: n write: w bytes: bytes [
+    | t fis end is |
+    t := ctl deviceAddress + 1280.
+    ctl bytesAt: 0 put: (self le: (5 + (w ifTrue: [64] ifFalse: [0])) + (bytes > 0 ifTrue: [65536] ifFalse: [0]) width: 4) ,
+      (self le: 0 width: 4) , (self le: t width: 8).
+    fis := String new: 128.
+    fis basicAt: 1 put: 16r27; basicAt: 2 put: 16r80; basicAt: 3 put: cmd; basicAt: 8 put: 16r40.
+    #(5 6 7 9 10 11) doWithIndex: [:k :i | fis basicAt: k put: ((lba bitShift: -8 * (i - 1)) bitAnd: 255)].
+    fis basicAt: 13 put: (n bitAnd: 255); basicAt: 14 put: (n bitShift: -8).
+    ctl bytesAt: 1280 put: fis , (self le: data deviceAddress width: 8) , (self le: 0 width: 4) ,
+      (self le: ((bytes max: 2) - 1) + 16r80000000 width: 4).
+    (self waitMs: 1000 until: [((self pr: 16r20) bitAnd: 16r88) = 0]) ifFalse: [^HardwareError signal: 'ahci: the disk stays busy'].
+    self pr: 16r38 put: 1.
+    commands := commands + 1.
+    end := Delay millisecondClock + 10000.
+    [is := self pr: 16r10.
+     is ~= 0 ifTrue: [self pr: 16r10 put: is. regs longAt: 8 put: (1 bitShift: port)].
+     ((is bitAnd: 16r40000000) ~= 0 or: [((self pr: 16r20) bitAnd: 1) ~= 0]) ifTrue: [
+       ^HardwareError signal: 'ahci: disk error (command ' , (cmd printString: 16) , ', status ' , ((self pr: 16r20) printString: 16) , ')'].
+     ((self pr: 16r38) bitAnd: 1) = 0] whileFalse: [
+      Delay millisecondClock > end ifTrue: [^HardwareError signal: 'ahci: timeout (command ' , (cmd printString: 16) , ')'].
+      line isNil
+        ifTrue: [(Delay forMilliseconds: 1) wait]
+        ifFalse: [interrupts := interrupts + (line waitTimeoutMs: 100). line acknowledge]].
+    "the port's status cleared above: the line (held by the kernel if level-triggered) let through"
+    line isNil ifFalse: [interrupts := interrupts + line count. line acknowledge]
+  ]
+  check: lba count: n [
+    (lba isInteger and: [n isInteger and: [lba >= 0 and: [n >= 0 and: [lba + n <= sectors]]]])
+      ifFalse: [^HardwareError signal: 'ahci: sectors ' , lba printString , '+' , n printString , ' outside the disk of ' , sectors printString]
+  ]
+  "in the driver's process: n sectors from lba, 128 a command"
+  readNow: lba count: n [
+    | out k done |
+    self check: lba count: n.
+    out := WriteStream on: (String new: 512 * n).
+    done := 0.
+    [done < n] whileTrue: [
+      k := n - done min: self maxSectors.
+      self command: 16r25 lba: lba + done count: k write: false bytes: 512 * k.
+      out nextPutAll: (data bytesAt: 0 count: 512 * k).
+      done := done + k].
+    ^out contents
+  ]
+  writeNow: lba bytes: aString [
+    | n k done |
+    (aString isString and: [aString size \\ 512 = 0]) ifFalse: [^HardwareError signal: 'ahci: whole sectors only'].
+    n := aString size // 512.
+    self check: lba count: n.
+    done := 0.
+    [done < n] whileTrue: [
+      k := n - done min: self maxSectors.
+      data bytesAt: 0 put: (aString copyFrom: 512 * done + 1 to: 512 * (done + k)).
+      self command: 16r35 lba: lba + done count: k write: true bytes: 512 * k.
+      done := done + k].
+    ^aString
+  ]
+  "the driver's loop: the requests in turn"
+  serve [ [true] whileTrue: [requests next runOn: self] ]
+  submit: aBlock [ | r | r := AhciRequest on: aBlock. requests nextPut: r. ^r waitTimeoutMs: 30000 ]
+  "from any process: n sectors from lba (a String), sectors written from lba, the disk's cache
+   written out"
+  read: lba count: n [ ^self submit: [:d | d readNow: lba count: n] ]
+  write: lba bytes: aString [ ^self submit: [:d | d writeNow: lba bytes: aString] ]
+  flush [ ^self submit: [:d | d command: 16rEA lba: 0 count: 0 write: false bytes: 0] ]
+  printOn: aStream [
+    aStream nextPutAll: 'AhciDriver '; nextPutAll: model; nextPutAll: ', '; print: sectors; nextPutAll: ' sectors'
+  ]
+]

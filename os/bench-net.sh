@@ -3,15 +3,18 @@
 # against a server of the host on QEMU's user network (port 47320): round trips of a short line,
 # then bulk transfers both ways. Prints the script's lines and the kernel's network and latency
 # reports. --append rustdrv=e1000 measures the kernel's Rust driver; --no-native runs without
-# the shipped native code (the first passes then interpreted).
-# Usage: os/bench-net.sh [--append "WORDS"] [--no-native] [-- QEMU ARGS]
+# the shipped native code (the first passes then interpreted); --smalltalk runs os/bench-tcp.st,
+# the same measures through TCP in Smalltalk (#627) instead of the kernel's stack.
+# Usage: os/bench-net.sh [--append "WORDS"] [--no-native] [--smalltalk] [-- QEMU ARGS]
 cd "$(dirname "$0")/.."
 append=
 native=
+script=os/bench-net.st
 while [ $# -gt 0 ]; do
   case "$1" in
     --append) append="$2"; shift 2 ;;
     --no-native) native=--no-native; shift ;;
+    --smalltalk) script=os/bench-tcp.st; shift ;;
     --) shift; break ;;
     *) break ;;
   esac
@@ -58,6 +61,6 @@ except socket.timeout:
 PY
 server=$!
 sleep 0.4
-timeout 200 os/qemu.sh --script os/bench-net.st $native --net user --append "fb=640x480 $append" -- "$@" </dev/null 2>/dev/null |
+timeout 200 os/qemu.sh --script $script $native --net user --append "fb=640x480 $append" -- "$@" </dev/null 2>/dev/null |
   tr -d '\r' | grep -E '^(bench|st-os: (network|interrupt latency|halted|JIT))'
 kill $server 2>/dev/null

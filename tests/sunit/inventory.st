@@ -176,10 +176,19 @@ TestCase subclass: InventoryTest [
    WlXwayland>>start launches Xwayland (Job); 936 -> 938 on its branch, 983 -> 985 on master (issue #672, the session on a text console):
    WlDrmOutput class >> launch: starts the helper st-session (Job, Platform for its path and the
    runtime directory), WlDrmOutput>>attach: forks the helper's event process (Processor), and
-   NativePlatform>>sessionHelperPath looks for the helper (Fs, Smalltalk) as displayTransport: does"
+   NativePlatform>>sessionHelperPath looks for the helper (Fs, Smalltalk) as displayTransport: does;
+   985 -> 989, writtenClassVariables 210 -> 211 (bare-metal drivers steps 10-11, #656; the numbers below
+   are those of its branch):
+   888 -> 889 (bare-metal TCP, epic #631, step 10): the waits with a deadline of a TCP connection
+   and listener (TcpConnection >> waitUntil:timeoutMs:, TcpListener >> acceptTimeoutMs:) read the
+   clock (Delay) ; 889 -> 892 (step 11, #628): the sockets over the stack in Smalltalk name the
+   VM's sockets they stand beside: TcpSockets class >> use: (Socket backend:), TcpSockets >> listen:
+   (ServerSocket, for the machine's own connections) and TcpSocketListener >> accept (Job, waiting
+   for the VM's listener); #writtenClassVariables 211 -> 211 (same step): Socket Backend (declared
+   shared), the stack that takes the connections to other machines, one per VM"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 985) #(#stateMethods 18)
-       #(#writtenClassVariables 210) #(#stateClassVariables 26) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 989) #(#stateMethods 18)
+       #(#writtenClassVariables 211) #(#stateClassVariables 26) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
     | s |
