@@ -13,7 +13,9 @@
 
  Requêtes : select:, detect:ifNone:, count:, explain:. Le bloc est d'abord évalué une fois sur un
  témoin (DbQueryPath) qui note les chemins et les comparaisons : [:p | p address city = 'Paris'],
- [:p | (p age >= 30) & (p age < 40)], between:and:, isNil, notNil. Une conjonction (&) dont un terme
+ [:p | (p age >= 30) & (p age < 40)], between:and:, = nil, ~= nil (isNil and notNil are compiled
+ inline since #659: an identity test that the witness never sees, so such a block scans the whole
+ collection; write = nil). Une conjonction (&) dont un terme
  porte sur un chemin indexé est servie par l'index (égalité d'abord, puis intervalle) ; sinon, ou si
  le bloc fait autre chose (and: en ligne, ifTrue:, calcul sur le témoin), parcours de toute la
  collection. Le bloc réel filtre toujours les éléments trouvés (bornes strictes, autres termes) ;
@@ -50,6 +52,7 @@ Object subclass: DbQueryPath [
   >= x [ ^dbQueryAnalysis term: dbQueryPath op: #>= value: x value: nil ]
   ~= x [ ^dbQueryAnalysis term: dbQueryPath op: #~= value: x value: nil ]
   between: a and: b [ ^dbQueryAnalysis term: dbQueryPath op: #between value: a value: b ]
+  "reached only by perform: (an inline isNil compares with nil)"
   isNil [ ^dbQueryAnalysis term: dbQueryPath op: #= value: nil value: nil ]
   notNil [ ^dbQueryAnalysis term: dbQueryPath op: #~= value: nil value: nil ]
   mustBeBoolean [ ^DbQueryUnsupported new signal: 'db: query path used as a boolean' ]

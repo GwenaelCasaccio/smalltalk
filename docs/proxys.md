@@ -65,7 +65,7 @@ Le cœur ne sort jamais : là où l'identité compte (argument, réponse, rappel
 
 ## Blocs, méthodes, chargement paresseux
 
-**Un bloc** se met sous un mandataire comme tout objet : `value`, `value:`… et `numArgs` passent par le gestionnaire partout où le bloc est reçu par un envoi (`collect:`, tri, `on:do:`, `ensure:`, `and:`). Les formes inlinées (`ifTrue:`, `whileTrue:`, `to:do:` avec un bloc littéral) ne sont pas des envois et n'acceptent qu'un bloc littéral : rien n'a changé pour elles.
+**Un bloc** se met sous un mandataire comme tout objet : `value`, `value:`… et `numArgs` passent par le gestionnaire partout où le bloc est reçu par un envoi (`collect:`, tri, `on:do:`, `ensure:`, `and:`). Les formes inlinées (`ifTrue:`, `whileTrue:`, `to:do:`, `ifNil:`, `timesRepeat:` avec un bloc littéral) ne sont pas des envois et n'acceptent qu'un bloc littéral : rien n'a changé pour elles.
 
 **Une méthode** s'enveloppe par un `MethodProxy`. Une sous-classe redéfinit `run: sélecteur with: arguments in: receveur`, et `super` exécute la méthode d'origine sans la chercher (`CompiledMethod>>valueWithReceiver:arguments:`) :
 
@@ -171,7 +171,7 @@ On reconnaît chacun sans lui envoyer de message :
 | saut sur un mandataire d'autre chose qu'un booléen | `NonBooleanReceiver` (reprenable : `resume: true` ou `resume: false`) ; un gestionnaire peut répondre lui-même à `mustBeBoolean` | `testHandlerDecidesTheJump` |
 | `to:do:` dont une borne est un mandataire | les comparaisons sont des envois : transmis | `testToDoWithProxyBound` |
 | arithmétique, mandataire receveur | transmise | `testArithmeticWithProxyReceiver` |
-| `isNil`, `ifNil:`, `notNil` | des messages (non inlinés) : transmis | — |
+| `isNil`, `notNil`, `ifNil:`, `ifNotNil:`, `ifNil:ifNotNil:`, `ifNotNil:ifNil:` | compiled inline with literal blocks since #659 (as in Pharo): an identity comparison with `nil`, so a proxy is never nil, even a proxy of `nil`, and the handler sees nothing; `perform: #isNil` and non-literal block arguments are still forwarded | `testNilTestsAreIdentity` |
 | égalité d'un objet comparé par identité (`$a = p`, symbole, `nil`, booléen, `Object>>=`) | faux : `=` y est `==`, qui ne voit pas la cible (différence déclarée, comme l'identité) | fuzz `proxy` |
 
 | miroirs (`ObjectMirror on: p`) | rien n'est envoyé : classe `Proxy`, noms de champs `target handler unwrap`, pas de partie indexée ; les valeurs des champs ne se lisent pas (`MirrorError`), ni ne s'écrivent | `testMirrorDoesNotTrigger`, `testMirrorClassIsTheProxyClass` |

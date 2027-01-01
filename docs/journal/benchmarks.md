@@ -179,7 +179,8 @@ Cranelift JIT of the VM regions) is 15 to 20 times slower than `st-interp` (Siev
   nothing from the optimizer. A lead that must respect the rule against acceleration primitives
   (extending an existing sealed fast path is a decision for the user).
 - **`ifNil:` / `ifNotNil:` / `isNil` are real sends** in our compiler (Pharo inlines them):
-  List and Towers recurse through `ifNil:ifNotNil:` with blocks.
+  List and Towers recurse through `ifNil:ifNotNil:` with blocks. Compiled inline since #659 (journal
+  [compilateur](compilateur.md)).
 - The first iteration is often slower under the JIT than in the interpreter (Queens 86 ms vs
   39 ms, Storage 31 vs 22): translation work in the timed region; the default threshold (10 000)
   delays the gain on short programs.
