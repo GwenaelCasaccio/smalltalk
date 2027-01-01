@@ -2516,6 +2516,14 @@ impl MemFs {
             .map(|(c, _)| crate::tls::sha256_hex(&c))
             .unwrap_or_default()
     }
+    /// SPKI pin (SHA-256 of the public key, hex) of that same certificate: what a client that
+    /// remembers keys (`TlsKnownHosts`) keeps for that server (tests pin it).
+    pub fn certificate_spki(dir: &str, hosts: &str) -> String {
+        Self::certificate(dir, hosts)
+            .ok()
+            .and_then(|(c, _)| crate::tls::spki_pin(&c))
+            .unwrap_or_default()
+    }
 }
 
 impl Fs for MemFs {

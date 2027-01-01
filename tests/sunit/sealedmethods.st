@@ -32,6 +32,32 @@ TestCase subclass: SealedMethodsTest [
     (self expect: (SmallInteger compiledMethodAt: #*) primitive) to equal: before primitive.
     (self expect: 6 * 7) to equal: 42
   ]
+  "Float + - * < > <= >= = ~= (epic #654): SEND_ARITH runs them inline on a SmallFloat64 receiver"
+  testFloatMethodsAreSealed [
+    (self expect: (Float compiledMethodAt: #+) isSealed) to beTrue.
+    (self expect: (Float compiledMethodAt: #*) isSealed) to beTrue.
+    (self expect: (Float compiledMethodAt: #<=) isSealed) to beTrue.
+    (self expect: (Float compiledMethodAt: #~=) isSealed) to beTrue.
+    (self expect: (Float compiledMethodAt: #/) isSealed) to beFalse.
+    (self expect: (Float compiledMethodAt: #sqrt) isSealed) to beFalse.
+    (self expect: (Primitive isFastPath: (Primitive numberOf: #floatAdd))) to beTrue.
+    (self expect: (Primitive isFastPath: (Primitive numberOf: #floatDiv))) to beFalse
+  ]
+  testRedefiningAFloatArithmeticMethodIsRefused [
+    (self expect: (self refusal: [SmallFloat64 compile: '+ other [ ^42 ]'])) to equal: #refused.
+    (self expect: (self refusal: [Float compile: '< other [ ^true ]'])) to equal: #refused.
+    (self expect: (SmallFloat64 includesSelector: #+)) to beFalse.
+    (self expect: 1.5 + 2.25) to equal: 3.75.
+    (self expect: 2.5 < 1.5) to beFalse
+  ]
+  "recompiling Float>>* with its primitive stays allowed; / is not sealed"
+  testRecompilingAFloatMethodWithThePrimitiveIsAllowed [
+    | before |
+    before := Float compiledMethodAt: #*.
+    (self expect: (self refusal: [Float compile: before source])) to equal: #accepted.
+    (self expect: (Float compiledMethodAt: #*) primitive) to equal: before primitive.
+    (self expect: 1.5 * 4) to equal: 6.0
+  ]
   "== dans n'importe quelle classe : SEND_ARITH ne le chercherait pas"
   testRedefiningIdentityIsRefused [
     (self expect: (self refusal: [SealedHost compile: '== other [ ^true ]'])) to equal: #refused.

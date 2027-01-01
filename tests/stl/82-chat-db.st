@@ -15,7 +15,7 @@ Eval [
   fp := srv fingerprint.
   (fp size = 64) printNl.
   login := [:nick :pw :create | | sock c |
-    sock := (Socket tlsTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
+    sock := (TlsStream connectTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
     c := ChatProtocol channel: sock.
     c send: (CLogin new nick: nick; password: pw; create: create; yourself).
     c].
@@ -116,12 +116,12 @@ Eval [
   1 to: 35 do: [:i | b send: CPing new].
   (upTo value: b value: SError) text printNl.
   "--- données forgées : la raison dans un SRefused, connexion fermée, le serveur continue"
-  s := (Socket tlsTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
+  s := (TlsStream connectTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
   ch := ChatProtocol channel: s.
   Framing send: 'pas du wire' on: s.
   ch receive reason printNl.
   ch receive printNl.
-  s := (Socket tlsTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
+  s := (TlsStream connectTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
   ch := ChatProtocol channel: s.
   Framing send: (Wire encode: {#graph. #(#ref 1). {{#obj. 1. 'Fs'. #()}}}) on: s.
   ch receive reason printNl.
@@ -134,7 +134,7 @@ Eval [
   srv startInBackground.
   srv accountNames printNl.
   (srv checkPassword: 'nouveau1' for: 'alice') printNl.
-  a := (ChatProtocol channel: ((Socket tlsTo: 'localhost' port: 7444 pin: srv fingerprint) waitConnected; yourself)).
+  a := (ChatProtocol channel: ((TlsStream connectTo: 'localhost' port: 7444 pin: srv fingerprint) waitConnected; yourself)).
   a send: (CLogin new nick: 'alice'; password: 'nouveau1'; yourself).
   (upTo value: a value: SWelcome) channels printNl.
   a send: (CHistory new target: '#general'; count: 10; yourself).
@@ -151,7 +151,7 @@ Eval [
   srv startInBackground.
   srv store messageCount printNl.
   srv accountNames printNl.
-  a := (ChatProtocol channel: ((Socket tlsTo: 'localhost' port: 7445 pin: srv fingerprint) waitConnected; yourself)).
+  a := (ChatProtocol channel: ((TlsStream connectTo: 'localhost' port: 7445 pin: srv fingerprint) waitConnected; yourself)).
   a send: (CLogin new nick: 'alice'; password: 'nouveau1'; yourself).
   upTo value: a value: SWelcome.
   "(keep: 2 : seuls les 2 derniers messages de #general sont en mémoire, les autres sont relus dans la base)"

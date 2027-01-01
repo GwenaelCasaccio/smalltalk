@@ -241,6 +241,40 @@ Avec le noyau de l'épique #437, le banc `blocks` coûtait 2,2 % de plus que mas
 - **Correction.** `mc-probe` échange les deux cases quand il trouve l'entrée dans la seconde. Deux paires de même indice employées tour à tour paient un échange par envoi, à peu près le prix de la sonde d'avant.
 - **Mesure.** Une boucle de 30 000 `value:` (interpréteur seul) : +1 290 105 instructions contre master avant la correction, +31 après ; `blocks` revient au niveau de master.
 
+## Cheaper activation and return without frames (epic #105, #678, 2026-12-31)
+
+Lazy pc/sp of a new context, fewer JIT-state tests, recycled contexts keep their header, a free list
+ending with 1, `activate!` inlined in `send!`, one `fetch16` per send, and inlined temporaries assigned
+before use no longer zeroed by `SysCompiler`: a send and return on `fib` goes from 592 to 502 VM
+instructions (-15.3 %), the `bench/` programs from -2.4 % to -8.6 %, AWFY -1.5 % to -6.2 % in the
+interpreter. Details and tables in [stack-frames.md](stack-frames.md#follow-up-cheaper-activation-and-return-without-frames-678).
+
+## Float fast path in SEND_ARITH (epic #654, 2026-12-31)
+
+The benchmark epic measured a float operation at about 3 times an integer one in the interpreter: the fast path of `SEND_ARITH` (sealed primitive methods run without a lookup) handled two SmallIntegers only, so `1.5 + x` went through a full send, a context and the primitive. Approved as an exception to "no new acceleration primitive"; no primitive is added to the table.
+
+- **What.** `+ - * < > <= >= = ~=` with a `SmallFloat64` receiver and a `SmallFloat64` or `SmallInteger` argument are computed in place by `arith-float` (`SysRtInterp`): immediate decoding, the same VM float instructions as `run-prim11!` (`Float add:to:`…, an integer argument converted by `Float fromInteger:` as in `num-bits`), immediate encoding. A result that is not an immediate float (NaN, infinities, beyond about 6.8e38, below about 1.2e-38 in magnitude, denormals) returns 0 and the send runs the primitive, which boxes it: the result is the primitive's, bit for bit. A boxed float argument, a fraction, an integer receiver with a float argument, and `/` (not a `SEND_ARITH` selector) stay ordinary sends.
+- **Where.** Interpreter: `run-fast!` (the integer test now reads `ifFalse: [float] ifTrue: [integers]`, which keeps the integer path at the same instruction count) and `op-h-send-arith`. Method JIT: `slArith` calls `arith-float` (LIR `call`, no collection) when the operands are not two SmallIntegers, out of line after the integer path; a comparison fused with its jump branches on the answer. Translation of lowered versions (`ssaSend`, `ssaArithIndex:`): same call at the label where the integer fast path fails. `INT_ARITH` keeps its exit to the interpreter.
+- **Redefinitions.** The float primitives 320-322 and 324-329 are marked fast (`prim-fast!`), so `Float + - * < > <= >= = ~=` are sealed like those of `SmallInteger` (`<sealed>` in `30-number.st`): redefining them, or defining them in `SmallFloat64`/`BoxedFloat64`, without their primitive is refused. The "fast" marks are part of the contract text: **contract 8** (`st/contract/8.txt`; a contract-7 image migrates, primitives are translated by name).
+- **Bootstrap.** `arith-float` is a new function called from another module (`SysRtJit`, `SysRtLir` table): it was added first, objects regenerated, then the JIT uses (rule added to `AGENTS.md`).
+
+Measurements (VM instructions per unit, before → after, same machine; `bench/floats.st` is new: 1,000 Mandelbrot points of at most 50 iterations plus a float × integer accumulation):
+
+| bench | default (`st`) | interpreter only (`BENCH_ST_JIT=0 BENCH_ST_OPT=0`) | steady state (`BENCH_ST_JIT=1`) |
+|---|---|---|---|
+| floats | 134,882 → 56,418 (−58.2 %) | 168,198 → 74,740 (−55.6 %) | 112,854 → 43,937 (−61.1 %) |
+| numbers | 41,981 → 40,844 (−2.7 %) | 44,048 → 42,836 (−2.8 %) | 32,091 → 31,392 (−2.2 %) |
+| fib | 2,058 → 2,058 | 2,058 → 2,058 | — |
+| loop | 330 → 330 | 574 → 574 (+74 instructions in all) | — |
+
+AWFY Mandelbrot (`bench/awfy/mandelbrot.st`, one 50 × 50 image per iteration, `python3 -I bench/compare.py --no-build -b mandelbrot -i st-interp,st-jit,st-opt -n 6 -r 1`; before: the first table of [benchmarks](benchmarks.md)), VM instructions per image: `st-interp` 545.70 M → 247.15 M (−54.7 %), `st-jit` 386.45 M → 136.36 M (−64.7 %), `st-opt` 386.45 M → 136.36 M (−64.7 %). Wall time on a loaded machine (noisy): 339 → 243 ms, 216 → 115 ms, 178 → 77 ms.
+
+Baseline: `floats` added (56,418), `numbers` lowered to 40,844 (intended improvement). `BENCH_ST_JIT=1 BENCH_ST_OPT=1` was not measured: over 5 minutes per run.
+
+Tests: `tests/stl/36-float-fastpath.st` compares every pair of a 25-value table (−0.0, denormals, values just outside the immediate range, ±inf, NaN, SmallInteger bounds, 2^53 + 1, a fraction) between the inline operators, the same comparisons fused with a jump, and `perform:` (lookup then primitive), by class and printed value; the same through a method the optimizer lowers through the SSA IR; and loops. Its expected text was produced by master's `st`, and the new runtime gives the same output with `--st-jit 0/1 --st-opt 0/1`. `sealedmethods.st`: three new tests (sealed float methods, refused redefinitions, recompiling with the primitive allowed), which fail on master (`SmallFloat64 compile: '+ other [ ^42 ]'` was accepted there and answered 42).
+
+Follow-up (CI of PR #676): the method JIT's float path now waits until the site's inline cache belongs to the translation, so the site profile notes a class and the optimizer no longer takes a float site for a quiet integer one (see [jit](jit.md)). The gate costs one load and one compare per float operation: `floats` 56,418 → 57,471 (+1.9 %, baseline updated), `numbers` 40,844 → 40,867, `fib` and `loop` unchanged.
+
 ### Allocation without a forwarding activation (#662, 2026-12-31)
 From the benchmark epic (#654, lead 4 of step 8): under the method JIT, `Array new: 10` cost 1 520 VM instructions, of which about 680 for the forwarder `Class>>new: size [ ^self basicNew: size ]` and 85 for `runtime-made-class?`.
 - **`new` and `new:` are the primitives** (option chosen by the user; as in Pharo). `Class>>new` carries `classBasicNew` and `Class>>new:` `classBasicNewSized`, the existing primitives (40 and 41): no new number, no table entry, no contract change (a primitive may be carried by several methods). Their bodies are the former ones (`^self basicNew`, `^self basicNew: size`), so a failing primitive (runtime-made class, bad size, no room, quota) ends in the same fallback and the same error as before (`cannot instantiate`, `cannot instantiate with this size`). Accepted change: `new` no longer sends `basicNew`. Kernel audit: the only class-side redefinition of `basicNew`/`basicNew:` is `TypedFacet class>>basicNew`, which also redefines `new`; a class that wants `new` to use its own `basicNew` redefines `new` (see `AllocCounted` in `tests/sunit/allocation.st`).

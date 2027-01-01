@@ -1234,16 +1234,17 @@ Object subclass: SysCompiler [
   "arguments : substitués s'ils sont constants, un local de l'appelant que rien ne réaffecte ou s'ils
    sont substituables (ci-dessus), sinon évalués dans un local ; locaux de la fonction inlinée : des
    locaux de l'appelant, remis à 0"
-  "la première instruction du corps de g affecte le temporaire x sans le lire : sa mise à zéro
-   à l'inlining est inutile (fetch!, etc. : deux instructions de moins par appel inliné)"
+  "une instruction du corps de g affecte le temporaire x sans le lire, et aucune instruction avant
+   elle ne le nomme : sa mise à zéro à l'inlining est inutile (fetch!, etc. : deux instructions de moins
+   par appel inliné ; #678 : pas seulement la première instruction, les instructions du corps
+   s'exécutent dans l'ordre, une fois chacune)"
   assignsFirst: x in: g [
-    | ss a |
-    ss := g tree at: 2.
-    ss isEmpty ifTrue: [^false].
-    a := ss first.
-    (a first == #assign and: [(a at: 2) first == #local and: [((a at: 2) at: 2) = x]]) ifFalse: [^false].
-    self tree: (a at: 3) do: [:t | (t first == #local and: [(t at: 2) = x]) ifTrue: [^false]].
-    ^true
+    (g tree at: 2) do: [:a |
+      (a first == #assign and: [(a at: 2) first == #local and: [((a at: 2) at: 2) = x]]) ifTrue: [
+        self tree: (a at: 3) do: [:t | (t first == #local and: [(t at: 2) = x]) ifTrue: [^false]].
+        ^true].
+      self tree: a do: [:t | (t first == #local and: [(t at: 2) = x]) ifTrue: [^false]]].
+    ^false
   ]
   inline: g args: args value: v expand: isExpand [
     | map ss assigned anyAssign saved |

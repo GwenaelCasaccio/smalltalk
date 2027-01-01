@@ -39,6 +39,9 @@ Eval [
      r := {Vat current processMirrors size. (Vat current processMirrors collect: [:x | x vat == Vat current]) asSet asArray. (Vat current processMirrors first process)}.
      done signal]) resume.
   done wait. r printNl.
+  "the vat process that signaled done finishes: waited for by a bounded loop (its end depended on where
+   the time slice fell)"
+  100 timesRepeat: [v processMirrors size > 1 ifTrue: [Processor yield]].
   ms := v processMirrors.
   (ms collect: [:x | x status]) printNl.
   (try value: [ProcessMirror on: other vat: v capability: nil]) displayNl.

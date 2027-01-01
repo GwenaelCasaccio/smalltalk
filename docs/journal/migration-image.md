@@ -562,6 +562,10 @@ Trois tests dans `tests/sunit/imagesnapshot.st`, quelques secondes en tout :
 
 L'écrivain sur le système vivant (placement comme le parent, texte des classes calculé sur le système vivant, pages partagées) garde un seul programme, `88-imagesnapshot`. L'import d'une image complète reste couvert par `88-imageinstall`.
 
+## Changelog step names that are not words (fuzz, 2026-12-31)
+
+The `changelog` fuzz target found `step 1 8 8`: the tokenizer reads the name `8` as an integer, and `ImageMigrationStep>>text` wrote it with `nextPutAll:` (`doesNotUnderstand: do:`); a quoted name with a space was written bare and read back as another name. `ImageChangelog class>>fromText:` now keeps the name as the canonical text of its word (`tokenText:`), so a plain word is unchanged (same digests) and a number, symbol, constant or quoted name reads back to itself. Regression test `FuzzRegressionTest>>testChangelogStepNameThatIsNotAWord`.
+
 ## Importing a full image next to the live heap (2026-12-31)
 
 PRs #633 and #640 failed in CI on `88-imageproxies`, `88-imageresume` and `88-imagerecompile` with trap 9 "cannot instantiate with this size" in `ImageFileSource>>bigBytesAt:size:`, called by `ImageLoader>>install:thenEvaluate:`; #682 hit trap 2 (heap full) in `88-imagemigrate` on aarch64.

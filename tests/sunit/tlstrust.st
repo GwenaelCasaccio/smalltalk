@@ -119,6 +119,28 @@ TestCase subclass: TlsTrustTest [
     r := self connect: ((TlsConfig client: 'localhost' trust: (TlsTrust knownHosts: kh)) hostKey: 'localhost:1'; yourself) server: (TlsConfig server: id).
     (self expect: (r at: 4)) to beNil
   ]
+  "a known hosts file is untrusted: corrupted lines are ignored, an oversized file is refused
+   before it is read"
+  testKnownHostsFileBounds [
+    | pin kh |
+    pin := String new: 64 withAll: $a.
+    Fs write: '/tls-known-bad' with: 'good:1 ' , pin , (String with: (Character value: 10)) , 'bad line' , (String with: (Character value: 10))
+      , 'short:2 ' , (String new: 63 withAll: $a) , (String with: (Character value: 10)) , 'upper:3 ' , pin asUppercase , (String with: (Character value: 10))
+      , 'three:4 ' , pin , ' x' , (String with: (Character value: 10)) , 'cert:5 cert:' , (String new: 64 withAll: $Z).
+    kh := TlsKnownHosts file: '/tls-known-bad'.
+    (self expect: kh hosts asArray) to equal: #('good:1').
+    (self expect: (kh pinFor: 'good:1')) to equal: pin
+  ]
+  testKnownHostsFileTooLarge [
+    | e |
+    "one byte over the limit (extended by truncate: a string that large costs seconds to build)"
+    Fs write: '/tls-known-big' with: 'good:1 ' , (String new: 64 withAll: $a).
+    Fs truncate: '/tls-known-big' to: TlsKnownHosts maxBytes + 1.
+    (self expect: (Fs size: '/tls-known-big')) to equal: TlsKnownHosts maxBytes + 1.
+    e := [TlsKnownHosts file: '/tls-known-big'. nil] on: TlsError do: [:x | x].
+    (self expect: e reason) to equal: #badConfiguration.
+    (self expect: e messageText) to equal: 'tls: known hosts file too large'
+  ]
   testKnownHostsRefusingNewHosts [
     | kh r s |
     kh := TlsKnownHosts inMemory.

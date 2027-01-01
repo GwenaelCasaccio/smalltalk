@@ -445,7 +445,7 @@ Application subclass: ChatTool [
       granting: [:app :cap | app grantNetwork: aChatClient address by: cap]
   ]
   "dans un vat léger par défaut : le serveur choisi au lancement (réseau), ses réglages et les
-   empreintes des serveurs connus (~/.st/chat)"
+   clés des serveurs connus (~/.st/chat/known_hosts)"
   ChatTool class >> defaultPlacement [ ^#vat ]
   ChatTool class >> vatFiles [ ^{Fs dirname: self settingsPath} ]
   openIn: aDesktop client: aChatClient [
@@ -478,7 +478,7 @@ Application subclass: ChatTool [
     window focusView: input.
     self class tools add: self.
     client onEvent: [:e :d | self post: [self event: e data: d]].
-    client trust: [:fp | self askTrust: fp].
+    client trust: [:pin | self askTrust: pin].
     self refresh.
     client connect.
     ^self
@@ -903,11 +903,11 @@ Fil : sa saisie répond au message ; Échap le ferme ; fil d''Ariane : clic = al
     desktop activate: window
   ]
   "--- confiance dans un serveur inconnu (appelé par le processus du client) : question à l'interface"
-  askTrust: fingerprint [
+  askTrust: aPin [
     | sem answer |
     sem := Semaphore new.
     answer := false.
-    self post: [desktop confirm: 'Serveur ' , client address , ' inconnu, empreinte ' , (fingerprint copyFrom: 1 to: 16) , '… accepter ?'
+    self post: [desktop confirm: 'Serveur ' , client address , ' inconnu, clé ' , (aPin copyFrom: 1 to: 16) , '… accepter ?'
       then: [:ok | answer := ok. sem signal]].
     sem waitTimeoutMs: 300000.
     ^answer

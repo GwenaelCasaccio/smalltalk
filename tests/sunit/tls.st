@@ -1,6 +1,6 @@
 "TLS over any byte stream (epic #587, step 2): TlsStream over an in-image pipe, a simulated TCP
  socket pair (MemNet) and a Unix socket pair; data both ways at every size up to and beyond the
- engine's read limit; clean close, truncation, wrong pins, corrupted records; the session ops
+ engine's read limit; a reader and a writer in two processes; clean close, truncation, wrong pins, corrupted records; the session ops
  with bad arguments; billing."
 
 "A stream between a TlsStream and its pipe end that corrupts the byte number n it sends (an
@@ -87,6 +87,32 @@ TestCase subclass: TlsStreamTest [
     s send: data.
     (self expect: (c receive: n) = data) to beTrue.
     c close. s close
+  ]
+  "a reader process and a writer process on the same stream (a chat client: its reader, and the
+   process that posts), preempted at many places by short time slices: one process at a time
+   moves the session's records, so no ciphertext is given to the session twice (badRecord) and
+   nothing is lost"
+  testReaderAndWriterInTwoProcesses [
+    <timeout: 60000>
+    #(2003 3001 4001 5003 6007 7001 8009 9001 10007 12007 15013) doWithIndex: [:slice :k |
+      self exchange: 20 slice: slice port: 47620 + k]
+  ]
+  exchange: n slice: slice port: port [
+    | srv server c got done |
+    srv := ServerSocket listenOn: port.
+    got := OrderedCollection new.
+    done := Semaphore new.
+    [server := TlsStream on: srv accept config: self serverConfig.
+     n timesRepeat: [server sendLine: server nextLine].
+     done signal] fork.
+    c := TlsStream connectTo: 'localhost' port: port pin: fp.
+    c waitConnected.
+    [n timesRepeat: [got add: c nextLine]. done signal] fork.
+    Processor timeSlice: slice.
+    [1 to: n do: [:i | c sendLine: 'line ' , i printString]] ensure: [Processor timeSlice: 0].
+    done wait. done wait.
+    (self expect: got asArray) to equal: ((1 to: n) collect: [:i | 'line ' , i printString]) asArray.
+    c close. server close. srv close
   ]
   testCleanCloseIsTheEnd [
     | r c s |
