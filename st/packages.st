@@ -65,12 +65,15 @@
   #('X11' 'X11 client protocol, simulated X server and transcripts'
     #('Bureau' 'Noyau' 'Réseau' 'Système')
     #('88-x11' '88-x11server'))
-  #('Wayland' 'Wayland wire protocol and interface tables from the protocol XML'
+  #('Wayland' 'Wayland wire protocol, interface tables from the protocol XML, simulated peers and transcripts'
     #('Noyau' 'Réseau' 'Système')
-    #('88-wayland' '88-waylandprotocols'))
+    #('88-wayland' '88-waylandprotocols' '88-waylandsim'))
   #('Window manager' 'window manager for native X applications'
     #('Bureau' 'Noyau' 'X11')
-    #('95-wm' '95-wmdisplay' '95-wmframe' '95-wmmove' '95-wmnet' '95-wmpanel' '95-wmpopup' '95-wmtile'))
+    #('95-wm' '95-wmdisplay' '95-wmframe' '95-wmmove' '95-wmnet' '95-wmpanel' '95-wmpolicy' '95-wmpopup' '95-wmtile'))
+  #('Wayland compositor' 'Wayland compositor: surfaces, shared-memory buffers, composition, shell, seat'
+    #('Bureau' 'Noyau' 'Réseau' 'Wayland' 'Window manager')
+    #('95-wlserver' '95-wlshell' '95-wlznested' '95-wlzseat' '95-wlzclipboard' '95-wlzdisplay' '95-xwayland'))
   #('Base objet' 'base objet transactionnelle et serveur'
     #('Noyau' 'Réseau' 'Système')
     #('89-db' '89-dbbase' '89-dbcode' '89-dbconcur' '89-dbgc' '89-dbgem' '89-dbindex' '89-dblog' '89-dbquery'

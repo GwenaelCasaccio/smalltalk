@@ -471,7 +471,7 @@ Object subclass: WindowManager [
     flags := c sizeHints has: 5.
     (flags or: [c x ~= 0 or: [c y ~= 0]]) ifTrue: [^self frameAt: c x y: c y client: c frameWidth: fw height: fh].
     cascade := cascade + 1 \\ 10.
-    ^self keepOnScreen: {20 + (cascade * 24). 20 + (cascade * 24)} width: fw height: fh
+    ^self keepOnScreen: (WmPolicy cascade: cascade in: self screenArea) width: fw height: fh
   ]
   "frame origin for a client that asks to be at (x, y) with its win_gravity (ICCCM 4.1.2.3)"
   frameAt: ax y: ay client: c frameWidth: fw height: fh [
@@ -504,9 +504,9 @@ Object subclass: WindowManager [
     c borderWidth > 0 ifTrue: [conn configure: c window values: {#borderWidth -> c borderWidth}].
     conn changeSaveSet: c window mode: 1
   ]
-  keepOnScreen: p width: fw height: fh [
-    ^{(p first min: screen width - 40) max: 40 - fw. ((p at: 2) min: screen height - style top) max: 0}
-  ]
+  keepOnScreen: p width: fw height: fh [ ^WmPolicy keepOnScreen: p width: fw in: self screenArea titleHeight: style top ]
+  "the whole screen, where frames are kept and placed in cascade"
+  screenArea [ ^Rect x: 0 y: 0 width: screen width height: screen height ]
   setState: n of: c [
     c state: n.
     conn changeProperty: c window atom: (self atom: 'WM_STATE') type: (self atom: 'WM_STATE') format: 32 data: {n. 0}
@@ -793,16 +793,8 @@ Object subclass: WindowManager [
     self insert: c at: (self bottomIndexOfLayer: c layerRank)
   ]
   "where a frame of a layer goes on top of it, or at the bottom of it (1: the bottom of the stacking)"
-  topIndexOfLayer: rank [
-    | i |
-    i := 0.
-    stacking doWithIndex: [:k :n | k layerRank <= rank ifTrue: [i := n]].
-    ^i + 1
-  ]
-  bottomIndexOfLayer: rank [
-    stacking doWithIndex: [:k :n | k layerRank >= rank ifTrue: [^n]].
-    ^stacking size + 1
-  ]
+  topIndexOfLayer: rank [ ^WmPolicy topIndexIn: stacking rank: rank ]
+  bottomIndexOfLayer: rank [ ^WmPolicy bottomIndexIn: stacking rank: rank ]
   "insert c at place i of the stacking and tell the server: just below the frame that ends above it,
    or on top"
   insert: c at: i [
@@ -885,4 +877,4 @@ Object subclass: WindowManager [
 
 "unit of the kernel: free names (82-units.st, checked by tests/sunit/kernelunits.st)"
 "requires: Array Delay Dictionary Error Object OrderedCollection Rect Set WmBareStyle WmFrame WmFrameStyle WmWorkspace X11Connection X11Error
-  X11Event X11ProtocolError X11SizeHints X11Values X11WmHints"
+  X11Event X11ProtocolError X11SizeHints X11Values X11WmHints WmPolicy"

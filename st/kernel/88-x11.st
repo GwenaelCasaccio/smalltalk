@@ -1005,6 +1005,13 @@ Object subclass: X11Connection [
   ]
   "several atoms in one pipelined round trip"
   internAtoms: names [ ^((names collect: [:n | self internAtomAsync: n]) asArray) collect: [:p | p value] ]
+  "--- extensions: {present. major opcode. first event. first error}"
+  queryExtensionAsync: aString [
+    aString size > 255 ifTrue: [^X11Error new signal: 'x11: extension name too long'].
+    ^self request: 98 data: 0 with: [:w | w u16: aString size; u16: 0; bytes: aString]
+      decoder: [:r | | rd | rd := r reader. {rd u8 = 1. rd u8. rd u8. rd u8}]
+  ]
+  queryExtension: aString [ ^(self queryExtensionAsync: aString) value ]
   atomName: anId [
     | known |
     known := atoms nameOf: anId.

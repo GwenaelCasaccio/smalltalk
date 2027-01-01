@@ -12,7 +12,7 @@ use crate::sys::prelude::*;
 
 use alloc::collections::{BTreeMap, VecDeque};
 
-use crate::fs::{EACCES, EAGAIN, EBADF, EBADMSG, EFBIG, EINVAL, EMFILE, ENOENT, EPIPE, JOBS_VECTOR, Notifier};
+use crate::fs::{EACCES, EAGAIN, EBADF, EBADMSG, EFBIG, EINVAL, EMFILE, ENOENT, EPIPE, ESPIPE, JOBS_VECTOR, Notifier};
 
 /// Bits de `NET_STATE`.
 pub const CONNECTED: i64 = 1;
@@ -36,6 +36,11 @@ pub const FD_MAX_QUEUED: usize = 1024;
 pub const FD_MAX_MEMORY: u64 = 1 << 30;
 /// Largest `read` (rows × bytes per row).
 pub const FD_MAX_READ: u64 = 16 << 20;
+/// bytes a simulated pipe holds (`MemFs`; a real one holds what the kernel gives it)
+pub const FD_PIPE_CAPACITY: usize = 65536;
+/// bytes written to a pipe in one `pwrite` (a real pipe takes `PIPE_BUF` at once without blocking
+/// once it says it is writable)
+pub const FD_PIPE_WRITE: usize = 4096;
 
 type R = (i64, Vec<u8>);
 
@@ -176,6 +181,16 @@ struct MemShm {
     size: u64,
     /// handles and queued descriptors that refer to it
     refs: usize,
+    /// an end of a pipe (`FD pipe`): the pipe, and whether it is the end that writes
+    pipe: Option<(u64, bool)>,
+}
+
+/// Simulated pipe (`FD pipe`): its bytes, and how many objects of each end are still referred to.
+#[derive(Default)]
+struct MemPipe {
+    buf: VecDeque<u8>,
+    readers: usize,
+    writers: usize,
 }
 
 #[derive(Default)]
@@ -203,6 +218,7 @@ pub struct MemNet {
     /// simulated memory objects, by number
     shm: BTreeMap<u64, MemShm>,
     next_shm: u64,
+    pipes: BTreeMap<u64, MemPipe>,
     /// descriptor handles (`FD`): (memory object, writable)
     handles: BTreeMap<u64, (u64, bool)>,
     next_handle: u64,
@@ -678,6 +694,14 @@ pub trait FdOps {
     fn fd_write(&mut self, h: u64, off: u64, b: &[u8]) -> R;
     fn fd_resize(&mut self, h: u64, size: u64) -> R;
     fn fd_close(&mut self, h: u64) -> R;
+    /// a new pipe: the read end as the status, the write end's handle as the result
+    fn fd_pipe(&mut self) -> R;
+    /// at most `max` bytes waiting in a pipe (status 0 and no bytes: the writers are gone; `EAGAIN`:
+    /// nothing yet); never blocks
+    fn fd_pread(&mut self, h: u64, max: u64) -> R;
+    /// a prefix of `b` written to a pipe (at most `FD_PIPE_WRITE`; `EAGAIN`: full; `EPIPE`: no
+    /// reader); never blocks
+    fn fd_pwrite(&mut self, h: u64, b: &[u8]) -> R;
 }
 
 /// Op `fs::FD`: `cmd` is the command (see its documentation), `b` the bytes of `send` and `write`.
@@ -705,6 +729,10 @@ pub fn fd_call(ops: &mut dyn FdOps, cmd: &str, b: &[u8]) -> R {
         ("resize", &[_, n]) if n > FD_MAX_MEMORY => err(EFBIG),
         ("resize", &[h, n]) => ops.fd_resize(h, n),
         ("close", &[h]) => ops.fd_close(h),
+        ("pipe", &[]) => ops.fd_pipe(),
+        ("pread", &[_, n]) if n > FD_MAX_READ => err(EINVAL),
+        ("pread", &[h, n]) => ops.fd_pread(h, n),
+        ("pwrite", &[h]) => ops.fd_pwrite(h, &b[..b.len().min(FD_PIPE_WRITE)]),
         _ => err(EINVAL),
     }
 }
@@ -726,10 +754,49 @@ impl MemNet {
     fn shm_release(&mut self, o: u64) {
         if let Some(m) = self.shm.get_mut(&o) {
             m.refs -= 1;
-            if m.refs == 0 {
-                self.shm.remove(&o);
+            // the last reference of a pipe's end: one end fewer
+            if m.refs == 0
+                && let Some((p, w)) = self.shm.remove(&o).and_then(|m| m.pipe)
+                && let Some(x) = self.pipes.get_mut(&p)
+            {
+                if w {
+                    x.writers -= 1;
+                } else {
+                    x.readers -= 1;
+                }
+                if x.readers == 0 && x.writers == 0 {
+                    self.pipes.remove(&p);
+                }
             }
         }
+    }
+    fn new_object(&mut self, pipe: Option<(u64, bool)>) -> u64 {
+        self.next_shm += 1;
+        self.shm.insert(
+            self.next_shm,
+            MemShm {
+                data: Vec::new(),
+                size: 0,
+                refs: 0,
+                pipe,
+            },
+        );
+        self.next_shm
+    }
+    /// the pipe of handle `h`, if it is the end `write`
+    fn pipe_end(&mut self, h: u64, write: bool) -> Result<&mut MemPipe, R> {
+        let &(o, _) = self.handles.get(&h).ok_or_else(|| err(EBADF))?;
+        match self.shm.get(&o).and_then(|m| m.pipe) {
+            Some((p, w)) if w == write => self.pipes.get_mut(&p).ok_or_else(|| err(EBADF)),
+            Some(_) => Err(err(EBADF)),
+            None => Err(err(ESPIPE)),
+        }
+    }
+    fn is_pipe(&self, h: u64) -> bool {
+        self.handles
+            .get(&h)
+            .and_then(|&(o, _)| self.shm.get(&o))
+            .is_some_and(|m| m.pipe.is_some())
     }
     fn new_handle(&mut self, obj: u64, writable: bool) -> R {
         if self.handles.len() >= FD_MAX_HANDLES {
@@ -803,16 +870,8 @@ impl FdOps for MemNet {
         if self.handles.len() >= FD_MAX_HANDLES {
             return err(EMFILE);
         }
-        self.next_shm += 1;
-        let o = self.next_shm;
-        self.shm.insert(
-            o,
-            MemShm {
-                data: Vec::new(),
-                size,
-                refs: 0,
-            },
-        );
+        let o = self.new_object(None);
+        self.shm.get_mut(&o).unwrap().size = size;
         self.new_handle(o, true)
     }
     fn fd_size(&self, h: u64) -> R {
@@ -821,11 +880,17 @@ impl FdOps for MemNet {
     fn fd_info(&self, h: u64) -> R {
         self.handle_shm(h).map_or_else(
             || err(EBADF),
-            |(m, w)| data(format!("file {} {}", m.size, if w { "rw" } else { "ro" }).into_bytes()),
+            |(m, w)| {
+                let kind = if m.pipe.is_some() { "pipe" } else { "file" };
+                data(format!("{kind} {} {}", m.size, if w { "rw" } else { "ro" }).into_bytes())
+            },
         )
     }
     fn fd_read(&self, h: u64, off: u64, n: u64, stride: u64, rows: u64) -> R {
         let Some((m, _)) = self.handle_shm(h) else { return err(EBADF) };
+        if m.pipe.is_some() {
+            return err(ESPIPE);
+        }
         let mut out = Vec::new();
         for r in 0..rows {
             let at = off + r * stride;
@@ -847,6 +912,9 @@ impl FdOps for MemNet {
     }
     fn fd_write(&mut self, h: u64, off: u64, b: &[u8]) -> R {
         let Some(&(o, w)) = self.handles.get(&h) else { return err(EBADF) };
+        if self.is_pipe(h) {
+            return err(ESPIPE);
+        }
         if !w {
             return err(EACCES);
         }
@@ -862,6 +930,9 @@ impl FdOps for MemNet {
     }
     fn fd_resize(&mut self, h: u64, size: u64) -> R {
         let Some(&(o, w)) = self.handles.get(&h) else { return err(EBADF) };
+        if self.is_pipe(h) {
+            return err(ESPIPE);
+        }
         if !w {
             return err(EACCES);
         }
@@ -874,5 +945,51 @@ impl FdOps for MemNet {
         let Some((o, _)) = self.handles.remove(&h) else { return err(EBADF) };
         self.shm_release(o);
         (0, Vec::new())
+    }
+    fn fd_pipe(&mut self) -> R {
+        if self.handles.len() + 2 > FD_MAX_HANDLES {
+            return err(EMFILE);
+        }
+        let p = self.next_shm + 1;
+        let r = self.new_object(Some((p, false)));
+        let w = self.new_object(Some((p, true)));
+        self.pipes.insert(
+            p,
+            MemPipe {
+                buf: VecDeque::new(),
+                readers: 1,
+                writers: 1,
+            },
+        );
+        let hr = self.new_handle(r, false).0;
+        let hw = self.new_handle(w, true).0;
+        (hr, hw.to_string().into_bytes())
+    }
+    fn fd_pread(&mut self, h: u64, max: u64) -> R {
+        let p = match self.pipe_end(h, false) {
+            Ok(p) => p,
+            Err(r) => return r,
+        };
+        if p.buf.is_empty() {
+            return if p.writers == 0 { (0, Vec::new()) } else { err(EAGAIN) };
+        }
+        let n = p.buf.len().min(max as usize);
+        let out: Vec<u8> = p.buf.drain(..n).collect();
+        data(out)
+    }
+    fn fd_pwrite(&mut self, h: u64, b: &[u8]) -> R {
+        let p = match self.pipe_end(h, true) {
+            Ok(p) => p,
+            Err(r) => return r,
+        };
+        if p.readers == 0 {
+            return err(EPIPE);
+        }
+        let n = b.len().min(FD_PIPE_CAPACITY - p.buf.len());
+        if n == 0 && !b.is_empty() {
+            return err(EAGAIN);
+        }
+        p.buf.extend(&b[..n]);
+        (n as i64, Vec::new())
     }
 }

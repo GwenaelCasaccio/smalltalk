@@ -424,6 +424,12 @@ pub const TLS_LAST: u64 = TLS_ANCHORS;
 ///   here (`-EACCES`: a received descriptor is read-only);
 /// - `close H`. An unknown handle: `-EBADF`; an unknown socket: `-ENOENT`. Work billed like other
 ///   bulk ops (input bytes, then `FETCH`).
+/// - pipes (step 12, the clipboard): `pipe` → the read end's handle as the status, the write end's
+///   by `FETCH`; `pread H MAX` → at most MAX bytes (at most `net::FD_MAX_READ`) by `FETCH`, status 0
+///   with no bytes once every writer is gone, `-EAGAIN` when nothing waits; `pwrite H` → how many
+///   bytes of `p2` were taken (at most `net::FD_PIPE_WRITE`), `-EAGAIN` when full, `-EPIPE` without a
+///   reader. Neither waits; on a received pipe too (the other end may be another program's), and
+///   only on pipes (`-ESPIPE`), as `read`, `write` and `resize` are only for memory.
 pub const FD: u64 = 107;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
@@ -3623,6 +3629,98 @@ mod tests {
 
     fn s_(r: (i64, Vec<u8>)) -> String {
         String::from_utf8_lossy(&r.1).into_owned()
+    }
+
+    /// Pipes of op `FD`, the same on `MemFs` and `RealFs`: bytes in order, a pipe passed over a
+    /// socket and written by the receiver, end of file, a reader gone, errors.
+    fn fd_pipes(f: &mut dyn Fs, addr: &str) {
+        use crate::net::*;
+        let (srv, c, s) = unix_pair(f, addr);
+        let (r, wb) = fd(f, "pipe", b"");
+        assert!(r > 0);
+        let w: i64 = s_((0, wb)).parse().unwrap();
+        assert!(w > 0 && w != r);
+        assert!(s_(fd(f, &format!("info {r}"), b"")).starts_with("pipe "));
+        assert_eq!(fd(f, &format!("pread {r} 10"), b"").0, -EAGAIN);
+        assert_eq!(fd(f, &format!("pwrite {w}"), b"hello").0, 5);
+        assert_eq!(fd(f, &format!("pread {r} 3"), b"").1, b"hel");
+        assert_eq!(fd(f, &format!("pread {r} 10"), b"").1, b"lo");
+        // the wrong end, memory, sizes
+        assert_eq!(fd(f, &format!("pwrite {r}"), b"x").0, -EBADF);
+        let m = fd(f, "memfd 16", b"").0;
+        assert_eq!(fd(f, &format!("pread {m} 1"), b"").0, -ESPIPE);
+        assert_eq!(fd(f, &format!("pwrite {m}"), b"x").0, -ESPIPE);
+        assert_eq!(fd(f, &format!("read {r} 0 1"), b"").0, -ESPIPE);
+        assert_eq!(fd(f, &format!("write {w} 0"), b"x").0, -ESPIPE);
+        assert_eq!(fd(f, &format!("pread {r} {}", FD_MAX_READ + 1), b"").0, -EINVAL);
+        assert_eq!(fd(f, "pread 999 1", b"").0, -EBADF);
+        assert_eq!(fd(f, "pipe 1", b"").0, -EINVAL);
+        // a long write is taken in part
+        let big = vec![b'z'; FD_PIPE_WRITE + 10];
+        assert_eq!(fd(f, &format!("pwrite {w}"), &big).0, FD_PIPE_WRITE as i64);
+        assert_eq!(fd(f, &format!("pread {r} {}", FD_PIPE_WRITE * 2), b"").1.len(), FD_PIPE_WRITE);
+        // the write end passed to a peer, which writes into it; the sender's copy closed
+        assert_eq!(fd(f, &format!("send {c} {w}"), b"p").0, 1);
+        assert_eq!(read_n(f, s, 1), "p");
+        let pw = fd(f, &format!("recv {s}"), b"").0;
+        assert!(pw > 0);
+        assert_eq!(fd(f, &format!("close {w}"), b"").0, 0);
+        assert_eq!(fd(f, &format!("pwrite {pw}"), b"from the peer").0, 13);
+        assert_eq!(fd(f, &format!("close {pw}"), b"").0, 0);
+        assert_eq!(fd(f, &format!("pread {r} 100"), b"").1, b"from the peer");
+        // every writer gone: end of file
+        assert_eq!(fd(f, &format!("pread {r} 100"), b""), (0, Vec::new()));
+        assert_eq!(fd(f, &format!("close {r}"), b"").0, 0);
+        // the reader gone: EPIPE
+        let (r2, wb2) = fd(f, "pipe", b"");
+        let w2: i64 = s_((0, wb2)).parse().unwrap();
+        assert_eq!(fd(f, &format!("close {r2}"), b"").0, 0);
+        assert_eq!(fd(f, &format!("pwrite {w2}"), b"x").0, -EPIPE);
+        assert_eq!(fd(f, &format!("close {w2}"), b"").0, 0);
+        assert_eq!(fd(f, &format!("close {m}"), b"").0, 0);
+        for id in [c, s, srv] {
+            f.call(NET_CLOSE, id.to_string().as_bytes(), b"");
+        }
+    }
+
+    #[test]
+    fn memfs_fd_pipes() {
+        let mut m = MemFs::default();
+        fd_pipes(&mut m, "unix:/run/pipe.sock");
+        // a full simulated pipe
+        let f: &mut dyn Fs = &mut m;
+        let (r, wb) = fd(f, "pipe", b"");
+        let w: i64 = s_((0, wb)).parse().unwrap();
+        let chunk = vec![1u8; crate::net::FD_PIPE_WRITE];
+        for _ in 0..crate::net::FD_PIPE_CAPACITY / crate::net::FD_PIPE_WRITE {
+            assert_eq!(fd(f, &format!("pwrite {w}"), &chunk).0, chunk.len() as i64);
+        }
+        assert_eq!(fd(f, &format!("pwrite {w}"), b"x").0, -EAGAIN);
+        assert_eq!(fd(f, &format!("pread {r} 1"), b"").1, vec![1]);
+        assert_eq!(fd(f, &format!("pwrite {w}"), b"xy").0, 1);
+        // the handle table: a pipe needs two
+        for h in [r, w] {
+            assert_eq!(fd(f, &format!("close {h}"), b"").0, 0);
+        }
+        let mut last = 0;
+        for _ in 0..crate::net::FD_MAX_HANDLES - 1 {
+            last = fd(f, "memfd 1", b"").0;
+            assert!(last > 0);
+        }
+        assert_eq!(fd(f, "pipe", b"").0, -EMFILE);
+        assert_eq!(fd(f, &format!("close {last}"), b"").0, 0);
+        assert!(fd(f, "pipe", b"").0 > 0);
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn realfs_fd_pipes() {
+        let mut f = RealFs::default();
+        let dir = std::env::temp_dir().join(format!("vmpipe-{}", crate::sys::process_id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let addr = format!("unix:{}", dir.join("pipe.sock").display());
+        fd_pipes(&mut f, &addr);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

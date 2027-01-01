@@ -406,7 +406,8 @@ fn stl_fs() -> vm::fs::MemFs {
 
 /// File system of a suite: the X11 and window manager suites (`x11*`, `wm*`) also see the recorded
 /// X sessions of `tests/x11/*.xrec` in `/x11/` (epic #560), the Wayland suites (`wl*`) the protocol
-/// files under `/wayland/` (epic #616); the others see nothing more.
+/// files and the transcripts of `tests/wayland/*.wlrec` under `/wayland/` (epic #616); the others see
+/// nothing more.
 fn suite_fs(name: &str) -> vm::fs::MemFs {
     let mut mem = stl_fs();
     if name.starts_with("x11") || name.starts_with("wm") {
@@ -433,6 +434,14 @@ fn suite_fs(name: &str) -> vm::fs::MemFs {
         }
         let tables = fs::read(root().join("st/kernel/88-waylandprotocols.st")).unwrap();
         assert!(mem.restore_file("/wayland/88-waylandprotocols.st", tables, None, 0));
+        // transcripts recorded against weston (step 3)
+        for e in fs::read_dir(root().join("tests/wayland")).unwrap() {
+            let p = e.unwrap().path();
+            if p.extension().is_some_and(|e| e == "wlrec") {
+                let n = p.file_name().unwrap().to_string_lossy().into_owned();
+                assert!(mem.restore_file(&format!("/wayland/{n}"), fs::read(&p).unwrap(), None, 0));
+            }
+        }
     }
     mem
 }

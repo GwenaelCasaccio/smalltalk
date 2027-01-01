@@ -159,7 +159,7 @@ Object subclass: WlXmlReader [
  nullability, interface of each object or new_id argument (nil: any, for an untyped new_id the
  interface is the preceding string argument), version since which it exists, destructor or not"
 Object subclass: WlMessageSpec [
-  | name opcode types nullable interfaces since destructor |
+  | name opcode types nullable interfaces since destructor selector fdCount |
   "from a table entry #('name' 'signature' #(interfaces) since destructor)"
   WlMessageSpec class >> fromTable: anArray opcode: n [ ^self basicNew setTable: anArray opcode: n ]
   WlMessageSpec class >> typeOf: aCharacter [
@@ -178,7 +178,8 @@ Object subclass: WlMessageSpec [
     interfaces := (anArray at: 3) collect: [:s | s isEmpty ifTrue: [nil] ifFalse: [s]].
     interfaces size = types size ifFalse: [^WaylandError new signal: 'wayland: table ' , name , ' has a bad interface list'].
     since := anArray at: 4.
-    destructor := (anArray at: 5) = 1
+    destructor := (anArray at: 5) = 1.
+    fdCount := (types select: [:t | t == #fd]) size
   ]
   name [ ^name ]
   opcode [ ^opcode ]
@@ -187,30 +188,46 @@ Object subclass: WlMessageSpec [
   interfaces [ ^interfaces ]
   since [ ^since ]
   isDestructor [ ^destructor ]
-  fdCount [ ^(types select: [:t | t == #fd]) size ]
+  "the one-argument selector that handles it: create_surface -> #createSurface: (a compositor's
+   resources implement the requests they support)"
+  selector [ ^selector ifNil: [selector := (WlMessageSpec selectorFor: name) asSymbol] ]
+  WlMessageSpec class >> selectorFor: aName [
+    | out up |
+    out := WriteStream on: (String new: aName size + 1).
+    up := false.
+    aName do: [:c | c = $_ ifTrue: [up := true] ifFalse: [out nextPut: (up ifTrue: [c asUppercase] ifFalse: [c]). up := false]].
+    out nextPut: $:.
+    ^out contents
+  ]
+  fdCount [ ^fdCount ]
   printOn: aStream [ aStream nextPutAll: name ]
 ]
 
 Object subclass: WlInterface [
-  | name version requests events enums |
+  | name version requests events enums byName |
   "from a generated table #('name' version #(requests) #(events) #(enums))"
   WlInterface class >> fromTable: anArray [ ^self basicNew setTable: anArray ]
   setTable: anArray [
     name := anArray at: 1. version := anArray at: 2.
     requests := self specs: (anArray at: 3).
     events := self specs: (anArray at: 4).
+    byName := Dictionary new.
+    byName at: #requests put: (self index: requests); at: #events put: (self index: events).
     enums := Dictionary new.
     (anArray at: 5) do: [:e | | d | d := Dictionary new. (e at: 2) do: [:p | d at: (p at: 1) put: (p at: 2)]. enums at: (e at: 1) put: d]
   ]
   specs: aTable [ ^(1 to: aTable size) collect: [:i | WlMessageSpec fromTable: (aTable at: i) opcode: i - 1] ]
+  index: specs [ | d | d := Dictionary new. specs do: [:m | d at: m name put: m]. ^d ]
+  "the request (#requests) or event (#events) named aName, or what aBlock answers"
+  message: aName in: aDirection ifAbsent: aBlock [ ^(byName at: aDirection) at: aName ifAbsent: aBlock ]
   name [ ^name ]
   version [ ^version ]
   requests [ ^requests ]
   events [ ^events ]
   "#requests or #events"
   messages: aDirection [ ^aDirection == #requests ifTrue: [requests] ifFalse: [events] ]
-  request: aName [ ^requests detect: [:m | m name = aName] ifNone: [WaylandError new signal: 'wayland: ' , name , ' has no request ' , aName] ]
-  event: aName [ ^events detect: [:m | m name = aName] ifNone: [WaylandError new signal: 'wayland: ' , name , ' has no event ' , aName] ]
+  request: aName [ ^self message: aName in: #requests ifAbsent: [WaylandError new signal: 'wayland: ' , name , ' has no request ' , aName] ]
+  event: aName [ ^self message: aName in: #events ifAbsent: [WaylandError new signal: 'wayland: ' , name , ' has no event ' , aName] ]
   enum: anEnum entry: anEntry [ ^((enums at: anEnum ifAbsent: [^nil]) at: anEntry ifAbsent: [nil]) ]
   enumNames [ ^enums keys asSortedCollection asArray ]
   printOn: aStream [ aStream nextPutAll: name; nextPut: $v; print: version ]
@@ -250,14 +267,39 @@ Object subclass: WlMessage [
 
 "Little-endian writer of message bodies"
 Object subclass: WlWriter [
-  | stream |
-  WlWriter class >> new [ ^self basicNew setStream ]
-  setStream [ stream := WriteStream on: (String new: 64) ]
+  "bytes written into a buffer that doubles when full (no WriteStream: a message is a few words and
+   encoding one sits on the compositor's path for every request and event)"
+  | buf pos |
+  WlWriter class >> new [ ^self basicNew setBuffer: 64 ]
+  setBuffer: n [ buf := String new: n. pos := 0 ]
   fail: aString [ ^WaylandError new signal: 'wayland: ' , aString ]
+  room: n [
+    | nb |
+    pos + n > buf size ifFalse: [^self].
+    nb := String new: (buf size * 2 max: pos + n).
+    nb primReplaceFrom: 1 to: pos with: buf startingAt: 1.
+    buf := nb
+  ]
+  position [ ^pos ]
+  byte: n [ self room: 1. pos := pos + 1. buf at: pos put: (Character value: n) ]
+  bytes: aString [
+    aString isEmpty ifTrue: [^self].
+    self room: aString size.
+    buf primReplaceFrom: pos + 1 to: pos + aString size with: aString startingAt: 1.
+    pos := pos + aString size
+  ]
+  "a word at byte offset p + 1 already written (a header patched once the body is known)"
+  put32: n at: p [
+    buf at: p + 1 put: (Character value: (n bitAnd: 255)); at: p + 2 put: (Character value: ((n bitShift: -8) bitAnd: 255));
+      at: p + 3 put: (Character value: ((n bitShift: -16) bitAnd: 255)); at: p + 4 put: (Character value: ((n bitShift: -24) bitAnd: 255))
+  ]
+  "one primitive store of 8 bytes (the 4 past the word are overwritten by what follows, or cut by
+   contents)"
   u32: n [
     (n isInteger and: [n between: 0 and: 16rFFFFFFFF]) ifFalse: [^self fail: 'uint out of range: ' , n printString].
-    stream nextPut: (Character value: (n bitAnd: 255)); nextPut: (Character value: ((n bitShift: -8) bitAnd: 255));
-      nextPut: (Character value: ((n bitShift: -16) bitAnd: 255)); nextPut: (Character value: ((n bitShift: -24) bitAnd: 255))
+    self room: 8.
+    buf word64At: pos + 1 put: n.
+    pos := pos + 4
   ]
   i32: n [
     (n isInteger and: [n between: -2147483648 and: 2147483647]) ifFalse: [^self fail: 'int out of range: ' , n printString].
@@ -265,23 +307,23 @@ Object subclass: WlWriter [
   ]
   "a number as 24.8 fixed point (rounded to 1/256)"
   fixed: x [ x isNumber ifFalse: [^self fail: 'fixed expects a number']. self i32: (x * 256) rounded ]
-  pad: n [ (4 - (n \\ 4)) \\ 4 timesRepeat: [stream nextPut: (Character value: 0)] ]
+  pad: n [ (4 - (n \\ 4)) \\ 4 timesRepeat: [self byte: 0] ]
   "a string (bytes, no NUL inside) or nil (length 0)"
   string: aString [
     aString isNil ifTrue: [^self u32: 0].
     aString isString ifFalse: [^self fail: 'string expected'].
     (aString includes: (Character value: 0)) ifTrue: [^self fail: 'string with a NUL byte'].
     self u32: aString size + 1.
-    stream nextPutAll: aString; nextPut: (Character value: 0).
+    self bytes: aString; byte: 0.
     self pad: aString size + 1
   ]
   array: aString [
     aString isString ifFalse: [^self fail: 'array expects bytes'].
     self u32: aString size.
-    stream nextPutAll: aString.
+    self bytes: aString.
     self pad: aString size
   ]
-  contents [ ^stream contents ]
+  contents [ ^buf copyFrom: 1 to: pos ]
 ]
 
 "Bounded little-endian reader of one message body"
@@ -297,8 +339,7 @@ Object subclass: WlReader [
   u32 [
     | v |
     self need: 4.
-    v := (bytes at: pos) value + ((bytes at: pos + 1) value bitShift: 8) + ((bytes at: pos + 2) value bitShift: 16)
-      + ((bytes at: pos + 3) value bitShift: 24).
+    v := WlCodec u32In: bytes at: pos.
     pos := pos + 4.
     ^v
   ]
@@ -335,17 +376,17 @@ Object subclass: WlCodec [
    String or nil, object id or 0, new id, String of bytes for an array, anything for an fd: fds are
    passed apart, see fdsOf:args:)"
   WlCodec class >> encode: anId spec: aSpec args: anArray [
-    | w body size types |
+    | w size types nullable |
     types := aSpec types.
     anArray size = types size ifFalse: [^self fail: aSpec name , ' takes ' , types size printString , ' arguments'].
+    nullable := aSpec nullable.
     w := WlWriter new.
-    1 to: types size do: [:i | self write: (anArray at: i) type: (types at: i) nullable: ((aSpec nullable) at: i) on: w].
-    body := w contents.
-    size := body size + 8.
+    w u32: anId; u32: 0.
+    1 to: types size do: [:i | self write: (anArray at: i) type: (types at: i) nullable: (nullable at: i) on: w].
+    size := w position.
     size > self maxMessageBytes ifTrue: [^self fail: aSpec name , ' message larger than 4096 bytes'].
-    w := WlWriter new.
-    w u32: anId; u32: (size bitShift: 16) + aSpec opcode.
-    ^w contents , body
+    w put32: (size bitShift: 16) + aSpec opcode at: 4.
+    ^w contents
   ]
   WlCodec class >> write: v type: t nullable: n on: w [
     t == #int ifTrue: [^w i32: v].
@@ -361,6 +402,7 @@ Object subclass: WlCodec [
   "the fd arguments of args, in order"
   WlCodec class >> fdsOf: aSpec args: anArray [
     | r |
+    aSpec fdCount = 0 ifTrue: [^#()].
     r := OrderedCollection new.
     aSpec types doWithIndex: [:t :i | t == #fd ifTrue: [r add: (anArray at: i)]].
     ^r asArray
@@ -368,14 +410,21 @@ Object subclass: WlCodec [
   "header of the message at start of aString, if 8 bytes are there: #(objectId opcode size), nil
    otherwise; a size under 8, not a multiple of 4 or over the maximum is an error"
   WlCodec class >> header: aString at: start [
-    | r id word size |
+    | id word size |
     aString size - start + 1 < 8 ifTrue: [^nil].
-    r := WlReader on: aString from: start to: start + 7.
-    id := r u32. word := r u32.
+    id := self u32In: aString at: start. word := self u32In: aString at: start + 4.
     size := word bitShift: -16.
     (size < 8 or: [size \\ 4 ~= 0]) ifTrue: [^self fail: 'bad message size ' , size printString].
     size > self maxMessageBytes ifTrue: [^self fail: 'message larger than 4096 bytes'].
     ^{id. word bitAnd: 16rFFFF. size}
+  ]
+  "the little-endian word at index i of aString (4 bytes there)"
+  WlCodec class >> u32In: aString at: i [
+    "one primitive load when 4 bytes precede the word: they are shifted out (a large integer only
+     for a word of 2^30 or more)"
+    i > 4 ifTrue: [^(aString word64At: i - 4) bitShift: -32].
+    ^(aString at: i) value + ((aString at: i + 1) value bitShift: 8) + ((aString at: i + 2) value bitShift: 16)
+      + ((aString at: i + 3) value bitShift: 24)
   ]
   "the message of spec at start (its header already checked, size bytes present); fdBlock answers
    the next received descriptor or nil"
@@ -409,7 +458,7 @@ Object subclass: WlCodec [
  without one, sent messages go to an outbox and received bytes are fed (tests, fuzzing, the
  simulator)."
 Object subclass: WlConnection [
-  | socket side protocol objects nextId freeIds inbuf inpos outbox fdQueue |
+  | socket side protocol objects nextId freeIds inbuf inpos outbox fdQueue recorder batch |
   "first id a server allocates"
   WlConnection class >> serverIdBase [ ^16rFF000000 ]
   "objects alive on one connection"
@@ -439,19 +488,33 @@ Object subclass: WlConnection [
   versionOf: anId [ ^(objects at: anId ifAbsent: [^nil]) at: 2 ]
   objectCount [ ^objects size ]
   isClientId: anId [ ^anId > 0 and: [anId < WlConnection serverIdBase] ]
+  "an object of a typed new_id takes its parent's version, which may be higher than its own
+   interface's (a wl_callback made by a wl_surface of version 6), as libwayland does; only bind
+   checks the version against the interface (bound:as:version:)"
   register: anId as: anInterfaceName version: aVersion [
     | i |
     i := protocol at: anInterfaceName.
-    (aVersion isInteger and: [aVersion between: 1 and: i version]) ifFalse: [
+    (aVersion isInteger and: [aVersion between: 1 and: 16rFFFFFFFF]) ifFalse: [
       ^self protocolError: anInterfaceName , ' version ' , aVersion printString , ' unsupported' object: 1 code: 0].
     (objects includesKey: anId) ifTrue: [^self protocolError: 'id ' , anId printString , ' already in use' object: 1 code: 0].
     objects size >= WlConnection maxObjects ifTrue: [^self protocolError: 'too many objects' object: 1 code: 2].
     objects at: anId put: {i. aVersion}.
     ^anId
   ]
+  "an object made by wl_registry.bind: its version must be one its interface has"
+  bound: anId as: anInterfaceName version: aVersion [
+    | i |
+    i := protocol at: anInterfaceName.
+    (aVersion isInteger and: [aVersion between: 1 and: i version]) ifFalse: [
+      ^self protocolError: anInterfaceName , ' version ' , aVersion printString , ' unsupported' object: 1 code: 0].
+    ^self register: anId as: anInterfaceName version: aVersion
+  ]
   "a new id of this side for an object of anInterfaceName (ids freed by delete_id are reused first)"
-  newId: anInterfaceName version: aVersion [
+  newId: anInterfaceName version: aVersion [ ^self newId: anInterfaceName version: aVersion bound: false ]
+  newId: anInterfaceName version: aVersion bound: isBind [
     | id |
+    (isBind and: [(aVersion isInteger and: [aVersion between: 1 and: (protocol at: anInterfaceName) version]) not]) ifTrue: [
+      ^self protocolError: anInterfaceName , ' version ' , aVersion printString , ' unsupported' object: 1 code: 0].
     id := freeIds isEmpty ifTrue: [nextId := nextId + 1. nextId - 1] ifFalse: [freeIds removeFirst].
     ^self register: id as: anInterfaceName version: aVersion
   ]
@@ -470,12 +533,12 @@ Object subclass: WlConnection [
   ]
   "a new object made by a request or event (typed new_id): its id, registered with the parent's version"
   send: aName to: anId new: anInterfaceName args: anArray [
-    | k version id |
+    | k version id untyped |
     k := (1 to: anArray size) detect: [:i | (anArray at: i) == #new] ifNone: [^WaylandError new signal: 'wayland: #new expected'].
     "an untyped new id (wl_registry.bind) takes the version written just before it"
-    version := (k > 1 and: [((self specOf: aName on: anId) interfaces at: k) isNil])
-      ifTrue: [anArray at: k - 1] ifFalse: [self versionOf: anId].
-    id := self newId: anInterfaceName version: version.
+    untyped := k > 1 and: [((self specOf: aName on: anId) interfaces at: k) isNil].
+    version := untyped ifTrue: [anArray at: k - 1] ifFalse: [self versionOf: anId].
+    id := self newId: anInterfaceName version: version bound: untyped.
     self send: aName to: anId args: (anArray collect: [:a | a == #new ifTrue: [id] ifFalse: [a]]).
     ^id
   ]
@@ -483,12 +546,32 @@ Object subclass: WlConnection [
     | iface |
     iface := self interfaceOf: anId.
     iface isNil ifTrue: [^WaylandError new signal: 'wayland: no object ' , anId printString].
-    ^(iface messages: self sentDirection) detect: [:m | m name = aName]
-      ifNone: [WaylandError new signal: 'wayland: ' , iface name , ' has no ' , aName]
+    ^iface message: aName in: self sentDirection ifAbsent: [WaylandError new signal: 'wayland: ' , iface name , ' has no ' , aName]
   ]
   write: bytes fds: fds [
+    self record: (side == #client ifTrue: [$C] ifFalse: [$S]) bytes: bytes fds: fds.
     socket isNil ifTrue: [outbox nextPutAll: bytes. fdQueue addAll: fds. ^self].
+    batch isNil ifFalse: [^batch add: {bytes. fds}].
     fds isEmpty ifTrue: [socket send: bytes] ifFalse: [socket send: bytes fds: fds]
+  ]
+  "messages are kept until flush (a compositor answers a burst of requests with one write; one
+   system call costs about as much as encoding ten messages)"
+  beBatching [ batch isNil ifTrue: [batch := OrderedCollection new] ]
+  "sends what was kept: consecutive messages in one write, with their descriptors attached to its
+   first byte (they reach the peer no later than their message), at most 28 per write"
+  flush [
+    | out fds |
+    (batch isNil or: [batch isEmpty or: [socket isNil]]) ifTrue: [^self].
+    out := WriteStream on: (String new: 1024). fds := OrderedCollection new.
+    batch do: [:m |
+      (fds size + (m at: 2) size > 28) ifTrue: [self sendNow: out contents fds: fds. out := WriteStream on: (String new: 1024). fds := OrderedCollection new].
+      out nextPutAll: m first. fds addAll: (m at: 2)].
+    batch := OrderedCollection new.
+    self sendNow: out contents fds: fds
+  ]
+  sendNow: bytes fds: fds [
+    bytes isEmpty ifTrue: [^self].
+    fds isEmpty ifTrue: [socket send: bytes] ifFalse: [socket send: bytes fds: fds asArray]
   ]
   "bytes sent without a socket (and taken)"
   takeOutbox [ | r | r := outbox contents. outbox := WriteStream on: (String new: 256). ^r ]
@@ -512,6 +595,9 @@ Object subclass: WlConnection [
     h := WlCodec header: inbuf at: inpos.
     (h isNil or: [self buffered < (h at: 3)]) ifTrue: [^nil].
     msg := self decode: h.
+    recorder isNil ifFalse: [
+      self record: (side == #client ifTrue: [$S] ifFalse: [$C]) bytes: (inbuf copyFrom: inpos to: inpos + (h at: 3) - 1)
+        fds: (WlCodec fdsOf: msg spec args: msg args)].
     inpos := inpos + (h at: 3).
     ^msg
   ]
@@ -558,7 +644,13 @@ Object subclass: WlConnection [
             i < 3 ifTrue: [^self protocolError: 'untyped new id without its interface' object: aMessage objectId code: 0].
             (protocol at: (aMessage arg: i - 2) ifAbsent: [nil]) isNil ifTrue: [
               ^self protocolError: 'unknown interface ' , (aMessage arg: i - 2) printString object: aMessage objectId code: 0].
-            self register: v as: (aMessage arg: i - 2) version: (aMessage arg: i - 1)]]]
+            self bound: v as: (aMessage arg: i - 2) version: (aMessage arg: i - 1)]]]
+  ]
+  "--- transcripts (88-waylandsim.st): every message sent and received, as WlTranscript frames"
+  recordTo: aStream [ recorder := aStream. aStream nextPutAll: WlTranscript magic ]
+  record: kind bytes: aString fds: fds [
+    recorder isNil ifTrue: [^self].
+    recorder nextPutAll: (WlTranscript frame: kind bytes: aString fdSizes: (fds collect: [:d | WlTranscript sizeOf: d]))
   ]
   close [ socket isNil ifFalse: [socket close] ]
 ]
@@ -664,4 +756,4 @@ Object subclass: WlProtocols [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Character Dictionary Error Integer Object OrderedCollection String WlProtocols WriteStream"
+"requires: Array Character Dictionary Error Integer Object OrderedCollection String WlProtocols WlTranscript WriteStream"
