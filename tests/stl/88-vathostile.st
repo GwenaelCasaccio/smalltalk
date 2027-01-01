@@ -47,7 +47,9 @@ Eval [
   v onError: [:e | n add: e messageText].
   (r value: (v evaluate: '[1 / 0] fork. [nil foo] fork. #lances')) printNl.
   waitFor value: [n size >= 2].
-  {n asArray. alive value: v. (r value: (v evaluate: '6 * 7'))} printNl.
+  "the two processes share a priority: which error reaches the handler first depends on where the
+   time slices end, so the messages are sorted"
+  {(n asSortedCollection: [:a :b | a <= b]) asArray. alive value: v. (r value: (v evaluate: '6 * 7'))} printNl.
   v stop.
   "sans permission, fork n'est pas un sélecteur du vat"
   v := Vat light: 'nofork'.
