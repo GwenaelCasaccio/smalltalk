@@ -760,7 +760,12 @@ TestCase subclass: OptimizerSsaTest [
     "abaissement en deux temps (#440) : une méthode de la file du runtime reçoit d'abord la version de
      l'optimiseur, sans l'IR, notée en attente ; la version, encore chaude (le runtime la remet dans la
      file après opt-countdown de ses activations), est alors abaissée par l'IR et liée à sa place"
-    <timeout: 120000>
+    "Timeout: in a CI shard (optimizerssa.st#k/3), earlier tests leave about 77 hot kernel translations
+     that the optimizer (priority 7) handles before this method; the loop then ran 541 iterations in 57
+     virtual seconds, against about 906 in 0.4 s alone. The ~906 iterations at that starved rate need about
+     100 virtual seconds, so 300 s leaves a 3x margin (120 s was exceeded). The loops' own bounds
+     (100000 and 400000 iterations) are far above that and need no change."
+    <timeout: 300000>
     | b p m r0 v wasRunning n |
     b := SsaOptBench new. p := self pt: 3 y: 4.
     m := SsaOptBench >> #entryGuarded:n:.
