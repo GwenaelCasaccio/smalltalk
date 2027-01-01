@@ -100,12 +100,16 @@ Object subclass: SharedQueue [
   | items available |
   SharedQueue class >> new [ ^self basicNew init ]
   init [ items := OrderedCollection new. available := Semaphore new ]
+  "The element and its signal under the same mask: a process switch due meanwhile (a process
+   above woken by an interrupt) happens once both are there. Signalled after the mask, a poller
+   above the producer could find the queue not empty while tryNext answers nil, and never let
+   the producer signal (the e1000 driver spinning on its stack's frames to send, #679)"
   nextPut: x [
     | m |
     m := self primAtomicMask: true.
     items addLast: x.
-    self primAtomicMask: m.
     available signal.
+    self primAtomicMask: m.
     ^x
   ]
   next [ available wait. ^self takeFirst ]

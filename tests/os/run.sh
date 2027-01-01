@@ -197,14 +197,50 @@ case cache/ in "$only"*)
   ;;
 esac
 
+# The host's servers (below) bind ports of Linux's ephemeral range (32768-60999), which the host
+# also gives to outgoing connections (QEMU's user network, the host's clients of the forwarded
+# ports): a connection of an earlier check may still hold one (FIN_WAIT, CLOSE_WAIT: 60 s at most),
+# and SO_REUSEADDR lets a bind through TIME_WAIT only. hostbind.bind waits for the port (90 s at
+# most); wait_listening waits until the server listens, before the machine that connects to it
+# starts. A server is stopped with stop_server (killed and waited for).
+cat >"$tmp/hostbind.py" <<'PY'
+import errno, socket, time
+def bind(s, port, seconds=90):
+    end = time.time() + seconds
+    while True:
+        try:
+            s.bind(("127.0.0.1", port))
+            return
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE or time.time() > end:
+                raise
+            time.sleep(0.2)
+PY
+export PYTHONPATH="$tmp"
+# $1: the port, $2: tcp (by default) or udp
+wait_listening() {
+  i=0
+  while ! ss -Hln"$(case ${2:-tcp} in udp) echo u ;; *) echo t ;; esac)" "sport = :$1" | grep -q .; do
+    i=$((i + 1))
+    [ $i -gt 1000 ] && { echo "host server on port $1 not listening"; return 1; }
+    sleep 0.1
+  done
+}
+stop_server() {
+  for p in "$@"; do
+    kill "$p" 2>/dev/null
+    wait "$p" 2>/dev/null
+  done
+}
+
 # a host server answering one line in capitals (port 47311) to $1 connections (1 by default),
 # in the background
 host_server() {
   python3 - 47311 "${1:-1}" <<'PY' &
-import socket, sys
+import hostbind, socket, sys
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-s.bind(("127.0.0.1", int(sys.argv[1])))
+hostbind.bind(s, int(sys.argv[1]))
 s.listen(1)
 s.settimeout(120)
 for _ in range(int(sys.argv[2])):
@@ -214,17 +250,17 @@ for _ in range(int(sys.argv[2])):
     c.close()
 PY
   server=$!
-  sleep 0.5
+  wait_listening 47311
 }
 
 # a line server of the host on port $1, for one client: 'echo LINE' answered upper-cased, 'sink N'
 # by the SHA-256 of the N bytes it reads, 'source N' by N bytes i mod 256, 'end' closes
 line_server() {
   python3 - "$1" <<'PY' &
-import hashlib, socket, sys
+import hashlib, hostbind, socket, sys
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-s.bind(("127.0.0.1", int(sys.argv[1])))
+hostbind.bind(s, int(sys.argv[1]))
 s.listen(1)
 s.settimeout(150)
 c, _ = s.accept()
@@ -244,7 +280,7 @@ while True:
 c.close()
 PY
   tcp_server=$!
-  sleep 0.5
+  wait_listening "$1"
 }
 
 # once the machine prints "ready", the host sends a line to its forwarded port $1 and reads the answer
@@ -260,21 +296,21 @@ case net/ in "$only"*)
   host_server
   run_script tests/os/net/client.st --net user
   check net/client tests/os/net/client $?
-  kill $server 2>/dev/null
+  stop_server $server
   host_server
   OS_APPEND="${OS_APPEND:-} net=rust" run_script tests/os/net/client.st --net user
   check net/client-rust tests/os/net/client $?
-  kill $server 2>/dev/null
+  stop_server $server
   # TLS in the image over the card (epic #587, step 6): a TLS 1.3 server of the host, then a
   # second connection whose wrong pin the machine refuses
   python3 - 47314 tests/tls/server-chain.pem tests/tls/server-key.pem <<'PY' &
-import socket, ssl, sys
+import hostbind, socket, ssl, sys
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.minimum_version = ssl.TLSVersion.TLSv1_3
 ctx.load_cert_chain(sys.argv[2], sys.argv[3])
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-s.bind(("127.0.0.1", int(sys.argv[1])))
+hostbind.bind(s, int(sys.argv[1]))
 s.listen(2)
 s.settimeout(300)
 for i in range(2):
@@ -288,10 +324,10 @@ for i in range(2):
         c.close()
 PY
   server=$!
-  sleep 0.5
+  wait_listening 47314
   run_script tests/os/net/tls-client.st --net user
   check net/tls-client tests/os/net/tls-client $?
-  kill $server 2>/dev/null
+  stop_server $server
   # the machine serves; the host connects once it prints "ready"
   rm -f "$tmp/out"
   OS_TIMEOUT=120 run_script tests/os/net/server.st --net user,hostfwd=tcp:127.0.0.1:47312-:7 &
@@ -309,9 +345,9 @@ PY
   check net/ip-user tests/os/net/ip-user $?
   # UDP, DHCP and DNS (#626): a UDP echo on 47314 and a name server on 47315, for 60 s
   python3 - <<'PY' &
-import socket, select, struct, time
-echo = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); echo.bind(("127.0.0.1", 47314))
-dns = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); dns.bind(("127.0.0.1", 47315))
+import hostbind, socket, select, struct, time
+echo = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); hostbind.bind(echo, 47314)
+dns = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); hostbind.bind(dns, 47315)
 def name(n):
     return b"".join(bytes([len(l)]) + l for l in n.encode().split(b".")) + b"\0"
 end = time.time() + 60
@@ -335,10 +371,10 @@ while time.time() < end:
             s.sendto(data[:2] + struct.pack(">HHHHH", 0x8183, 1, 0, 0, 0) + question, peer)
 PY
   udp_server=$!
-  sleep 0.5
+  wait_listening 47315 udp
   run_script tests/os/net/udp-user.st --net user
   check net/udp-user tests/os/net/udp-user $?
-  kill $udp_server 2>/dev/null
+  stop_server $udp_server
   # TCP in Smalltalk (#627): a server of the host on 47316 ('echo', 'sink N' answered by the
   # SHA-256 of what it read, 'source N' answered by N bytes i mod 256), then the machine's listener
   # reached through port forwarding (host port 47317 to port 7) once it prints "ready"
@@ -349,7 +385,7 @@ PY
   host_line 47317
   wait $qemu
   check net/tcp-user tests/os/net/tcp-user $?
-  kill $tcp_server 2>/dev/null
+  stop_server $tcp_server
   # sockets over TCP in Smalltalk (#628, the default): the same server, a TLS server of the
   # host on 47318 (a certificate made here by openssl; skipped without it), the machine's
   # ServerSocket reached from the machine and from the host (47319 to port 7)
@@ -358,12 +394,12 @@ PY
       -out "$tmp/cert.pem" 2>/dev/null
     line_server 47316
     python3 - "$tmp/cert.pem" "$tmp/key.pem" <<'PY' &
-import socket, ssl, sys
+import hostbind, socket, ssl, sys
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.load_cert_chain(sys.argv[1], sys.argv[2])
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-s.bind(("127.0.0.1", 47318))
+hostbind.bind(s, 47318)
 s.listen(1)
 s.settimeout(150)
 c = ctx.wrap_socket(s.accept()[0], server_side=True)
@@ -371,14 +407,14 @@ c.sendall(c.makefile("rb").readline().upper())
 c.close()
 PY
     tls_server=$!
-    sleep 0.5
+    wait_listening 47318
     rm -f "$tmp/out"
     OS_TIMEOUT=200 run_script tests/os/net/sockets-user.st --net user,hostfwd=tcp:127.0.0.1:47319-:7 &
     qemu=$!
     host_line 47319
     wait $qemu
     check net/sockets-user tests/os/net/sockets-user $?
-    kill $tcp_server $tls_server 2>/dev/null
+    stop_server $tcp_server $tls_server
   else
     echo "skip net/sockets-user (no openssl)"
   fi
@@ -482,11 +518,11 @@ case drivers/ in "$only"*)
     host_server 4
     OS_APPEND="${OS_APPEND:-} net=rust" run_script tests/os/drivers/11-e1000.st --net user -- -serial null -device edu,dma_mask=0xffffffff
     check drivers/11-e1000 tests/os/drivers/11-e1000 $?
-    kill $server 2>/dev/null
+    stop_server $server
     host_server 4
     OS_APPEND="${OS_APPEND:-} net=rust" run_script tests/os/drivers/11-e1000.st --net user -- -serial null -device edu,dma_mask=0xffffffff -smp 4
     check drivers/11-e1000-ioapic tests/os/drivers/11-e1000 $?
-    kill $server 2>/dev/null
+    stop_server $server
   else
     echo "skip drivers/4-edu: this QEMU has no edu device"
   fi
@@ -544,11 +580,11 @@ case smp/ in "$only"*)
   host_server
   OS_APPEND="rustdrv=e1000 ${OS_APPEND:-}" run_script tests/os/net/client.st --net user -- -smp 4 -m 3G
   devices_check smp/network tests/os/net/client $?
-  kill $server 2>/dev/null
+  stop_server $server
   host_server
   run_script tests/os/net/client.st --net user -- -smp 4 -m 3G
   check smp/network-st tests/os/net/client $?
-  kill $server 2>/dev/null
+  stop_server $server
   # programs of the host's harness whose output does not depend on where child VMs run (or, with
   # tests/os/smp/NAME.txt, whose output on bare metal is that one: a container's placement)
   for p in 88-parallel 88-vat 99-world 99-vmworld-codesync 99-vmworld-quota 99-vmworld-shared 99-vmworld-nested; do
