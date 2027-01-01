@@ -256,7 +256,8 @@ Object subclass: SysAnalyzer [
       #at:compareAndSwap:with: #at:atomicSwap: #at:atomicAdd: #at:atomicAnd: #at:atomicOr: #at:atomicXor: #heapBase #heapEnd #spareBase #spareEnd #framePointer) do: [:s | mem add: s].
     d at: #Memory put: mem.
     d at: #Sys put: (Set withAll: #(#op:p1:l1:p2:l2: #trap: #clock #idle: #idleQuiet: #inputReady #enableInterrupts
-      #disableInterrupts #raise: #handler:at: #interruptKey: #quantum: #print: #putChar: #readKey #flush #terminalSize)).
+      #disableInterrupts #raise: #handler:at: #interruptKey: #quantum: #print: #putChar: #readKey #flush #terminalSize
+      #interruptWanted)).
     d at: #Float put: (Set withAll: #(#add:to: #subtract:from: #multiply:by: #divide:by: #negated: #less:than:
       #lessOrEqual:than: #equal:to: #fromInteger: #truncated: #math:of: #binary:of:and: #print:into: #read:count:)).
     d at: #Lisp put: (Set withAll: #(#call: #call:with: #call:with:with: #call:with:with:with: #call:with:with:with:with:

@@ -1349,8 +1349,11 @@ Object subclass: SysCompiler [
     (#(#print: #putChar: #flush #enableInterrupts #disableInterrupts #raise: #interruptKey: #quantum:) includes: sel) ifTrue: [
       ^self void: [self emit: (#(#print: #print #putChar: #putChar #flush #flush #enableInterrupts #sti #disableInterrupts #cli
           #raise: #raise #interruptKey: #setIrqKey #quantum: #setQuantum) at: (#(#print: #putChar: #flush #enableInterrupts #disableInterrupts #raise: #interruptKey: #quantum:) indexOf: sel) * 2)] value: v].
-    ^self result: [self emit: (#(#clock #clock #idle: #idle #idleQuiet: #idleQuiet #inputReady #inputReady #readKey #readKey #terminalSize #termSize)
-      at: (#(#clock #idle: #idleQuiet: #inputReady #readKey #terminalSize) indexOf: sel) * 2)] value: v
+    "interruptWanted: IrqWanted, 1 when a Sti now would deliver an interrupt (the interpreter tests it
+     before opening an interrupt window, #694)"
+    ^self result: [self emit: (#(#clock #clock #idle: #idle #idleQuiet: #idleQuiet #inputReady #inputReady #readKey #readKey #terminalSize #termSize
+        #interruptWanted #irqWanted)
+      at: (#(#clock #idle: #idleQuiet: #inputReady #readKey #terminalSize #interruptWanted) indexOf: sel) * 2)] value: v
   ]
   "Float subtract: a from: b = b - a ; les autres dans l'ordre écrit"
   float: t value: v [

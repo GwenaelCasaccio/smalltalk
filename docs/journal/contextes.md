@@ -132,3 +132,77 @@ optimizer and deoptimization, the GC and images.
 | 2 | each item kept only if it removes its measured cost (wall time for the Rust-side items) |
 | 3 to 7 | decided by the user with the numbers of steps 1 and 2 and the ceiling above |
 | 8 | always: measurements, docs, follow-ups |
+
+## Step 1 (#694): interpreter state out of memory globals on the send path
+
+**What.** `run-fast!` runs the common sends and returns itself, on its registers `p`, `s`, `ctx`,
+`code`, instead of writing `ip-pc`/`ip-sp`, calling the `op-table` handler (`op-h-send`, `fetch16!`,
+`send!`, `do-return!`) and reloading everything:
+
+- `SysRtInterp>>sendFast:s:ctx:code:` (inlined in the `SEND` arm and in the `SEND_SPECIAL` arm when
+  its sealed fast path misses): a hit in the global method cache with no collection due, no profiler
+  or stepping; a method without primitive whose JIT state counts down and whose context size has one on
+  the free list is activated exactly as `activateInline:argc:closure:` does (caller pc/sp saved, free
+  list pop and nil fill, fixed fields, arguments copied); a quick `^self` or getter is answered in
+  place. Anything else answers minus the method, and `send-method!` (new, the end of `send!` once the
+  method is known) finishes the send without a second cache probe; a miss falls back to the handler as
+  before. Nothing is changed before the fallback.
+- `SysRtInterp>>returnFast:ctx:` (the `RETURN_TOP`, `RETURN_SELF` and `BLOCK_RETURN` arm): `do-return!`
+  for a young sender that is neither the bottom of a run nor translated or a dead optimized version, and
+  no stepping; the same recycling test and `probe-context-refused!`.
+- `ip-ctx`, `ip-code` and `ip-lits` stay current (traps, backtraces and the inline bytecodes read
+  them); `ip-pc` and `ip-sp` are written only before a call, as the inline bytecodes already did.
+- The interrupt window after a send or a return is `Sys interruptWanted` (new in the dialect: the
+  `IrqWanted` instruction, deterministic, one instruction): only when it answers true are the registers
+  written back, `Sti; Cli` opened, the registers read again and `run-break` tested. A recursion made
+  of sends and returns only stays preemptible (`tests/stl/70-fast-sends.st`).
+- `run-fast!`, `send-method!` and the two inline functions are declared in
+  `SysRuntime invariantDependents` (`inv-no-profiler`, `inv-no-stepping`).
+
+**Measurements** (same binary for before and after, VM instructions, `st --profile-evals`):
+
+| | before | after | change |
+|---|---:|---:|---:|
+| full send and return, interpreter | 632 | 511 | -19.1 % |
+| quick send, interpreter | 232 | 164 | -29.3 % |
+| full send and return, default (method JIT) | 725 | 714 | -1.5 % |
+| `bench/fib.st` interpreter, per call | 1880 | 1622 | -13.7 % |
+
+`bench/run.sh` (default configuration, per unit): fib 1880 → 1622 (-13.7 %), accessors 2005 → 1850
+(-7.7 %), blocks 2197 → 2121 (-3.5 %), collection 2421 → 2410 (-0.5 %), dictionary 11369 → 11215
+(-1.4 %), numbers 38694 → 36823 (-4.8 %), strings 5053 → 4829 (-4.4 %). A first version that fell back
+to the handler for every primitive found in the cache made blocks and collection 3 to 4 % worse (the
+cache was probed twice): hence `send-method!`.
+
+AWFY (`bench/compare.py --ratchet`, VM instructions per iteration, against `bench/awfy-baseline.txt`):
+st-interp bounce -5.5 %, list -9.2 %, permute -5.3 %, queens -6.3 %, sieve 0.0 %, storage -4.6 %, towers
+-5.8 %, mandelbrot 0.0 %, nbody -6.4 %, richards -7.8 %, deltablue -6.7 %, json -5.0 %, cd -9.1 %;
+st-jit1 unchanged (translated code sends through `stjit-send!`) but cd -2.2 %.
+
+Go/no-go: passed (more than 10 % per send and return, nothing worse).
+
+Tests: `tests/stl/70-fast-sends.st` (quick methods, getters, arguments, primitives found in the cache,
+`thisContext` and `sender`, non-local return, `ensure:`, a send-only recursion preempted by the timer),
+the `sysruntime`, `runtimeinvariants`, `deoptimization`, `sendprofile`, `lispprobes`, `mustbeboolean`
+and `sealedmethods` suites, the programs on contexts, exceptions, stepping, interrupts, the debugger,
+the profiler, processes, non-local return, unwinding and blocks, one sixth of all programs, the fixed
+points, and the GC and JIT variants (`ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_GC_STEP=200
+ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`) on the context, exception, process,
+interrupt, debugger and GC programs and the deoptimization suite.
+
+## Step 1b (#704): dispatch function generated from marked handlers — measured, not done
+
+The idea: handlers marked by a pragma, `SysCompiler` generating the dispatch function (one
+`caseOf:` of the inlined handler bodies), so that an `op-table` dispatch becomes an indirect jump
+instead of a call. Measured after step 1, before building it: what it would remove is the overhead of
+an `op-table` dispatch (writing `ip-pc`/`ip-sp`, the call, `run-break`, `Sti; Cli`, the reload, about 25
+to 30 VM instructions) for the handlers still behind the table. Step 1 already inlined the handlers
+that carry the traffic, so what is left is small (interpreter, `--profile-evals`): AWFY json
+`op-h-send-arith` on non-integers, about 137 000 dispatches, about 1.5 %; towers `op-h-push-block`,
+about 0.8 %; richards `op-h-send` misses, under 0.1 %; `bench/blocks.st` `op-h-push-block` and
+`op-h-store-outer`, about 2 %; collection, dictionary, strings under 1 %. Against that: a compiler
+feature, per-arm debug ranges, `RuntimeUpdate` recompiling the generated function, and a `run-fast!`
+already about 13 000 VM instructions long (Cranelift compile time, register pressure). Not worth it;
+the decision went back to the user. The same profiles point at a better target: block activation
+through the value primitive (`send-method!` → `do-prim!` → `activate!`, about 212 instructions per
+block activation; richards makes 754 000 `send-method!` calls and 66 000 `activate!`).
