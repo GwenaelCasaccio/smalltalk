@@ -44,6 +44,9 @@ TestCase subclass: SymbolTableTest [
     made doWithIndex: [:s :i | ('grow' , (i - 1) printString , 'Sym') asSymbol == s ifFalse: [self fail: s]]
   ]
   testSymbolsSurviveCollections [
+    "two full collections of the whole heap (about 1.7 s of virtual time each with the current kernel):
+     more than the default 5 s under ST_GC_STEP=200 ST_GC_YOUNG=65536"
+    <timeout: 30000>
     | s |
     s := ('symbolTableTest' , 'Survivor') asSymbol.
     Smalltalk gcAtOnce. Smalltalk gcAtOnce.
