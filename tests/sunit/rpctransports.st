@@ -11,7 +11,28 @@ Object subclass: RpcSideHandler [
   rpcNotification: aMethod arguments: args [ ]
 ]
 
+"a channel waiter closed by another process right after the channel tested it (#690): its isNil
+ plays the transport's reader preempting VmChannel>>rpcArrived between the test and the send"
+Object subclass: RpcClosedWhileTested [
+  | channel woken |
+  channel: aVmChannel [ channel := aVmChannel ]
+  isNil [ channel rpcWaiter: nil. ^false ]
+  wake [ woken := true ]
+  woken [ ^woken == true ]
+]
+
 TestCase subclass: RpcTransportTest [
+  "the channel wakes the waiter it tested, not nil (doesNotUnderstand: wake from VmWorld>>kill)"
+  testRpcArrivedWhileTheWaiterCloses [
+    | ch w |
+    ch := VmChannel new setId: -1.
+    w := RpcClosedWhileTested new channel: ch; yourself.
+    ch rpcWaiter: w.
+    ch rpcArrived.
+    (self expect: w woken) to beTrue.
+    "closed: nothing left to wake"
+    ch rpcArrived
+  ]
   testJobPipes [
     | job ch |
     job := Job open: #('cat').

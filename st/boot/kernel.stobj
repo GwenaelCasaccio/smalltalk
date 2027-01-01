@@ -167738,7 +167738,7 @@ sym publisherVat
 sym preview:for:
 end
 endclass
-file 88-vmworld.st 43548 585029986
+file 88-vmworld.st 43783 382745538
 class define WorldError DomainError 39 -
 endclass
 class define VmWorld Object 41 -
@@ -170632,17 +170632,17 @@ temps anObject
 code 05000a080d12
 end
 method i
-cm 0 0 3 0 rpcArrived VmChannel 0 2
-src at 41060 41116
+cm 0 1 3 0 rpcArrived VmChannel 0 2
+src at 41289 41351
 lines 0 1
-temps
-code 06080f0000150c000114110006080f01000d12
+temps w
+code 060809000d05000f00001511000114160005000f01000d12
 sym isNil
 sym wake
 end
 method i
 cm 0 1 4 0 isGone VmChannel 0 8
-src at 41193 41282
+src at 41428 41517
 lines 0 1
 temps b
 code 060004001a0103153100070206000f030109000d050004001a0402162d00050004051c060104001a0706142e0002143200031112
@@ -170657,42 +170657,42 @@ sym =
 end
 method i
 cm 0 0 2 -1 vatArrived VmChannel 0 0
-src at 41380 41394
+src at 41615 41629
 lines
 temps
 code 12
 end
 method i
 cm 1 0 2 -1 vatMessage: VmChannel 0 0
-src at 41459 41482
+src at 41694 41717
 lines
 temps aString
 code 12
 end
 method i
 cm 0 0 3 -5 connectionOrNil VmChannel 0 0
-src at 41485 41516
+src at 41720 41751
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 3 -11 replica VmChannel 0 0
-src at 41609 41629
+src at 41844 41864
 lines 0 1
 temps
 code 06091112
 end
 method i
 cm 1 0 3 -1009 replica: VmChannel 0 0
-src at 41632 41683
+src at 41867 41918
 lines 0 1
 temps aReplicaState
 code 05000a090d12
 end
 method i
 cm 0 0 4 0 receive VmChannel 0 1
-src at 41686 41725
+src at 41921 41960
 lines 0 1
 temps
 code 00010f00011112
@@ -170700,7 +170700,7 @@ sym receiveTimeoutMs:
 end
 method i
 cm 1 3 5 0 receiveTimeoutMs: VmChannel 0 21
-src at 41825 42297
+src at 42060 42532
 lines 0 3 25 4 32 5 44 6 97 7 130 8 167 9 174 10
 temps ms m end b
 code 05000f0000150c000114160007010f020005001a030009020d0704000f05010d000f060009010f0700167e00060004081a0903155d00070a06000f0b0109030d050304081a0c021659000503040d1c0e0104081a0f06145a0002145e0003167a0005020f070015760007010f020005021a100514770003147b0002147f000216a5000005020f0000158f0001149e00050207010f02001a1101040d0f12010f13010d141900010d0704000f14010d05011112
@@ -170728,7 +170728,7 @@ sym removeWaiter:
 end
 method i
 cm 1 0 4 0 waitMs: VmChannel 0 3
-src at 42300 42375
+src at 42535 42610
 lines 0 1
 temps ms
 code 05000f000015100006010f0100141700060105000f02010d12
@@ -170738,18 +170738,18 @@ sym waitTimeoutMs:
 end
 method i
 cm 0 0 3 0 wake VmChannel 0 1
-src at 42378 42397
+src at 42613 42632
 lines 0 1
 temps
 code 06010f00000d12
 sym signal
 end
 endclass
-class define VmReply Object 813 -
+class define VmReply Object 816 -
 ivars done value error sem
 method i
 cm 0 0 3 0 init VmReply 0 2
-src at 42512 42556
+src at 42747 42791
 lines 0 1
 temps
 code 07000f01000a030d030a000d12
@@ -170758,7 +170758,7 @@ sym new
 end
 method c
 cm 0 0 3 0 new VmReply 1 2
-src at 42576 42603
+src at 42811 42838
 lines 0 1
 temps
 code 000f00000f01001112
@@ -170767,7 +170767,7 @@ sym init
 end
 method i
 cm 1 0 5 0 resolve: VmReply 0 5
-src at 42606 42733
+src at 42841 42968
 lines 0 2 10 3 14 4
 temps aBlock
 code 1700070117020f03020d020a000d06030f04000d12
@@ -170793,14 +170793,14 @@ sym signal
 end
 method i
 cm 0 0 3 -2 isReady VmReply 0 0
-src at 42736 42753
+src at 42971 42988
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 4 0 value VmReply 0 5
-src at 42756 42874
+src at 42991 43109
 lines 0 2 21 3 43 4
 temps
 code 06001509000114140006030f00000d06030f01000d06020f0200152900070306020f04011101142a00010d06011112
@@ -170811,10 +170811,10 @@ global WorldError
 sym signal:
 end
 endclass
-class classExtend Delay - 830 -
+class classExtend Delay - 833 -
 method c
 cm 0 0 4 0 resetAfterCopy Delay 1 4
-src at 42987 43065
+src at 43222 43300
 lines 0 1
 temps
 code 07000f01000b020d00010f03010d12
