@@ -781,7 +781,10 @@ Object subclass: VmChannel [
   rpcQueue [ ^rpcQueue ifNil: [rpcQueue := OrderedCollection new] ]
   takeRpc [ ^Smalltalk withoutInterrupts: [self rpcQueue isEmpty ifTrue: [nil] ifFalse: [rpcQueue removeFirst]] ]
   rpcWaiter: anObject [ rpcWaiter := anObject ]
-  rpcArrived [ rpcWaiter isNil ifFalse: [rpcWaiter wake] ]
+  "the waiter is read once: the transport's reader can close it (rpcWaiter: nil) in another process
+   between the test and the send, as VmWorld>>kill races the end of its reader (#690); waking a
+   closed transport is harmless"
+  rpcArrived [ | w | w := rpcWaiter. w isNil ifFalse: [w wake] ]
   "le conteneur de ce canal est-il fini (toujours faux pour le parent) ?"
   isGone [ ^id > 0 and: [| b | b := VmWorld primState: id. b < 0 or: [(b bitAnd: 1) = 0]] ]
   "un message des vats attend dans la file (89-vatlink.st réveille la pompe de la connexion)"

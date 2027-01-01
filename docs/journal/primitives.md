@@ -560,3 +560,21 @@ l'assistant ; appels de fonctions C sans introspection ; sessions Lisp et conten
 distance (genres 8 et 9, possibles d'après l'inventaire, pas prévus) ; `dbcodec` à +3,2 % de
 `bench/baseline.txt` (le coût par unité suit la taille du noyau : 62 855 → 63 606 sur la branche),
 base non mise à jour.
+
+## Fix: `doesNotUnderstand: wake` when a confined container is killed (#690)
+
+`ProposalTest>>testEachCandidateConfined` (`tests/sunit/proposals.st`) failed now and then under
+the threshold-1 optimizer variant with `doesNotUnderstand: wake` at `t run`. Not an optimizer bug:
+a race between two processes of the host. `ProposalTrial>>run` ends with `world kill`, which sends
+`VmChannel>>rpcArrived` so that the RPC transport of a confined child (the `PrimitiveServer`'s
+`RpcVmTransport`) learns the end. `rpcArrived` was `rpcWaiter isNil ifFalse: [rpcWaiter wake]`: it
+read the field twice. The child's death also wakes the transport's reader (vector 19), which sees the
+channel gone, closes the `RpcChannel` and, through `RpcVmTransport>>close`, sets `rpcWaiter` to nil.
+When that reader ran between the test and the send (a process switch at the `isNil` send), the
+killing process sent `wake` to nil. The rhythm of the variant (shared JIT cache, more instructions)
+only changes how often the switch lands there.
+
+Fix: `rpcArrived` reads the waiter once (waking a closed transport only signals its semaphore).
+Regression test `RpcTransportTest>>testRpcArrivedWhileTheWaiterCloses` (`tests/sunit/rpctransports.st`):
+a waiter whose `isNil` clears the channel's waiter plays the reader's preemption deterministically;
+without the fix it fails with the same `doesNotUnderstand: wake`.
