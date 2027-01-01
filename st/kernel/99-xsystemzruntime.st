@@ -1365,7 +1365,7 @@ Object subclass: SysRuntime [
   SysRtVerify class >> processClass [
     <lisp: ''process-class''>
     <returns: ''Oop''>
-    (Lisp at: ''cls-process'') = 0 ifTrue: [Lisp at: ''cls-process'' put: (Lisp call: ''find-class'' with: ''Process'')].
+    (Lisp at: ''cls-process'') = 0 ifTrue: [Lisp at: ''cls-process'' put: (Lisp call: ''find-class'' with: ''Process''). self markRuntimeMade: (Lisp at: ''cls-process'')].
     ^(Lisp at: ''cls-process'')
   ]
   "genre des champs en lecture seule des instances de c : 1 métaclasse, 2 méthode, 3 contexte, 4 bloc,
@@ -1420,10 +1420,38 @@ Object subclass: SysRuntime [
     k := self vfRoKind: (self oopClass: o).
     ^k ~= 2 and: [self isVfRo: k i: i]
   ]
+  "#662: the answer for a class is kept in its slot clsThis (used only by metaclasses): true or false once
+   computed, nil before. The classes the runtime finds by name are marked true when it finds them
+   (runtime-made-mark!), so a class answered false before it became one is not allowed afterwards"
   SysRtVerify class >> isRuntimeMadeClass: c [
     <lisp: ''runtime-made-class?''>
     <arg: #c type: ''Oop''>
-    ^(self isPtr: c) and: [(self oopClass: c) = (Lisp at: ''cls-metaclass'') or: [(c = (Lisp at: ''cls-context'')) or: [(c = (Lisp at: ''cls-symbol'')) or: [(c = (self processClass)) or: [(c = (Lisp at: ''cls-smirror'')) or: [(c = (self vatsymsClass)) or: [(c = (Lisp at: ''cls-capa'')) or: [((Lisp at: ''cls-pcell'') ~= 0 and: [c = (Lisp at: ''cls-pcell'')]) or: [(Lisp at: ''cls-proxy'') ~= 0 and: [c = (Lisp at: ''cls-proxy'')]]]]]]]]]]
+    <var: #mc type: ''Oop''>
+    <var: #f type: ''Oop''>
+    | mc f r |
+    (self isPtr: c) ifFalse: [^0].
+    mc := self oopClass: c.
+    mc = (Lisp at: ''cls-metaclass'') ifTrue: [^1].
+    (self oopClass: mc) = (Lisp at: ''cls-metaclass'') ifFalse: [^self isRuntimeMadeChain: c].
+    f := self oopAt: c i: self clsThis.
+    f = (Lisp at: ''st-false'') ifTrue: [^0].
+    f = (Lisp at: ''st-true'') ifTrue: [^1].
+    r := self isRuntimeMadeChain: c.
+    f = (Lisp at: ''st-nil'') ifTrue: [Lisp call: ''oop-at-put!'' with: c with: self clsThis with: (self stBool: r)].
+    ^r
+  ]
+  "the classes the runtime makes or finds by name (besides metaclasses)"
+  SysRtVerify class >> isRuntimeMadeChain: c [
+    <inline>
+    <arg: #c type: ''Oop''>
+    ^(c = (Lisp at: ''cls-context'')) or: [(c = (Lisp at: ''cls-symbol'')) or: [(c = (self processClass)) or: [(c = (Lisp at: ''cls-smirror'')) or: [(c = (self vatsymsClass)) or: [(c = (Lisp at: ''cls-capa'')) or: [((Lisp at: ''cls-pcell'') ~= 0 and: [c = (Lisp at: ''cls-pcell'')]) or: [(Lisp at: ''cls-proxy'') ~= 0 and: [c = (Lisp at: ''cls-proxy'')]]]]]]]]
+  ]
+  "c, a class the runtime has just found by name (or 0): its instances are made by the runtime only"
+  SysRtVerify class >> markRuntimeMade: c [
+    <lisp: ''runtime-made-mark!''>
+    <arg: #c type: ''Oop''>
+    ((Lisp call: ''class-obj?'' with: c) and: [(self oopClass: c) ~= (Lisp at: ''cls-metaclass'')]) ifTrue: [Lisp call: ''oop-at-put!'' with: c with: self clsThis with: (Lisp at: ''st-true'')].
+    ^0
   ]
   SysRtVerify class >> isRuntimeMade: o [
     <lisp: ''runtime-made?''>
@@ -1676,7 +1704,7 @@ Object subclass: SysRuntime [
   SysRtVerify class >> smirrorClass [
     <lisp: ''smirror-class''>
     <returns: ''Oop''>
-    (Lisp at: ''cls-smirror'') = 0 ifTrue: [Lisp at: ''cls-smirror'' put: (Lisp call: ''find-class'' with: ''StructureMirror'')].
+    (Lisp at: ''cls-smirror'') = 0 ifTrue: [Lisp at: ''cls-smirror'' put: (Lisp call: ''find-class'' with: ''StructureMirror''). self markRuntimeMade: (Lisp at: ''cls-smirror'')].
     ^(Lisp at: ''cls-smirror'')
   ]
   SysRtVerify class >> isSmirror: o [
@@ -1771,7 +1799,7 @@ Object subclass: SysRuntime [
   SysRtVerify class >> vatsymsClass [
     <lisp: ''vatsyms-class''>
     <returns: ''Oop''>
-    (Lisp at: ''cls-vatsyms'') = 0 ifTrue: [Lisp at: ''cls-vatsyms'' put: (Lisp call: ''find-class'' with: ''VatSymbols'')].
+    (Lisp at: ''cls-vatsyms'') = 0 ifTrue: [Lisp at: ''cls-vatsyms'' put: (Lisp call: ''find-class'' with: ''VatSymbols''). self markRuntimeMade: (Lisp at: ''cls-vatsyms'')].
     ^(Lisp at: ''cls-vatsyms'')
   ]
   SysRtVerify class >> vatClass [
@@ -2018,7 +2046,7 @@ Object subclass: SysRuntime [
   SysRtVerify class >> capaClass [
     <lisp: ''capa-class''>
     <returns: ''Oop''>
-    (Lisp at: ''cls-capa'') = 0 ifTrue: [Lisp at: ''cls-capa'' put: (Lisp call: ''find-class'' with: ''Capability'')].
+    (Lisp at: ''cls-capa'') = 0 ifTrue: [Lisp at: ''cls-capa'' put: (Lisp call: ''find-class'' with: ''Capability''). self markRuntimeMade: (Lisp at: ''cls-capa'')].
     ^(Lisp at: ''cls-capa'')
   ]
   SysRtVerify class >> isCapa: o [
@@ -2112,7 +2140,7 @@ Object subclass: SysRuntime [
   SysRtVerify class >> pcellClass [
     <lisp: ''pcell-class''>
     <returns: ''Oop''>
-    (Lisp at: ''cls-pcell'') = 0 ifTrue: [Lisp at: ''cls-pcell'' put: (Lisp call: ''find-class'' with: ''PortCell'')].
+    (Lisp at: ''cls-pcell'') = 0 ifTrue: [Lisp at: ''cls-pcell'' put: (Lisp call: ''find-class'' with: ''PortCell''). self markRuntimeMade: (Lisp at: ''cls-pcell'')].
     ^(Lisp at: ''cls-pcell'')
   ]
   SysRtVerify class >> isPcell: o [
@@ -14461,7 +14489,7 @@ Object subclass: SysRuntime [
   SysRtMisc class >> proxyClass [
     <lisp: ''proxy-class''>
     <returns: ''Oop''>
-    (Lisp at: ''cls-proxy'') = 0 ifTrue: [Lisp at: ''cls-proxy'' put: (Lisp call: ''find-class'' with: ''Proxy'')].
+    (Lisp at: ''cls-proxy'') = 0 ifTrue: [Lisp at: ''cls-proxy'' put: (Lisp call: ''find-class'' with: ''Proxy''). ((Lisp call: ''class-obj?'' with: (Lisp at: ''cls-proxy'')) and: [(self oopClass: (Lisp at: ''cls-proxy'')) ~= (Lisp at: ''cls-metaclass'')]) ifTrue: [Lisp call: ''oop-at-put!'' with: (Lisp at: ''cls-proxy'') with: 5 with: (Lisp at: ''st-true'')]].
     ^(Lisp at: ''cls-proxy'')
   ]
   SysRtMisc class >> isProxy: o [
