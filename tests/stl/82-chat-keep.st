@@ -10,7 +10,7 @@ Eval [
     srv startInBackground.
     fp := srv fingerprint.
     login := [:nick :pw :port :pin | | c |
-      c := ChatProtocol channel: ((Socket tlsTo: 'localhost' port: port pin: pin) waitConnected; yourself).
+      c := ChatProtocol channel: ((TlsStream connectTo: 'localhost' port: port pin: pin) waitConnected; yourself).
       c send: (CLogin new nick: nick; password: pw; yourself).
       c].
     upTo := [:c :cls | | x | [(x := c receive) isNil or: [x isKindOf: cls]] whileFalse. x].

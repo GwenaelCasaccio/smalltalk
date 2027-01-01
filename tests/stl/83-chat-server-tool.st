@@ -6,7 +6,7 @@ Eval [
   | until s d t login upTo a b m typeIn words |
   until := [:cond | | n | n := 0. [cond value or: [n > 500]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. cond value].
   login := [:nick :pw | | sock c |
-    sock := (Socket tlsTo: 'localhost' port: 7810 pin: t server fingerprint) waitConnected; yourself.
+    sock := (TlsStream connectTo: 'localhost' port: 7810 pin: t server fingerprint) waitConnected; yourself.
     c := ChatProtocol channel: sock.
     c send: (CLogin new nick: nick; password: pw; create: false; yourself).
     c].
@@ -43,13 +43,14 @@ Eval [
   t isRunning printNl.
   t statusText printNl.
   (t server fingerprint size = 64) printNl.
+  (t server spkiPin = (t infoText splitLines at: 3) substrings last) printNl.
   a := login value: 'alice' value: 'secret1'.
   (upTo value: a value: SWelcome) nick printNl.
   (until value: [t refresh. t rows first at: 3]) printNl.
   t rows printNl.
   (t infoText splitLines collect: [:l | (l indexOf: $:) > 0 ifTrue: [l copyFrom: 1 to: (l indexOf: $:)] ifFalse: [l]]) printNl.
   (t infoText splitLines at: 1) printNl.
-  (t infoText splitLines at: 4) printNl.
+  (t infoText splitLines at: 5) printNl.
   "--- courriel, mot de passe, déconnecter"
   (t setEmail: 'alice@autre.org' for: 'alice') printNl.
   (t setEmail: 'non' for: 'alice') printNl.
@@ -105,7 +106,7 @@ Eval [
   (t createUser: 'eve' password: 'secret5' email: 'eve@base.org') printNl.
   t startServer.
   (t infoText splitLines at: 1) printNl.
-  (t infoText splitLines at: 3) printNl.
+  (t infoText splitLines at: 4) printNl.
   t stopServer.
   (Fs exists: '/forumdb/accounts') printNl.
   t rows printNl

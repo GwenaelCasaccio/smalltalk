@@ -31,7 +31,9 @@ Eval [
   (r value: (w evaluate: '6 * 7')) printNl.
   '--- one huge object' displayNl.
   v := Vat light: 'huge'.
-  (r value: (v evaluate: '(Array new: 7900000) size')) displayNl.
+  "almost the whole maximum of the heap (7,900,000 slots under a 64 MB maximum)"
+  n := ((Smalltalk gcStats at: #heapMaxBytes) - 800000) // 8.
+  (r value: (v evaluate: '(Array new: ' , n printString , ') size')) displayNl.
   "an object that fits only by taking the host's spare: refused to the vat, the spare is kept"
   st := Smalltalk gcStats.
   n := ((st at: #heapMaxBytes) - (st at: #heapBytes) + (st at: #freeBytes) - (spare // 2)) // 8.

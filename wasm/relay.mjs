@@ -1,11 +1,11 @@
 // Relais réseau de la page (plan WASM, étape 5) et serveur des fichiers de la page, sans
 // dépendance : un navigateur n'ouvre pas de connexion TCP, la VM de la page passe par une
-// WebSocket par socket (web/www/net.js). `GET /relay?to=hôte:port[&tls=1]` (WebSocket) ouvre la
-// connexion TCP ou TLS, répond {"fingerprint": "…"} (TLS : SHA-256 du certificat du serveur, que la
-// VM compare à son épingle) ou {"error": "…"}, puis transmet les octets dans les deux sens. Since
-// epic #587 (step 7) the page runs TLS in its VM and the relay carries only ciphertext; `tls=1`
-// (the relay makes the TLS connection and sees the plaintext) is deprecated, kept for old pages
-// and the `relay-tls` socket option. `to=rendezvous:SALLE` : deux pages
+// WebSocket par socket (web/www/net.js). `GET /relay?to=hôte:port` (WebSocket) ouvre la
+// connexion TCP, répond {"fingerprint": ""} une fois connecté (always empty: the TLS certificate
+// is checked in the page) ou {"error": "…"}, puis transmet les octets dans les
+// deux sens. The page runs TLS in its VM (epic #587, step 7): the relay carries only ciphertext
+// and never terminates TLS. The former `&tls=1` (the relay made the TLS connection and saw the
+// plaintext) is removed: such a request is refused. `to=rendezvous:SALLE` : deux pages
 // qui entrent dans la même salle sont reliées l'une à l'autre (nœuds, docs/distribution.md).
 // `to=reflector:` : le réflecteur des VM répliquées (wasm/reflector.mjs, plan Croquet) ; --tick-ms
 // (50) : un top par salle quand rien ne s'y passe.
@@ -19,13 +19,12 @@
 // visité pourrait passer par le relais (vers les services locaux). Les fichiers servis portent les
 // en-têtes CORS pour ces mêmes origines.
 // Journal (sortie standard, heure en tête) : chaque WebSocket a un numéro [ws N] ; ouverture
-// (origine, destination), connexion (durée, empreinte TLS), refus, erreurs, fermeture (qui ferme,
+// (origine, destination), connexion (durée), refus, erreurs, fermeture (qui ferme,
 // octets dans chaque sens, durée) ; requêtes de fichiers en échec. --verbose (ou RELAY_DEBUG=1) :
 // aussi chaque fichier servi et chaque bloc d'octets transmis ; --quiet : seulement la ligne de
 // démarrage.
 import http from "node:http";
 import net from "node:net";
-import tls from "node:tls";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, normalize } from "node:path";
@@ -266,8 +265,7 @@ server.on("upgrade", (req, sock) => {
     reflect(sock, tag, t0);
     return;
   }
-  const useTls = url.searchParams.get("tls") === "1";
-  log(`${tag} ouverte vers ${to || "(to absent)"}${useTls ? " en TLS" : ""} — ${who(req)}`);
+  log(`${tag} ouverte vers ${to || "(to absent)"} — ${who(req)}`);
   let up = 0, down = 0, connected = false, summarized = false;
   // une seule ligne de fin par WebSocket, avec la première raison connue
   const summary = (why) => {
@@ -287,6 +285,12 @@ server.on("upgrade", (req, sock) => {
   const host = to.slice(0, i).replace(/^\[|\]$/g, ""), p = Number(to.slice(i + 1));
   let remote = null;
   if (i <= 0 || !(p > 0 && p < 65536)) { sendText({ error: "address must be host:port" }); closeWs(`adresse invalide « ${to} »`); return; }
+  if (url.searchParams.has("tls")) {
+    // the relay never terminates TLS (it would see the plaintext): the page runs it in its VM
+    sendText({ error: "the relay does not make TLS connections: TLS runs in the page" });
+    closeWs("tls=1 refusé (TLS dans la page)");
+    return;
+  }
   if (!permitted(host, p)) {
     sendText({ error: `destination not allowed by the relay: ${to}` });
     closeWs(`destination non permise ; --allow ${host}:${p} ou --allow-any`);
@@ -294,19 +298,10 @@ server.on("upgrade", (req, sock) => {
   }
   const onOpen = () => {
     connected = true;
-    let fp = "", detail = "";
-    if (useTls) {
-      const c = remote.getPeerCertificate();
-      fp = c && c.raw ? createHash("sha256").update(c.raw).digest("hex") : "";
-      detail = `, ${remote.getProtocol?.() ?? "TLS"}, sujet ${c?.subject?.CN ?? "?"}, empreinte ${fp || "(aucun certificat)"}`;
-      if (!remote.authorized) detail += ` (non vérifié par Node : ${remote.authorizationError} ; l'épingle de la VM décide)`;
-    }
-    log(`${tag} connectée à ${to} (${remote.remoteAddress}:${remote.remotePort}) en ${Date.now() - t0} ms${detail}`);
-    sendText({ fingerprint: fp });
+    log(`${tag} connectée à ${to} (${remote.remoteAddress}:${remote.remotePort}) en ${Date.now() - t0} ms`);
+    sendText({ fingerprint: "" });
   };
-  remote = useTls
-    ? tls.connect({ host, port: p, rejectUnauthorized: false, servername: net.isIP(host) ? undefined : host }, onOpen)
-    : net.connect({ host, port: p }, onOpen);
+  remote = net.connect({ host, port: p }, onOpen);
   remote.setNoDelay?.(true);
   remote.on("data", (d) => sendBin(d));
   remote.on("error", (e) => {

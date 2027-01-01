@@ -100,5 +100,6 @@ Pour aller plus loin : [`docs/journal/vm.md`](journal/vm.md) (instructions flott
 - **VM** : instructions flottantes `FAdd`… `TextToF` (opcodes 78-91), compilées en natif par le JIT. Le Lisp les utilise sous les noms `f+ f- f* f/ …`.
 - **Étiquettes des valeurs** : bit 0 à 1 pour un SmallInteger, trois bits bas à `010` pour un flottant immédiat.
 - **Flottants** : primitives 320-336 dans `st/50-float.lisp`.
+- **Float fast path** (epic #654): `+ - * < > <= >= = ~=` on a `SmallFloat64` receiver, with a `SmallFloat64` or `SmallInteger` argument, run inline in `SEND_ARITH` (interpreter `run-fast!` and `op-h-send-arith`, method JIT, optimized versions) through `arith-float`, with the same bits as the primitives. A result that is not an immediate float (NaN, infinities, very large or very small values, denormals) goes through the ordinary send, whose primitive boxes it. These `Float` methods are therefore **sealed**, like those of `SmallInteger`: redefining them (or defining them in `SmallFloat64`, `BoxedFloat64`) without their primitive is refused. `/` and an integer receiver with a float argument stay ordinary sends.
 - **Grands entiers** : `st/51-largeint.lisp`, avec cinq primitives génériques sur les magnitudes (337-341 : addition, soustraction, multiplication, division avec reste, comparaison). La division utilise l'algorithme D de Knuth en base 256. Le reste est en Smalltalk (`st/kernel/30-number.st`) : signes, arrondis, bits, conversions.
-- **Banc** : `bench/numbers.st`.
+- **Banc** : `bench/numbers.st`, `bench/floats.st` (Mandelbrot).

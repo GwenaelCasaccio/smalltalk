@@ -1298,7 +1298,9 @@ Eval [
 };
 
 fn image() -> &'static common::StImage {
-    st_image(1 << 25, || Some(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home"))))
+    st_image(common::ST_HEAP_CELLS, || {
+        Some(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")))
+    })
 }
 
 /// Plages d'`ip` des fonctions Lisp dont le nom commence par un des préfixes.
@@ -1782,13 +1784,15 @@ const KNOWNHOSTS: Target = Target {
     name: "knownhosts",
     // known hosts files of TLS (st/kernel/88-tls.st, epic #587 step 9): untrusted text;
     // TlsKnownHosts parse: never raises, keeps only 'host pin' lines with a pin of 64 lowercase
-    // hexadecimal digits, and what it keeps is written and read back to the same entries
+    // hexadecimal digits (or cert: and 64 of them), and what it keeps is written and read back to
+    // the same entries
     driver: r#"
 Eval [
   | pin |
   pin := String new: 64 withAll: $a.
   Fuzz seeds: {'localhost:443 ' , pin. 'a:1 ' , pin , (String with: (Character value: 10)) , 'b:2 ' , (String new: 64 withAll: $0).
-    'bad line'. ''. 'h ' , (String new: 63 withAll: $f). 'h ' , (String new: 64 withAll: $G)}.
+    'bad line'. ''. 'h ' , (String new: 63 withAll: $f). 'h ' , (String new: 64 withAll: $G).
+    'c:3 cert:' , pin. 'c:4 cert:' , (String new: 63 withAll: $a)}.
   Fuzz run: [:in | | d t |
     d := TlsKnownHosts parse: in.
     (d values allSatisfy: [:p | TlsKnownHosts isPin: p])
