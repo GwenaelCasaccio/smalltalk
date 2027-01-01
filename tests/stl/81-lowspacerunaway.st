@@ -10,7 +10,7 @@ Eval [ | seen keep junk unit max base n ring |
   LowSpaceWatcher when: [:level :pct | seen add: level].
   max := Smalltalk gcStats at: #heapMaxBytes.
   unit := 400016.
-  ring := Array new: 3.
+  ring := OrderedCollection new.
   Smalltalk gc.
   base := (Smalltalk gcStats at: #liveBytes).
   "90 % du maximum vivants : niveau 2 ; chaque cycle rend moins de 10 %. Compté en octets vivants
@@ -29,14 +29,22 @@ Eval [ | seen keep junk unit max base n ring |
   "les niveaux vus (un niveau peut être signalé deux fois : l'occupation est juste au seuil, elle
    repasse dessous puis dessus selon la taille du noyau)"
   seen asSet asArray printNl.
-  "des déchets de 100 Ko à la suite (pas 400 : un ancien tas fragmenté n'avait plus de bloc de
-   400 Ko libre et la réserve de secours était prise avant l'emballement, selon la taille du noyau) : au bout du tas, chacun échoue faute de place et son repli
-   collecte (Smalltalk gc) ; le GC prend presque tout le temps et ne rend presque rien. Chacun
-   survit à sa collecte mineure (dans un anneau d'un tableau ancien) : seul un cycle le rend (un
-   gros objet mort jeune est rendu par la mineure, étape 8.2)"
+  "Junk of 100 KB in a row (not 400: a fragmented old heap had no free 400 KB block left and the
+   spare was taken before the runaway). At the end of the heap each allocation fails for lack of
+   room and its fallback collects (Smalltalk gc): the GC takes nearly all the time and gives back
+   nearly nothing. Each junk object is held until a minor collection has run after its allocation
+   (the count is read after the allocation, which may itself collect): it is then old and only a
+   cycle gives it back. A big object that dies young is given back by the minor collection (step
+   8.2), which is cheap and frees a lot: no runaway. With a fixed ring of 3 the test depended on
+   the rhythm of the minors (the big-young threshold follows the earlier collections, hence the
+   kernel size): with rare minors most junk died young and the alert was never raised"
   n := 0.
-  [(seen includes: 3) or: [(seen includes: 4) or: [n >= 1600]]] whileFalse: [
-    ring at: n \\ 3 + 1 put: (Array new: 12500). n := n + 1. Processor yield].
+  [(seen includes: 3) or: [(seen includes: 4) or: [n >= 1600]]] whileFalse: [ | m |
+    junk := Array new: 12500.
+    m := Smalltalk gcStats at: #minorCollections.
+    [ring notEmpty and: [ring first key < m]] whileTrue: [ring removeFirst].
+    ring addLast: (Association key: m value: junk).
+    junk := nil. n := n + 1. Processor yield].
   "alerte d'emballement (niveau 3) ; ou, sous un GC à petits pas (ST_GC_STEP=200, ST_GC_VERIFY),
    réserve de secours entamée d'abord (niveau 4) : un cycle lent rend tous les déchets accumulés
    pendant lui (plus de 10 % : pas d'emballement compté) et l'ancien tas se remplit entre deux

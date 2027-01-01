@@ -712,3 +712,28 @@ Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VE
   `sysruntime`, `runtimemalloc`. Benches (instructions per unit, fresh image cache): `gc` 1,627,
   `gcpause` 4,283 (baseline 1,911, 4,664; a second run on the image cached by the first gives
   4,946 for `gcpause`: the cached image, not this change, which AGENTS.md warns about).
+
+## The runaway rule counts the work of the collection in progress (2027-01-01)
+- **Finding**: `tests/stl/81-lowspacerunaway.st` failed under `ST_GC_STEP=200 ST_GC_YOUNG=65536`
+  on two unrelated PRs (#682, inlined `isNil`/`ifNil:`; #676, float fast path) and passed on master:
+  the runaway alert (level 3) was never raised ("false false false"). Whatever changes the kernel's
+  size changed the rhythm of the collections, and the test broke.
+- **Cause**: `runaway-check!` runs at the end of a cycle (`gc-sweep-done!` → `low-space-check!`),
+  inside the slow path (`gc-check-slow!`, `gc-ensure-slow!`, or a fallback `gc-full-step!`) that did
+  the work. That work was added to `gc-work-total` (or `gc-fallback-work`) only when the slow path
+  returned, after the check. A cycle finished in one slow path (the heap at its maximum: finish the
+  cycle, then a whole collection) was thus missing from its own window: that window showed about
+  1,070 M instructions for 49 M of GC work, so it reset the count, and the next one, which got the
+  late work, could not make three in a row. Traced with `LispEnvironment runtime swapGlobal:` on
+  `runaway-t0`/`runaway-w0`/`runaway-count` every 20 turns.
+- **Fix**: a new global `gc-work-t0`, the instruction count at the start of the slow path (or of
+  the fallback step, when it counts as fallback work), 0 outside. `runaway-check!` adds
+  `now - gc-work-t0` to the work. It is set and cleared around the run itself (before
+  `gc-vat-check!`, which can raise), so it is never stale. Declared in one regeneration, used in the
+  next (the runtime compiler resolves globals in the running runtime).
+- **Test**: the junk of the test no longer relies on a ring of 3 surviving its minor collection
+  (with rare minors, a big object dead young is freed cheaply by the minor: no runaway, rightly).
+  Each junk object is held until the minor count (`gcStats #minorCollections`, read after the
+  allocation) has moved, so it is old and only a cycle frees it, whatever the rhythm of the minors.
+  Without the runtime fix the new test fails in the base run and under the three variants
+  (`ST_GC_STEP=200`, `ST_GC_VERIFY=1`, `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`); with it, it passes.
