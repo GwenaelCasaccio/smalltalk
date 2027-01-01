@@ -257,7 +257,7 @@ objet (lui seul). Le bloc de `stub:selector:do:` reçoit rien, les arguments du 
 receveur puis les arguments. Tout est rétabli après le test, même après un échec ou un délai
 dépassé. Rien n'est compilé ni noté dans le journal des modifications.
 
-Limites : les messages compilés en ligne (`ifTrue:`, `whileTrue:`, `and:`, `==`…) et les
+Limites : les messages compilés en ligne (`ifTrue:`, `whileTrue:`, `and:`, `==`, `isNil`, `ifNil:`, `timesRepeat:`…) et les
 opérations arithmétiques entre petits entiers (`+ - * < > <= >= = ~=`) ne passent pas par les
 méthodes ; ne remplacez pas ce dont le framework a besoin (`perform:withArguments:`,
 `Transcript`…).
