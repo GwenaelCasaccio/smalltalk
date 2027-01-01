@@ -65,6 +65,7 @@ Object subclass: OptzBench [
   "produits de champs : entiers attendus par le profil (site jamais passé par le chemin lent) ou non"
   areas: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p x * p y)]. ^s ]
   mixedAreas: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p x * p y)]. ^s ]
+  floatAreas: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p x * p y)]. ^s ]
   "seul site du profil : printString, mégamorphe (size et at: passent par leur chemin rapide)"
   mega: c [ | s | 1 to: c size do: [:i | s := (c at: i) printString]. ^s ]
   tick [ count := count + 1. hook value: count ]
@@ -426,6 +427,17 @@ TestCase subclass: OptimizerTest [
     (self expect: opt notNil) to beTrue.
     (self expect: (self multipliesIntegers: opt)) to beFalse.
     (self expect: (b mixedAreas: f n: 2)) to equal: 6.0
+  ]
+  "a site that sees only floats takes the float fast path of SEND_ARITH (epic #654), yet its profile
+   notes SmallFloat64: it is not quiet, so the version keeps the send (no INT_ARITH)"
+  testFloatOnlyArithmeticSitesAreNotQuiet [
+    | b f opt |
+    b := OptzBench new. f := self pt: 1.5 y: 2.
+    opt := self optimize: #floatAreas:n: warm: [b floatAreas: f n: 5].
+    (self expect: opt notNil) to beTrue.
+    (self expect: (self multipliesIntegers: opt)) to beFalse.
+    (self expect: (b floatAreas: f n: 2)) to equal: 6.0.
+    (self expect: (b floatAreas: (self pt: 3 y: 4) n: 2)) to equal: 24
   ]
   "un produit entier dans la version : imul dans son IR, sinon INT_ARITH de * (33, opération 8)"
   multipliesIntegers: opt [

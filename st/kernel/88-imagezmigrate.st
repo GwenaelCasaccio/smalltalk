@@ -838,7 +838,8 @@ Object subclass: ImageChangelog [
         (t at: 1) = 'step'
           ifTrue: [
             t size >= 3 ifFalse: [^ImageMigrationError new signal: 'image: a step line is « step from to [name] »'].
-            step := ImageMigrationStep from: (t at: 2) to: (t at: 3) name: (t size >= 4 ifTrue: [t at: 4] ifFalse: [nil]).
+            "(the name is kept as the text of its word: a number, a symbol or a quoted word is a name too)"
+            step := ImageMigrationStep from: (t at: 2) to: (t at: 3) name: ((t size >= 4 and: [(t at: 4) notNil]) ifTrue: [self tokenText: (t at: 4)] ifFalse: [nil]).
             log add: step]
           ifFalse: [
             step isNil ifTrue: [^ImageMigrationError new signal: 'image: an instruction before the first step'].
