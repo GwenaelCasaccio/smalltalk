@@ -206,3 +206,34 @@ already about 13 000 VM instructions long (Cranelift compile time, register pres
 the decision went back to the user. The same profiles point at a better target: block activation
 through the value primitive (`send-method!` → `do-prim!` → `activate!`, about 212 instructions per
 block activation; richards makes 754 000 `send-method!` calls and 66 000 `activate!`).
+
+## Step 2 (#695): services off the send path
+
+Measured per item, kept only what paid:
+
+- **`stjit-loop!` at every back jump: done.** The `JUMP` arm of `run-fast!` counts the JIT state of the
+  method down itself (one load of the method, one of its `mJit`, a test, a store) and opens the
+  interrupt window only when `Sys interruptWanted` says so; the call to `stjit-loop!`, the write-back
+  and reload of the registers and `Sti; Cli` happen only when the count reaches its end (translation or
+  optimizer sampling). An empty interpreted loop iteration: 446 → 404 VM instructions (-9.4 %); with the
+  method JIT 88 → 84.
+- **JIT counters in the activation:** already one load, one test and one store in `sendFast` (step 1);
+  nothing left to take.
+- **`IrqWanted` inlined in the Cranelift VM JIT: measured, dropped.** Native code reading
+  `irq_key`, `pending` and `handled` from the VM instead of calling `jit_irq_wanted`: on 5 000 000 full
+  sends (`perf stat`, user instructions, pinned to one core, two runs each) 27.4 G → 27.6-27.9 G native
+  instructions and no fewer cycles or branch misses: the call was cheap, and the extra blocks in the
+  region cost more. `Sti`/`Cli` pairs are already gone from sends and returns (step 1) and from counting
+  back jumps (above), which is what mattered there.
+- **`gc-check!`** keeps its semantics: `sendFast` tests `om-free <= om-mark` and falls back to the
+  handler, which collects, when it fails.
+
+`bench/run.sh` after step 2 (default configuration, per unit; step 1 in parentheses): fib 1622 (1622),
+accessors 1808 (1850), blocks 2079 (2121), collection 2361 (2410), loop 310 (331), dictionary 11133
+(11215), identity 9876 (9887), numbers 36415 (36823), strings 4787 (4829), ocollection 1391 (1396).
+
+AWFY st-interp against `bench/awfy-baseline.txt` (master before the epic): bounce -6.5 %, list -11.3 %,
+permute -5.8 %, queens -7.7 %, sieve -4.0 %, storage -5.5 %, towers -5.8 %, mandelbrot -1.4 %, nbody
+-6.9 %, richards -9.0 %, deltablue -7.7 %, json -5.3 %, cd -9.0 %.
+
+Tests: the step 1 suites and programs again, plus `73-delay`, `74-terminate` and the loop programs.
