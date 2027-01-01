@@ -469,3 +469,40 @@ runtimeupdate, lispprobes, sealedmethods, mustbeboolean; programs 12-, 30-, 40-,
 `ST_GC_STEP=200 ST_GC_YOUNG=65536` the programs 70-, 43-stjit, 80-thiscontext and the deoptimization
 suite; under `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` also sendprofile, runtimeupdate, 41-, 59-,
 82-debugger; `boot_object_is_a_fixed_point`, `tests/jit.rs` `the_smalltalk_runtime_compiles_for_aarch64`.
+
+### Item 2: no useless zeroing of inlined temporaries
+
+**What.** `SysCompiler` resets a temporary of an inlined function to 0 unless its first statement
+assigned it (`assignsFirst:in:`). It now keeps the reset only when a read can come first, by a
+definite-assignment analysis (`assigned:after:given:`, `readsBeforeAssigning:in:`): true when every
+path to the end of a tree assigns the temporary (vacuously after `^`), false when some may not, nil
+when a read can come before any assignment. It is conservative: the parts of a send are checked
+each from the state before it, a block argument of a send that is not inlined may not run, a loop
+body or a one-armed branch may not run, and an unknown node counts as a read. The reset matters
+because an inlined function in a loop reuses its slots: without it, a temporary read before being
+assigned sees the previous iteration's value.
+
+**Measurements** (item 1 → item 2):
+
+| configuration | full | quick | two |
+|---|---:|---:|---:|
+| interpreter | 519 → 497 | 164 → 152 | 704 → 682 |
+| jit1 | 613 → 577 | 231 → 205 | 620 → 584 |
+| default | 638 → 603 | 224 → 200 | 663 → 628 |
+
+The translated loop of `70-fast-jit-sends` goes from 686 to 650 per iteration (its bound is now 700).
+`bench/run.sh` per unit: fib 1639 → 1595 (-2.7 %), accessors 1796 → 1750, blocks 2086 → 2049,
+collection 2371 → 2334, dictionary 11176 → 10860, identity 9731 → 9536, numbers 36397 → 35767,
+ocollection 1394 → 1342, strings 4840 → 4696, loop unchanged. AWFY ratchet against item 1: st-interp
+-1.0 to -2.9 % (sieve and mandelbrot unchanged), st-jit1 -2.5 to -5.6 %. The runtime object is 1.8 KB
+smaller; the test modules (`tests/st`, `tests/vm`) are unchanged.
+
+**Tests.** `tests/sunit/syscompile.st`: `testInlinedTemporaryAssignedFirstIsNotReset` (three inlined
+functions that assign their temporary on every path first, in both arms, in a `whileTrue` condition,
+in every case of `caseOf:otherwise:`: right results and no reset; it fails before the change) and
+`testInlinedTemporaryReadFirstIsReset` (two inlined functions in a loop that may read their temporary
+first: with the reset dropped, `picks` answers 5555 instead of 5050). Run: suites syscompile,
+sysruntime, deoptimization, runtimeinvariants, lispmemory; programs 12-, 30-, 41-, 43-stjit, 59-, 70-,
+80-thiscontext, 82-debugger; `runtime_tests`; under the two GC variants 70-, 43-stjit, 12-; under
+`ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` the deoptimization suite, 70-, 43-stjit, 82-debugger, 12-.
+`st/boot/regen.sh` run twice: the second run leaves both objects unchanged.

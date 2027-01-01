@@ -47,7 +47,7 @@ Eval [
   n := p spin: 0.
   (n > 0) printNl.
   "VM instructions per send and return of body from the translated loop of sends:, loop included,
-   once everything is translated: about 740 before #713, about 690 after (an interpreted send and
+   once everything is translated: about 740 before #713, about 650 after (an interpreted send and
    return costs about 520 without the loop)"
   3 timesRepeat: [p sends: 2000].
   c0 := Fs sys: 74 a: '' b: nil.
@@ -55,6 +55,6 @@ Eval [
   c1 := Fs sys: 74 a: '' b: nil.
   p sends: 2000.
   c2 := Fs sys: 74 a: '' b: nil.
-  ((c2 - c1) - (c1 - c0) // 1000 < 720) printNl.
+  ((c2 - c1) - (c1 - c0) // 1000 < 700) printNl.
   Lisp swapGlobal: 'stjit-threshold' with: (Lisp globalNamed: 'stjit-default-threshold') value
 ]

@@ -162,6 +162,40 @@ SysModule subclass: SysCtl [
     (self expect: (Lisp globalNamed: 'SysCtl.Count') value) to equal: 2.
     (self expect: (Lisp globalNamed: 'SysCtl.Count') notNil) to beTrue
   ]
+  "(#713) a temporary of an inlined function is reset to 0 only when a read of it can come first
+   (definite assignment): pick: and grow: are inlined in a loop, so without the reset their
+   temporary would keep the value of the previous iteration; both:, cond: and cases: assign theirs on
+   every path before reading it, so no reset is emitted"
+  daSource [ ^'SysModule subclass: SysDa [
+  SysDa class >> pick: c [ <inline> | t | c ifTrue: [t := 5]. ^t ]
+  SysDa class >> picks [ | s i | s := 0. i := 1. [i <= 4] whileTrue: [s := (s * 10) + (self pick: (i rem: 2)). i := i + 1]. ^s ]
+  SysDa class >> grow: n [ <inline> | t k | k := 0. [k < n] whileTrue: [t := t + 1. k := k + 1]. ^t ]
+  SysDa class >> grows [ | s i | s := 0. i := 1. [i <= 2] whileTrue: [s := (s * 10) + (self grow: 3). i := i + 1]. ^s ]
+  SysDa class >> both: c [ <inline> | t | c ifTrue: [t := 1] ifFalse: [t := 2]. ^t + 1 ]
+  SysDa class >> useBoth: c [ ^self both: c ]
+  SysDa class >> cond: n [ <inline> | t k | k := n. [t := k * 2. k > 0] whileTrue: [k := k - 1]. ^t ]
+  SysDa class >> useCond: n [ ^self cond: n ]
+  SysDa class >> cases: c [ <inline> | t | c caseOf: {[0] -> [t := 10]. [1] -> [t := 20]} otherwise: [t := 30]. ^t ]
+  SysDa class >> useCases: c [ ^self cases: c ]
+]' ]
+  "a reset is a push of 0 followed by a store to a slot"
+  resetsIn: aName [
+    | ms |
+    ms := self mnemonicsOf: aName.
+    ^(1 to: ms size - 1) count: [:k | (ms at: k) = 'push 0' and: [(ms at: k + 1) startsWith: 'store_local']]
+  ]
+  testInlinedTemporaryReadFirstIsReset [
+    SysCompiler load: self daSource named: 'test-da-1'.
+    (self expect: (Lisp call: 'SysDa>>picks')) to equal: 5050.
+    (self expect: (Lisp call: 'SysDa>>grows')) to equal: 33
+  ]
+  testInlinedTemporaryAssignedFirstIsNotReset [
+    SysCompiler load: self daSource named: 'test-da-2'.
+    (self expect: (#(1 0) collect: [:c | Lisp call: 'SysDa>>useBoth:' with: c])) to equal: #(2 3).
+    (self expect: (Lisp call: 'SysDa>>useCond:' with: 3)) to equal: 0.
+    (self expect: (#(0 1 2) collect: [:c | Lisp call: 'SysDa>>useCases:' with: c])) to equal: #(10 20 30).
+    (self expect: (#('SysDa>>useBoth:' 'SysDa>>useCond:' 'SysDa>>useCases:') collect: [:n | self resetsIn: n])) to equal: #(0 0 0)
+  ]
   testConstantsAreFolded [
     SysCompiler load: self ctlSource named: 'test-fold'.
     (self expect: (self mnemonicsOf: 'SysCtl>>fold')) to equal: #('push -2' 'ret 1').
