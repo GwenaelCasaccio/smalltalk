@@ -500,19 +500,20 @@ LargeNegativeInteger extend [
  exposants), BoxedFloat64 = objet d'un mot brut (très grands, très petits, infinis, NaN) ; même
  protocole, défini dans Float. Créées par le runtime ; primitives 320-336 (st/50-float.lisp). Un
  argument SmallInteger est converti en flottant (généralité) ; une opération entre un entier et un
- flottant donne un flottant ; Integer>>/ rend une Fraction quand la division n'est pas exacte."
+ flottant donne un flottant ; Integer>>/ rend une Fraction quand la division n'est pas exacte.
+ + - * < > <= >= = ~= are sealed: SEND_ARITH runs them inline on a SmallFloat64 receiver (epic #654)."
 Float extend [
   isFloat [ ^true ]
-  + other [ <primitive: #floatAdd> ^self retry: #+ coercing: other ]
-  - other [ <primitive: #floatSub> ^self retry: #- coercing: other ]
-  * other [ <primitive: #floatMul> ^self retry: #* coercing: other ]
+  + other [ <primitive: #floatAdd> <sealed> ^self retry: #+ coercing: other ]
+  - other [ <primitive: #floatSub> <sealed> ^self retry: #- coercing: other ]
+  * other [ <primitive: #floatMul> <sealed> ^self retry: #* coercing: other ]
   / other [ <primitive: #floatDiv> ^self retry: #/ coercing: other ]
-  < other [ <primitive: #floatLt> ^self retry: #< coercing: other ]
-  > other [ <primitive: #floatGt> ^self retry: #> coercing: other ]
-  <= other [ <primitive: #floatLe> ^self retry: #<= coercing: other ]
-  >= other [ <primitive: #floatGe> ^self retry: #>= coercing: other ]
-  = other [ <primitive: #floatEq> ^self retryEqualityCoercing: other ]
-  ~= other [ <primitive: #floatNe> ^(self = other) not ]
+  < other [ <primitive: #floatLt> <sealed> ^self retry: #< coercing: other ]
+  > other [ <primitive: #floatGt> <sealed> ^self retry: #> coercing: other ]
+  <= other [ <primitive: #floatLe> <sealed> ^self retry: #<= coercing: other ]
+  >= other [ <primitive: #floatGe> <sealed> ^self retry: #>= coercing: other ]
+  = other [ <primitive: #floatEq> <sealed> ^self retryEqualityCoercing: other ]
+  ~= other [ <primitive: #floatNe> <sealed> ^(self = other) not ]
   hash [ <primitive: #floatHash> ^self truncated hash ]
   generality [ ^30 ]
   coerce: aNumber [ ^aNumber asFloat ]

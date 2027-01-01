@@ -112,7 +112,7 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primPrivateSubclass: Symbol mirror: StructureMirror -> Class' 'primSubclass: Symbol mirror: StructureMirror -> Class'
       'primRemoveSelector: Symbol mirror: StructureMirror -> Boolean').
     env classSide: 'Behavior' sigs: #('primReshape: Array mirror: StructureMirror -> Integer').
-    env class: 'Class' sigs: #('basicNew -> any' 'basicNew: Integer -> any' 'canUnderstand: Symbol -> Boolean' 'name -> String'
+    env class: 'Class' sigs: #('new -> any' 'new: Integer -> any' 'basicNew -> any' 'basicNew: Integer -> any' 'canUnderstand: Symbol -> Boolean' 'name -> String'
       'superclass -> Behavior | nil').
     env class: 'Metaclass' sigs: #('canUnderstand: Symbol -> Boolean' 'soleInstance -> Class' 'superclass -> Behavior | nil').
     env class: 'StructureMirror' sigs: #('allows: any -> Boolean' 'attenuateTo: Array | nil -> StructureMirror' 'revoke -> self'

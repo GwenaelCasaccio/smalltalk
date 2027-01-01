@@ -122,6 +122,20 @@ fn kernel_files() -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
+/// Maximum of the Smalltalk heap of the kernel harnesses (`stt-main!`, field 9 of the first boot
+/// item), and their VM memory in cells, paid only where touched: `om-init!` takes the maximum twice
+/// (old space, then the area of the nursery and of the GC tables), the runtime's own `malloc` memory
+/// the rest. 128 MB natively (importing a whole image needs about twice the live heap); 64 MB on
+/// wasm32, whose 4 GB address space holds several of these VMs at once (child VMs, replicas).
+#[cfg(not(target_arch = "wasm32"))]
+pub const ST_HEAP_MAX: u64 = 128 << 20;
+#[cfg(not(target_arch = "wasm32"))]
+pub const ST_HEAP_CELLS: u64 = 1 << 26;
+#[cfg(target_arch = "wasm32")]
+pub const ST_HEAP_MAX: u64 = 64 << 20;
+#[cfg(target_arch = "wasm32")]
+pub const ST_HEAP_CELLS: u64 = 1 << 25;
+
 /// Runtime compilé et image du noyau, construits au premier appel (`heap_cells` : mémoire Lisp, la
 /// même pour tous les tests du binaire ; `boot_fs` : système de fichiers pendant le chargement du
 /// noyau).
@@ -159,7 +173,17 @@ pub fn st_image(heap_cells: u64, boot_fs: impl FnOnce() -> Option<Box<dyn vm::fs
             fingerprint,
             clock_us: 0,
         };
-        let mut items = vec![format!("{} {} 0 {} {} 0 {}", kernel.len(), compiler_after(), st_jit(), st_gc(), st_emit()).into_bytes()];
+        let mut items = vec![
+            format!(
+                "{} {} 0 {} {} 0 {} {ST_HEAP_MAX}",
+                kernel.len(),
+                compiler_after(),
+                st_jit(),
+                st_gc(),
+                st_emit()
+            )
+            .into_bytes(),
+        ];
         for (n, k) in kernel {
             items.push(n.into_bytes());
             items.push(k);
@@ -193,7 +217,7 @@ impl StImage {
         let kernel = kernel_files();
         let mut items = vec![
             format!(
-                "{} {} 1 {} {} {} {}",
+                "{} {} 1 {} {} {} {} {ST_HEAP_MAX}",
                 kernel.len(),
                 compiler_after(),
                 st_jit(),
@@ -238,7 +262,7 @@ impl StImage {
     pub fn vm(&self, steps: &[Step]) -> vm::Vm {
         let mut items = vec![
             format!(
-                "0 {} {} {} {} {} {}",
+                "0 {} {} {} {} {} {} {ST_HEAP_MAX}",
                 compiler_after(),
                 steps.len(),
                 st_jit(),

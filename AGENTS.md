@@ -98,6 +98,7 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
 - **After changing any `st/kernel/*.st` file, run `st/boot/regen.sh`** (about 1 min 30 to 3 min; the kernel object is split over 4 child VMs), then rebuild. Its last lines say which objects were remade.
   - Checks: `cargo test --release --test smalltalk kernel_object_is_a_fixed_point` (it writes `kernel.stobj.new`), and `boot_object_is_a_fixed_point` for runtime modules (it writes `runtime.sysobj.new`).
   - When the current runtime cannot start on the new kernel object, the script makes a transition runtime first.
+- Each runtime module compiles against the **running** runtime: a `Lisp call:` or `Lisp addressOf:` of a function that another module adds in the same change fails ("fonction ou globale Lisp inconnue"), even through the transition step. Add the function first (called only inside its module), run `regen.sh`, then add the cross-module uses and run it again.
 - Until the objects are remade, `st` and the harnesses recompile changed kernel files at startup (`StLoader reloadKernelFile:`). That run is not identical to a booted object: it can show spurious failures (wrong translations, heap full in long suites), and instruction counts are inflated. **Regenerate before trusting an unrelated-looking failure or a measurement.**
 - The compiler recompiles itself when its file changed: a new method must come before the methods that call it in the file.
 - A driver is the zero-argument call of an object function: `(st-cli-main!)`, `(stt-main!)`, `(rt-test!)`.
@@ -128,7 +129,7 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
   - debugging: `TUI_DEBUG=1`, `VM_CODE_STATS=1`.
 - `smalltalk_programs` reports only the **first** failing program: after a fix, rerun them all.
 - The method JIT cache is shared by the programs of one run: a rhythm-sensitive test can pass alone and fail in the full run under a variant.
-- Harnesses use **`MemFs`** and a **virtual clock** (deterministic; 1 µs per 100 VM instructions; 16 MB heap; containers in the deterministic queue).
+- Harnesses use **`MemFs`** and a **virtual clock** (deterministic; 1 µs per 100 VM instructions; heap from 16 MB up to 128 MB (64 MB on wasm32), `ST_HEAP_MAX`/`ST_HEAP_CELLS` in `tests/common`; containers in the deterministic queue).
 - Every feature is tested: nominal case, bounds (`i64::MIN/MAX`, `SmallInteger maxVal`), stack, errors. JIT, GC and compiler changes are also tested under the variants.
   - Check that a new regression test fails without the fix.
 - `TestCase` details:
@@ -269,7 +270,7 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
   - **interrupts are delivered only after an `op-table` handler** (send, return, back jump…), so a loop entirely inside JIT code that never reaches one cannot be interrupted;
   - code that replaces `op-table` entries calls `op-hook!`.
 - **Sealed fast paths**:
-  - `SEND_ARITH` and `==` execute sealed primitive methods (`SmallInteger>>+`, `Object>>==`, `prim-fast!`): redefining them without their primitive is refused;
+  - `SEND_ARITH` and `==` execute sealed primitive methods (`SmallInteger>>+`, `Float>>+` on a `SmallFloat64` receiver through `arith-float`, `Object>>==`, `prim-fast!`): redefining them without their primitive is refused;
   - `SEND_SPECIAL` (`special-sels`, same list as `SpecialSels` in `84-stcompiler.st`) respects redefinitions: primitives 1–24 are reached through lookup or `^self other args` forwards.
 - **Adaptive optimizer and deoptimization**: code on the uncommon-trap path (`Context>>deoptimizeUncommon`, `Deoptimizer class>>mapOf:`, `DeoptMap`) must not send a message that an optimized version could take, such as `do:` over a collection. Otherwise the trap re-enters itself forever, inside native code. Use inline loops (`to:do:`, `whileTrue:`); `tests/sunit/deoptimization.st` checks it.
 - **Runtime ↔ image contract** (`SysRtImage`, `st/contract/N.txt`):
