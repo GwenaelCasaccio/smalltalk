@@ -53,7 +53,7 @@ Eval [
   sup child: #s start: [sub] restart: #transient.
   sup start.
   (sup childAt: #t) kill.
-  (Delay forMilliseconds: 200) wait.
+  waitFor value: [(sup childAt: #t) isNil].
   (sup childAt: #t) printNl.
   sup restartCount printNl.
   sub stop.

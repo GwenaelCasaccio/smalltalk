@@ -127,20 +127,23 @@ Object subclass: PollFileEvents [
     ^f isNil ifTrue: [nil] ifFalse: [f at: 6]
   ]
   namesOf: aPath [ ^diffNames ifTrue: [Set withAll: ([Fs names: aPath] on: FileError do: [:e | e return: #()])] ifFalse: [nil] ]
-  "the handle is the polling process; it ends with the watcher"
+  "the handle is the polling process; it ends with the watcher. The stamp and the names are read
+   together, here: read by the polling process when it first runs, the names missed the files made
+   in between, which came as one #changed of the folder instead of #created"
   watch: aPath for: aWatcher [
-    | p stamp |
+    | p stamp names |
     stamp := self stampOf: aPath.
-    p := [self poll: aPath for: aWatcher from: stamp] newProcess.
+    names := self namesOf: aPath.
+    p := [self poll: aPath for: aWatcher from: stamp names: names] newProcess.
     p priority: Processor userSchedulingPriority.
     p name: 'file poll'.
     p resume.
     ^p
   ]
-  poll: aPath for: aWatcher from: firstStamp [
+  poll: aPath for: aWatcher from: firstStamp names: firstNames [
     | stamp names |
     stamp := firstStamp.
-    names := self namesOf: aPath.
+    names := firstNames.
     [(Delay forMilliseconds: pollMs) wait.
      aWatcher isStopped] whileFalse: [| s |
       s := self stampOf: aPath.

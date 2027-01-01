@@ -140,3 +140,47 @@ Ces échecs étaient des délais en temps virtuel trop courts pour cette variant
   VM instruction counts (`st-interp`, `st-jit1`) with `bench/awfy-baseline.txt` (3 %); about 30 s.
   Informational only (`continue-on-error: true`, user decision): its result is in the job summary
   and never fails the job or the PR.
+
+## Rhythm races: `ST_RHYTHM` and `tests/rhythm.sh` (2027-01-01)
+
+Many CI reds came from tests that pass for one interleaving only: the harness is deterministic, but
+any kernel or runtime change moves the instruction count between two events, and the CI variants
+(`ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`, small GC young space) move it further.
+
+- **Knob.** `Vm::set_rhythm(seed)` (0 = off, the default; nothing changes then): the length of each
+  slice set by `SetQuantum` (the Smalltalk timer tick: preemption, `Delay` deadlines) is drawn from a
+  xorshift generator in `[q/2, 3q/2]`, and so is the slice with which `Vm::run` alternates a VM with
+  its deterministic queue of child VMs (`tree_slice`, around `DEFAULT_SLICE`). Child VMs get a seed
+  derived from the parent's (`child_rhythm`, splitmix64). The harnesses set it from `ST_RHYTHM` on
+  every VM made from the kernel image (`StImage::vm`), never on the run that builds the image. Unit
+  test: `the_rhythm_seed_moves_the_ticks_deterministically_and_zero_keeps_regular_slices`.
+- **Tool.** `tests/rhythm.sh [-n RUNS] [-s SEED] [-v] [--jit] [--gc] suites|programs|features PATTERN`
+  reruns a selection under seeds `SEED..SEED+RUNS-1` (`-v`: alternating with the JIT/optimizer and
+  young-GC variants), keeps the logs of failed runs in `target/rhythm` and prints the environment to
+  replay them. One run costs the kernel image (about 12 s) plus the selection.
+- **Audit and fixes** (tests waiting for an event instead of the state they assert, single yields,
+  fixed `Delay`s before a positive check):
+  - `94-filewatcher.st`, a race in the code: `PollFileEvents>>watch:for:` read the folder's stamp
+    at once but its names only when the polling process first ran, so a file made in between came
+    as one `#changed` of the folder instead of `#created`. Both are read in `watch:for:` now;
+    regression test `FileWatcherPollTest>>testAFileMadeRightAfterTheWatchIsCreated` (fails without
+    the fix), and the 10 ms waits that covered it in `filewatcher.st` are gone.
+  - `optimizerssa.st` `testStraightMethodTooBigForTheJitGoesThroughIr`, the open CI failure under
+    `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`: reproduced by `tests/rhythm.sh --jit -s 11 suites
+    optimizerssa` (seeds 12 and 13 pass). At threshold 1 the runtime's optimizer queue still holds
+    the hot translations of the tests before, lowered one by one ahead of the method under test,
+    which was not optimized within the test's 20000 calls. The queue is emptied first
+    (`dropOptimizerQueue`, as `testQueueLowersThroughIrOnlyAVersionThatStaysHot` already did); seed
+    11 passes.
+  - `wmmove.st`, `wmpanel.st`, `wmhostile.st`: a client that closes its connection is seen by the
+    server, then by the manager (and the panel) after a rhythm-dependent number of turns; the tests
+    asserted after one `settle` (or a fixed 50 ms). New `settleUntil:` (bounded).
+  - `proposals.st` `testEachCandidateConfined`: `#writesAFile` got `#budget` instead of `#failed`
+    on some heads (the 20 M budget of the trial child is an instruction count). Candidates expected
+    to finish get 200 M; only those expected to exhaust it keep 20 M.
+  - programs: `88-vatquota` (wait for the vat to take the blocking message), `88-vatextensions`,
+    `88-vathostile`, `88-vatgc`, `89-node-supervisor`, `80-shell-links`, `83-chat-refs`,
+    `92-wmsg` (bounded waits on the asserted state instead of fixed `Delay`s),
+    `88-vatnavigation` (yield until the process waits, not once), `89-replica-digest` (s2's eval is
+    sent once s1's result is back, so the reflector orders s1's add first; a fixed 300 ms raced
+    the two links).
