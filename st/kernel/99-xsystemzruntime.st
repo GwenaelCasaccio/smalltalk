@@ -13734,7 +13734,11 @@ Object subclass: SysRuntime [
     <lisp: ''runaway-check!''>
     | now w a freed di dw da |
     now := Lisp call: ''instr-count''.
-    w := (Lisp at: ''gc-work-total'') + (Lisp at: ''gc-fallback-work'').
+    "the work of the collection in progress counts too (gc-work-t0: start of the slow path or of the
+     fallback step that runs this check, 0 outside): it is added to gc-work-total only when that
+     returns, after this check, so a cycle done in one slow path was missing from its own window and
+     reset the count"
+    w := ((Lisp at: ''gc-work-total'') + (Lisp at: ''gc-fallback-work'')) + ((Lisp at: ''gc-work-t0'') = 0 ifTrue: [0] ifFalse: [now - (Lisp at: ''gc-work-t0'')]).
     a := self allocTotal.
     freed := (Lisp at: ''gc-freed-last'') + ((Lisp at: ''by-freed'') - (Lisp at: ''runaway-b0'')).
     Lisp at: ''runaway-b0'' put: (Lisp at: ''by-freed'').
@@ -13793,7 +13797,9 @@ Object subclass: SysRuntime [
     <lisp: ''gc-full-step!''>
     | t0 |
     t0 := Lisp call: ''instr-count''.
+    Lisp at: ''gc-work-t0'' put: ((Lisp at: ''gc-alloc-retries'') ifTrue: [t0] ifFalse: [0]).
     (Lisp at: ''gc-phase'') = 1 ifTrue: [self gcMarkStep: self gcFullMarkBudget] ifFalse: [(Lisp at: ''gc-phase'') = 2 ifTrue: [self gcSweepStep: self gcFullSweepBudget]].
+    Lisp at: ''gc-work-t0'' put: 0.
     self gcPause: 6 t0: t0.
     (Lisp at: ''gc-alloc-retries'') ifTrue: [Lisp at: ''gc-fallback-work'' put: (Lisp at: ''gc-fallback-work'') + ((Lisp call: ''instr-count'') - t0)].
     ^self lowSpaceNotify
@@ -14122,7 +14128,9 @@ Object subclass: SysRuntime [
     Lisp call: ''alloc-attribute!''.
     Lisp call: ''alloc-check!''.
     t0 := Lisp call: ''instr-count''.
+    Lisp at: ''gc-work-t0'' put: t0.
     (Lisp at: ''prof-on'') ifTrue: [Lisp call: ''prof-gc-check!''] ifFalse: [self gcCheckSlowRun].
+    Lisp at: ''gc-work-t0'' put: 0.
     self gcVatCheck.
     ^self gcWorkNote: t0
   ]
@@ -14132,7 +14140,9 @@ Object subclass: SysRuntime [
     Lisp call: ''alloc-attribute!''.
     Lisp call: ''alloc-check!''.
     t0 := Lisp call: ''instr-count''.
+    Lisp at: ''gc-work-t0'' put: t0.
     (Lisp at: ''prof-on'') ifTrue: [Lisp call: ''prof-gc-ensure!'' with: bytes] ifFalse: [self gcEnsureSlowRun: bytes].
+    Lisp at: ''gc-work-t0'' put: 0.
     self gcVatCheck.
     ^self gcWorkNote: t0
   ]
@@ -18941,6 +18951,7 @@ global weak-sem 0
 global cg-gaps 0
 global gc-t0 0
 global gc-work-total 0
+global gc-work-t0 0
 global vat-gcwork 12
 global gc-reserve-due 0
 global gc-reserve-spent 0
