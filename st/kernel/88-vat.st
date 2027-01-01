@@ -129,12 +129,16 @@ Object subclass: Vat [
         self noteError: e.
         self afterTurn]]
   ]
+  "the turn's block is dropped once run: kept in b while the loop waits for the next one, it would
+   hold everything the last turn reached (a stopped vat's terminateOwnProcesses block kept its
+   whole stack, a 97 MB recursion, alive in the host's vat)"
   runTurns [
     | b |
     [true] whileTrue: [
       b := queue next.
       running := true.
       b value.
+      b := nil.
       running := false.
       turns := turns + 1.
       self afterTurn]

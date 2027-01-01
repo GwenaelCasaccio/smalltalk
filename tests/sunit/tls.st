@@ -26,6 +26,27 @@ Object subclass: TlsTestFlipper [
   close [ inner close ]
 ]
 
+"A byte stream end that gives the processor away before every other send, when yielding (a TCP
+ connection waiting for its window): the TlsStream's sender loses the processor between taking
+ ciphertext from the session and handing it to the stream"
+Object subclass: TlsYieldingEnd [
+  | end yielding sends |
+  TlsYieldingEnd class >> on: anEnd [ ^self new setEnd: anEnd ]
+  setEnd: anEnd [ end := anEnd. yielding := false. sends := 0 ]
+  yielding: aBoolean [ yielding := aBoolean ]
+  send: aString [
+    sends := sends + 1.
+    (yielding and: [sends odd]) ifTrue: [Processor yield].
+    ^end send: aString
+  ]
+  receiveAvailable [ ^end receiveAvailable ]
+  atEnd [ ^end atEnd ]
+  ended [ ^end ended ]
+  waitUntil: aBlock [ ^end waitUntil: aBlock ]
+  waitUntil: aBlock timeoutMs: ms [ ^end waitUntil: aBlock timeoutMs: ms ]
+  close [ ^end close ]
+]
+
 TestCase subclass: TlsStreamTest [
   | fp |
   setUp [
@@ -96,6 +117,28 @@ TestCase subclass: TlsStreamTest [
     <timeout: 60000>
     #(2003 3001 4001 5003 6007 7001 8009 9001 10007 12007 15013) doWithIndex: [:slice :k |
       self exchange: 20 slice: slice port: 47620 + k]
+  ]
+  "a writer and a pumping process on one end (a node's link over TLS, #679): the writer loses
+   the processor between taking ciphertext from the session and sending it, and the other
+   process pumps meanwhile; the ciphertext still goes out whole and in order (the server read
+   BadRecordMac when the pump was not serialized with the writer: exclusive:)"
+  testPumpWhileTheWriterSendsCiphertext [
+    <timeout: 60000>
+    | ends r c s msg got |
+    ends := BytePipe pair.
+    r := self connect: (TlsConfig client: 'localhost' pin: fp) over: {TlsYieldingEnd on: (ends at: 1). ends at: 2}.
+    (self expect: (r at: 4)) to beNil.
+    c := r at: 1. s := r at: 2.
+    msg := String new: 150000 withAll: $m.
+    c stream yielding: true.
+    [c send: msg] fork.
+    [20 timesRepeat: [c pump. Processor yield]] fork.
+    got := s receive: msg size.
+    (self expect: s error) to beNil.
+    (self expect: got size) to equal: msg size.
+    (self expect: got = msg) to beTrue.
+    c stream yielding: false.
+    c close. s close
   ]
   exchange: n slice: slice port: port [
     | srv server c got done |
