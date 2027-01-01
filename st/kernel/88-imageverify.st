@@ -816,12 +816,27 @@ Object subclass: ImageLoader [
     ^Compiler evaluate: aString
   ]
   check: anImageFile [
-    | heap |
-    heap := self heapOf: anImageFile.
-    (ImageVerifier on: heap) check.
-    (self primInstall: (anImageFile section: 'objects') roots: (anImageFile section: 'roots') weak: ((anImageFile section: 'weak') ifNil: ['']) source: nil) == true
+    | objects |
+    self verify: anImageFile.
+    objects := self objectsOf: anImageFile.
+    (self primInstall: objects roots: (anImageFile section: 'roots') weak: ((anImageFile section: 'weak') ifNil: ['']) source: nil) == true
       ifFalse: [^'image: the runtime refused the image'].
     ^nil
+  ]
+  "in its own method: the verifier and the heap it reads die with this context, before the objects
+   section is read"
+  verify: anImageFile [ (ImageVerifier on: (self heapOf: anImageFile)) check ]
+  "the objects section, read in one string that becomes the new world in place (prim 360 relocates
+   it where it is): it cannot be streamed, and it must fit next to the whole live heap. Nothing else
+   read from the file is kept while it is allocated: the page cache of the source is dropped, and
+   the section itself is read straight into its final string (ImageFileSource>>bigBytesAt:size:)"
+  objectsOf: anImageFile [
+    | objects |
+    anImageFile source ifNotNil: [:s | s release].
+    objects := anImageFile section: 'objects'.
+    "a small section is read through the cache"
+    anImageFile source ifNotNil: [:s | s release].
+    ^objects
   ]
   heapOf: anImageFile [
     | c |
@@ -833,8 +848,8 @@ Object subclass: ImageLoader [
   ]
   install: anImageFile thenEvaluate: aString [
     | objects |
-    (ImageVerifier on: (self heapOf: anImageFile)) check.
-    objects := anImageFile section: 'objects'.
+    self verify: anImageFile.
+    objects := self objectsOf: anImageFile.
     self primInstall: objects roots: (anImageFile section: 'roots') weak: ((anImageFile section: 'weak') ifNil: ['']) source: aString.
     ^ImageFormatError new signal: 'image: the runtime refused the image'
   ]

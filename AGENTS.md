@@ -129,7 +129,7 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
   - debugging: `TUI_DEBUG=1`, `VM_CODE_STATS=1`.
 - `smalltalk_programs` reports only the **first** failing program: after a fix, rerun them all.
 - The method JIT cache is shared by the programs of one run: a rhythm-sensitive test can pass alone and fail in the full run under a variant.
-- Harnesses use **`MemFs`** and a **virtual clock** (deterministic; 1 µs per 100 VM instructions; 16 MB heap; containers in the deterministic queue).
+- Harnesses use **`MemFs`** and a **virtual clock** (deterministic; 1 µs per 100 VM instructions; heap from 16 MB up to 128 MB (64 MB on wasm32), `ST_HEAP_MAX`/`ST_HEAP_CELLS` in `tests/common`; containers in the deterministic queue).
 - Every feature is tested: nominal case, bounds (`i64::MIN/MAX`, `SmallInteger maxVal`), stack, errors. JIT, GC and compiler changes are also tested under the variants.
   - Check that a new regression test fails without the fix.
 - `TestCase` details:
