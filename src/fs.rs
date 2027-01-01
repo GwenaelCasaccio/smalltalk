@@ -1361,6 +1361,14 @@ fn real_symlink(target: &str, link: &str) -> std::io::Result<()> {
     }
 }
 
+/// `Command::spawn` with no two-step close-on-exec descriptor being made meanwhile
+/// (`crate::net::SPAWN_LOCK`): the child inherits none of the VM's pipes.
+#[cfg(feature = "native")]
+fn spawn_child(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    let _g = crate::net::spawn_guard();
+    cmd.spawn()
+}
+
 #[cfg(feature = "native")]
 impl RealFs {
     fn vars(&self) -> BTreeMap<String, String> {
@@ -1406,7 +1414,7 @@ impl RealFs {
         let Ok(w2) = writer.try_clone() else { return err(EIO) };
         let mut cmd = self.command(argv);
         cmd.stdin(Stdio::piped()).stdout(writer).stderr(w2);
-        let mut child = match cmd.spawn() {
+        let mut child = match spawn_child(&mut cmd) {
             Ok(c) => c,
             Err(e) => return io_err(&e),
         };
@@ -1486,7 +1494,7 @@ impl RealFs {
         } else {
             cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
         }
-        let mut child = match cmd.spawn() {
+        let mut child = match spawn_child(&mut cmd) {
             Ok(c) => c,
             Err(e) => return io_err(&e),
         };
@@ -1611,7 +1619,7 @@ impl RealFs {
     }
 
     fn exec_tty(&self, argv: &[&str]) -> (i64, Vec<u8>) {
-        match self.command(argv).status() {
+        match spawn_child(&mut self.command(argv)).and_then(|mut c| c.wait()) {
             Ok(st) => (i64::from(st.code().unwrap_or(255)), Vec::new()),
             Err(e) => io_err(&e),
         }
@@ -1627,7 +1635,7 @@ impl RealFs {
         cmd.stdin(Stdio::piped());
         let Ok(w2) = writer.try_clone() else { return err(EIO) };
         cmd.stdout(writer).stderr(w2);
-        let mut child = match cmd.spawn() {
+        let mut child = match spawn_child(&mut cmd) {
             Ok(c) => c,
             Err(e) => return io_err(&e),
         };
@@ -3631,6 +3639,20 @@ mod tests {
         String::from_utf8_lossy(&r.1).into_owned()
     }
 
+    /// `op` repeated while it answers `transient`, for at most 10 s: on `RealFs`, a child that
+    /// another test is spawning holds a copy of every descriptor from its clone to its exec, so a
+    /// closed pipe end stays open a moment longer.
+    fn until_settled(mut op: impl FnMut() -> (i64, Vec<u8>), transient: i64) -> (i64, Vec<u8>) {
+        let start = std::time::Instant::now();
+        loop {
+            let got = op();
+            if got.0 != transient || start.elapsed() > std::time::Duration::from_secs(10) {
+                return got;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
     /// Pipes of op `FD`, the same on `MemFs` and `RealFs`: bytes in order, a pipe passed over a
     /// socket and written by the receiver, end of file, a reader gone, errors.
     fn fd_pipes(f: &mut dyn Fs, addr: &str) {
@@ -3668,14 +3690,15 @@ mod tests {
         assert_eq!(fd(f, &format!("pwrite {pw}"), b"from the peer").0, 13);
         assert_eq!(fd(f, &format!("close {pw}"), b"").0, 0);
         assert_eq!(fd(f, &format!("pread {r} 100"), b"").1, b"from the peer");
-        // every writer gone: end of file
-        assert_eq!(fd(f, &format!("pread {r} 100"), b""), (0, Vec::new()));
+        // every writer gone: end of file (EAGAIN while a child being spawned still holds a copy)
+        assert_eq!(until_settled(|| fd(f, &format!("pread {r} 100"), b""), -EAGAIN), (0, Vec::new()));
         assert_eq!(fd(f, &format!("close {r}"), b"").0, 0);
         // the reader gone: EPIPE
         let (r2, wb2) = fd(f, "pipe", b"");
         let w2: i64 = s_((0, wb2)).parse().unwrap();
         assert_eq!(fd(f, &format!("close {r2}"), b"").0, 0);
-        assert_eq!(fd(f, &format!("pwrite {w2}"), b"x").0, -EPIPE);
+        // (a child being spawned may hold the read end a moment: the write is then taken)
+        assert_eq!(until_settled(|| fd(f, &format!("pwrite {w2}"), b"x"), 1).0, -EPIPE);
         assert_eq!(fd(f, &format!("close {w2}"), b"").0, 0);
         assert_eq!(fd(f, &format!("close {m}"), b"").0, 0);
         for id in [c, s, srv] {
