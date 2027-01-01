@@ -42,7 +42,8 @@ Eval [
   cb post: 'salut @carol et @alice, voyez #general et #dev' to: '#dev'.
   (until value: [notes notEmpty]) printNl.
   (until value: [(ca conversation: '#dev') messages notEmpty]) printNl.
-  (Delay forMilliseconds: 100) wait.
+  "the tool's own process notes the mention outside the open channel"
+  until value: [tc lastOutsideMention notNil and: [(d message indexOfSubstring: 'Mention de bob dans #dev') > 0]].
   {notes size. notes first class name. notes first target. notes first author. notes first text} printNl.
   (cc conversation: '#dev') messages size printNl.
   tc lastOutsideMention target printNl.

@@ -35,13 +35,15 @@ Eval [
   "de nouveau d'accord : empreintes et valeur"
   (waitFor value: [common value size >= 2]) printNl.
   same value printNl.
-  s1 submit: #(#add 10).
-  (Delay forMilliseconds: 300) wait.
+  "s1's eval follows its add on the same link; s2's eval is sent once s1's result is back, so the
+   reflector has ordered the add before it (a fixed wait raced the two links)"
   s1 outputs. s2 outputs.
+  s1 submit: #(#add 10).
   s1 eval: '(ReplicaWorld model instVarNamed: #n) printString'.
-  s2 eval: '(ReplicaWorld model instVarNamed: #n) printString'.
   v1 := nil. v2 := nil.
-  waitFor value: [s1 outputs do: [:o | o first = #result ifTrue: [v1 := o]]. s2 outputs do: [:o | o first = #result ifTrue: [v2 := o]]. v1 notNil and: [v2 notNil]].
+  waitFor value: [s1 outputs do: [:o | o first = #result ifTrue: [v1 := o]]. v1 notNil].
+  s2 eval: '(ReplicaWorld model instVarNamed: #n) printString'.
+  waitFor value: [s2 outputs do: [:o | o first = #result ifTrue: [v2 := o]]. v2 notNil].
   {v1. v2} printNl.
   s2 divergences printNl.
   "longtemps après la reprise (au-delà des premières étapes du GC : une réplique reprise d'un

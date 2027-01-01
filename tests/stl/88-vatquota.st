@@ -1,7 +1,7 @@
 "Quotas d'un vat léger, posés par l'hôte : processus créés par son code et vivants, messages en
  attente dans sa file (une réponse n'est jamais refusée)."
 Eval [
-  | r try v view n sem holder w2 base sizes keep k |
+  | r try v view n sem holder w2 base sizes keep k tries |
   r := [:pr | [pr waitMs: 5000] on: Error do: [:e | e class name , ' : ' , e messageText]].
   try := [:blk | [blk value] on: Error do: [:e | e class name , ' : ' , e messageText]].
   '--- processus' displayNl.
@@ -33,7 +33,8 @@ Eval [
   "le vat est occupé dans un tour (bloqué sur un sémaphore) : la file se remplit"
   sem := Semaphore new.
   v run: [sem wait. #libre].
-  (Delay forMilliseconds: 10) wait.
+  "until the vat has taken that message (its turn is blocked): the queue is empty again"
+  tries := 0. [v pendingCount > 0 and: [tries < 1000]] whileTrue: [(Delay forMilliseconds: 1) wait. tries := tries + 1].
   n := (1 to: 20) collect: [:i | v run: [i]].
   (n select: [:p | p isBroken]) size printNl.
   (r value: n last) printNl.

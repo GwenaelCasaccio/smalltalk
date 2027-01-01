@@ -736,6 +736,10 @@ TestCase subclass: OptimizerSsaTest [
      r1 := (1 to: n) inject: big into: [:s :k | s + (big max: k)].
      wasRunning := Optimizer isRunning.
      wasRunning ifFalse: [Optimizer startFromRuntime: 1].
+     "the runtime's queue emptied first: at threshold 1 it keeps the hot translations of the tests
+      before, which the optimizer lowered one by one ahead of this method; whether it came to it
+      within the calls below depended on the rhythm (ST_RHYTHM=11 with the CI variant)"
+     self dropOptimizerQueue.
      (self expect: (b straight: 5)) to equal: r0.
      [n := 0.
       [m optimizedVersion isNil and: [n < 20000]] whileTrue: [

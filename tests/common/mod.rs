@@ -105,6 +105,15 @@ fn st_gc() -> String {
     format!("{verify} {young} {step}")
 }
 
+/// ST_RHYTHM=seed: perturbs the rhythm of every test VM made from the kernel image (`Vm::set_rhythm`:
+/// each timer slice, and each slice that alternates a VM with its child VMs, gets a length drawn from
+/// the seed between half and one and a half of the usual one, so preemptions, `Delay` wake-ups and
+/// the turns of child VMs fall at other instructions). Deterministic for
+/// a seed; absent or 0 = off, the default. `tests/rhythm.sh` reruns a selection under several seeds.
+pub fn st_rhythm() -> u64 {
+    std::env::var("ST_RHYTHM").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0)
+}
+
 static IMAGE: OnceLock<StImage> = OnceLock::new();
 
 /// Instant `us` compté depuis le départ d'une VM qui repart de l'image (pour `feed_keys_at` : l'image
@@ -279,7 +288,9 @@ impl StImage {
                 Step::Gui => b"G".to_vec(),
             });
         }
-        self.raw_vm(items, false)
+        let mut vm = self.raw_vm(items, false);
+        vm.set_rhythm(st_rhythm());
+        vm
     }
 }
 
