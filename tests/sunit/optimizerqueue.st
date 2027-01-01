@@ -1,13 +1,19 @@
-"The runtime queue of the adaptive optimizer (opt-sample!, opt-enqueue!): a translation offers itself
- once, when its activation count reaches its trigger. A full queue (opt-queue-max entries) used to drop
- it, and the count never met the trigger again: a hot method, or an optimizer version that stays hot,
- was never optimized or lowered (testQueueLowersThroughIrOnlyAVersionThatStaysHot of optimizerssa.st
- at threshold 1, where every method the optimizer and the IR run enters the queue). The count is now
- put back while the queue is full, so the method offers itself again at its next activation."
+"The runtime queue of the adaptive optimizer (opt-sample!, opt-enqueue!): an optimizer version offers
+ itself once, when its activation count reaches 8 times the trigger, to be lowered through the IR. A
+ full queue (opt-queue-max entries) used to drop it, and the count never met the trigger again: a
+ version that stays hot was never lowered (testQueueLowersThroughIrOnlyAVersionThatStaysHot of
+ optimizerssa.st at threshold 1, where every method the optimizer and the IR run enters the queue).
+ The count of a version is now put back while the queue is full, so it offers itself again at its
+ next activation. A method entering the queue for the first time is still dropped by a full queue."
+Object subclass: QueuePt [
+  | x |
+  x [ ^x ]
+  setX: ax [ x := ax ]
+]
 Object subclass: QueueFill [
-  target1: n [ | s | s := 0. 1 to: n do: [:i | s := s + i]. ^s ]
-  target2: n [ | s | s := 1. 1 to: n do: [:i | s := s + i]. ^s ]
-  target3: n [ | s | s := 2. 1 to: n do: [:i | s := s + i]. ^s ]
+  target1: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + p x]. ^s ]
+  target2: p n: n [ | s | s := 1. 1 to: n do: [:i | s := s + p x]. ^s ]
+  target3: p n: n [ | s | s := 2. 1 to: n do: [:i | s := s + p x]. ^s ]
 ]
 
 TestCase subclass: OptimizerQueueTest [
@@ -26,38 +32,51 @@ TestCase subclass: OptimizerQueueTest [
     self fillers do: [:sel |
       QueueFill compile: sel , ' n [ | s | s := 0. 1 to: n do: [:i | s := s + (i * 2)]. ^s ]']
   ]
-  "translated at their next call (Optimizer translateSoon:), then called until their count passed the
-   trigger (one activation at threshold 1)"
-  runHot: selectors [
-    Optimizer translateSoon: (selectors collect: [:sel | QueueFill >> sel]).
-    selectors do: [:sel | 1 to: 3 do: [:i | QueueFill new perform: sel with: 2]]
+  targets [ ^#(#target1:n: #target2:n: #target3:n:) ]
+  "the target methods, profiled and optimized: their versions are linked (no optimizer process: at
+   once, not deferred)"
+  optimizeTargets: p [
+    self targets do: [:sel | | m k |
+      m := QueueFill >> sel.
+      Optimizer translateSoon: {m}.
+      k := 0.
+      [m sendProfile isNil and: [k < 30000]] whileTrue: [QueueFill new perform: sel with: p with: 5. k := k + 1].
+      5 timesRepeat: [QueueFill new perform: sel with: p with: 5].
+      Optimizer forget: m.
+      Optimizer optimize: m.
+      m optimizedVersion isNil ifFalse: [Optimizer translateSoon: {m optimizedVersion}]]
   ]
-  testAMethodThatMetAFullQueueEntersItLater [
+  versions [ ^(self targets collect: [:sel | (QueueFill >> sel) optimizedVersion]) select: [:v | v notNil] ]
+  testAVersionThatMetAFullQueueEntersItLater [
     <timeout: 120000>
-    | wasRunning threshold targets first second |
+    | wasRunning threshold p versions first second |
     wasRunning := Optimizer isRunning.
     threshold := (Optimizer control: #report) at: 6.
-    targets := #(#target1: #target2: #target3:).
     "no optimizer process: only this test takes methods out of the queue; threshold 1: a translation
-     offers itself at its first counted activation"
+     offers itself at its first counted activation, a version at its eighth"
     wasRunning ifTrue: [Optimizer stop].
     Optimizer control: 1.
+    p := QueuePt new setX: 3.
     [self compileFillers.
+     self optimizeTargets: p.
+     versions := self versions.
+     (versions notEmpty and: [versions allSatisfy: [:v | self isTranslated: v]]) ifFalse: [^self skip: 'no method JIT or no version'].
      self drainQueue.
-     self runHot: self fillers.
-     self runHot: targets.
-     (targets allSatisfy: [:sel | self isTranslated: QueueFill >> sel]) ifFalse: [^self skip: 'no method JIT'].
-     "the queue was full when the targets passed their trigger: not in it"
+     "the fillers fill the queue, then the versions pass their trigger"
+     Optimizer translateSoon: (self fillers collect: [:sel | QueueFill >> sel]).
+     self fillers do: [:sel | 1 to: 3 do: [:i | QueueFill new perform: sel with: 2]].
+     self targets do: [:sel | 1 to: 12 do: [:i | QueueFill new perform: sel with: p with: 2]].
      first := self drainQueue.
      (self expect: (first includes: QueueFill >> #fill1:)) to beTrue.
-     (self expect: (targets anySatisfy: [:sel | first includes: QueueFill >> sel])) to beFalse.
+     (self expect: (versions anySatisfy: [:v | first includes: v])) to beFalse.
      "one more activation, the queue now has room: they enter it (any of them: a translation whose
       counter slot is shared with an older one, opt-hits, could have started past its trigger)"
-     targets do: [:sel | QueueFill new perform: sel with: 2].
+     self targets do: [:sel | QueueFill new perform: sel with: p with: 2].
      second := self drainQueue.
-     (self expect: (targets anySatisfy: [:sel | second includes: QueueFill >> sel])) to beTrue]
+     (self expect: (versions anySatisfy: [:v | second includes: v])) to beTrue]
       ensure: [
         self drainQueue.
+        self targets do: [:sel | Optimizer mirror linkOptimized: nil for: QueueFill >> sel dependencies: #()].
         self fillers do: [:sel | QueueFill removeSelector: sel].
         Optimizer control: threshold.
         wasRunning ifTrue: [Optimizer startFromRuntime: threshold]]
