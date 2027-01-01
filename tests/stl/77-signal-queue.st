@@ -1,5 +1,13 @@
 "Process>>signal: (exception levée dans un autre processus) et SharedQueue"
 
+"the items of a SharedQueue that wake a process when one is added (as an interrupt would, while
+ nextPut: holds the queue)"
+OrderedCollection subclass: QueueItemsWaking [
+  | wake |
+  wake: aSemaphore [ wake := aSemaphore ]
+  addLast: x [ | r | r := super addLast: x. wake signal. ^r ]
+]
+
 Eval [
   | log s p q r total done |
   "ordre exact des changements de processus (yield, signal, terminate) : sans tranches de temps"
@@ -74,5 +82,22 @@ Eval [
   1 to: 3 do: [:i | done wait].
   Processor timeSlice: 0.
   total printNl.
+  q isEmpty printNl
+]
+
+"a poller above the producer, woken while nextPut: holds the queue (a card's line in the e1000
+ driver, #679): it runs once the producer lets go, and the element it sees is one it can take
+ (it found the queue not empty but tryNext nil, and spun, when the signal came after the mask)"
+Eval [
+  | q items wake seen |
+  Processor timeSlice: 0.
+  q := SharedQueue new.
+  wake := Semaphore new.
+  items := QueueItemsWaking new.
+  items wake: wake.
+  q instVarAt: 1 put: items.
+  [wake wait. seen := {q size. q tryNext}] forkAt: Processor userSchedulingPriority + 1.
+  q nextPut: #frame.
+  seen printNl.
   q isEmpty printNl
 ]
