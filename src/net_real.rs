@@ -4,7 +4,7 @@
 use super::*;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -94,6 +94,14 @@ struct SockState {
     peer: String,
     local: String,
     fingerprint: Option<String>,
+    /// a plain Unix socket: descriptors may be passed (`FD`)
+    fd_capable: bool,
+    /// bytes ever queued for sending: the stream position of the next queued byte
+    queued: u64,
+    /// descriptors to send, attached to the byte at a stream position
+    out_fds: VecDeque<(u64, Vec<OwnedFd>)>,
+    /// descriptors received and not yet taken
+    in_fds: VecDeque<OwnedFd>,
 }
 
 struct Sock {
@@ -137,6 +145,18 @@ trait Conn: Read + Write + AsRawFd + Send + 'static {
     fn set_nonblocking(&self, nb: bool) -> std::io::Result<()>;
     fn set_write_timeout(&self, d: Option<Duration>) -> std::io::Result<()>;
     fn shutdown(&self, how: Shutdown) -> std::io::Result<()>;
+    /// read, keeping the descriptors that came with the bytes (Unix sockets only)
+    fn read_fds(&mut self, buf: &mut [u8], _fds: &mut Vec<OwnedFd>) -> std::io::Result<usize> {
+        self.read(buf)
+    }
+    /// write, with descriptors attached to the first byte (Unix sockets only)
+    fn write_fds(&mut self, buf: &[u8], fds: &[RawFd]) -> std::io::Result<usize> {
+        if fds.is_empty() {
+            self.write(buf)
+        } else {
+            Err(std::io::Error::from(ErrorKind::InvalidInput))
+        }
+    }
 }
 impl Conn for TcpStream {
     fn set_nonblocking(&self, nb: bool) -> std::io::Result<()> {
@@ -159,6 +179,126 @@ impl Conn for UnixStream {
     fn shutdown(&self, how: Shutdown) -> std::io::Result<()> {
         UnixStream::shutdown(self, how)
     }
+    fn read_fds(&mut self, buf: &mut [u8], fds: &mut Vec<OwnedFd>) -> std::io::Result<usize> {
+        recv_fds(self.as_raw_fd(), buf, fds)
+    }
+    fn write_fds(&mut self, buf: &[u8], fds: &[RawFd]) -> std::io::Result<usize> {
+        if fds.is_empty() {
+            self.write(buf)
+        } else {
+            send_fds(self.as_raw_fd(), buf, fds)
+        }
+    }
+}
+
+/// Room for the descriptors of one `recvmsg`: `SCM_MAX_FD` (253) of them, header included.
+const CMSG_ROOM: usize = 1280;
+
+/// `recvmsg` with `SCM_RIGHTS`: the descriptors that came with the bytes are added to `fds` (close
+/// on exec). Descriptors cut by a too small buffer (`MSG_CTRUNC`) are an error.
+fn recv_fds(fd: RawFd, buf: &mut [u8], fds: &mut Vec<OwnedFd>) -> std::io::Result<usize> {
+    let mut cbuf = [0u64; CMSG_ROOM / 8];
+    let mut iov = libc::iovec {
+        iov_base: buf.as_mut_ptr().cast(),
+        iov_len: buf.len(),
+    };
+    // SAFETY: a zeroed msghdr is valid; it points to local buffers that outlive the call.
+    let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+    msg.msg_iov = &mut iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = cbuf.as_mut_ptr().cast();
+    msg.msg_controllen = CMSG_ROOM as _;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let flags = libc::MSG_CMSG_CLOEXEC;
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    let flags = 0;
+    // SAFETY: recvmsg on our socket with the header above.
+    let n = unsafe { libc::recvmsg(fd, &mut msg, flags) };
+    if n < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: walking the control messages the kernel wrote into cbuf, with the libc macros;
+    // each SCM_RIGHTS payload is an array of descriptors now owned by us.
+    unsafe {
+        let mut c = libc::CMSG_FIRSTHDR(&msg);
+        while !c.is_null() {
+            if (*c).cmsg_level == libc::SOL_SOCKET && (*c).cmsg_type == libc::SCM_RIGHTS {
+                let data = libc::CMSG_DATA(c);
+                let len = ((*c).cmsg_len as usize).saturating_sub(data as usize - c as usize);
+                for i in 0..len / size_of::<RawFd>() {
+                    let r = std::ptr::read_unaligned(data.cast::<RawFd>().add(i));
+                    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+                    libc::fcntl(r, libc::F_SETFD, libc::FD_CLOEXEC);
+                    fds.push(OwnedFd::from_raw_fd(r));
+                }
+            }
+            c = libc::CMSG_NXTHDR(&msg, c);
+        }
+    }
+    if msg.msg_flags & libc::MSG_CTRUNC != 0 {
+        return Err(std::io::Error::other("too many descriptors in one message"));
+    }
+    Ok(n as usize)
+}
+
+/// `sendmsg` with `SCM_RIGHTS`: `fds` (at most `FD_MAX_SEND`) attached to the first byte of `buf`.
+fn send_fds(fd: RawFd, buf: &[u8], fds: &[RawFd]) -> std::io::Result<usize> {
+    let mut cbuf = [0u64; 32];
+    let bytes = std::mem::size_of_val(fds);
+    let mut iov = libc::iovec {
+        iov_base: buf.as_ptr().cast_mut().cast(),
+        iov_len: buf.len(),
+    };
+    // SAFETY: as in recv_fds; the control buffer (256 bytes) holds 28 descriptors and the header,
+    // filled with the libc macros before sendmsg.
+    unsafe {
+        let mut msg: libc::msghdr = std::mem::zeroed();
+        msg.msg_iov = &mut iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = cbuf.as_mut_ptr().cast();
+        msg.msg_controllen = libc::CMSG_SPACE(bytes as u32) as _;
+        let c = libc::CMSG_FIRSTHDR(&msg);
+        (*c).cmsg_level = libc::SOL_SOCKET;
+        (*c).cmsg_type = libc::SCM_RIGHTS;
+        (*c).cmsg_len = libc::CMSG_LEN(bytes as u32) as _;
+        let data = libc::CMSG_DATA(c).cast::<RawFd>();
+        for (i, &f) in fds.iter().enumerate() {
+            std::ptr::write_unaligned(data.add(i), f);
+        }
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        let flags = libc::MSG_NOSIGNAL;
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let flags = 0;
+        let n = libc::sendmsg(fd, &msg, flags);
+        if n < 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(n as usize)
+        }
+    }
+}
+
+/// Sends some of `out` (which starts at stream position `sent`), attaching each group of
+/// descriptors to the byte at its position; never sends past the next group.
+fn send_some<S: Conn>(conn: &mut S, out: &mut Vec<u8>, fds: &mut VecDeque<(u64, Vec<OwnedFd>)>, sent: &mut u64) -> std::io::Result<usize> {
+    let rel = |p: u64, sent: u64| (p - sent) as usize;
+    let (limit, attach) = match fds.front() {
+        Some(&(p, _)) if p == *sent => (fds.get(1).map_or(out.len(), |g| rel(g.0, *sent)), true),
+        Some(&(p, _)) => (rel(p, *sent), false),
+        None => (out.len(), false),
+    };
+    let raw: Vec<RawFd> = if attach {
+        fds[0].1.iter().map(|f| f.as_raw_fd()).collect()
+    } else {
+        Vec::new()
+    };
+    let k = conn.write_fds(&out[..limit.min(out.len())], &raw)?;
+    if attach && k > 0 {
+        fds.pop_front();
+    }
+    out.drain(..k);
+    *sent += k as u64;
+    Ok(k)
 }
 
 /// Serveur : TCP ou socket Unix ; `accept` rend la connexion et le nom de l'autre bout.
@@ -206,6 +346,8 @@ fn run<S: Conn>(sock: Arc<Sock>, mut tcp: S, mut tls: Option<crate::tls::TlsSess
     }
     // ciphertext (TLS) or data (clear) to send
     let mut raw_out: Vec<u8> = Vec::new();
+    let mut out_fds: VecDeque<(u64, Vec<OwnedFd>)> = VecDeque::new();
+    let mut sent: u64 = 0;
     let mut buf = vec![0u8; 16384];
     loop {
         let (closed, want_read) = {
@@ -221,6 +363,7 @@ fn run<S: Conn>(sock: Arc<Sock>, mut tcp: S, mut tls: Option<crate::tls::TlsSess
                     None => raw_out.extend(out),
                 }
             }
+            out_fds.append(&mut st.out_fds);
             (st.closed, st.inbound.len() < READ_LIMIT && !st.peer_eof)
         };
         if let Some(c) = &mut tls {
@@ -233,7 +376,7 @@ fn run<S: Conn>(sock: Arc<Sock>, mut tcp: S, mut tls: Option<crate::tls::TlsSess
             }
             let _ = tcp.set_nonblocking(false);
             let _ = tcp.set_write_timeout(Some(Duration::from_secs(2)));
-            let _ = tcp.write_all(&raw_out);
+            while !raw_out.is_empty() && send_some(&mut tcp, &mut raw_out, &mut out_fds, &mut sent).is_ok_and(|k| k > 0) {}
             let _ = tcp.shutdown(Shutdown::Both);
             break;
         }
@@ -245,7 +388,8 @@ fn run<S: Conn>(sock: Arc<Sock>, mut tcp: S, mut tls: Option<crate::tls::TlsSess
         let mut eof = false;
         if want_read && re & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
             let mut got: Vec<u8> = Vec::new();
-            match tcp.read(&mut buf) {
+            let mut got_fds: Vec<OwnedFd> = Vec::new();
+            match tcp.read_fds(&mut buf, &mut got_fds) {
                 Ok(0) => eof = true,
                 Ok(k) => match &mut tls {
                     Some(c) => {
@@ -274,6 +418,14 @@ fn run<S: Conn>(sock: Arc<Sock>, mut tcp: S, mut tls: Option<crate::tls::TlsSess
                 Err(e) => error = Some(e.to_string()),
             }
             let mut st = sock.st.lock().unwrap();
+            if !got_fds.is_empty() {
+                // a peer that sends descriptors nobody takes: the connection fails (they are closed)
+                if st.in_fds.len() + got_fds.len() > FD_MAX_QUEUED {
+                    error = Some("too many descriptors".into());
+                } else {
+                    st.in_fds.extend(got_fds);
+                }
+            }
             if !got.is_empty() {
                 st.inbound.extend(got);
                 changed = true;
@@ -297,10 +449,8 @@ fn run<S: Conn>(sock: Arc<Sock>, mut tcp: S, mut tls: Option<crate::tls::TlsSess
             raw_out.extend(c.take_outgoing(usize::MAX));
         }
         if error.is_none() && !raw_out.is_empty() && (re & libc::POLLOUT != 0 || !want_write) {
-            match tcp.write(&raw_out) {
-                Ok(k) => {
-                    raw_out.drain(..k);
-                }
+            match send_some(&mut tcp, &mut raw_out, &mut out_fds, &mut sent) {
+                Ok(_) => {}
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {}
                 Err(e) => error = Some(e.to_string()),
             }
@@ -335,6 +485,12 @@ struct Listener {
     wake: Wake,
 }
 
+/// A descriptor handle (`FD`): writable only when we created the memory.
+struct Handle {
+    fd: OwnedFd,
+    writable: bool,
+}
+
 /// Les sockets et serveurs de `RealFs`.
 #[derive(Default)]
 pub struct Net {
@@ -342,6 +498,8 @@ pub struct Net {
     listeners: BTreeMap<u64, Arc<Listener>>,
     next: Arc<AtomicU64>,
     notifier: Notifier,
+    handles: BTreeMap<u64, Handle>,
+    next_handle: u64,
 }
 
 fn load_server_config(cert: &str, key: &str) -> Result<crate::tls::ServerIdentity, String> {
@@ -442,6 +600,7 @@ impl Net {
                                 st.local = listener.local();
                                 st.connecting = true;
                                 st.fingerprint = tls.as_ref().map(|id| id.fingerprint.clone());
+                                st.fd_capable = unix.is_some() && tls.is_none();
                             }
                             socks.lock().unwrap().insert(sid, sock.clone());
                             let n2 = n.tagged(crate::fs::sock_tag(sid));
@@ -554,6 +713,7 @@ impl Net {
                     let mut st = sock.st.lock().unwrap();
                     st.peer = format!("unix:{path}");
                     st.local = "unix".to_string();
+                    st.fd_capable = true;
                 }
                 run(sock, s, None, n)
             }
@@ -576,6 +736,7 @@ impl Net {
             return err(EPIPE);
         }
         st.outbound.extend_from_slice(b);
+        st.queued += b.len() as u64;
         drop(st);
         s.wake.ring();
         (b.len() as i64, Vec::new())
@@ -684,4 +845,241 @@ pub fn cert_gen(hosts: &str) -> Result<(String, String, String), String> {
     let names: Vec<String> = hosts.split(',').map(|h| h.trim().to_string()).filter(|h| !h.is_empty()).collect();
     let ck = rcgen::generate_simple_self_signed(names).map_err(|e| e.to_string())?;
     Ok((ck.cert.pem(), ck.key_pair.serialize_pem(), sha256_hex(ck.cert.der())))
+}
+
+// --- descriptors (`fs::FD`)
+
+fn os_err(e: &std::io::Error) -> R {
+    err(e.raw_os_error().map_or(crate::fs::EIO, i64::from))
+}
+
+fn last_err() -> R {
+    os_err(&std::io::Error::last_os_error())
+}
+
+/// `fstat`: (mode, size).
+fn fd_stat(fd: RawFd) -> Result<(libc::mode_t, u64), R> {
+    // SAFETY: fstat into a zeroed local stat.
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstat(fd, &mut st) } != 0 {
+        return Err(last_err());
+    }
+    Ok((st.st_mode, st.st_size.max(0) as u64))
+}
+
+/// Anonymous shared memory: `memfd_create` on Linux, else an unlinked file of the temporary directory.
+fn anonymous_memory() -> Result<OwnedFd, R> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        // SAFETY: memfd_create with a static name; the new descriptor is ours.
+        let fd = unsafe { libc::memfd_create(c"st-shm".as_ptr(), libc::MFD_CLOEXEC) };
+        if fd < 0 {
+            return Err(last_err());
+        }
+        // SAFETY: fd was just created and is owned by nobody else.
+        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        static N: AtomicU64 = AtomicU64::new(0);
+        let path = std::env::temp_dir().join(format!("st-shm-{}-{}", crate::sys::process_id(), N.fetch_add(1, Ordering::SeqCst)));
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|e| os_err(&e))?;
+        let _ = std::fs::remove_file(&path);
+        Ok(OwnedFd::from(f))
+    }
+}
+
+/// Positional read of up to `n` bytes at `off`, appended to `out`; stops at the end of the file.
+fn pread_into(fd: RawFd, off: u64, n: u64, out: &mut Vec<u8>) -> Result<u64, R> {
+    let start = out.len();
+    out.resize(start + n as usize, 0);
+    let mut got = 0u64;
+    while got < n {
+        // SAFETY: pread into the part of `out` reserved above.
+        let k = unsafe {
+            libc::pread(
+                fd,
+                out[start + got as usize..].as_mut_ptr().cast(),
+                (n - got) as usize,
+                (off + got) as libc::off_t,
+            )
+        };
+        if k < 0 {
+            let e = std::io::Error::last_os_error();
+            if e.kind() == ErrorKind::Interrupted {
+                continue;
+            }
+            out.truncate(start);
+            return Err(os_err(&e));
+        }
+        if k == 0 {
+            break;
+        }
+        got += k as u64;
+    }
+    out.truncate(start + got as usize);
+    Ok(got)
+}
+
+impl Net {
+    fn add_handle(&mut self, fd: OwnedFd, writable: bool) -> R {
+        if self.handles.len() >= FD_MAX_HANDLES {
+            return err(crate::fs::EMFILE);
+        }
+        self.next_handle += 1;
+        self.handles.insert(self.next_handle, Handle { fd, writable });
+        (self.next_handle as i64, Vec::new())
+    }
+    fn writable_handle(&self, h: u64) -> Result<RawFd, R> {
+        match self.handles.get(&h) {
+            None => Err(err(EBADF)),
+            Some(x) if !x.writable => Err(err(EACCES)),
+            Some(x) => Ok(x.fd.as_raw_fd()),
+        }
+    }
+}
+
+impl FdOps for Net {
+    fn fd_recv(&mut self, sock: u64) -> R {
+        let Some(s) = self.sock(sock) else { return err(ENOENT) };
+        if self.handles.len() >= FD_MAX_HANDLES {
+            return err(crate::fs::EMFILE);
+        }
+        let fd = s.st.lock().unwrap().in_fds.pop_front();
+        match fd {
+            Some(fd) => self.add_handle(fd, false),
+            None => err(EAGAIN),
+        }
+    }
+    fn fd_count(&self, sock: u64) -> R {
+        self.sock(sock)
+            .map_or_else(|| err(ENOENT), |s| (s.st.lock().unwrap().in_fds.len() as i64, Vec::new()))
+    }
+    fn fd_send(&mut self, sock: u64, handles: &[u64], b: &[u8]) -> R {
+        let Some(s) = self.sock(sock) else { return err(ENOENT) };
+        let mut dups = Vec::with_capacity(handles.len());
+        for h in handles {
+            let Some(x) = self.handles.get(h) else { return err(EBADF) };
+            match x.fd.try_clone() {
+                Ok(d) => dups.push(d),
+                Err(e) => return os_err(&e),
+            }
+        }
+        let mut st = s.st.lock().unwrap();
+        if !st.fd_capable {
+            return err(EINVAL);
+        }
+        if st.closed || st.error.is_some() || st.done {
+            return err(EPIPE);
+        }
+        let at = st.queued;
+        st.outbound.extend_from_slice(b);
+        st.queued += b.len() as u64;
+        if !dups.is_empty() {
+            st.out_fds.push_back((at, dups));
+        }
+        drop(st);
+        s.wake.ring();
+        (b.len() as i64, Vec::new())
+    }
+    fn fd_memfd(&mut self, size: u64) -> R {
+        if self.handles.len() >= FD_MAX_HANDLES {
+            return err(crate::fs::EMFILE);
+        }
+        let fd = match anonymous_memory() {
+            Ok(fd) => fd,
+            Err(r) => return r,
+        };
+        // SAFETY: ftruncate of the descriptor we just created.
+        if unsafe { libc::ftruncate(fd.as_raw_fd(), size as libc::off_t) } != 0 {
+            return last_err();
+        }
+        self.add_handle(fd, true)
+    }
+    fn fd_size(&self, h: u64) -> R {
+        let Some(x) = self.handles.get(&h) else { return err(EBADF) };
+        fd_stat(x.fd.as_raw_fd()).map_or_else(|r| r, |(_, n)| (n as i64, Vec::new()))
+    }
+    fn fd_info(&self, h: u64) -> R {
+        let Some(x) = self.handles.get(&h) else { return err(EBADF) };
+        let (mode, size) = match fd_stat(x.fd.as_raw_fd()) {
+            Ok(m) => m,
+            Err(r) => return r,
+        };
+        let kind = match mode & libc::S_IFMT {
+            m if m == libc::S_IFREG => "file",
+            m if m == libc::S_IFIFO => "pipe",
+            m if m == libc::S_IFSOCK => "socket",
+            m if m == libc::S_IFDIR => "directory",
+            _ => "other",
+        };
+        data(format!("{kind} {size} {}", if x.writable { "rw" } else { "ro" }).into_bytes())
+    }
+    fn fd_read(&self, h: u64, off: u64, n: u64, stride: u64, rows: u64) -> R {
+        let Some(x) = self.handles.get(&h) else { return err(EBADF) };
+        let mut out = Vec::new();
+        for r in 0..rows {
+            let at = off + r * stride;
+            if at.checked_add(n).is_none_or(|e| e > i64::MAX as u64) {
+                return err(EINVAL);
+            }
+            match pread_into(x.fd.as_raw_fd(), at, n, &mut out) {
+                Ok(k) if k < n => break,
+                Ok(_) => {}
+                Err(r) => return r,
+            }
+        }
+        data(out)
+    }
+    fn fd_write(&mut self, h: u64, off: u64, b: &[u8]) -> R {
+        let fd = match self.writable_handle(h) {
+            Ok(fd) => fd,
+            Err(r) => return r,
+        };
+        let size = match fd_stat(fd) {
+            Ok((_, n)) => n,
+            Err(r) => return r,
+        };
+        if off.checked_add(b.len() as u64).is_none_or(|e| e > size) {
+            return err(EINVAL);
+        }
+        let mut done = 0usize;
+        while done < b.len() {
+            // SAFETY: pwrite from the caller's slice to our descriptor.
+            let k = unsafe { libc::pwrite(fd, b[done..].as_ptr().cast(), b.len() - done, (off + done as u64) as libc::off_t) };
+            if k < 0 {
+                let e = std::io::Error::last_os_error();
+                if e.kind() == ErrorKind::Interrupted {
+                    continue;
+                }
+                return os_err(&e);
+            }
+            if k == 0 {
+                return err(crate::fs::EIO);
+            }
+            done += k as usize;
+        }
+        (b.len() as i64, Vec::new())
+    }
+    fn fd_resize(&mut self, h: u64, size: u64) -> R {
+        let fd = match self.writable_handle(h) {
+            Ok(fd) => fd,
+            Err(r) => return r,
+        };
+        // SAFETY: ftruncate of memory we created.
+        if unsafe { libc::ftruncate(fd, size as libc::off_t) } != 0 {
+            return last_err();
+        }
+        (0, Vec::new())
+    }
+    fn fd_close(&mut self, h: u64) -> R {
+        self.handles.remove(&h).map_or_else(|| err(EBADF), |_| (0, Vec::new()))
+    }
 }

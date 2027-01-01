@@ -1162,8 +1162,23 @@ Object subclass: FileAccess [
     op = 10 ifTrue: [^(self covers: a write: true) and: [self covers: b write: true]].
     (FileAccess execOps includes: op) ifTrue: [^exec].
     (FileAccess netOps includes: op) ifTrue: [^self permitsNet: op a: a b: b].
+    op = 107 ifTrue: [^self permitsFd: a].
     (FileAccess tlsOps includes: op) ifTrue: [^self permitsTls: op a: a].
     ^false
+  ]
+  "descriptors (op 107, epic #616): with the network allowed, new shared memory, and only the sockets
+   and handles it opened"
+  permitsFd: a [
+    | w |
+    (network == #any or: [network notEmpty]) ifFalse: [^false].
+    a isString ifFalse: [^false].
+    w := a substrings.
+    (w isEmpty or: [w size < 2]) ifTrue: [^false].
+    w first = 'memfd' ifTrue: [^true].
+    (w first = 'recv' or: [w first = 'count' or: [w first = 'send']]) ifTrue: [
+      (owned includes: (w at: 2)) ifFalse: [^false].
+      ^(w copyFrom: 3 to: w size) allSatisfy: [:h | owned includes: 'fd' , h]].
+    ^owned includes: 'fd' , (w at: 2)
   ]
   "TLS_NEW and TLS_IDENTITY: every cert= and key= of the options covered (written by save)"
   permitsTls: op a: a [
@@ -1196,6 +1211,7 @@ Object subclass: FileAccess [
       ifTrue: [Fs capSys: op a: a b: b dir: d env: e cap: capability]
       ifFalse: [d notNil ifTrue: [Fs capSys: op a: a b: b dir: d cap: capability] ifFalse: [Fs capSys: op a: a b: b cap: capability]].
     ((op = 45 or: [op = 46 or: [op = 47]]) and: [r >= 0]) ifTrue: [owned add: r printString].
+    (op = 107 and: [r > 0 and: [(a startsWith: 'memfd') or: [a startsWith: 'recv']]]) ifTrue: [owned add: 'fd' , r printString].
     ^r
   ]
   printOn: aStream [

@@ -17854,7 +17854,7 @@ end
 sym do:
 end
 endclass
-file 82-categories.st 16816 639616219
+file 82-categories.st 16842 237347304
 class define CategoryError Error 14 -
 endclass
 class define ClassCategory Object 16 -
@@ -18097,13 +18097,13 @@ array 0
 end
 method c
 cm 0 0 5 0 kernelUnits SystemOrganizer 1 3
-src at 3370 7765
+src at 3370 7791
 lines 0 2 11 25
 temps
 code 07000e011a0109150f000d04020b001112
 cvar SystemOrganizer KernelUnits
 sym ==
-array 131
+array 132
 array 2
 str 31302d6f626a656374
 str 4e6f7961752d4f626a657473
@@ -18254,6 +18254,9 @@ str 52c3a973656175
 array 2
 str 38382d783131
 str 583131
+array 2
+str 38382d7761796c616e64
+str 5761796c616e64
 array 2
 str 38382d766d776f726c64
 str 436f6e74656e65757273
@@ -18500,7 +18503,7 @@ str 4275726561752d506978656c73
 end
 method c
 cm 1 2 6 0 unitStem: SystemOrganizer 1 15
-src at 7836 8130
+src at 7862 8156
 lines 0 3 8 4 16 5 60 6 80 7 149 8
 temps aName s i
 code 05000f000009010d05011c010009020d050204021a0303152900050105021c040104051a0607142a0003153a00050204071a080109020d141000010d0501050204071a090005011c01000f0a0209010d05011c0100040b1a0303157900050105011c0100040c1a080105011c01000f0a02040d1a0e06147a00031593000501040705011c0100040b1a08010f0a020901149400010d05011112
@@ -18522,7 +18525,7 @@ sym =
 end
 method c
 cm 1 1 4 0 isKernelUnit: SystemOrganizer 1 4
-src at 8220 8360
+src at 8246 8386
 lines 0 3 9 4
 temps aName stem
 code 0005000f000109010d000f010017020f03011112
@@ -18542,7 +18545,7 @@ sym anySatisfy:
 end
 method c
 cm 1 2 6 0 categoryForUnit: SystemOrganizer 1 20
-src at 8568 9038
+src at 8594 9064
 lines 0 3 9 4 19 5 24 6 69 7 139 8 155 9
 temps aName stem i
 code 0005000f000109010d000f010017020f03010d040409020d050205011c05001a0604153200050105021c07010f080014330003154300050204041a090009020d141800010d050204041a0a03156f00050205011c05001a0604156b00050105021c0701040b1a0c06146c0003147000031589000501050204041a090005011c05000f0d020901148a00010d05010f0e00159900011101149a00010d070f050104041c07010f10000f11010501041205011c05000f0d020f13011112
@@ -18579,7 +18582,7 @@ sym ,
 end
 method i
 cm 0 0 3 0 init SystemOrganizer 0 3
-src at 9042 9164
+src at 9068 9190
 lines 0 1
 temps
 code 07000f01000a000d07000f01000a010d04020a020d030a040d07000f01000a050d12
@@ -18589,14 +18592,14 @@ int 0
 end
 method i
 cm 0 0 3 0 beLive SystemOrganizer 0 0
-src at 9260 9286
+src at 9286 9312
 lines 0 1
 temps
 code 020a040d12
 end
 method i
 cm 0 0 4 0 isLive SystemOrganizer 0 1
-src at 9289 9316
+src at 9315 9342
 lines 0 1
 temps
 code 0604021a00091112
@@ -18604,21 +18607,21 @@ sym ==
 end
 method i
 cm 0 0 3 -5 environment SystemOrganizer 0 0
-src at 9418 9446
+src at 9444 9472
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 3 -1003 environment: SystemOrganizer 0 0
-src at 9449 9508
+src at 9475 9534
 lines 0 1
 temps anEnvironment
 code 05000a030d12
 end
 method i
 cm 0 0 3 0 version SystemOrganizer 0 1
-src at 9579 9618
+src at 9605 9644
 lines 0 1
 temps
 code 000f00000d06021112
@@ -18626,7 +18629,7 @@ sym absorbLoaded
 end
 method i
 cm 0 0 4 0 changed SystemOrganizer 0 2
-src at 9621 9655
+src at 9647 9681
 lines 0 1
 temps
 code 060204001a01000a020d12
@@ -18635,7 +18638,7 @@ sym +
 end
 method i
 cm 1 0 5 0 unitOf: SystemOrganizer 0 4
-src at 9906 9985
+src at 9932 10011
 lines 0 1
 temps aName
 code 000f00000d060505000f010017020f03021112
@@ -18652,7 +18655,7 @@ sym at:ifAbsent:
 end
 method i
 cm 0 8 5 0 absorbLoaded SystemOrganizer 0 25
-src at 9988 10829
+src at 10014 10855
 lines 0 3 17 4 25 5 41 6 54 7 72 8 115 10 155 11 172 12 181 13 192 14 218 15 238 16
 temps a units i - n cat unit c
 code 0604021a0009150d00011410000011010d07010f020009000d05000f0300152700001101142800010d07040f050009010d040609020d05001c070009030d050205031a0804150c01050005021c09010f0a0009040d0500050204061a0b001c090109050d05000502040c1a0b001c090109060d0506011a0009168900060505040f0d010f0e00148a00031599000605050405061c0f02149a00010d0710050417110f120207130f140115fd000505011a000916c00000050405050f150214fa000506011a000916d600060105040f0d010f0e0014d7000315f9000501050617160f17020e011a000916f60009070d00050405070f150214fa000114fe00010d050204181a0b0009020d143e00010d12
@@ -18698,7 +18701,7 @@ int 3
 end
 method i
 cm 0 0 5 0 categories SystemOrganizer 0 6
-src at 10885 10998
+src at 10911 11024
 lines 0 2 5 3
 temps
 code 000f00000d06000f01000f02000e17030f04010d0f05001112
@@ -18719,7 +18722,7 @@ sym yourself
 end
 method i
 cm 0 0 4 0 categoryNames SystemOrganizer 0 3
-src at 11001 11058
+src at 11027 11084
 lines 0 1
 temps
 code 000f000017010f02011112
@@ -18736,7 +18739,7 @@ sym collect:
 end
 method i
 cm 0 0 3 0 size SystemOrganizer 0 2
-src at 11061 11105
+src at 11087 11131
 lines 0 1
 temps
 code 000f00000d06001c01001112
@@ -18745,7 +18748,7 @@ sym size
 end
 method i
 cm 1 0 4 0 includesCategory: SystemOrganizer 0 3
-src at 11108 11198
+src at 11134 11224
 lines 0 1
 temps aString
 code 000f00000d060005000f01000f02011112
@@ -18755,7 +18758,7 @@ sym includesKey:
 end
 method i
 cm 1 0 5 0 categoryNamed: SystemOrganizer 0 2
-src at 11201 11272
+src at 11227 11298
 lines 0 1
 temps aString
 code 00050017000f01021112
@@ -18770,7 +18773,7 @@ sym categoryNamed:ifAbsent:
 end
 method i
 cm 2 0 5 0 categoryNamed:ifAbsent: SystemOrganizer 0 5
-src at 11275 11440
+src at 11301 11466
 lines 0 2 5 3 26 4
 temps aString aBlock
 code 000f00000d0500011a010915180005010f02001101141900010d060005000f030005010f04021112
@@ -18782,7 +18785,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 1 5 0 checkName: SystemOrganizer 0 12
-src at 11443 11777
+src at 11469 11803
 lines 0 3 23 4 34 5 56 6 85 7
 temps aString s
 code 0500011a0009151500070104020f03011101141600010d05000f04000f050009010d05010f0600153600070104070f03011101143700010d050104080f09011553000701040a05010f0b010f03011101145400010d05011112
@@ -18801,7 +18804,7 @@ sym ,
 end
 method i
 cm 1 2 5 0 addCategory: SystemOrganizer 0 11
-src at 11833 12113
+src at 11859 12139
 lines 0 3 9 4 14 5 26 6 44 7 63 8 73 9 78 10
 temps aString s c
 code 0005000f000109010d000f01000d0600050117020f030209020d0502011a040915270001142b00050211010d070505010f06010e000f07010d0f080009020d0600050105021c09020d000f0a000d05021112
@@ -18825,7 +18828,7 @@ sym changed
 end
 method i
 cm 1 1 5 0 removeCategory: SystemOrganizer 0 14
-src at 12208 12557
+src at 12234 12583
 lines 0 3 9 4 40 5 75 6 86 7 93 8 98 9
 temps aString c
 code 0005000f000109010d0501011a01091526000702040305000f04000f05010f06011101142700010d05010f07001549000702040805010f09000f0501040a0f05010f06011101144a00010d060005010f09000f0b010d0501010f0c010d000f0d000d05011112
@@ -18846,7 +18849,7 @@ sym changed
 end
 method i
 cm 2 2 5 0 renameCategory:to: SystemOrganizer 0 17
-src at 12629 13087
+src at 12655 13113
 lines 0 3 9 4 40 5 49 6 71 7 105 8 116 9 124 10 134 11 139 12
 temps oldName newName c s
 code 0005000f000109020d0502011a01091526000702040305000f04000f05010f06011101142700010d0005010f070109030d050305020f08001a090615450005021101144600010d060005030f0a011567000702040b05030f0501040c0f05010f06011101146800010d060005020f08000f0d010d050205030f0e010d0600050305021c0f020d000f10000d05021112
@@ -18870,7 +18873,7 @@ sym changed
 end
 method i
 cm 1 0 4 0 nameOf: SystemOrganizer 0 7
-src at 13162 13420
+src at 13188 13446
 lines 0 2 32 3 60 4
 temps aClassOrName
 code 05000f000016100005000f010014110002151e0005000f02001101141f00010d050004030f0401153a0005000f03000f05000f02001101143b00010d05000f06000f02001112
@@ -18884,7 +18887,7 @@ sym categoryClassName
 end
 method i
 cm 2 0 5 0 classify:under: SystemOrganizer 0 3
-src at 13527 13661
+src at 13553 13687
 lines 0 2 5 3
 temps aClassOrName aString
 code 000f00000d000005000f010105010f02021112
@@ -18894,7 +18897,7 @@ sym basicClassify:under:
 end
 method i
 cm 2 2 5 0 basicClassify:under: SystemOrganizer 0 8
-src at 13664 13955
+src at 13690 13981
 lines 0 3 9 4 21 5 40 6 61 7 69 8 79 9 84 10
 temps aName aString c old
 code 0005010f000109020d0601050017010f020209030d050305021a030915260005021101142700010d0503011a030915350001143c00050305000f04010d050205000f05010d0601050005021c06020d000f07000d05021112
@@ -18915,7 +18918,7 @@ sym changed
 end
 method i
 cm 1 0 5 0 categoryOfClassNamed: SystemOrganizer 0 4
-src at 14033 14131
+src at 14059 14157
 lines 0 1
 temps aString
 code 000f00000d060105000f010017020f03021112
@@ -18932,7 +18935,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 0 5 0 categoryOf: SystemOrganizer 0 2
-src at 14134 14218
+src at 14160 14244
 lines 0 1
 temps aClassOrName
 code 000005000f00010f01011112
@@ -18941,7 +18944,7 @@ sym categoryOfClassNamed:
 end
 method i
 cm 1 1 5 0 forgetClassNamed: SystemOrganizer 0 8
-src at 14308 14558
+src at 14334 14584
 lines 0 3 5 4 20 5 37 6 48 7 59 8 64 9
 temps aString c
 code 000f00000d060105000f010017020f030209010d0501011a0409152300011101142400010d050105000f01000f05010d060105000f01000f06010d000f07000d05011112
@@ -18962,7 +18965,7 @@ sym changed
 end
 method i
 cm 1 1 4 0 classNamesIn: SystemOrganizer 0 6
-src at 14614 14835
+src at 14640 14861
 lines 0 3 24 4
 temps aCategoryOrName c
 code 050007000f0101150f0005001415000005000f020109010d0501011a03091526000404142b0005010f05001112
@@ -18975,7 +18978,7 @@ sym classNames
 end
 method i
 cm 1 1 4 0 classesIn: SystemOrganizer 0 6
-src at 14838 15194
+src at 14864 15220
 lines 0 3 8 4 14 8 20 9
 temps aCategoryOrName r
 code 07000f010009010d0005000f020117030f04010d05010f05001112
@@ -19008,7 +19011,7 @@ sym asArray
 end
 method i
 cm 1 0 5 0 printOn: SystemOrganizer 0 5
-src at 15197 15309
+src at 15223 15335
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06001c02000f03010d04040f01010d12
@@ -19022,7 +19025,7 @@ endclass
 class extend Behavior - 265 -
 method i
 cm 0 0 4 0 classCategory Behavior 0 4
-src at 15475 15559
+src at 15501 15585
 lines 0 1
 temps
 code 07000f0100000f02000f03011112
@@ -19033,7 +19036,7 @@ sym categoryOfClassNamed:
 end
 method i
 cm 0 0 3 0 categoryClassName Behavior 0 1
-src at 15705 15747
+src at 15731 15773
 lines 0 1
 temps
 code 000f00001112
@@ -19041,7 +19044,7 @@ sym persistentName
 end
 method i
 cm 0 0 4 0 persistentName Behavior 0 5
-src at 15881 15998
+src at 15907 16024
 lines 0 2 23 3
 temps
 code 0700011a0109151500000f02000f03001101141600010d0700000f04011112
@@ -19053,7 +19056,7 @@ sym persistentNameOf:
 end
 method i
 cm 0 1 5 0 category Behavior 0 3
-src at 16057 16113
+src at 16083 16139
 lines 0 1
 temps c
 code 000f00000e011a010916140009000d05000f02001112
@@ -19063,7 +19066,7 @@ sym name
 end
 method i
 cm 1 0 5 0 basicCategory: Behavior 0 4
-src at 16169 16265
+src at 16195 16291
 lines 0 1
 temps aString
 code 07000f0100000f020005000f03021112
@@ -19076,7 +19079,7 @@ endclass
 class extend Metaclass - 284 -
 method i
 cm 0 0 3 0 categoryClassName Metaclass 0 2
-src at 16288 16343
+src at 16314 16369
 lines 0 1
 temps
 code 000f00000f01001112
@@ -19086,7 +19089,7 @@ end
 endclass
 eval
 cm 0 0 5 0 doit UndefinedObject 0 10
-src at 16353 16581
+src at 16379 16607
 lines 0 287 13 289
 temps
 code 0700040107020f03001c04020d07050f0600011a0709152300070504080f09011424000111
@@ -85722,7 +85725,7 @@ end
 sym do:
 end
 endclass
-file 85-files.st 57147 331454002
+file 85-files.st 57940 636388641
 class extend Object - 3 -
 method i
 cm 1 0 3 136 primFail: Object 0 0
@@ -89873,11 +89876,11 @@ int 105
 int 106
 end
 method i
-cm 3 0 6 0 permits:a:b: FileAccess 0 19
-src at 53929 54852
-lines 0 2 16 3 37 4 59 7 118 8 145 9 172 11 210 12 232 13 262 14 290 15
+cm 3 0 6 0 permits:a:b: FileAccess 0 21
+src at 53929 54895
+lines 0 2 16 3 37 4 59 7 118 8 145 9 172 11 210 12 232 13 262 14 285 15 313 16
 temps op a b
-code 06000f0000150e00031101140f00010d07010f020005000f0301152300021101142400010d07010f040005000f030115390006041101143a00010d050004051a0606165d00050004071a0606165900050004081a0606145a0002145e0002156a000005010f0901146b0003157400021101147500010d07010f0a0005000f0301158f00000501030f0b021101149000010d07010f0c0005000f030115aa00000501020f0b02110114ab00010d0500040d1a060615d000000501020f0b0215ca00000502020f0b0214cb0003110114d100010d07010f0e0005000f030115e6000602110114e700010d07010f0f0005000f0301150401000500050105020f10031101140501010d07010f110005000f030115200100050005010f12021101142101010d031112
+code 06000f0000150e00031101140f00010d07010f020005000f0301152300021101142400010d07010f040005000f030115390006041101143a00010d050004051a0606165d00050004071a0606165900050004081a0606145a0002145e0002156a000005010f0901146b0003157400021101147500010d07010f0a0005000f0301158f00000501030f0b021101149000010d07010f0c0005000f030115aa00000501020f0b02110114ab00010d0500040d1a060615d000000501020f0b0215ca00000502020f0b0214cb0003110114d100010d07010f0e0005000f030115e6000602110114e700010d07010f0f0005000f0301150401000500050105020f10031101140501010d050004111a0606151b010005010f12011101141c01010d07010f130005000f030115370100050005010f14021101143801010d031112
 sym isRevoked
 global FileAccess
 sym freeOps
@@ -89895,12 +89898,53 @@ int 10
 sym execOps
 sym netOps
 sym permitsNet:a:b:
+int 107
+sym permitsFd:
 sym tlsOps
 sym permitsTls:a:
 end
 method i
+cm 1 1 6 0 permitsFd: FileAccess 0 23
+src at 55026 55516
+lines 0 3 30 4 46 5 54 6 87 7 108 8 155 9 178 10 202 11
+temps a w
+code 060304001a010916120006030f020014130002151a0001141d000311010d05000f0300152a0001142d000311010d05000f040009010d05010f0500164b0005011c060004071a0802144c0002155500031101145600010d05010f0900040a1a0b06156a00021101146b00010d05010f0900040c1a0b0616970005010f0900040d1a0b0616930005010f0900040e1a0b06149400021498000215c8000605050104071c0f010f100115ae000114b1000311010d0501041105011c06000f120217130f1401110114c900010d06050415050104071c0f010f16010f10011112
+sym any
+sym ==
+sym notEmpty
+sym isString
+sym substrings
+sym isEmpty
+sym size
+int 2
+sym <
+sym first
+str 6d656d6664
+sym =
+str 72656376
+str 636f756e74
+str 73656e64
+sym at:
+sym includes:
+int 3
+sym copyFrom:to:
+block
+cm 1 0 5 0 . FileAccess 0 3
+src -
+lines 0 10
+temps h
+code 0605040005000f01010f020113
+str 6664
+sym ,
+sym includes:
+end
+sym allSatisfy:
+str 6664
+sym ,
+end
+method i
 cm 2 2 4 0 permitsTls:a: FileAccess 0 10
-src at 54947 55375
+src at 55611 56039
 lines 0 3 32 4 48 5 56 6 95 7 97 10
 temps op a words write
 code 050004001a0106161400050004021a010614150002151c0001141f000211010d05010f0300152c0001142f000311010d05010f040009020d050004021a0106155b0005020f050015570005020f060004071a010614580003145c000309030d050217080f09011112
@@ -89933,7 +89977,7 @@ sym allSatisfy:
 end
 method i
 cm 3 0 5 0 permitsNet:a:b: FileAccess 0 9
-src at 55378 55781
+src at 56042 56445
 lines 0 2 30 4 82 5 106 7
 temps op a b
 code 060304001a010916120006030f020014130002151a0001141d000311010d050004031a0406163200050004051a040614330002155000060304001a0109164a00060305010f0601144b00021101145100010d050004071a0406156800000501020f08021101146900010d060505010f06011112
@@ -89948,11 +89992,11 @@ int 54
 sym covers:write:
 end
 method i
-cm 5 3 9 0 run:a:b:dir:env: FileAccess 0 19
-src at 55784 56558
-lines 0 4 10 5 66 6 88 8 97 9 117 10 160 11 227 12
+cm 5 3 9 0 run:a:b:dir:env: FileAccess 0 26
+src at 56448 57351
+lines 0 4 10 5 66 6 88 8 97 9 117 10 160 11 227 12 299 13
 temps op a0 b0 d e r a b
-code 050109060d050209070d07000f010005000f020116320007000f030005000f0201162e00050004041a0506142f00021433000215400005010f06000906144100010d050004041a050615560005020f06000907145700010d0504011a070916750007080500050605070503050406000f0906149d000503011a07091690000708050005060507050306000f0a05149d00070805000506050706000f0b0409050d0500040c1a050616c2000500040d1a050616be000500040e1a050614bf000214c3000215d0000505040f1a100514d1000315e100060505050f11000f120114e200010d05051112
+code 050109060d050209070d07000f010005000f020116320007000f030005000f0201162e00050004041a0506142f00021433000215400005010f06000906144100010d050004041a050615560005020f06000907145700010d0504011a070916750007080500050605070503050406000f0906149d000503011a07091690000708050005060507050306000f0a05149d00070805000506050706000f0b0409050d0500040c1a050616c2000500040d1a050616be000500040e1a050614bf000214c3000215d0000505040f1a100514d1000315e100060505050f11000f120114e200010d050004131a05061513010505040f1a1403150f01050604150f1601160b01050604170f1601140c010214100103141401031529010605041805050f11000f19010f1201142a01010d05051112
 global FileAccess
 sym readOps
 sym includes:
@@ -89972,10 +90016,17 @@ int 0
 sym >=
 sym printString
 sym add:
+int 107
+sym >
+str 6d656d6664
+sym startsWith:
+str 72656376
+str 6664
+sym ,
 end
 method i
 cm 1 0 5 0 printOn: FileAccess 0 11
-src at 56561 56837
+src at 57354 57630
 lines 0 2 17 3 34 4 68 5
 temps aStream
 code 05000e04000f01010d000f02000f03010d0602152000050004040f0101142100010d060304051a060916340006030f070014350002154200050004080f0101144300010d000f09001555000500040a0f0101145600010d12
@@ -151843,7 +151894,7 @@ sym handleEvents
 end
 sym onSignal:do:
 end
-file 88-net.st 14419 469148404
+file 88-net.st 18258 69088607
 class define NetError Error 8 -
 endclass
 class define Socket Object 10 -
@@ -152873,6 +152924,314 @@ sym value
 sym bitXor:
 sym bitOr:
 sym +
+end
+endclass
+class define DescriptorError NetError 301 -
+ivars code
+method i
+cm 0 0 3 -5 code DescriptorError 0 0
+src at 14627 14641
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 1 0 3 -1003 code: DescriptorError 0 0
+src at 14644 14665
+lines 0 1
+temps n
+code 05000a030d12
+end
+endclass
+class define Descriptor Object 307 -
+ivars handle hs closed
+method c
+cm 2 0 6 0 sys:b: Descriptor 1 3
+src at 14744 14812
+lines 0 1
+temps aCommand aString
+code 07000401050005010f02031112
+global Socket
+int 107
+sym sys:a:b:
+end
+method c
+cm 0 0 3 0 fetch Descriptor 1 2
+src at 14881 14904
+lines 0 1
+temps
+code 07000f01001112
+global Fs
+sym primFetch
+end
+method c
+cm 2 0 6 0 check:doing: Descriptor 1 10
+src at 15035 15186
+lines 0 2 57 3
+temps st aCommand
+code 050004001a010215370007020f03000e040005001a04010f05010d050104060f0701040005001a04010f08000f07010f09011101143800010d05001112
+int 0
+sym <
+global DescriptorError
+sym new
+sym -
+sym code:
+str 3a206572726f7220
+sym ,
+sym printString
+sym signal:
+end
+method c
+cm 1 1 7 0 sharedMemory: Descriptor 1 6
+src at 15270 15406
+lines 0 3 13 4
+temps n cmd
+code 040005000f01000f020109010d0000000501010f030205010f04020f05011112
+str 6d656d666420
+sym printString
+sym ,
+sym sys:b:
+sym check:doing:
+sym handle:
+end
+method c
+cm 1 0 4 0 handle: Descriptor 1 2
+src at 15429 15470
+lines 0 1
+temps n
+code 000f000005000f01011112
+sym basicNew
+sym setHandle:
+end
+method i
+cm 1 0 3 0 setHandle: Descriptor 0 1
+src at 15473 15539
+lines 0 1
+temps n
+code 05000a000d05000f00000a010d030a020d12
+sym printString
+end
+method i
+cm 0 0 3 -2 handle Descriptor 0 0
+src at 15542 15560
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 handleString Descriptor 0 0
+src at 15616 15636
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 2 0 6 0 run:b: Descriptor 0 10
+src at 15639 15841
+lines 0 2 34 3
+temps aCommand aString
+code 060215200007000f01000e04020f03010d050004040f05010f06011101142100010d07070707050005010f080205000f09021112
+global DescriptorError
+sym new
+int 9
+sym code:
+str 3a2064657363726970746f7220636c6f736564
+sym ,
+sym signal:
+global Descriptor
+sym sys:b:
+sym check:doing:
+end
+method i
+cm 0 0 5 0 size Descriptor 0 3
+src at 15844 15883
+lines 0 1
+temps
+code 00040006010f0101010f02021112
+str 73697a6520
+sym ,
+sym run:b:
+end
+method i
+cm 0 1 7 0 info Descriptor 0 17
+src at 15967 16113
+lines 0 3 13 4 24 5
+temps w
+code 00040006010f0101010f02020d07030f04000f050009000d070604070f08010e040905000f0a000f0b020d0e040c0500040c1c0d010f0e000f0b020d0e0407050004071c0d01040f1a10060f0b020d1112
+str 696e666f20
+sym ,
+sym run:b:
+global Descriptor
+sym fetch
+sym substrings
+global Array
+int 3
+sym basicNew:
+int 1
+sym first
+sym basicAt:put:
+int 2
+sym at:
+sym asNumber
+str 7277
+sym =
+end
+method i
+cm 0 0 4 0 isWritable Descriptor 0 3
+src at 16116 16149
+lines 0 1
+temps
+code 000f000004011c02011112
+sym info
+int 3
+sym at:
+end
+method i
+cm 2 0 7 0 read:at: Descriptor 0 2
+src at 16216 16283
+lines 0 1
+temps n offset
+code 0004000500050105000f01041112
+int 1
+sym readRows:of:at:stride:
+end
+method i
+cm 4 1 5 0 readRows:of:at:stride: Descriptor 0 13
+src at 16422 16675
+lines 0 3 67 4 86 5
+temps rows n offset stride st
+code 00040006010f010104020f010105020f03000f010104040f010105010f03000f010104050f010105030f03000f010104060f010105000f03000f0101010f070209040d050404081a0906155400040a1101145500010d070b0f0c001112
+str 7265616420
+sym ,
+str 20
+sym printString
+str 20
+str 20
+str 20
+sym run:b:
+int 0
+sym =
+str 
+global Descriptor
+sym fetch
+end
+method i
+cm 2 0 5 0 write:at: Descriptor 0 5
+src at 16749 16841
+lines 0 1
+temps aString offset
+code 00040006010f010104020f010105010f03000f010105000f04021112
+str 777269746520
+sym ,
+str 20
+sym printString
+sym run:b:
+end
+method i
+cm 1 0 5 0 resize: Descriptor 0 5
+src at 16844 16912
+lines 0 1
+temps n
+code 00040006010f010104020f010105000f03000f0101010f04021112
+str 726573697a6520
+sym ,
+str 20
+sym printString
+sym run:b:
+end
+method i
+cm 0 0 5 0 close Descriptor 0 4
+src at 16915 17001
+lines 0 2
+temps
+code 060215090001141a00020a020d0700040106010f0201010f03020d12
+global Descriptor
+str 636c6f736520
+sym ,
+sym sys:b:
+end
+method i
+cm 0 0 3 -4 isClosed Descriptor 0 0
+src at 17004 17024
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 1 0 5 0 printOn: Descriptor 0 5
+src at 17027 17154
+lines 0 1
+temps aStream
+code 05000e04000f01010d0e06000f02010d0602151a000403141c0004040f01010d12
+str 44657363726970746f7228
+sym nextPutAll:
+sym print:
+str 20636c6f73656429
+str 29
+end
+endclass
+class extend Socket - 361 -
+method i
+cm 2 2 6 0 send:fds: Socket 0 17
+src at 17269 17633
+lines 0 3 19 4 36 5 48 6 100 7
+temps aString aCollection cmd st
+code 0604151100070004010f02011101141200010d0501040306050f040117050f060209020d0707050205000f080209030d050304091a0a02156200070b0f0c000e040905031a0d010f0e010d040f040905031a0d010f10000f04010f02011101146300010d05001112
+global NetError
+str 73656e643a20736f636b657420636c6f736564
+sym signal:
+str 73656e6420
+sym ,
+block
+cm 2 0 4 0 . Socket 0 3
+src -
+lines 0 4
+temps acc d
+code 050004000f010105010f02000f010113
+str 20
+sym ,
+sym handleString
+end
+sym inject:into:
+global Descriptor
+sym sys:b:
+int 0
+sym <
+global DescriptorError
+sym new
+sym -
+sym code:
+str 73656e643a206572726f7220
+sym printString
+end
+method i
+cm 0 0 5 0 fdCount Socket 0 6
+src at 17679 17759
+lines 0 1
+temps
+code 0604150c0004001101140d00010d0701040206050f0301010f040204000f05011112
+int 0
+global Descriptor
+str 636f756e7420
+sym ,
+sym sys:b:
+sym max:
+end
+method i
+cm 0 1 6 0 nextFd Socket 0 9
+src at 17854 18042
+lines 0 3 13 4 29 5 47 6
+temps st
+code 0604150b00011101140c00010d0700040106050f0201010f030209000d050004041a0506152d00011101142e00010d07000700050004060f07020f08011112
+global Descriptor
+str 7265637620
+sym ,
+sym sys:b:
+int -11
+sym =
+str 72656376
+sym check:doing:
+sym handle:
 end
 endclass
 file 88-open.st 3266 377076237
@@ -168536,6 +168895,5278 @@ sym worldAt:
 sym giveTo:
 sym +
 sym id
+end
+endclass
+file 88-wayland.st 32589 401432712
+class define WaylandError Error 9 -
+endclass
+class define WaylandProtocolError WaylandError 12 -
+ivars objectId code
+method c
+cm 3 0 6 0 object:code:text: WaylandProtocolError 1 3
+src at 880 977
+lines 0 1
+temps anId aCode aString
+code 000f00000e050005010f01020d05020f02011112
+sym new
+sym setObject:code:
+sym signal:
+end
+method i
+cm 2 0 3 0 setObject:code: WaylandProtocolError 0 0
+src at 980 1043
+lines 0 1
+temps anId aCode
+code 05000a030d05010a040d12
+end
+method i
+cm 0 0 3 -5 objectId WaylandProtocolError 0 0
+src at 1046 1068
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -6 code WaylandProtocolError 0 0
+src at 1071 1085
+lines 0 1
+temps
+code 06041112
+end
+endclass
+class define WlXmlElement Object 22 -
+ivars name attributes children
+method c
+cm 1 0 4 0 named: WlXmlElement 1 2
+src at 1347 1397
+lines 0 1
+temps aString
+code 000f000005000f01011112
+sym basicNew
+sym setName:
+end
+method i
+cm 1 0 3 0 setName: WlXmlElement 0 3
+src at 1400 1501
+lines 0 1
+temps aString
+code 05000a000d07000f01000a010d07020f01000a020d12
+global Dictionary
+sym new
+global OrderedCollection
+end
+method i
+cm 0 0 3 -2 name WlXmlElement 0 0
+src at 1504 1518
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 1 0 5 0 at: WlXmlElement 0 2
+src at 1521 1570
+lines 0 1
+temps aKey
+code 0601050017000f01021112
+block
+cm 0 0 3 0 . WlXmlElement 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym at:ifAbsent:
+end
+method i
+cm 2 0 5 0 at:put: WlXmlElement 0 1
+src at 1573 1630
+lines 0 1
+temps aKey aValue
+code 0601050005011c00021112
+sym at:put:
+end
+method i
+cm 0 0 3 0 attributeCount WlXmlElement 0 1
+src at 1633 1668
+lines 0 1
+temps
+code 06011c00001112
+sym size
+end
+method i
+cm 1 0 4 0 add: WlXmlElement 0 1
+src at 1671 1714
+lines 0 1
+temps anElement
+code 060205000f00011112
+sym add:
+end
+method i
+cm 0 0 3 -4 children WlXmlElement 0 0
+src at 1717 1739
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 1 0 4 0 elements: WlXmlElement 0 2
+src at 1742 1801
+lines 0 1
+temps aName
+code 060217000f01011112
+block
+cm 1 0 4 0 . WlXmlElement 0 2
+src -
+lines 0 1
+temps c
+code 05000f00000801001a010613
+sym name
+sym =
+end
+sym select:
+end
+method i
+cm 1 0 5 0 printOn: WlXmlElement 0 4
+src at 1804 1875
+lines 0 1
+temps aStream
+code 05000e04000f01010d0e06000f02010d04030f01010d12
+char 60
+sym nextPut:
+sym nextPutAll:
+char 62
+end
+endclass
+class define WlXmlReader Object 36 -
+ivars text pos
+method c
+cm 0 0 3 -1000003 maxBytes WlXmlReader 1 1
+src at 1948 1969
+lines 0 1
+temps
+code 04001112
+int 4194304
+end
+method c
+cm 0 0 3 -1000003 maxDepth WlXmlReader 1 1
+src at 1993 2009
+lines 0 1
+temps
+code 04001112
+int 32
+end
+method c
+cm 0 0 3 -1000003 maxAttributes WlXmlReader 1 1
+src at 2033 2054
+lines 0 1
+temps
+code 04001112
+int 64
+end
+method c
+cm 1 0 5 0 parse: WlXmlReader 1 3
+src at 2114 2174
+lines 0 1
+temps aString
+code 000f00000e05000f01010d0f02001112
+sym basicNew
+sym setText:
+sym document
+end
+method i
+cm 1 0 3 0 setText: WlXmlReader 0 1
+src at 2177 2223
+lines 0 1
+temps aString
+code 05000a000d04000a010d12
+int 1
+end
+method i
+cm 1 0 5 0 fail: WlXmlReader 0 5
+src at 2226 2295
+lines 0 1
+temps aString
+code 07000f0100040205000f03010f04011112
+global WaylandError
+sym new
+str 7761796c616e6420786d6c3a20
+sym ,
+sym signal:
+end
+method i
+cm 1 2 5 0 lookingAt: WlXmlReader 0 8
+src at 2298 2483
+lines 0 2 39 3 110 4
+temps aString i
+code 060105001c00001a010004021a030106001c00001a0403152000031101142100010d040209010d05001c000009020d050105021a0504156c000600060105011a010004021a03011c0601050005011c06011a0706155b0001145e000311010d050104021a010009010d142f00010d021112
+sym size
+sym +
+int 1
+sym -
+sym >
+sym <=
+sym at:
+sym =
+end
+method i
+cm 1 1 5 0 skipPast: WlXmlReader 0 8
+src at 2486 2663
+lines 0 3 12 4 40 5
+temps aString i
+code 0600050006010f000209010d050104011a020615260000040305000f04010f05011101142700010d050105001c06001a07000a010d12
+sym indexOfSubstring:startingAt:
+int 0
+sym =
+str 756e7465726d696e6174656420
+sym ,
+sym fail:
+sym size
+sym +
+end
+method i
+cm 0 0 4 0 peek WlXmlReader 0 5
+src at 2666 2739
+lines 0 1
+temps
+code 060106001c00001a01031518000004020f03011101141900010d060006011c04011112
+sym size
+sym >
+str 7472756e6361746564
+sym fail:
+sym at:
+end
+method i
+cm 0 0 4 0 skipBlanks WlXmlReader 0 6
+src at 2742 2837
+lines 0 1
+temps
+code 060106001c00001a0104151a00060006011c02010f0300141b0003152b00060104041a05000a010d140000010d12
+sym size
+sym <=
+sym at:
+sym isSeparator
+int 1
+sym +
+end
+method i
+cm 1 0 4 0 isNameChar: WlXmlReader 0 7
+src at 2840 2937
+lines 0 1
+temps c
+code 05000f000016480005000f0100164400050004021a0306164000050004041a0306163c00050004051a0306163800050004061a030614390002143d00021441000214450002144900021112
+sym isLetter
+sym isDigit
+char 95
+sym =
+char 45
+char 58
+char 46
+end
+method i
+cm 0 1 6 0 name WlXmlReader 0 11
+src at 2940 3166
+lines 0 3 5 4 51 5 74 6
+temps start
+code 060109000d060106001c00001a010415200000060006011c02010f030114210003153100060104041a05000a010d140500010d060105001a06061548000004070f08011101144900010d06000500060104041a09010f0a021112
+sym size
+sym <=
+sym at:
+sym isNameChar:
+int 1
+sym +
+sym =
+str 6e616d65206578706563746564
+sym fail:
+sym -
+sym copyFrom:to:
+end
+method i
+cm 0 3 6 0 value WlXmlReader 0 16
+src at 3259 3592
+lines 0 3 7 4 44 5 66 6 89 7 111 8 121 9
+temps q end raw
+code 000f000009000d050004011a0206161b00050004031a0206141c000215230001142b000004040f050111010d0600070605000f0701060104081a09000f0a0209010d0501040b1a020615570000040c0f05011101145800010d0600060104081a0900050104081a0d010f0e0209020d050104081a09000a010d0005020f0f011112
+sym peek
+char 34
+sym =
+char 39
+str 71756f7465206578706563746564
+sym fail:
+global String
+sym with:
+int 1
+sym +
+sym indexOfSubstring:startingAt:
+int 0
+str 756e7465726d696e617465642076616c7565
+sym -
+sym copyFrom:to:
+sym decode:
+end
+method i
+cm 1 4 6 0 decode: WlXmlReader 0 25
+src at 3595 4164
+lines 0 3 19 4 37 5 42 6 55 7 70 9 82 10 124 11 146 12 158 13 170 14 198 15
+temps aString out i j ent
+code 050004000f0101150e0001141200050011010d0702070305001c04000f05010f060109010d040709020d050205001c04001a080415c400050005021c090104001a0a0615aa000500040b05020f0c0209030d0503040d1a0a06166b00050305021a0e01040f1a1003146c0002157a000004110f12011101147b00010d0500050204071a1300050304071a0e010f140209040d05010005040f15010f16010d050304071a1300090214c0000501050005021c09010f17010d050204071a130009020d142a00010d05010f18001112
+char 38
+sym includes:
+global WriteStream
+global String
+sym size
+sym new:
+sym on:
+int 1
+sym <=
+sym at:
+sym =
+str 3b
+sym indexOfSubstring:startingAt:
+int 0
+sym -
+int 10
+sym >
+str 62616420656e74697479
+sym fail:
+sym +
+sym copyFrom:to:
+sym entity:
+sym nextPutAll:
+sym nextPut:
+sym contents
+end
+method i
+cm 1 1 7 0 entity: WlXmlReader 0 40
+src at 4167 4789
+lines 0 3 57 4 95 5 148 6 163 7 185 8 207 9 257 10
+temps aName n
+code 050004001a010615110004021101141200010d050004031a010615240004041101142500010d050004051a010615370004061101143800010d050004071a0106154a0004081101144b00010d050004091a0106155d00040a1101145e00010d05001c0b00040c040d0f0e0205000f0f0015800005000f100004111a0106148100030f1201158b00011493000004130f140111010d0500040c1c150104161a010615b90007170500041805001c0b000f1902041a0f1b0214cc0007170500040c05001c0b000f1902041c0f1b0209010d0501011a1d0916f0000501041e1a1f0216ec00050104201a210314ed000214f1000215ff000004220f14011101140001010d07230724041e0f25010e041e05010f26020d0f27011112
+str 616d70
+sym =
+str 26
+str 6c74
+str 3c
+str 6774
+str 3e
+str 71756f74
+str 22
+str 61706f73
+str 27
+sym size
+int 2
+int 9
+sym between:and:
+sym notEmpty
+sym first
+char 35
+sym &
+str 756e6b6e6f776e20656e74697479
+sym fail:
+sym at:
+char 120
+global Integer
+int 3
+sym copyFrom:to:
+int 16
+sym readFrom:radix:
+int 10
+sym ==
+int 1
+sym <
+int 1114111
+sym >
+str 62616420636861726163746572207265666572656e6365
+global String
+global Array
+sym basicNew:
+sym basicAt:put:
+sym fromCodePoints:
+end
+method i
+cm 0 2 6 0 startTag WlXmlReader 0 25
+src at 4881 5425
+lines 0 3 10 4 22 5 52 7 59 8 64 9 89 10 99 11 104 12 116 13 150 14 203 15 213 16
+temps e k
+code 060104001a01000a010d0702000f03000f040109000d000f05000d000f060004071a08061630000004090f0a0114310002169400000f030009010d000f05000d000f0600040b1a08061550000114580000040c0f0d0111010d060104001a01000a010d000f05000d05000501000f0e001c0f020d05000f100007110f12001a1303158f000004140f0d011101149000010d141600010d000f060004071a080615c900060104001a01000a010d071504160f17010e040005000f18020d0e0416020f18020d110114ca00010d060104161a01000a010d071504160f17010e040005000f18020d0e0416030f18020d1112
+int 1
+sym +
+global WlXmlElement
+sym name
+sym named:
+sym skipBlanks
+sym peek
+char 62
+sym =
+str 2f3e
+sym lookingAt:
+char 61
+str 3d206578706563746564
+sym fail:
+sym value
+sym at:put:
+sym attributeCount
+global WlXmlReader
+sym maxAttributes
+sym >
+str 746f6f206d616e792061747472696275746573
+global Array
+int 2
+sym basicNew:
+sym basicAt:put:
+end
+method i
+cm 0 5 5 0 document WlXmlReader 0 51
+src at 5428 6811
+lines 0 3 29 4 37 5 41 6 63 7 68 8 86 9 104 10 131 11 140 14 150 15 157 16 162 17 187 18 197 19 248 20 256 23 263 24 271 25 303 26 317 27 327 28 356 29 376 30 413 31 435 32
+temps root stack i n t
+code 06001c000007010f02001a0303151b000004040f05011101141c00010d07060f070009010d0109000d0600040806010f090209020d0502040a1a030315760105020a010d00040b0f0c0115560000040d0f0e0114720100040f0f0c011568000004100f0e011472010004110f0c010004120f0c010f13011583000004140f0e011472010004150f0c01150001060104161a17000a010d000f180009030d000f19000d000f1a00041b1a1c0615b2000114ba0000041d0f050111010d0601041e1a17000a010d05010f1f0016dd0005010f20000f180005031a210714de000215f60000042205030f230104240f23010f0501110114f700010d05010f2500147201000f260009040d05010f1f00152f010500011a2709151c01011424010004280f050111010d05040f29000900143c0105010f200005040f29000f2a010d050404161c2b0115710105011c000007010f2c001a2d0515620100042e0f05011101146301010d050105040f29000f2f01147201010d142900010d05010f1f0015840101149c0100043005010f20000f18000f230104310f23010f050111010d0500011a270915b1010004320f0501110114b201010d05001112
+sym size
+global WlXmlReader
+sym maxBytes
+sym >
+str 66696c6520746f6f206c61726765
+sym fail:
+global OrderedCollection
+sym new
+str 3c
+sym indexOfSubstring:startingAt:
+int 0
+str 3c212d2d
+sym lookingAt:
+str 2d2d3e
+sym skipPast:
+str 3c215b43444154415b
+str 5d5d3e
+str 3c3f
+str 3c21
+sym |
+str 3e
+str 3c2f
+int 2
+sym +
+sym name
+sym skipBlanks
+sym peek
+char 62
+sym =
+str 3e206578706563746564
+int 1
+sym isEmpty
+sym last
+sym ~=
+str 6d69736d617463686564203c2f
+sym ,
+str 3e
+sym removeLast
+sym startTag
+sym ==
+str 74776f20726f6f7420656c656d656e7473
+sym first
+sym add:
+sym at:
+sym maxDepth
+sym >=
+str 746f6f2064656570
+sym addLast:
+str 756e636c6f736564203c
+str 3e
+str 6e6f20656c656d656e74
+end
+endclass
+class define WlMessageSpec Object 161 -
+ivars name opcode types nullable interfaces since destructor
+method c
+cm 2 0 5 0 fromTable:opcode: WlMessageSpec 1 2
+src at 7315 7390
+lines 0 1
+temps anArray n
+code 000f0000050005010f01021112
+sym basicNew
+sym setTable:opcode:
+end
+method c
+cm 1 0 4 0 typeOf: WlMessageSpec 1 21
+src at 7416 7793
+lines 0 2 57 3 114 4 152 5
+temps aCharacter
+code 050004001a010615110004021101141200010d050004031a010615240004041101142500010d050004051a010615370004061101143800010d050004071a0106154a0004081101144b00010d050004091a0106155d00040a1101145e00010d0500040b1a0106157000040c1101147100010d0500040d1a0106158300040e1101148400010d0500040f1a010615960004101101149700010d07110f120004130f14011112
+char 105
+sym =
+sym int
+char 117
+sym uint
+char 102
+sym fixed
+char 115
+sym string
+char 111
+sym object
+char 110
+sym newId
+char 97
+sym array
+char 104
+sym fd
+global WaylandError
+sym new
+str 7761796c616e643a20626164207369676e617475726520636861726163746572
+sym signal:
+end
+method i
+cm 2 4 5 0 setTable:opcode: WlMessageSpec 0 20
+src at 7796 8448
+lines 0 3 15 4 25 5 45 6 53 7 69 8 84 9 127 10 137 11
+temps anArray n sig ts ns null
+code 050004001c01010a000d05010a010d050004021c010109020d07030f040009030d07030f040009040d0309050d050217050f06010d05030f07000a020d05040f07000a030d050004081c010117090f0a010a040d06041c0b0006021c0b001a0c0615680001147e00070d0f0400040e06000f0f0104100f0f010f110111010d050004121c01010a050d050004131c010104001a0c060a060d12
+int 1
+sym at:
+int 2
+global OrderedCollection
+sym new
+block
+cm 1 0 5 0 . WlMessageSpec 0 5
+src -
+lines 0 6
+temps c
+code 050004001a0106151100020c0105142d00080103070205000f03010f04010d0801040801050f04010d030c010513
+char 63
+sym =
+global WlMessageSpec
+sym typeOf:
+sym add:
+end
+sym do:
+sym asArray
+int 3
+block
+cm 1 0 3 0 . WlMessageSpec 0 1
+src -
+lines 0 8
+temps s
+code 05000f0000150c0001140e00050013
+sym isEmpty
+end
+sym collect:
+sym size
+sym =
+global WaylandError
+str 7761796c616e643a207461626c6520
+sym ,
+str 2068617320612062616420696e74657266616365206c697374
+sym signal:
+int 4
+int 5
+end
+method i
+cm 0 0 3 -2 name WlMessageSpec 0 0
+src at 8451 8465
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 opcode WlMessageSpec 0 0
+src at 8468 8486
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 types WlMessageSpec 0 0
+src at 8489 8505
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 nullable WlMessageSpec 0 0
+src at 8508 8530
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -6 interfaces WlMessageSpec 0 0
+src at 8533 8559
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 0 0 3 -7 since WlMessageSpec 0 0
+src at 8562 8578
+lines 0 1
+temps
+code 06051112
+end
+method i
+cm 0 0 3 -8 isDestructor WlMessageSpec 0 0
+src at 8581 8609
+lines 0 1
+temps
+code 06061112
+end
+method i
+cm 0 0 4 0 fdCount WlMessageSpec 0 3
+src at 8612 8661
+lines 0 1
+temps
+code 060217000f01011c02001112
+block
+cm 1 0 4 0 . WlMessageSpec 0 2
+src -
+lines 0 1
+temps t
+code 050004001a010913
+sym fd
+sym ==
+end
+sym select:
+sym size
+end
+method i
+cm 1 0 4 0 printOn: WlMessageSpec 0 1
+src at 8664 8709
+lines 0 1
+temps aStream
+code 050006000f00010d12
+sym nextPutAll:
+end
+endclass
+class define WlInterface Object 194 -
+ivars name version requests events enums
+method c
+cm 1 0 4 0 fromTable: WlInterface 1 2
+src at 8884 8939
+lines 0 1
+temps anArray
+code 000f000005000f01011112
+sym basicNew
+sym setTable:
+end
+method i
+cm 1 0 5 0 setTable: WlInterface 0 11
+src at 8942 9273
+lines 0 2 20 3 34 4 48 5 56 6
+temps anArray
+code 050004001c01010a000d050004021c01010a010d00050004031c01010f04010a020d00050004051c01010f04010a030d07060f07000a040d050004081c010117090f0a010d12
+int 1
+sym at:
+int 2
+int 3
+sym specs:
+int 4
+global Dictionary
+sym new
+int 5
+block
+cm 1 1 5 0 . WlInterface 0 8
+src -
+lines 0 6
+temps e d
+code 07000f010009010d050004021c030117040f05010d0604050004061c030105011c070213
+global Dictionary
+sym new
+int 2
+sym at:
+block
+cm 1 0 6 0 . WlInterface 0 4
+src -
+lines 0 6
+temps p
+code 080101050004001c0101050004021c01011c030213
+int 1
+sym at:
+int 2
+sym at:put:
+end
+sym do:
+int 1
+sym at:put:
+end
+sym do:
+end
+method i
+cm 1 0 4 0 specs: WlInterface 0 5
+src at 9276 9384
+lines 0 1
+temps aTable
+code 040005001c01000f020117030f04011112
+int 1
+sym size
+sym to:
+block
+cm 1 0 6 0 . WlInterface 0 5
+src -
+lines 0 1
+temps i
+code 070008010005001c0101050004021a03010f040213
+global WlMessageSpec
+sym at:
+int 1
+sym -
+sym fromTable:opcode:
+end
+sym collect:
+end
+method i
+cm 0 0 3 -2 name WlInterface 0 0
+src at 9387 9401
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 version WlInterface 0 0
+src at 9404 9424
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 requests WlInterface 0 0
+src at 9427 9449
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 events WlInterface 0 0
+src at 9452 9470
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 1 0 4 0 messages: WlInterface 0 2
+src at 9498 9584
+lines 0 1
+temps aDirection
+code 050004001a0109150f00060214110006031112
+sym requests
+sym ==
+end
+method i
+cm 1 0 5 0 request: WlInterface 0 3
+src at 9587 9728
+lines 0 1
+temps aName
+code 0602170017010f02021112
+block
+cm 1 0 4 0 . WlInterface 0 2
+src -
+lines 0 1
+temps m
+code 05000f00000801001a010613
+sym name
+sym =
+end
+block
+cm 0 0 5 0 . WlInterface 0 6
+src -
+lines 0 1
+temps
+code 07000f0100040206000f030104040f03010801000f03010f050113
+global WaylandError
+sym new
+str 7761796c616e643a20
+sym ,
+str 20686173206e6f207265717565737420
+sym signal:
+end
+sym detect:ifNone:
+end
+method i
+cm 1 0 5 0 event: WlInterface 0 3
+src at 9731 9866
+lines 0 1
+temps aName
+code 0603170017010f02021112
+block
+cm 1 0 4 0 . WlInterface 0 2
+src -
+lines 0 1
+temps m
+code 05000f00000801001a010613
+sym name
+sym =
+end
+block
+cm 0 0 5 0 . WlInterface 0 6
+src -
+lines 0 1
+temps
+code 07000f0100040206000f030104040f03010801000f03010f050113
+global WaylandError
+sym new
+str 7761796c616e643a20
+sym ,
+str 20686173206e6f206576656e7420
+sym signal:
+end
+sym detect:ifNone:
+end
+method i
+cm 2 0 5 0 enum:entry: WlInterface 0 3
+src at 9869 9967
+lines 0 1
+temps anEnum anEntry
+code 0604050017000f0102050117020f01021112
+block
+cm 0 0 3 0 . WlInterface 0 0
+src -
+lines 0 1
+temps
+code 011b130113
+end
+sym at:ifAbsent:
+block
+cm 0 0 3 0 . WlInterface 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+end
+method i
+cm 0 0 3 0 enumNames WlInterface 0 3
+src at 9970 10022
+lines 0 1
+temps
+code 06040f00000f01000f02001112
+sym keys
+sym asSortedCollection
+sym asArray
+end
+method i
+cm 1 0 5 0 printOn: WlInterface 0 4
+src at 10025 10099
+lines 0 1
+temps aStream
+code 05000e06000f00010d0e04010f02010d06010f03010d12
+sym nextPutAll:
+char 118
+sym nextPut:
+sym print:
+end
+endclass
+class define WlProtocol Object 220 -
+ivars interfaces
+method c
+cm 0 0 5 0 standard WlProtocol 1 6
+src at 10268 10378
+lines 0 1
+temps
+code 000f000007010f020017030f04010f05011112
+sym basicNew
+global WlProtocols
+sym interfaceSelectors
+block
+cm 1 0 4 0 . WlProtocol 1 2
+src -
+lines 0 1
+temps s
+code 070005000f010113
+global WlProtocols
+sym perform:
+end
+sym collect:
+sym setTables:
+end
+method c
+cm 1 0 4 0 tables: WlProtocol 1 2
+src at 10401 10454
+lines 0 1
+temps anArray
+code 000f000005000f01011112
+sym basicNew
+sym setTables:
+end
+method i
+cm 1 0 4 0 setTables: WlProtocol 0 4
+src at 10457 10604
+lines 0 2 8 3
+temps anArray
+code 07000f01000a000d050017020f03010d12
+global Dictionary
+sym new
+block
+cm 1 1 5 0 . WlProtocol 0 4
+src -
+lines 0 3
+temps t i
+code 070005000f010109010d060005010f020005011c030213
+global WlInterface
+sym fromTable:
+sym name
+sym at:put:
+end
+sym do:
+end
+method i
+cm 1 0 5 0 at: WlProtocol 0 2
+src at 10607 10729
+lines 0 1
+temps aName
+code 0600050017000f01021112
+block
+cm 0 0 5 0 . WlProtocol 0 6
+src -
+lines 0 1
+temps
+code 07000f010004020801000f03000f04010f050113
+global WaylandError
+sym new
+str 7761796c616e643a20756e6b6e6f776e20696e7465726661636520
+sym printString
+sym ,
+sym signal:
+end
+sym at:ifAbsent:
+end
+method i
+cm 2 0 5 0 at:ifAbsent: WlProtocol 0 1
+src at 10732 10801
+lines 0 1
+temps aName aBlock
+code 0600050005010f00021112
+sym at:ifAbsent:
+end
+method i
+cm 0 0 3 0 names WlProtocol 0 3
+src at 10804 10857
+lines 0 1
+temps
+code 06000f00000f01000f02001112
+sym keys
+sym asSortedCollection
+sym asArray
+end
+endclass
+class define WlMessage Object 234 -
+ivars objectId spec args fds
+method c
+cm 3 0 6 0 object:spec:args: WlMessage 1 2
+src at 10955 11054
+lines 0 1
+temps anId aSpec anArray
+code 000f00000500050105020f01031112
+sym basicNew
+sym setObject:spec:args:
+end
+method i
+cm 3 0 3 0 setObject:spec:args: WlMessage 0 0
+src at 11057 11151
+lines 0 1
+temps anId aSpec anArray
+code 05000a000d05010a010d05020a020d12
+end
+method i
+cm 0 0 3 -2 objectId WlMessage 0 0
+src at 11154 11176
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 spec WlMessage 0 0
+src at 11179 11193
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 0 name WlMessage 0 1
+src at 11196 11215
+lines 0 1
+temps
+code 06010f00001112
+sym name
+end
+method i
+cm 0 0 3 0 opcode WlMessage 0 1
+src at 11218 11241
+lines 0 1
+temps
+code 06010f00001112
+sym opcode
+end
+method i
+cm 0 0 3 -4 args WlMessage 0 0
+src at 11244 11258
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 1 0 4 0 arg: WlMessage 0 1
+src at 11261 11283
+lines 0 1
+temps i
+code 060205001c00011112
+sym at:
+end
+method i
+cm 1 0 5 0 printOn: WlMessage 0 9
+src at 11286 11502
+lines 0 2 32 3 40 4
+temps aStream
+code 05000e06000f00010d0e04010f02010d0e06010f03000f04010d04050f02010d060217060f07010d050004080f02010d12
+sym print:
+char 46
+sym nextPut:
+sym name
+sym nextPutAll:
+char 40
+block
+cm 2 0 4 0 . WlMessage 0 5
+src -
+lines 0 3
+temps a i
+code 050104001a010315150008010004020f0301141600010d08010005000f040113
+int 1
+sym >
+str 2c20
+sym nextPutAll:
+sym print:
+end
+sym doWithIndex:
+char 41
+end
+endclass
+class define WlWriter Object 252 -
+ivars stream
+method c
+cm 0 0 3 0 new WlWriter 1 2
+src at 11608 11640
+lines 0 1
+temps
+code 000f00000f01001112
+sym basicNew
+sym setStream
+end
+method i
+cm 0 0 5 0 setStream WlWriter 0 5
+src at 11643 11699
+lines 0 1
+temps
+code 0700070104020f03010f04010a000d12
+global WriteStream
+global String
+int 64
+sym new:
+sym on:
+end
+method i
+cm 1 0 5 0 fail: WlWriter 0 5
+src at 11702 11767
+lines 0 1
+temps aString
+code 07000f0100040205000f03010f04011112
+global WaylandError
+sym new
+str 7761796c616e643a20
+sym ,
+sym signal:
+end
+method i
+cm 1 0 7 0 u32: WlWriter 0 17
+src at 11770 12142
+lines 0 2 45 3 87 4
+temps n
+code 05000f00001514000500040104020f030214150003151c0001142c0000040405000f05000f06010f070111010d06000e0708050004091c0a010f0b010f0c010d0e07080500040d1c0e0104091c0a010f0b010f0c010d0e07080500040f1c0e0104091c0a010f0b010f0c010d0708050004101c0e0104091c0a010f0b010f0c010d12
+sym isInteger
+int 0
+int 4294967295
+sym between:and:
+str 75696e74206f7574206f662072616e67653a20
+sym printString
+sym ,
+sym fail:
+global Character
+int 255
+sym bitAnd:
+sym value:
+sym nextPut:
+int -8
+sym bitShift:
+int -16
+int -24
+end
+method i
+cm 1 0 5 0 i32: WlWriter 0 13
+src at 12145 12342
+lines 0 2 45 3
+temps n
+code 05000f00001514000500040104020f030214150003151c0001142c0000040405000f05000f06010f070111010d00050004081a09021542000500040a1a0b0014440005000f0c010d12
+sym isInteger
+int -2147483648
+int 2147483647
+sym between:and:
+str 696e74206f7574206f662072616e67653a20
+sym printString
+sym ,
+sym fail:
+int 0
+sym <
+int 4294967296
+sym +
+sym u32:
+end
+method i
+cm 1 0 5 0 fixed: WlWriter 0 7
+src at 12397 12497
+lines 0 1
+temps x
+code 05000f0000150c00011414000004010f020111010d00050004031a04080f05000f06010d12
+sym isNumber
+str 666978656420657870656374732061206e756d626572
+sym fail:
+int 256
+sym *
+sym rounded
+sym i32:
+end
+method i
+cm 1 2 5 0 pad: WlWriter 0 10
+src at 12500 12582
+lines 0 1
+temps n
+code 0400050004001c01011a020104001c010109020d040309010d050105021a0404153d000600070504060f07010f08010d050104031a090009010d14190005020d12
+int 4
+sym \\
+sym -
+int 1
+sym <=
+global Character
+int 0
+sym value:
+sym nextPut:
+sym +
+end
+method i
+cm 1 0 5 0 string: WlWriter 0 16
+src at 12639 12984
+lines 0 2 22 3 43 4 71 5 86 6 106 7
+temps aString
+code 0500011a00091514000004010f02011101141500010d05000f030015220001142a000004040f050111010d0500070604010f07010f08011545000004090f05011101144600010d0005001c0a00040b1a0c000f02010d06000e05000f0d010d070604010f07010f0e010d0005001c0a00040b1a0c000f0f010d12
+sym ==
+int 0
+sym u32:
+sym isString
+str 737472696e67206578706563746564
+sym fail:
+global Character
+sym value:
+sym includes:
+str 737472696e6720776974682061204e554c2062797465
+sym size
+int 1
+sym +
+sym nextPutAll:
+sym nextPut:
+sym pad:
+end
+method i
+cm 1 0 4 0 array: WlWriter 0 7
+src at 12987 13161
+lines 0 2 21 3 31 4 39 5
+temps aString
+code 05000f0000150c00011414000004010f020111010d0005001c03000f04010d060005000f05010d0005001c03000f06010d12
+sym isString
+str 61727261792065787065637473206279746573
+sym fail:
+sym size
+sym u32:
+sym nextPutAll:
+sym pad:
+end
+method i
+cm 0 0 3 0 contents WlWriter 0 1
+src at 13164 13193
+lines 0 1
+temps
+code 06000f00001112
+sym contents
+end
+endclass
+class define WlReader Object 288 -
+ivars bytes pos limit
+method c
+cm 3 0 6 0 on:from:to: WlReader 1 2
+src at 13318 13406
+lines 0 1
+temps aString start end
+code 000f00000500050105020f01031112
+sym basicNew
+sym setBytes:from:to:
+end
+method i
+cm 3 0 3 0 setBytes:from:to: WlReader 0 0
+src at 13409 13495
+lines 0 1
+temps aString start end
+code 05000a000d05010a010d05020a020d12
+end
+method i
+cm 0 0 3 -3 position WlReader 0 0
+src at 13498 13515
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 4 0 remaining WlReader 0 3
+src at 13518 13548
+lines 0 1
+temps
+code 060206011a000104011a02001112
+sym -
+int 1
+sym +
+end
+method i
+cm 0 0 4 0 atEnd WlReader 0 1
+src at 13551 13573
+lines 0 1
+temps
+code 060106021a00031112
+sym >
+end
+method i
+cm 1 0 5 0 fail: WlReader 0 5
+src at 13576 13641
+lines 0 1
+temps aString
+code 07000f0100040205000f03010f04011112
+global WaylandError
+sym new
+str 7761796c616e643a20
+sym ,
+sym signal:
+end
+method i
+cm 1 0 5 0 need: WlReader 0 8
+src at 13644 13752
+lines 0 1
+temps n
+code 050004001a0102161e000500060206011a020104031a04001a0503141f0002152d000004060f07011101142e00010d12
+int 0
+sym <
+sym -
+int 1
+sym +
+sym >
+str 617267756d656e7420706173742074686520656e64206f6620746865206d657373616765
+sym fail:
+end
+method i
+cm 0 1 6 0 u32 WlReader 0 12
+src at 13755 13985
+lines 0 3 7 4 63 5 89 6 99 7
+temps v
+code 0004000f01010d060006011c02010f03000600060104041a05001c02010f030004061c07011a05000600060104081a05001c02010f030004091c07011a050006000601040a1a05001c02010f0300040b1c07011a050009000d060104001a05000a010d05001112
+int 4
+sym need:
+sym at:
+sym value
+int 1
+sym +
+int 8
+sym bitShift:
+int 2
+int 16
+int 3
+int 24
+end
+method i
+cm 0 1 4 0 i32 WlReader 0 5
+src at 13988 14071
+lines 0 1
+temps v
+code 000f000009000d050004011a0205151b00050004031a0401141d0005001112
+sym u32
+int 2147483648
+sym >=
+int 4294967296
+sym -
+end
+method i
+cm 0 0 4 0 fixed WlReader 0 3
+src at 14135 14160
+lines 0 1
+temps
+code 000f000004010f02011112
+sym i32
+int 256
+sym /
+end
+method i
+cm 1 1 7 0 padded: WlReader 0 7
+src at 14163 14327
+lines 0 3 27 4 49 5 79 6
+temps n r
+code 0005000400050004001c01011a020104001c01011a03000f04010d06000601060105001a030004051a02010f060209010d060105001a03000400050004001c01011a020104001c01011a03000a010d05011112
+int 4
+sym \\
+sym -
+sym +
+sym need:
+int 1
+sym copyFrom:to:
+end
+method i
+cm 0 2 6 0 string WlReader 0 15
+src at 14416 14713
+lines 0 3 7 4 25 5 34 6 63 7 80 8 108 9
+temps n s
+code 000f000009000d050004011a0206151700011101141800010d0005000f030109010d05010f04000f050004011a020615360001143e000004060f070111010d05010408050004081a09010f0a0209010d0501070b04010f0c010f0d01156a0000040e0f07011101146b00010d05011112
+sym u32
+int 0
+sym =
+sym padded:
+sym last
+sym value
+str 737472696e67206e6f74204e554c2d7465726d696e61746564
+sym fail:
+int 1
+sym -
+sym copyFrom:to:
+global Character
+sym value:
+sym includes:
+str 737472696e6720776974682061204e554c2062797465
+end
+method i
+cm 0 0 4 0 array WlReader 0 2
+src at 14716 14748
+lines 0 1
+temps
+code 00000f00000f01011112
+sym u32
+sym padded:
+end
+endclass
+class define WlCodec Object 330 -
+method c
+cm 0 0 3 -1000003 maxMessageBytes WlCodec 1 1
+src at 14922 14947
+lines 0 1
+temps
+code 04001112
+int 4096
+end
+method c
+cm 1 0 5 0 fail: WlCodec 1 5
+src at 14967 15032
+lines 0 1
+temps aString
+code 07000f0100040205000f03010f04011112
+global WaylandError
+sym new
+str 7761796c616e643a20
+sym ,
+sym signal:
+end
+method c
+cm 3 6 7 0 encode:spec:args: WlCodec 1 26
+src at 15283 15898
+lines 0 3 8 4 61 5 74 6 138 7 146 8 159 9 192 10 200 11 228 12
+temps anId aSpec anArray w body size types i
+code 05010f000009060d05021c010005061c01001a0206151c0001143c000005010f030004040f050105061c01000f06000f050104070f05010f080111010d07090f0a0009030d040b09070d05061c010009080d050705081a0c0415880000050205071c0d01050605071c0d0105010f0e0005071c0d0105030f0f040d0507040b1a100009070d145200010d05030f110009040d05041c010004121a100009050d0505000f13001a140315be000005010f030004150f05010f0801110114bf00010d07090f0a0009030d05030e05000f16010d050504171c180105010f19001a10000f16010d05030f110005040f05011112
+sym types
+sym size
+sym =
+sym name
+str 2074616b657320
+sym ,
+sym printString
+str 20617267756d656e7473
+sym fail:
+global WlWriter
+sym new
+int 1
+sym <=
+sym at:
+sym nullable
+sym write:type:nullable:on:
+sym +
+sym contents
+int 8
+sym maxMessageBytes
+sym >
+str 206d657373616765206c6172676572207468616e2034303936206279746573
+sym u32:
+int 16
+sym bitShift:
+sym opcode
+end
+method c
+cm 4 0 6 0 write:type:nullable:on: WlCodec 1 24
+src at 15918 16508
+lines 0 2 24 3 48 4 72 5 130 6 213 7 272 8 296 9 314 10
+temps v t n w
+code 050104001a0109151600050305000f02011101141700010d050104031a0109152e00050305000f04011101142f00010d050104051a0109154600050305000f06011101144700010d050104071a01091580000500011a010915630005020f0800146400031572000004090f0a011101147300010d050305000f0b011101148100010d0501040c1a010915d3000500011a0109169f000500040d1a0e0614a0000215ab0005020f080014ac000315ba0000040f0f0a01110114bb00010d050305000e011a010915cb000d040d0f0401110114d400010d050104101a0109150e0105000f110015f1000500040d1a120314f2000315f900011401010004130f0a0111010d050305000f04011101140f01010d050104141a0109152601050305000f15011101142701010d050104161a0109153801001101143901010d0004170f0a011112
+sym int
+sym ==
+sym i32:
+sym uint
+sym u32:
+sym fixed
+sym fixed:
+sym string
+sym not
+str 6e756c6c20737472696e67
+sym fail:
+sym string:
+sym object
+int 0
+sym =
+str 6e756c6c206f626a656374
+sym newId
+sym isInteger
+sym >
+str 6e65775f6964206d75737420626520706f736974697665
+sym array
+sym array:
+sym fd
+str 756e6b6e6f776e2074797065
+end
+method c
+cm 2 1 4 0 fdsOf:args: WlCodec 1 6
+src at 16567 16738
+lines 0 3 8 4 19 5
+temps aSpec anArray r
+code 07000f010009020d05000f020017030f04010d05020f05001112
+global OrderedCollection
+sym new
+sym types
+block
+cm 2 0 5 0 . WlCodec 1 4
+src -
+lines 0 4
+temps t i
+code 050004001a0109151b0008010208010105011c02010f0301141c000113
+sym fd
+sym ==
+sym at:
+sym add:
+end
+sym doWithIndex:
+sym asArray
+end
+method c
+cm 2 4 7 0 header:at: WlCodec 1 30
+src at 16938 17386
+lines 0 3 31 4 50 5 66 6 76 7 126 8 151 9
+temps aString start r id word size
+code 05001c000005011a010104021a030004041a0502151d00011101141e00010d070605000501050104071a03000f080309020d05020f090009030d05020f090009040d0504040a1c0b0109050d050504041a05021665000505040c1c0d01040e1a0f0714660002157c0000041005050f11000f12010f13011101147d00010d0505000f14001a15031595000004160f13011101149600010d071704180f19010e040205030f1a020d0e041b0504041c1c1d010f1a020d0e041805050f1a020d1112
+sym size
+sym -
+int 1
+sym +
+int 8
+sym <
+global WlReader
+int 7
+sym on:from:to:
+sym u32
+int -16
+sym bitShift:
+int 4
+sym \\
+int 0
+sym ~=
+str 626164206d6573736167652073697a6520
+sym printString
+sym ,
+sym fail:
+sym maxMessageBytes
+sym >
+str 6d657373616765206c6172676572207468616e2034303936206279746573
+global Array
+int 3
+sym basicNew:
+sym basicAt:put:
+int 2
+int 65535
+sym bitAnd:
+end
+method c
+cm 6 5 9 0 decode:at:size:objectId:spec:fds: WlCodec 1 22
+src at 17544 18043
+lines 0 3 29 4 37 5 55 6 121 7 150 8
+temps aString start size anId aSpec fdBlock r args types i
+code 07000500050104011a0200050105021a020004031a04010f050309060d05040f060009080d070705081c08000f090109070d040309090d05081c0800090a0d0509050a1a0a041577000507050900050805091c0b0105040f0c0005091c0b01050605050f0d041c0e020d050904031a020009090d143f00010d05060f0f00158500011495000005040f100004110f12010f130111010d07140503050405070f15031112
+global WlReader
+int 8
+sym +
+int 1
+sym -
+sym on:from:to:
+sym types
+global Array
+sym size
+sym new:
+sym <=
+sym at:
+sym nullable
+sym read:nullable:from:fds:
+sym at:put:
+sym atEnd
+sym name
+str 206d657373616765206c6f6e676572207468616e2069747320617267756d656e7473
+sym ,
+sym fail:
+global WlMessage
+sym object:spec:args:
+end
+method c
+cm 4 1 4 0 read:nullable:from:fds: WlCodec 1 21
+src at 18063 18683
+lines 0 3 22 4 44 5 66 6 127 7 189 8 239 9 261 10 310 11
+temps t n r fdBlock v
+code 050004001a010915140005020f02001101141500010d050004031a0109152a0005020f04001101142b00010d050004051a010915400005020f05001101144100010d050004061a0109157d0005020f060009040d0504011a010915650005010f0700146600031574000004080f09011101147500010d05041101147e00010d0500040a1a010915bb0005020f040009040d0504040b1a0c0615a30005010f070014a4000315b20000040d0f0901110114b300010d0504110114bc00010d0500040e1a010915ed0005020f040009040d0504040b1a0c0615e40000040f0f0901110114e500010d0504110114ee00010d050004101a010915030105020f10001101140401010d050004111a010915340105030f120009040d0504011a0109152b010004130f09011101142c01010d05041101143501010d0004140f09011112
+sym int
+sym ==
+sym i32
+sym uint
+sym u32
+sym fixed
+sym string
+sym not
+str 6e756c6c20737472696e67
+sym fail:
+sym object
+int 0
+sym =
+str 6e756c6c206f626a656374
+sym newId
+str 6e756c6c206e65775f6964
+sym array
+sym fd
+sym value
+str 6d697373696e672066696c652064657363726970746f72
+str 756e6b6e6f776e2074797065
+end
+endclass
+class define WlConnection Object 411 -
+ivars socket side protocol objects nextId freeIds inbuf inpos outbox fdQueue
+method c
+cm 0 0 3 -1000003 serverIdBase WlConnection 1 1
+src at 19347 19376
+lines 0 1
+temps
+code 04001112
+int 4278190080
+end
+method c
+cm 0 0 3 -1000003 maxObjects WlConnection 1 1
+src at 19437 19458
+lines 0 1
+temps
+code 04001112
+int 32768
+end
+method c
+cm 1 0 6 0 client: WlConnection 1 5
+src at 19483 19575
+lines 0 1
+temps aSocket
+code 000f00000500040107020f03000f04031112
+sym new
+sym client
+global WlProtocol
+sym standard
+sym setSocket:side:protocol:
+end
+method c
+cm 1 0 6 0 server: WlConnection 1 5
+src at 19600 19692
+lines 0 1
+temps aSocket
+code 000f00000500040107020f03000f04031112
+sym new
+sym server
+global WlProtocol
+sym standard
+sym setSocket:side:protocol:
+end
+method c
+cm 2 0 6 0 side:protocol: WlConnection 1 2
+src at 19717 19813
+lines 0 1
+temps aSymbol aProtocol
+code 000f000001050005010f01031112
+sym new
+sym setSocket:side:protocol:
+end
+method i
+cm 3 0 9 0 setSocket:side:protocol: WlConnection 0 21
+src at 19816 20256
+lines 0 2 15 3 23 4 61 5 84 6 92 7 102 8 117 9
+temps aSocket aSymbol aProtocol
+code 05000a000d05010a010d05020a020d07000f01000a030d06030402070304040f05010e0402060204061c07010f08020d0e040404020f08020d1c09020d0601040a1a0b09154c000404145100070c0f0d000a040d070e0f01000a050d040f0a060d04020a070d0710071104120f13010f14010a080d070e0f01000a090d12
+global Dictionary
+sym new
+int 1
+global Array
+int 2
+sym basicNew:
+str 776c5f646973706c6179
+sym at:
+sym basicAt:put:
+sym at:put:
+sym client
+sym ==
+global WlConnection
+sym serverIdBase
+global OrderedCollection
+str 
+global WriteStream
+global String
+int 256
+sym new:
+sym on:
+end
+method i
+cm 0 0 3 -2 socket WlConnection 0 0
+src at 20259 20277
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 side WlConnection 0 0
+src at 20280 20294
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 protocol WlConnection 0 0
+src at 20297 20319
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 4 0 sentDirection WlConnection 0 4
+src at 20365 20438
+lines 0 1
+temps
+code 060104001a0109150f00040214110004031112
+sym client
+sym ==
+sym requests
+sym events
+end
+method i
+cm 0 0 4 0 receivedDirection WlConnection 0 4
+src at 20441 20518
+lines 0 1
+temps
+code 060104001a0109150f00040214110004031112
+sym client
+sym ==
+sym events
+sym requests
+end
+method i
+cm 3 0 7 0 protocolError:object:code: WlConnection 0 4
+src at 20521 20643
+lines 0 1
+temps aText anId aCode
+code 070005010502040105000f02010f03031112
+global WaylandProtocolError
+str 7761796c616e643a20
+sym ,
+sym object:code:text:
+end
+method i
+cm 1 0 5 0 interfaceOf: WlConnection 0 3
+src at 20662 20726
+lines 0 1
+temps anId
+code 0603050017000f01020f02001112
+block
+cm 0 0 3 0 . WlConnection 0 0
+src -
+lines 0 1
+temps
+code 011b130113
+end
+sym at:ifAbsent:
+sym first
+end
+method i
+cm 1 0 5 0 versionOf: WlConnection 0 4
+src at 20729 20791
+lines 0 1
+temps anId
+code 0603050017000f010204021c03011112
+block
+cm 0 0 3 0 . WlConnection 0 0
+src -
+lines 0 1
+temps
+code 011b130113
+end
+sym at:ifAbsent:
+int 2
+sym at:
+end
+method i
+cm 0 0 3 0 objectCount WlConnection 0 1
+src at 20794 20823
+lines 0 1
+temps
+code 06031c00001112
+sym size
+end
+method i
+cm 1 0 4 0 isClientId: WlConnection 0 5
+src at 20826 20896
+lines 0 1
+temps anId
+code 050004001a0103151700050007020f03001a0402141800031112
+int 0
+sym >
+global WlConnection
+sym serverIdBase
+sym <
+end
+method i
+cm 3 1 8 0 register:as:version: WlConnection 0 24
+src at 20899 21492
+lines 0 3 10 4 41 5 72 6 112 7 145 8 178 9
+temps anId anInterfaceName aVersion i
+code 060205011c000109030d05020f01001521000502040205030f03000f0402142200031529000114470000050104050f060105020f07000f060104080f0601040204090f0a0311010d060305000f0b01156e0000040c05000f07000f0601040d0f0601040204090f0a031101146f00010d06031c0e00070f0f10001a1105158f00000412040204130f0a031101149000010d06030500071404130f15010e040205030f16020d0e041305020f16020d1c17020d05001112
+sym at:
+sym isInteger
+int 1
+sym version
+sym between:and:
+str 2076657273696f6e20
+sym ,
+sym printString
+str 20756e737570706f72746564
+int 0
+sym protocolError:object:code:
+sym includesKey:
+str 696420
+str 20616c726561647920696e20757365
+sym size
+global WlConnection
+sym maxObjects
+sym >=
+str 746f6f206d616e79206f626a65637473
+int 2
+global Array
+sym basicNew:
+sym basicAt:put:
+sym at:put:
+end
+method i
+cm 2 1 6 0 newId:version: WlConnection 0 6
+src at 21596 21815
+lines 0 3 36 4
+temps anInterfaceName aVersion id
+code 06050f0000151c00060404011a02000a040d060404011a030114210006050f040009020d000502050005010f05031112
+sym isEmpty
+int 1
+sym +
+sym -
+sym removeFirst
+sym register:as:version:
+end
+method i
+cm 1 0 5 0 forget: WlConnection 0 2
+src at 21871 21927
+lines 0 1
+temps anId
+code 0603050017000f01020d12
+block
+cm 0 0 3 0 . WlConnection 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym removeKey:ifAbsent:
+end
+method i
+cm 1 0 4 0 released: WlConnection 0 5
+src at 21998 22112
+lines 0 1
+temps anId
+code 0005000f00010d0005000f0101151a00060104021a0309141b0003152800060505000f0401142900010d12
+sym forget:
+sym isClientId:
+sym client
+sym ==
+sym add:
+end
+method i
+cm 3 3 6 0 send:to:args: WlConnection 0 5
+src at 22131 22384
+lines 0 3 11 4 25 5 37 6 46 7
+temps aName anId anArray spec bytes fds
+code 00050005010f000209030d07010501050305020f020309040d0701050305020f030209050d00050405050f04020d05041112
+sym specOf:on:
+global WlCodec
+sym encode:spec:args:
+sym fdsOf:args:
+sym write:fds:
+end
+method i
+cm 4 3 7 0 send:to:new:args: WlConnection 0 17
+src at 22492 23104
+lines 0 3 20 5 57 6 81 7 92 8 108 9
+temps aName anId anInterfaceName anArray k version id
+code 040005031c01000f0201170317040f050209040d050404001a060315350000050005010f07020f080005041c0901011a0a09143600031548000503050404001a0b011c0901144e000005010f0c0109050d00050205050f0d0209060d00050005010503170e0f0f010f10030d05061112
+int 1
+sym size
+sym to:
+block
+cm 1 0 4 0 . WlConnection 0 3
+src -
+lines 0 3
+temps i
+code 08010305001c000104011a020913
+sym at:
+sym new
+sym ==
+end
+block
+cm 0 0 4 0 . WlConnection 0 4
+src -
+lines 0 3
+temps
+code 07000f010004020f03011b130113
+global WaylandError
+sym new
+str 7761796c616e643a20236e6577206578706563746564
+sym signal:
+end
+sym detect:ifNone:
+sym >
+sym specOf:on:
+sym interfaces
+sym at:
+sym ==
+sym -
+sym versionOf:
+sym newId:version:
+block
+cm 1 0 4 0 . WlConnection 0 2
+src -
+lines 0 8
+temps a
+code 050004001a0109151000080106141200050013
+sym new
+sym ==
+end
+sym collect:
+sym send:to:args:
+end
+method i
+cm 2 1 5 0 specOf:on: WlConnection 0 13
+src at 23107 23439
+lines 0 3 9 4 43 5 54 6
+temps aName anId iface
+code 0005010f000109020d0502011a010915290007020f0300040405010f05000f06010f07011101142a00010d0502000f08000f0901170a170b0f0c021112
+sym interfaceOf:
+sym ==
+global WaylandError
+sym new
+str 7761796c616e643a206e6f206f626a65637420
+sym printString
+sym ,
+sym signal:
+sym sentDirection
+sym messages:
+block
+cm 1 0 4 0 . WlConnection 0 2
+src -
+lines 0 5
+temps m
+code 05000f00000801001a010613
+sym name
+sym =
+end
+block
+cm 0 0 5 0 . WlConnection 0 7
+src -
+lines 0 6
+temps
+code 07000f010004020801020f03000f040104050f04010801000f04010f060113
+global WaylandError
+sym new
+str 7761796c616e643a20
+sym name
+sym ,
+str 20686173206e6f20
+sym signal:
+end
+sym detect:ifNone:
+end
+method i
+cm 2 0 5 0 write:fds: WlConnection 0 6
+src at 23442 23634
+lines 0 2 33 3
+temps bytes fds
+code 0600011a0009151f00060805000f01010d060905010f02010d001101142000010d05010f0300153300060005000f0401143c000600050005010f05020d12
+sym ==
+sym nextPutAll:
+sym addAll:
+sym isEmpty
+sym send:
+sym send:fds:
+end
+method i
+cm 0 1 5 0 takeOutbox WlConnection 0 6
+src at 23681 23771
+lines 0 1
+temps r
+code 06080f000009000d0701070204030f04010f05010a080d05001112
+sym contents
+global WriteStream
+global String
+int 256
+sym new:
+sym on:
+end
+method i
+cm 0 1 3 0 takeOutboxFds WlConnection 0 3
+src at 23824 23906
+lines 0 1
+temps r
+code 06090f000009000d07010f02000a090d05001112
+sym asArray
+global OrderedCollection
+sym new
+end
+method i
+cm 2 0 5 0 feed:fds: WlConnection 0 6
+src at 24007 24188
+lines 0 2 34 3 44 4
+temps aString aCollection
+code 060704001a01031520000606060706061c02000f03020a060d04000a07142100010d060605000f04010a060d060905010f05010d12
+int 1
+sym >
+sym size
+sym copyFrom:to:
+sym ,
+sym addAll:
+end
+method i
+cm 0 0 4 0 buffered WlConnection 0 4
+src at 24191 24227
+lines 0 1
+temps
+code 06061c000006071a010104021a03001112
+sym size
+sym -
+int 1
+sym +
+end
+method i
+cm 0 0 4 0 nextFd WlConnection 0 4
+src at 24230 24351
+lines 0 2 33 3
+temps
+code 0600011a0009151f0006090f010015150001141a0006090f02001101142000010d06000f03001112
+sym ==
+sym isEmpty
+sym removeFirst
+sym nextFd
+end
+method i
+cm 0 2 5 0 nextBuffered WlConnection 0 9
+src at 24443 24647
+lines 0 3 12 4 50 5 59 6 74 7
+temps h msg
+code 0700060606070f010209000d0500011a0209162600000f0300050004041c05011a060214270002153000011101143100010d0005000f070109010d0607050004041c05011a08000a070d05011112
+global WlCodec
+sym header:at:
+sym ==
+sym buffered
+int 3
+sym at:
+sym <
+sym decode:
+sym +
+end
+method i
+cm 0 2 5 0 nextMessage WlConnection 0 14
+src at 24738 25112
+lines 0 3 39 5 56 6 99 7 115 8 129 9
+temps h more
+code 0700060606070f01020900011a0209162300000f0300050004041c05011a060514240003167f000600011a0209153600011101143700010d06000500011a0209154f000407000f03001a0801145d00050004041c0501000f03001a08010f090109010d05010f0a00157100011101147200010d000501040b0f0c020d140000010d000f0d001112
+global WlCodec
+sym header:at:
+sym ==
+sym buffered
+int 3
+sym at:
+sym >=
+int 8
+sym -
+sym receive:
+sym isEmpty
+array 0
+sym feed:fds:
+sym nextBuffered
+end
+method i
+cm 1 6 9 0 decode: WlConnection 0 27
+src at 25115 25822
+lines 0 3 18 4 27 5 61 6 73 7 119 8 134 9 187 10 212 11 219 12
+temps h id op iface specs spec msg
+code 05000f000009010d050004011c020109020d0005010f030109030d0503011a0409153b0000040505010f06000f0701040804090f0a031101143c00010d0503000f0b000f0c0109040d050205041c0d001a0e02155a00011476000005030f0f0004100f070105020f06000f0701050104080f0a0311010d0504050204081a11001c020109050d05050f12000005010f13011a140315b9000005050f0f0004150f070105050f12000f06000f0701050104080f0a03110114ba00010d071606060607050004171c02010501050517180f190609060d0005060f1a010d05061112
+sym first
+int 2
+sym at:
+sym interfaceOf:
+sym ==
+str 756e6b6e6f776e206f626a65637420
+sym printString
+sym ,
+int 1
+int 0
+sym protocolError:object:code:
+sym receivedDirection
+sym messages:
+sym size
+sym <
+sym name
+str 20686173206e6f206f70636f646520
+sym +
+sym since
+sym versionOf:
+sym >
+str 206e656564732076657273696f6e20
+global WlCodec
+int 3
+block
+cm 0 0 3 0 . WlConnection 0 1
+src -
+lines 0 10
+temps
+code 000f000013
+sym nextFd
+end
+sym decode:at:size:objectId:spec:fds:
+sym checkObjects:
+end
+method i
+cm 1 7 8 0 checkObjects: WlConnection 0 38
+src at 26022 27350
+lines 0 3 21 4 39 5 72 6 96 7 137 8 167 9 209 10 219 11 271 12 280 13 300 15 330 16 356 17 394 18
+temps aMessage spec types i - v t want
+code 05000f000009010d05010f010009020d040209030d05021c030009040d050305041a040415ba01050205031c050109060d050005030f060109050d05010f070005031c050109070d050604081a0909155c000505040a1a0b07145d000315cf000005050f0c01011a090915870000040d05050f0e000f0f0105000f1000040a0f11031101148800010d0507011a090916a3000005050f0c010f120005071a0b0714a4000315cb0000041305050f0e000f0f0104140f0f0105070f0f0105000f1000040a0f1103110114cc000114d000010d050604151a090915ab010005050f1601060104171a09091a180615f20001140e0100041905050f0e000f0f01041a0f0f0105000f1000040a0f110311010d0507011a0909162c0100050505070005000f10000f1b010f1c0314a8010503041d1a1e0215480100041f05000f1000040a0f11031101144901010d06020500050304201a21010f060117220f2302011a09091588010004240500050304201a21010f06010f0e000f0f0105000f1000040a0f11031101148901010d0005050500050304201a21010f06010500050304021a21010f06010f1c0314ac01010d050304021a250009030d141d00010d12
+sym spec
+sym types
+int 1
+sym size
+sym <=
+sym at:
+sym arg:
+sym interfaces
+sym object
+sym ==
+int 0
+sym ~=
+sym interfaceOf:
+str 756e6b6e6f776e206f626a65637420
+sym printString
+sym ,
+sym objectId
+sym protocolError:object:code:
+sym name
+str 6f626a65637420
+str 206973206e6f74206120
+sym newId
+sym isClientId:
+sym server
+sym =
+str 6e657720696420
+str 206f7574206f662072616e6765
+sym versionOf:
+sym register:as:version:
+int 3
+sym <
+str 756e7479706564206e657720696420776974686f75742069747320696e74657266616365
+int 2
+sym -
+block
+cm 0 0 3 0 . WlConnection 0 0
+src -
+lines 0 16
+temps
+code 0113
+end
+sym at:ifAbsent:
+str 756e6b6e6f776e20696e7465726661636520
+sym +
+end
+method i
+cm 0 0 4 0 close WlConnection 0 2
+src at 27353 27399
+lines 0 1
+temps
+code 0600011a0009150d000114120006000f01000d12
+sym ==
+sym close
+end
+endclass
+class define WlProtocolGenerator Object 569 -
+method c
+cm 0 0 3 -1000003 files WlProtocolGenerator 1 1
+src at 27726 27802
+lines 0 1
+temps
+code 04001112
+array 3
+str 7761796c616e642e786d6c
+str 7864672d7368656c6c2e786d6c
+str 7864672d6465636f726174696f6e2d756e737461626c652d76312e786d6c
+end
+method c
+cm 1 2 5 0 sourceFor: WlProtocolGenerator 1 24
+src at 27928 29493
+lines 0 3 10 4 25 5 33 13 35 16 43 17 51 19 63 20 71 21 79 23 87 24 95 29
+temps xmlTexts out protos
+code 050017000f010109020d0702070304040f05010f060109010d050104070f08010d05021709170a0f0b020d0501040c0f08010d0502070d0f0e00170f0f1002171117120f0b020d050104130f08010d050217140f15010d050104160f08010d05010f17001112
+block
+cm 1 0 4 0 . WlProtocolGenerator 1 2
+src -
+lines 0 3
+temps t
+code 070005000f010113
+global WlXmlReader
+sym parse:
+end
+sym collect:
+global WriteStream
+global String
+int 65536
+sym new:
+sym on:
+str 225761796c616e642070726f746f636f6c207461626c65732028657069632023363136292c2067656e65726174656420627920576c50726f746f636f6c47656e657261746f722066726f6d2074657374732f7761796c616e642f70726f746f636f6c732f2a2e786d6c0a20287761796c616e6420312e32332e312c207761796c616e642d70726f746f636f6c7320312e33383b204d4954206c6963656e63652c207365652074686520584d4c2066696c6573292e20446f206e6f7420656469743a20726567656e657261746520776974680a2073742074657374732f7761796c616e642f67656e65726174652e73742e20496e746572666163653a2023286e616d652076657273696f6e207265717565737473206576656e747320656e756d73293b206d6573736167653a2023286e616d650a207369676e617475726520696e74657266616365732073696e63652064657374727563746f72292c207369676e6174757265206c6574746572732069207520662073206f206e2061206820283f206265666f72653a206e756c6c61626c65292c20616e0a20756e7479706564206e65775f6964207772697474656e20732075206e3b20656e756d3a2023286e616d652023282328656e7472792076616c756529202e2e2e29292e220a4f626a65637420737562636c6173733a20576c50726f746f636f6c73205b0a20202270726f746f636f6c7320616e6420746865206e616d6573206f6620746865697220696e7465726661636573220a2020576c50726f746f636f6c7320636c617373203e3e2070726f746f636f6c73205b205e2328
+sym nextPutAll:
+block
+cm 1 0 6 0 . WlProtocolGenerator 1 12
+src -
+lines 0 14 28 15 43 16
+temps p
+code 0801010e04000f01010d0e050004021c03010f04010d04050f01010d050004060f0701170817090f0a020d080101040b0f010113
+str 2328
+sym nextPutAll:
+str 6e616d65
+sym at:
+sym print:
+str 202328
+str 696e74657266616365
+sym elements:
+block
+cm 1 0 5 0 . WlProtocolGenerator 1 3
+src -
+lines 0 15
+temps i
+code 080201050004001c01010f020113
+str 6e616d65
+sym at:
+sym print:
+end
+block
+cm 0 0 3 0 . WlProtocolGenerator 1 1
+src -
+lines 0 15
+temps
+code 0802010f000013
+sym space
+end
+sym do:separatedBy:
+str 2929
+end
+block
+cm 0 0 3 0 . WlProtocolGenerator 1 1
+src -
+lines 0 16
+temps
+code 0801010f000013
+sym space
+end
+sym do:separatedBy:
+str 29205d0a2020576c50726f746f636f6c7320636c617373203e3e20696e7465726661636553656c6563746f7273205b205e2328
+global OrderedCollection
+sym new
+block
+cm 2 0 6 0 . WlProtocolGenerator 1 4
+src -
+lines 0 19
+temps acc p
+code 05000e050104000f01010f02010d0f030013
+str 696e74657266616365
+sym elements:
+sym addAll:
+sym yourself
+end
+sym inject:into:
+block
+cm 1 0 6 0 . WlProtocolGenerator 1 4
+src -
+lines 0 20
+temps i
+code 08010100050004001c01010f02010f030113
+str 6e616d65
+sym at:
+sym selectorFor:
+sym nextPutAll:
+end
+block
+cm 0 0 3 0 . WlProtocolGenerator 1 1
+src -
+lines 0 20
+temps
+code 0801010f000013
+sym space
+end
+str 29205d0a
+block
+cm 1 0 4 0 . WlProtocolGenerator 1 4
+src -
+lines 0 23
+temps p
+code 050004000f010117020f030113
+str 696e74657266616365
+sym elements:
+block
+cm 1 0 5 0 . WlProtocolGenerator 1 1
+src -
+lines 0 23
+temps i
+code 0005000802010f000213
+sym interface:on:
+end
+sym do:
+end
+sym do:
+str 5d0a0a22756e6974c3a9206475206e6f796175203a206e6f6d73206c69627265732064c3a9636c6172c3a973202838322d756e6974732e73742c2076c3a972696669c3a9207061722074657374732f73756e69742f6b65726e656c756e6974732e737429220a2272657175697265733a204f626a656374220a
+sym contents
+end
+method c
+cm 1 2 6 0 selectorFor: WlProtocolGenerator 1 12
+src at 29558 29846
+lines 0 3 23 4 31 5 35 6 43 7
+temps aName out up
+code 0700070105001c020004031a04000f05010f060109010d050104070f08010d0209020d050017090f0a010d05010f0b001112
+global WriteStream
+global String
+sym size
+int 5
+sym +
+sym new:
+sym on:
+str 6966616365
+sym nextPutAll:
+block
+cm 1 0 4 0 . WlProtocolGenerator 1 4
+src -
+lines 0 6
+temps c
+code 050004001a0106151100020c0102142c0008010108010215220005000f020014240005000f03010d030c010213
+char 95
+sym =
+sym asUppercase
+sym nextPut:
+end
+sym do:
+sym contents
+end
+method c
+cm 1 1 6 0 number: WlProtocolGenerator 1 15
+src at 29878 30170
+lines 0 3 26 4 34 5 44 6 66 7
+temps aString s
+code 0500011a000915180007010f020004030f04011101141900010d05000f050009010d050104060f070115420007080501040905011c0a000f0b02040c0f0d02144b0007080501040e0f0d021112
+sym ==
+global WaylandError
+sym new
+str 7761796c616e6420786d6c3a206d697373696e672076616c7565
+sym signal:
+sym trimSeparators
+str 3078
+sym startsWith:
+global Integer
+int 3
+sym size
+sym copyFrom:to:
+int 16
+sym readFrom:radix:
+int 10
+end
+method c
+cm 2 0 7 0 interface:on: WlProtocolGenerator 1 26
+src at 30202 31106
+lines 0 2 31 3 65 4 73 6 88 8 96 10 111 12 119 14 126 18 134 20
+temps i out
+code 05010e04000f01010d0e00050004021c03010f04010f01010d04050f01010d05010e050004061c03010f07010d0e0f08000d00050004091c03010f0a010f07010d0501040b0f01010d0500040c0f0d01170e170f0f10020d050104110f01010d050004120f0d01171317140f10020d050104150f01010d050004160f0d01171717180f10020d050104190f01010d12
+str 2020576c50726f746f636f6c7320636c617373203e3e20
+sym nextPutAll:
+str 6e616d65
+sym at:
+sym selectorFor:
+str 205b205e2328
+str 6e616d65
+sym print:
+sym space
+str 76657273696f6e
+sym number:
+str 0a202020202328
+str 72657175657374
+sym elements:
+block
+cm 1 0 5 0 . WlProtocolGenerator 1 1
+src -
+lines 0 6
+temps m
+code 0005000801010f000213
+sym message:on:
+end
+block
+cm 0 0 4 0 . WlProtocolGenerator 1 2
+src -
+lines 0 6
+temps
+code 08010104000f010113
+str 0a202020202020
+sym nextPutAll:
+end
+sym do:separatedBy:
+str 290a202020202328
+str 6576656e74
+block
+cm 1 0 5 0 . WlProtocolGenerator 1 1
+src -
+lines 0 10
+temps m
+code 0005000801010f000213
+sym message:on:
+end
+block
+cm 0 0 4 0 . WlProtocolGenerator 1 2
+src -
+lines 0 10
+temps
+code 08010104000f010113
+str 0a202020202020
+sym nextPutAll:
+end
+str 290a202020202328
+str 656e756d
+block
+cm 1 0 6 0 . WlProtocolGenerator 1 12
+src -
+lines 0 15 28 16 37 17 43 18
+temps e
+code 0801010e04000f01010d0e050004021c03010f04010d04050f01010d050004060f0701170817090f0a020d080101040b0f010113
+str 2328
+sym nextPutAll:
+str 6e616d65
+sym at:
+sym print:
+str 202328
+str 656e747279
+sym elements:
+block
+cm 1 0 7 0 . WlProtocolGenerator 1 10
+src -
+lines 0 16
+temps x
+code 0802010e04000f01010d0e050004021c03010f04010d0e0f05000d0e00050004061c03010f07010f04010d04080f090113
+str 2328
+sym nextPutAll:
+str 6e616d65
+sym at:
+sym print:
+sym space
+str 76616c7565
+sym number:
+char 41
+sym nextPut:
+end
+block
+cm 0 0 3 0 . WlProtocolGenerator 1 1
+src -
+lines 0 17
+temps
+code 0802010f000013
+sym space
+end
+sym do:separatedBy:
+str 2929
+end
+block
+cm 0 0 4 0 . WlProtocolGenerator 1 2
+src -
+lines 0 18
+temps
+code 08010104000f010113
+str 0a202020202020
+sym nextPutAll:
+end
+str 2929205d0a
+end
+method c
+cm 2 3 7 0 message:on: WlProtocolGenerator 1 33
+src at 31138 31987
+lines 0 3 15 4 23 5 30 12 36 13 78 14 88 15 138 16
+temps m out sig ifaces s
+code 0700070104020f03010f040109020d07050f060009030d050004070f080117090f0a010d05010e040b0f0c010d0e0500040d1c0e010f0f010d0e0f10000d0e05020f11000f0f010d04120f0c010d0503171317140f15020d05010e04160f0c010d0e050004171c0e010e011a18091577000d041914800009040d0005040f1a010f0f010d0e0f10000d0e0500041b1c0e01041c1a1d06159e00041914a000041e0f0f010d041f0f20010d12
+global WriteStream
+global String
+int 16
+sym new:
+sym on:
+global OrderedCollection
+sym new
+str 617267
+sym elements:
+block
+cm 1 1 6 0 . WlProtocolGenerator 1 19
+src -
+lines 0 6 10 7 38 8 72 10 100 11 113 12
+temps a t
+code 050004001c010109010d050104021a0306152200050004041c0101011a05091423000315480008010204060f07010d0801030e04080f09010d0e040a0f09010d040b0f09011489000500040c1c0101040d1a0306156200080102040e0f0f01146300010d0801020005010f10010f0f010d080103050004111c01010e011a05091586000d04120f090113
+str 74797065
+sym at:
+str 6e65775f6964
+sym =
+str 696e74657266616365
+sym ==
+str 73756e
+sym nextPutAll:
+str 
+sym add:
+str 
+str 
+str 616c6c6f772d6e756c6c
+str 74727565
+char 63
+sym nextPut:
+sym letterFor:
+str 696e74657266616365
+str 
+end
+sym do:
+str 2328
+sym nextPutAll:
+str 6e616d65
+sym at:
+sym print:
+sym space
+sym contents
+str 202328
+block
+cm 1 0 4 0 . WlProtocolGenerator 1 1
+src -
+lines 0 14
+temps s
+code 08010105000f000113
+sym print:
+end
+block
+cm 0 0 3 0 . WlProtocolGenerator 1 1
+src -
+lines 0 14
+temps
+code 0801010f000013
+sym space
+end
+sym do:separatedBy:
+str 2920
+str 73696e6365
+sym ==
+int 1
+sym number:
+str 74797065
+str 64657374727563746f72
+sym =
+int 0
+char 41
+sym nextPut:
+end
+method c
+cm 1 0 5 0 letterFor: WlProtocolGenerator 1 23
+src at 32019 32377
+lines 0 2 57 3 114 4 152 5
+temps aType
+code 050004001a010615110004021101141200010d050004031a010615240004041101142500010d050004051a010615370004061101143800010d050004071a0106154a0004081101144b00010d050004091a0106155d00040a1101145e00010d0500040b1a0106157000040c1101147100010d0500040d1a0106158300040e1101148400010d0500040f1a010615960004101101149700010d07110f1200041305000f14000f15010f16011112
+str 696e74
+sym =
+char 105
+str 75696e74
+char 117
+str 6669786564
+char 102
+str 737472696e67
+char 115
+str 6f626a656374
+char 111
+str 6e65775f6964
+char 110
+str 6172726179
+char 97
+str 6664
+char 104
+global WaylandError
+sym new
+str 7761796c616e6420786d6c3a20756e6b6e6f776e207479706520
+sym printString
+sym ,
+sym signal:
+end
+endclass
+file 88-waylandprotocols.st 17627 472018990
+class define WlProtocols Object 6 -
+method c
+cm 0 0 3 -1000003 protocols WlProtocols 1 1
+src at 578 1112
+lines 0 1
+temps
+code 04001112
+array 3
+array 2
+str 7761796c616e64
+array 22
+str 776c5f646973706c6179
+str 776c5f7265676973747279
+str 776c5f63616c6c6261636b
+str 776c5f636f6d706f7369746f72
+str 776c5f73686d5f706f6f6c
+str 776c5f73686d
+str 776c5f627566666572
+str 776c5f646174615f6f66666572
+str 776c5f646174615f736f75726365
+str 776c5f646174615f646576696365
+str 776c5f646174615f6465766963655f6d616e61676572
+str 776c5f7368656c6c
+str 776c5f7368656c6c5f73757266616365
+str 776c5f73757266616365
+str 776c5f73656174
+str 776c5f706f696e746572
+str 776c5f6b6579626f617264
+str 776c5f746f756368
+str 776c5f6f7574707574
+str 776c5f726567696f6e
+str 776c5f737562636f6d706f7369746f72
+str 776c5f73756273757266616365
+array 2
+str 7864675f7368656c6c
+array 5
+str 7864675f776d5f62617365
+str 7864675f706f736974696f6e6572
+str 7864675f73757266616365
+str 7864675f746f706c6576656c
+str 7864675f706f707570
+array 2
+str 7864675f6465636f726174696f6e5f756e737461626c655f7631
+array 2
+str 7a7864675f6465636f726174696f6e5f6d616e616765725f7631
+str 7a7864675f746f706c6576656c5f6465636f726174696f6e5f7631
+end
+method c
+cm 0 0 3 -1000003 interfaceSelectors WlProtocols 1 1
+src at 1136 1656
+lines 0 1
+temps
+code 04001112
+array 29
+sym ifaceWlDisplay
+sym ifaceWlRegistry
+sym ifaceWlCallback
+sym ifaceWlCompositor
+sym ifaceWlShmPool
+sym ifaceWlShm
+sym ifaceWlBuffer
+sym ifaceWlDataOffer
+sym ifaceWlDataSource
+sym ifaceWlDataDevice
+sym ifaceWlDataDeviceManager
+sym ifaceWlShell
+sym ifaceWlShellSurface
+sym ifaceWlSurface
+sym ifaceWlSeat
+sym ifaceWlPointer
+sym ifaceWlKeyboard
+sym ifaceWlTouch
+sym ifaceWlOutput
+sym ifaceWlRegion
+sym ifaceWlSubcompositor
+sym ifaceWlSubsurface
+sym ifaceXdgWmBase
+sym ifaceXdgPositioner
+sym ifaceXdgSurface
+sym ifaceXdgToplevel
+sym ifaceXdgPopup
+sym ifaceZxdgDecorationManagerV1
+sym ifaceZxdgToplevelDecorationV1
+end
+method c
+cm 0 0 3 -1000003 ifaceWlDisplay WlProtocols 1 1
+src at 1680 1987
+lines 0 6
+temps
+code 04001112
+array 5
+str 776c5f646973706c6179
+int 1
+array 2
+array 5
+str 73796e63
+str 6e
+array 1
+str 776c5f63616c6c6261636b
+int 1
+int 0
+array 5
+str 6765745f7265676973747279
+str 6e
+array 1
+str 776c5f7265676973747279
+int 1
+int 0
+array 2
+array 5
+str 6572726f72
+str 6f7573
+array 3
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 64656c6574655f6964
+str 75
+array 1
+str 
+int 1
+int 0
+array 1
+array 2
+str 6572726f72
+array 4
+array 2
+str 696e76616c69645f6f626a656374
+int 0
+array 2
+str 696e76616c69645f6d6574686f64
+int 1
+array 2
+str 6e6f5f6d656d6f7279
+int 2
+array 2
+str 696d706c656d656e746174696f6e
+int 3
+end
+method c
+cm 0 0 3 -1000003 ifaceWlRegistry WlProtocols 1 1
+src at 2011 2181
+lines 0 5
+temps
+code 04001112
+array 5
+str 776c5f7265676973747279
+int 1
+array 1
+array 5
+str 62696e64
+str 7573756e
+array 4
+str 
+str 
+str 
+str 
+int 1
+int 0
+array 2
+array 5
+str 676c6f62616c
+str 757375
+array 3
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 676c6f62616c5f72656d6f7665
+str 75
+array 1
+str 
+int 1
+int 0
+array 0
+end
+method c
+cm 0 0 3 -1000003 ifaceWlCallback WlProtocols 1 1
+src at 2205 2291
+lines 0 4
+temps
+code 04001112
+array 5
+str 776c5f63616c6c6261636b
+int 1
+array 0
+array 1
+array 5
+str 646f6e65
+str 75
+array 1
+str 
+int 1
+int 1
+array 0
+end
+method c
+cm 0 0 3 -1000003 ifaceWlCompositor WlProtocols 1 1
+src at 2315 2473
+lines 0 5
+temps
+code 04001112
+array 5
+str 776c5f636f6d706f7369746f72
+int 6
+array 2
+array 5
+str 6372656174655f73757266616365
+str 6e
+array 1
+str 776c5f73757266616365
+int 1
+int 0
+array 5
+str 6372656174655f726567696f6e
+str 6e
+array 1
+str 776c5f726567696f6e
+int 1
+int 0
+array 0
+array 0
+end
+method c
+cm 0 0 3 -1000003 ifaceWlShmPool WlProtocols 1 1
+src at 2497 2682
+lines 0 6
+temps
+code 04001112
+array 5
+str 776c5f73686d5f706f6f6c
+int 2
+array 3
+array 5
+str 6372656174655f627566666572
+str 6e6969696975
+array 6
+str 776c5f627566666572
+str 
+str 
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 64657374726f79
+str 
+array 0
+int 1
+int 1
+array 5
+str 726573697a65
+str 69
+array 1
+str 
+int 1
+int 0
+array 0
+array 0
+end
+method c
+cm 0 0 3 -1000003 ifaceWlShm WlProtocols 1 1
+src at 2706 5768
+lines 0 6
+temps
+code 04001112
+array 5
+str 776c5f73686d
+int 2
+array 2
+array 5
+str 6372656174655f706f6f6c
+str 6e6869
+array 3
+str 776c5f73686d5f706f6f6c
+str 
+str 
+int 1
+int 0
+array 5
+str 72656c65617365
+str 
+array 0
+int 2
+int 1
+array 1
+array 5
+str 666f726d6174
+str 75
+array 1
+str 
+int 1
+int 0
+array 2
+array 2
+str 6572726f72
+array 3
+array 2
+str 696e76616c69645f666f726d6174
+int 0
+array 2
+str 696e76616c69645f737472696465
+int 1
+array 2
+str 696e76616c69645f6664
+int 2
+array 2
+str 666f726d6174
+array 123
+array 2
+str 6172676238383838
+int 0
+array 2
+str 7872676238383838
+int 1
+array 2
+str 6338
+int 538982467
+array 2
+str 726762333332
+int 943867730
+array 2
+str 626772323333
+int 944916290
+array 2
+str 7872676234343434
+int 842093144
+array 2
+str 7862677234343434
+int 842089048
+array 2
+str 7267627834343434
+int 842094674
+array 2
+str 6267727834343434
+int 842094658
+array 2
+str 6172676234343434
+int 842093121
+array 2
+str 6162677234343434
+int 842089025
+array 2
+str 7267626134343434
+int 842088786
+array 2
+str 6267726134343434
+int 842088770
+array 2
+str 7872676231353535
+int 892424792
+array 2
+str 7862677231353535
+int 892420696
+array 2
+str 7267627835353531
+int 892426322
+array 2
+str 6267727835353531
+int 892426306
+array 2
+str 6172676231353535
+int 892424769
+array 2
+str 6162677231353535
+int 892420673
+array 2
+str 7267626135353531
+int 892420434
+array 2
+str 6267726135353531
+int 892420418
+array 2
+str 726762353635
+int 909199186
+array 2
+str 626772353635
+int 909199170
+array 2
+str 726762383838
+int 875710290
+array 2
+str 626772383838
+int 875710274
+array 2
+str 7862677238383838
+int 875709016
+array 2
+str 7267627838383838
+int 875714642
+array 2
+str 6267727838383838
+int 875714626
+array 2
+str 6162677238383838
+int 875708993
+array 2
+str 7267626138383838
+int 875708754
+array 2
+str 6267726138383838
+int 875708738
+array 2
+str 7872676232313031303130
+int 808669784
+array 2
+str 7862677232313031303130
+int 808665688
+array 2
+str 7267627831303130313032
+int 808671314
+array 2
+str 6267727831303130313032
+int 808671298
+array 2
+str 6172676232313031303130
+int 808669761
+array 2
+str 6162677232313031303130
+int 808665665
+array 2
+str 7267626131303130313032
+int 808665426
+array 2
+str 6267726131303130313032
+int 808665410
+array 2
+str 79757976
+int 1448695129
+array 2
+str 79767975
+int 1431918169
+array 2
+str 75797679
+int 1498831189
+array 2
+str 76797579
+int 1498765654
+array 2
+str 61797576
+int 1448433985
+array 2
+str 6e763132
+int 842094158
+array 2
+str 6e763231
+int 825382478
+array 2
+str 6e763136
+int 909203022
+array 2
+str 6e763631
+int 825644622
+array 2
+str 797576343130
+int 961959257
+array 2
+str 797675343130
+int 961893977
+array 2
+str 797576343131
+int 825316697
+array 2
+str 797675343131
+int 825316953
+array 2
+str 797576343230
+int 842093913
+array 2
+str 797675343230
+int 842094169
+array 2
+str 797576343232
+int 909202777
+array 2
+str 797675343232
+int 909203033
+array 2
+str 797576343434
+int 875713881
+array 2
+str 797675343434
+int 875714137
+array 2
+str 7238
+int 538982482
+array 2
+str 723136
+int 540422482
+array 2
+str 72673838
+int 943212370
+array 2
+str 67723838
+int 943215175
+array 2
+str 726731363136
+int 842221394
+array 2
+str 677231363136
+int 842224199
+array 2
+str 78726762313631363136313666
+int 1211388504
+array 2
+str 78626772313631363136313666
+int 1211384408
+array 2
+str 61726762313631363136313666
+int 1211388481
+array 2
+str 61626772313631363136313666
+int 1211384385
+array 2
+str 7879757638383838
+int 1448434008
+array 2
+str 767579383838
+int 875713878
+array 2
+str 767579313031303130
+int 808670550
+array 2
+str 79323130
+int 808530521
+array 2
+str 79323132
+int 842084953
+array 2
+str 79323136
+int 909193817
+array 2
+str 79343130
+int 808531033
+array 2
+str 79343132
+int 842085465
+array 2
+str 79343136
+int 909194329
+array 2
+str 7876797532313031303130
+int 808670808
+array 2
+str 7876797531325f3136313631363136
+int 909334104
+array 2
+str 787679753136313631363136
+int 942954072
+array 2
+str 79306c30
+int 810299481
+array 2
+str 78306c30
+int 810299480
+array 2
+str 79306c32
+int 843853913
+array 2
+str 78306c32
+int 843853912
+array 2
+str 7975763432305f38626974
+int 942691673
+array 2
+str 7975763432305f3130626974
+int 808539481
+array 2
+str 78726762383838385f6138
+int 943805016
+array 2
+str 78626772383838385f6138
+int 943800920
+array 2
+str 72676278383838385f6138
+int 943806546
+array 2
+str 62677278383838385f6138
+int 943806530
+array 2
+str 7267623838385f6138
+int 943798354
+array 2
+str 6267723838385f6138
+int 943798338
+array 2
+str 7267623536355f6138
+int 943797586
+array 2
+str 6267723536355f6138
+int 943797570
+array 2
+str 6e763234
+int 875714126
+array 2
+str 6e763432
+int 842290766
+array 2
+str 70323130
+int 808530512
+array 2
+str 70303130
+int 808530000
+array 2
+str 70303132
+int 842084432
+array 2
+str 70303136
+int 909193296
+array 2
+str 6178627867787278313036313036313036313036
+int 808534593
+array 2
+str 6e763135
+int 892425806
+array 2
+str 71343130
+int 808531025
+array 2
+str 71343031
+int 825242705
+array 2
+str 787267623136313631363136
+int 942953048
+array 2
+str 786267723136313631363136
+int 942948952
+array 2
+str 617267623136313631363136
+int 942953025
+array 2
+str 616267723136313631363136
+int 942948929
+array 2
+str 6331
+int 538980675
+array 2
+str 6332
+int 538980931
+array 2
+str 6334
+int 538981443
+array 2
+str 6431
+int 538980676
+array 2
+str 6432
+int 538980932
+array 2
+str 6434
+int 538981444
+array 2
+str 6438
+int 538982468
+array 2
+str 7231
+int 538980690
+array 2
+str 7232
+int 538980946
+array 2
+str 7234
+int 538981458
+array 2
+str 723130
+int 540029266
+array 2
+str 723132
+int 540160338
+array 2
+str 6176757938383838
+int 1498764865
+array 2
+str 7876757938383838
+int 1498764888
+array 2
+str 70303330
+int 808661072
+end
+method c
+cm 0 0 3 -1000003 ifaceWlBuffer WlProtocols 1 1
+src at 5792 5897
+lines 0 4
+temps
+code 04001112
+array 5
+str 776c5f627566666572
+int 1
+array 1
+array 5
+str 64657374726f79
+str 
+array 0
+int 1
+int 1
+array 1
+array 5
+str 72656c65617365
+str 
+array 0
+int 1
+int 0
+array 0
+end
+method c
+cm 0 0 3 -1000003 ifaceWlDataOffer WlProtocols 1 1
+src at 5921 6355
+lines 0 10
+temps
+code 04001112
+array 5
+str 776c5f646174615f6f66666572
+int 3
+array 5
+array 5
+str 616363657074
+str 753f73
+array 2
+str 
+str 
+int 1
+int 0
+array 5
+str 72656365697665
+str 7368
+array 2
+str 
+str 
+int 1
+int 0
+array 5
+str 64657374726f79
+str 
+array 0
+int 1
+int 1
+array 5
+str 66696e697368
+str 
+array 0
+int 3
+int 0
+array 5
+str 7365745f616374696f6e73
+str 7575
+array 2
+str 
+str 
+int 3
+int 0
+array 3
+array 5
+str 6f66666572
+str 73
+array 1
+str 
+int 1
+int 0
+array 5
+str 736f757263655f616374696f6e73
+str 75
+array 1
+str 
+int 3
+int 0
+array 5
+str 616374696f6e
+str 75
+array 1
+str 
+int 3
+int 0
+array 1
+array 2
+str 6572726f72
+array 4
+array 2
+str 696e76616c69645f66696e697368
+int 0
+array 2
+str 696e76616c69645f616374696f6e5f6d61736b
+int 1
+array 2
+str 696e76616c69645f616374696f6e
+int 2
+array 2
+str 696e76616c69645f6f66666572
+int 3
+end
+method c
+cm 0 0 3 -1000003 ifaceWlDataSource WlProtocols 1 1
+src at 6379 6800
+lines 0 11
+temps
+code 04001112
+array 5
+str 776c5f646174615f736f75726365
+int 3
+array 3
+array 5
+str 6f66666572
+str 73
+array 1
+str 
+int 1
+int 0
+array 5
+str 64657374726f79
+str 
+array 0
+int 1
+int 1
+array 5
+str 7365745f616374696f6e73
+str 75
+array 1
+str 
+int 3
+int 0
+array 6
+array 5
+str 746172676574
+str 3f73
+array 1
+str 
+int 1
+int 0
+array 5
+str 73656e64
+str 7368
+array 2
+str 
+str 
+int 1
+int 0
+array 5
+str 63616e63656c6c6564
+str 
+array 0
+int 1
+int 0
+array 5
+str 646e645f64726f705f706572666f726d6564
+str 
+array 0
+int 3
+int 0
+array 5
+str 646e645f66696e6973686564
+str 
+array 0
+int 3
+int 0
+array 5
+str 616374696f6e
+str 75
+array 1
+str 
+int 3
+int 0
+array 1
+array 2
+str 6572726f72
+array 2
+array 2
+str 696e76616c69645f616374696f6e5f6d61736b
+int 0
+array 2
+str 696e76616c69645f736f75726365
+int 1
+end
+method c
+cm 0 0 3 -1000003 ifaceWlDataDevice WlProtocols 1 1
+src at 6824 7358
+lines 0 11
+temps
+code 04001112
+array 5
+str 776c5f646174615f646576696365
+int 3
+array 3
+array 5
+str 73746172745f64726167
+str 3f6f6f3f6f75
+array 4
+str 776c5f646174615f736f75726365
+str 776c5f73757266616365
+str 776c5f73757266616365
+str 
+int 1
+int 0
+array 5
+str 7365745f73656c656374696f6e
+str 3f6f75
+array 2
+str 776c5f646174615f736f75726365
+str 
+int 1
+int 0
+array 5
+str 72656c65617365
+str 
+array 0
+int 2
+int 1
+array 6
+array 5
+str 646174615f6f66666572
+str 6e
+array 1
+str 776c5f646174615f6f66666572
+int 1
+int 0
+array 5
+str 656e746572
+str 756f66663f6f
+array 5
+str 
+str 776c5f73757266616365
+str 
+str 
+str 776c5f646174615f6f66666572
+int 1
+int 0
+array 5
+str 6c65617665
+str 
+array 0
+int 1
+int 0
+array 5
+str 6d6f74696f6e
+str 756666
+array 3
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 64726f70
+str 
+array 0
+int 1
+int 0
+array 5
+str 73656c656374696f6e
+str 3f6f
+array 1
+str 776c5f646174615f6f66666572
+int 1
+int 0
+array 1
+array 2
+str 6572726f72
+array 2
+array 2
+str 726f6c65
+int 0
+array 2
+str 757365645f736f75726365
+int 1
+end
+method c
+cm 0 0 3 -1000003 ifaceWlDataDeviceManager WlProtocols 1 1
+src at 7382 7647
+lines 0 5
+temps
+code 04001112
+array 5
+str 776c5f646174615f6465766963655f6d616e61676572
+int 3
+array 2
+array 5
+str 6372656174655f646174615f736f75726365
+str 6e
+array 1
+str 776c5f646174615f736f75726365
+int 1
+int 0
+array 5
+str 6765745f646174615f646576696365
+str 6e6f
+array 2
+str 776c5f646174615f646576696365
+str 776c5f73656174
+int 1
+int 0
+array 0
+array 1
+array 2
+str 646e645f616374696f6e
+array 4
+array 2
+str 6e6f6e65
+int 0
+array 2
+str 636f7079
+int 1
+array 2
+str 6d6f7665
+int 2
+array 2
+str 61736b
+int 4
+end
+method c
+cm 0 0 3 -1000003 ifaceWlShell WlProtocols 1 1
+src at 7671 7819
+lines 0 4
+temps
+code 04001112
+array 5
+str 776c5f7368656c6c
+int 1
+array 1
+array 5
+str 6765745f7368656c6c5f73757266616365
+str 6e6f
+array 2
+str 776c5f7368656c6c5f73757266616365
+str 776c5f73757266616365
+int 1
+int 0
+array 0
+array 1
+array 2
+str 6572726f72
+array 1
+array 2
+str 726f6c65
+int 0
+end
+method c
+cm 0 0 3 -1000003 ifaceWlShellSurface WlProtocols 1 1
+src at 7843 8745
+lines 0 17
+temps
+code 04001112
+array 5
+str 776c5f7368656c6c5f73757266616365
+int 1
+array 10
+array 5
+str 706f6e67
+str 75
+array 1
+str 
+int 1
+int 0
+array 5
+str 6d6f7665
+str 6f75
+array 2
+str 776c5f73656174
+str 
+int 1
+int 0
+array 5
+str 726573697a65
+str 6f7575
+array 3
+str 776c5f73656174
+str 
+str 
+int 1
+int 0
+array 5
+str 7365745f746f706c6576656c
+str 
+array 0
+int 1
+int 0
+array 5
+str 7365745f7472616e7369656e74
+str 6f696975
+array 4
+str 776c5f73757266616365
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 7365745f66756c6c73637265656e
+str 75753f6f
+array 3
+str 
+str 
+str 776c5f6f7574707574
+int 1
+int 0
+array 5
+str 7365745f706f707570
+str 6f756f696975
+array 6
+str 776c5f73656174
+str 
+str 776c5f73757266616365
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 7365745f6d6178696d697a6564
+str 3f6f
+array 1
+str 776c5f6f7574707574
+int 1
+int 0
+array 5
+str 7365745f7469746c65
+str 73
+array 1
+str 
+int 1
+int 0
+array 5
+str 7365745f636c617373
+str 73
+array 1
+str 
+int 1
+int 0
+array 3
+array 5
+str 70696e67
+str 75
+array 1
+str 
+int 1
+int 0
+array 5
+str 636f6e666967757265
+str 756969
+array 3
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 706f7075705f646f6e65
+str 
+array 0
+int 1
+int 0
+array 3
+array 2
+str 726573697a65
+array 9
+array 2
+str 6e6f6e65
+int 0
+array 2
+str 746f70
+int 1
+array 2
+str 626f74746f6d
+int 2
+array 2
+str 6c656674
+int 4
+array 2
+str 746f705f6c656674
+int 5
+array 2
+str 626f74746f6d5f6c656674
+int 6
+array 2
+str 7269676874
+int 8
+array 2
+str 746f705f7269676874
+int 9
+array 2
+str 626f74746f6d5f7269676874
+int 10
+array 2
+str 7472616e7369656e74
+array 1
+array 2
+str 696e616374697665
+int 1
+array 2
+str 66756c6c73637265656e5f6d6574686f64
+array 4
+array 2
+str 64656661756c74
+int 0
+array 2
+str 7363616c65
+int 1
+array 2
+str 647269766572
+int 2
+array 2
+str 66696c6c
+int 3
+end
+method c
+cm 0 0 3 -1000003 ifaceWlSurface WlProtocols 1 1
+src at 8769 9599
+lines 0 17
+temps
+code 04001112
+array 5
+str 776c5f73757266616365
+int 6
+array 11
+array 5
+str 64657374726f79
+str 
+array 0
+int 1
+int 1
+array 5
+str 617474616368
+str 3f6f6969
+array 3
+str 776c5f627566666572
+str 
+str 
+int 1
+int 0
+array 5
+str 64616d616765
+str 69696969
+array 4
+str 
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 6672616d65
+str 6e
+array 1
+str 776c5f63616c6c6261636b
+int 1
+int 0
+array 5
+str 7365745f6f70617175655f726567696f6e
+str 3f6f
+array 1
+str 776c5f726567696f6e
+int 1
+int 0
+array 5
+str 7365745f696e7075745f726567696f6e
+str 3f6f
+array 1
+str 776c5f726567696f6e
+int 1
+int 0
+array 5
+str 636f6d6d6974
+str 
+array 0
+int 1
+int 0
+array 5
+str 7365745f6275666665725f7472616e73666f726d
+str 69
+array 1
+str 
+int 2
+int 0
+array 5
+str 7365745f6275666665725f7363616c65
+str 69
+array 1
+str 
+int 3
+int 0
+array 5
+str 64616d6167655f627566666572
+str 69696969
+array 4
+str 
+str 
+str 
+str 
+int 4
+int 0
+array 5
+str 6f6666736574
+str 6969
+array 2
+str 
+str 
+int 5
+int 0
+array 4
+array 5
+str 656e746572
+str 6f
+array 1
+str 776c5f6f7574707574
+int 1
+int 0
+array 5
+str 6c65617665
+str 6f
+array 1
+str 776c5f6f7574707574
+int 1
+int 0
+array 5
+str 7072656665727265645f6275666665725f7363616c65
+str 69
+array 1
+str 
+int 6
+int 0
+array 5
+str 7072656665727265645f6275666665725f7472616e73666f726d
+str 75
+array 1
+str 
+int 6
+int 0
+array 1
+array 2
+str 6572726f72
+array 5
+array 2
+str 696e76616c69645f7363616c65
+int 0
+array 2
+str 696e76616c69645f7472616e73666f726d
+int 1
+array 2
+str 696e76616c69645f73697a65
+int 2
+array 2
+str 696e76616c69645f6f6666736574
+int 3
+array 2
+str 646566756e63745f726f6c655f6f626a656374
+int 4
+end
+method c
+cm 0 0 3 -1000003 ifaceWlSeat WlProtocols 1 1
+src at 9623 10009
+lines 0 9
+temps
+code 04001112
+array 5
+str 776c5f73656174
+int 9
+array 4
+array 5
+str 6765745f706f696e746572
+str 6e
+array 1
+str 776c5f706f696e746572
+int 1
+int 0
+array 5
+str 6765745f6b6579626f617264
+str 6e
+array 1
+str 776c5f6b6579626f617264
+int 1
+int 0
+array 5
+str 6765745f746f756368
+str 6e
+array 1
+str 776c5f746f756368
+int 1
+int 0
+array 5
+str 72656c65617365
+str 
+array 0
+int 5
+int 1
+array 2
+array 5
+str 6361706162696c6974696573
+str 75
+array 1
+str 
+int 1
+int 0
+array 5
+str 6e616d65
+str 73
+array 1
+str 
+int 2
+int 0
+array 2
+array 2
+str 6361706162696c697479
+array 3
+array 2
+str 706f696e746572
+int 1
+array 2
+str 6b6579626f617264
+int 2
+array 2
+str 746f756368
+int 4
+array 2
+str 6572726f72
+array 1
+array 2
+str 6d697373696e675f6361706162696c697479
+int 0
+end
+method c
+cm 0 0 3 -1000003 ifaceWlPointer WlProtocols 1 1
+src at 10033 10942
+lines 0 19
+temps
+code 04001112
+array 5
+str 776c5f706f696e746572
+int 9
+array 2
+array 5
+str 7365745f637572736f72
+str 753f6f6969
+array 4
+str 
+str 776c5f73757266616365
+str 
+str 
+int 1
+int 0
+array 5
+str 72656c65617365
+str 
+array 0
+int 3
+int 1
+array 11
+array 5
+str 656e746572
+str 756f6666
+array 4
+str 
+str 776c5f73757266616365
+str 
+str 
+int 1
+int 0
+array 5
+str 6c65617665
+str 756f
+array 2
+str 
+str 776c5f73757266616365
+int 1
+int 0
+array 5
+str 6d6f74696f6e
+str 756666
+array 3
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 627574746f6e
+str 75757575
+array 4
+str 
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 61786973
+str 757566
+array 3
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 6672616d65
+str 
+array 0
+int 5
+int 0
+array 5
+str 617869735f736f75726365
+str 75
+array 1
+str 
+int 5
+int 0
+array 5
+str 617869735f73746f70
+str 7575
+array 2
+str 
+str 
+int 5
+int 0
+array 5
+str 617869735f6469736372657465
+str 7569
+array 2
+str 
+str 
+int 5
+int 0
+array 5
+str 617869735f76616c7565313230
+str 7569
+array 2
+str 
+str 
+int 8
+int 0
+array 5
+str 617869735f72656c61746976655f646972656374696f6e
+str 7575
+array 2
+str 
+str 
+int 9
+int 0
+array 5
+array 2
+str 6572726f72
+array 1
+array 2
+str 726f6c65
+int 0
+array 2
+str 627574746f6e5f7374617465
+array 2
+array 2
+str 72656c6561736564
+int 0
+array 2
+str 70726573736564
+int 1
+array 2
+str 61786973
+array 2
+array 2
+str 766572746963616c5f7363726f6c6c
+int 0
+array 2
+str 686f72697a6f6e74616c5f7363726f6c6c
+int 1
+array 2
+str 617869735f736f75726365
+array 4
+array 2
+str 776865656c
+int 0
+array 2
+str 66696e676572
+int 1
+array 2
+str 636f6e74696e756f7573
+int 2
+array 2
+str 776865656c5f74696c74
+int 3
+array 2
+str 617869735f72656c61746976655f646972656374696f6e
+array 2
+array 2
+str 6964656e746963616c
+int 0
+array 2
+str 696e766572746564
+int 1
+end
+method c
+cm 0 0 3 -1000003 ifaceWlKeyboard WlProtocols 1 1
+src at 10966 11419
+lines 0 10
+temps
+code 04001112
+array 5
+str 776c5f6b6579626f617264
+int 9
+array 1
+array 5
+str 72656c65617365
+str 
+array 0
+int 3
+int 1
+array 6
+array 5
+str 6b65796d6170
+str 756875
+array 3
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 656e746572
+str 756f61
+array 3
+str 
+str 776c5f73757266616365
+str 
+int 1
+int 0
+array 5
+str 6c65617665
+str 756f
+array 2
+str 
+str 776c5f73757266616365
+int 1
+int 0
+array 5
+str 6b6579
+str 75757575
+array 4
+str 
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 6d6f64696669657273
+str 7575757575
+array 5
+str 
+str 
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 7265706561745f696e666f
+str 6969
+array 2
+str 
+str 
+int 4
+int 0
+array 2
+array 2
+str 6b65796d61705f666f726d6174
+array 2
+array 2
+str 6e6f5f6b65796d6170
+int 0
+array 2
+str 786b625f7631
+int 1
+array 2
+str 6b65795f7374617465
+array 2
+array 2
+str 72656c6561736564
+int 0
+array 2
+str 70726573736564
+int 1
+end
+method c
+cm 0 0 3 -1000003 ifaceWlTouch WlProtocols 1 1
+src at 11443 11793
+lines 0 10
+temps
+code 04001112
+array 5
+str 776c5f746f756368
+int 9
+array 1
+array 5
+str 72656c65617365
+str 
+array 0
+int 3
+int 1
+array 7
+array 5
+str 646f776e
+str 75756f696666
+array 6
+str 
+str 
+str 776c5f73757266616365
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 7570
+str 757569
+array 3
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 6d6f74696f6e
+str 75696666
+array 4
+str 
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 6672616d65
+str 
+array 0
+int 1
+int 0
+array 5
+str 63616e63656c
+str 
+array 0
+int 1
+int 0
+array 5
+str 7368617065
+str 696666
+array 3
+str 
+str 
+str 
+int 6
+int 0
+array 5
+str 6f7269656e746174696f6e
+str 6966
+array 2
+str 
+str 
+int 6
+int 0
+array 0
+end
+method c
+cm 0 0 3 -1000003 ifaceWlOutput WlProtocols 1 1
+src at 11817 12440
+lines 0 11
+temps
+code 04001112
+array 5
+str 776c5f6f7574707574
+int 4
+array 1
+array 5
+str 72656c65617365
+str 
+array 0
+int 3
+int 1
+array 6
+array 5
+str 67656f6d65747279
+str 6969696969737369
+array 8
+str 
+str 
+str 
+str 
+str 
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 6d6f6465
+str 75696969
+array 4
+str 
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 646f6e65
+str 
+array 0
+int 2
+int 0
+array 5
+str 7363616c65
+str 69
+array 1
+str 
+int 2
+int 0
+array 5
+str 6e616d65
+str 73
+array 1
+str 
+int 4
+int 0
+array 5
+str 6465736372697074696f6e
+str 73
+array 1
+str 
+int 4
+int 0
+array 3
+array 2
+str 737562706978656c
+array 6
+array 2
+str 756e6b6e6f776e
+int 0
+array 2
+str 6e6f6e65
+int 1
+array 2
+str 686f72697a6f6e74616c5f726762
+int 2
+array 2
+str 686f72697a6f6e74616c5f626772
+int 3
+array 2
+str 766572746963616c5f726762
+int 4
+array 2
+str 766572746963616c5f626772
+int 5
+array 2
+str 7472616e73666f726d
+array 8
+array 2
+str 6e6f726d616c
+int 0
+array 2
+str 3930
+int 1
+array 2
+str 313830
+int 2
+array 2
+str 323730
+int 3
+array 2
+str 666c6970706564
+int 4
+array 2
+str 666c69707065645f3930
+int 5
+array 2
+str 666c69707065645f313830
+int 6
+array 2
+str 666c69707065645f323730
+int 7
+array 2
+str 6d6f6465
+array 2
+array 2
+str 63757272656e74
+int 1
+array 2
+str 707265666572726564
+int 2
+end
+method c
+cm 0 0 3 -1000003 ifaceWlRegion WlProtocols 1 1
+src at 12464 12633
+lines 0 6
+temps
+code 04001112
+array 5
+str 776c5f726567696f6e
+int 1
+array 3
+array 5
+str 64657374726f79
+str 
+array 0
+int 1
+int 1
+array 5
+str 616464
+str 69696969
+array 4
+str 
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 7375627472616374
+str 69696969
+array 4
+str 
+str 
+str 
+str 
+int 1
+int 0
+array 0
+array 0
+end
+method c
+cm 0 0 3 -1000003 ifaceWlSubcompositor WlProtocols 1 1
+src at 12657 12884
+lines 0 5
+temps
+code 04001112
+array 5
+str 776c5f737562636f6d706f7369746f72
+int 1
+array 2
+array 5
+str 64657374726f79
+str 
+array 0
+int 1
+int 1
+array 5
+str 6765745f73756273757266616365
+str 6e6f6f
+array 3
+str 776c5f73756273757266616365
+str 776c5f73757266616365
+str 776c5f73757266616365
+int 1
+int 0
+array 0
+array 1
+array 2
+str 6572726f72
+array 2
+array 2
+str 6261645f73757266616365
+int 0
+array 2
+str 6261645f706172656e74
+int 1
+end
+method c
+cm 0 0 3 -1000003 ifaceWlSubsurface WlProtocols 1 1
+src at 12908 13230
+lines 0 9
+temps
+code 04001112
+array 5
+str 776c5f73756273757266616365
+int 1
+array 6
+array 5
+str 64657374726f79
+str 
+array 0
+int 1
+int 1
+array 5
+str 7365745f706f736974696f6e
+str 6969
+array 2
+str 
+str 
+int 1
+int 0
+array 5
+str 706c6163655f61626f7665
+str 6f
+array 1
+str 776c5f73757266616365
+int 1
+int 0
+array 5
+str 706c6163655f62656c6f77
+str 6f
+array 1
+str 776c5f73757266616365
+int 1
+int 0
+array 5
+str 7365745f73796e63
+str 
+array 0
+int 1
+int 0
+array 5
+str 7365745f646573796e63
+str 
+array 0
+int 1
+int 0
+array 0
+array 1
+array 2
+str 6572726f72
+array 1
+array 2
+str 6261645f73757266616365
+int 0
+end
+method c
+cm 0 0 3 -1000003 ifaceXdgWmBase WlProtocols 1 1
+src at 13254 13696
+lines 0 7
+temps
+code 04001112
+array 5
+str 7864675f776d5f62617365
+int 6
+array 4
+array 5
+str 64657374726f79
+str 
+array 0
+int 1
+int 1
+array 5
+str 6372656174655f706f736974696f6e6572
+str 6e
+array 1
+str 7864675f706f736974696f6e6572
+int 1
+int 0
+array 5
+str 6765745f7864675f73757266616365
+str 6e6f
+array 2
+str 7864675f73757266616365
+str 776c5f73757266616365
+int 1
+int 0
+array 5
+str 706f6e67
+str 75
+array 1
+str 
+int 1
+int 0
+array 1
+array 5
+str 70696e67
+str 75
+array 1
+str 
+int 1
+int 0
+array 1
+array 2
+str 6572726f72
+array 7
+array 2
+str 726f6c65
+int 0
+array 2
+str 646566756e63745f7375726661636573
+int 1
+array 2
+str 6e6f745f7468655f746f706d6f73745f706f707570
+int 2
+array 2
+str 696e76616c69645f706f7075705f706172656e74
+int 3
+array 2
+str 696e76616c69645f737572666163655f7374617465
+int 4
+array 2
+str 696e76616c69645f706f736974696f6e6572
+int 5
+array 2
+str 756e726573706f6e73697665
+int 6
+end
+method c
+cm 0 0 3 -1000003 ifaceXdgPositioner WlProtocols 1 1
+src at 13720 14678
+lines 0 16
+temps
+code 04001112
+array 5
+str 7864675f706f736974696f6e6572
+int 6
+array 10
+array 5
+str 64657374726f79
+str 
+array 0
+int 1
+int 1
+array 5
+str 7365745f73697a65
+str 6969
+array 2
+str 
+str 
+int 1
+int 0
+array 5
+str 7365745f616e63686f725f72656374
+str 69696969
+array 4
+str 
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 7365745f616e63686f72
+str 75
+array 1
+str 
+int 1
+int 0
+array 5
+str 7365745f67726176697479
+str 75
+array 1
+str 
+int 1
+int 0
+array 5
+str 7365745f636f6e73747261696e745f61646a7573746d656e74
+str 75
+array 1
+str 
+int 1
+int 0
+array 5
+str 7365745f6f6666736574
+str 6969
+array 2
+str 
+str 
+int 1
+int 0
+array 5
+str 7365745f7265616374697665
+str 
+array 0
+int 3
+int 0
+array 5
+str 7365745f706172656e745f73697a65
+str 6969
+array 2
+str 
+str 
+int 3
+int 0
+array 5
+str 7365745f706172656e745f636f6e666967757265
+str 75
+array 1
+str 
+int 3
+int 0
+array 0
+array 4
+array 2
+str 6572726f72
+array 1
+array 2
+str 696e76616c69645f696e707574
+int 0
+array 2
+str 616e63686f72
+array 9
+array 2
+str 6e6f6e65
+int 0
+array 2
+str 746f70
+int 1
+array 2
+str 626f74746f6d
+int 2
+array 2
+str 6c656674
+int 3
+array 2
+str 7269676874
+int 4
+array 2
+str 746f705f6c656674
+int 5
+array 2
+str 626f74746f6d5f6c656674
+int 6
+array 2
+str 746f705f7269676874
+int 7
+array 2
+str 626f74746f6d5f7269676874
+int 8
+array 2
+str 67726176697479
+array 9
+array 2
+str 6e6f6e65
+int 0
+array 2
+str 746f70
+int 1
+array 2
+str 626f74746f6d
+int 2
+array 2
+str 6c656674
+int 3
+array 2
+str 7269676874
+int 4
+array 2
+str 746f705f6c656674
+int 5
+array 2
+str 626f74746f6d5f6c656674
+int 6
+array 2
+str 746f705f7269676874
+int 7
+array 2
+str 626f74746f6d5f7269676874
+int 8
+array 2
+str 636f6e73747261696e745f61646a7573746d656e74
+array 7
+array 2
+str 6e6f6e65
+int 0
+array 2
+str 736c6964655f78
+int 1
+array 2
+str 736c6964655f79
+int 2
+array 2
+str 666c69705f78
+int 4
+array 2
+str 666c69705f79
+int 8
+array 2
+str 726573697a655f78
+int 16
+array 2
+str 726573697a655f79
+int 32
+end
+method c
+cm 0 0 3 -1000003 ifaceXdgSurface WlProtocols 1 1
+src at 14702 15199
+lines 0 8
+temps
+code 04001112
+array 5
+str 7864675f73757266616365
+int 6
+array 5
+array 5
+str 64657374726f79
+str 
+array 0
+int 1
+int 1
+array 5
+str 6765745f746f706c6576656c
+str 6e
+array 1
+str 7864675f746f706c6576656c
+int 1
+int 0
+array 5
+str 6765745f706f707570
+str 6e3f6f6f
+array 3
+str 7864675f706f707570
+str 7864675f73757266616365
+str 7864675f706f736974696f6e6572
+int 1
+int 0
+array 5
+str 7365745f77696e646f775f67656f6d65747279
+str 69696969
+array 4
+str 
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 61636b5f636f6e666967757265
+str 75
+array 1
+str 
+int 1
+int 0
+array 1
+array 5
+str 636f6e666967757265
+str 75
+array 1
+str 
+int 1
+int 0
+array 1
+array 2
+str 6572726f72
+array 6
+array 2
+str 6e6f745f636f6e7374727563746564
+int 1
+array 2
+str 616c72656164795f636f6e7374727563746564
+int 2
+array 2
+str 756e636f6e666967757265645f627566666572
+int 3
+array 2
+str 696e76616c69645f73657269616c
+int 4
+array 2
+str 696e76616c69645f73697a65
+int 5
+array 2
+str 646566756e63745f726f6c655f6f626a656374
+int 6
+end
+method c
+cm 0 0 3 -1000003 ifaceXdgToplevel WlProtocols 1 1
+src at 15223 16535
+lines 0 23
+temps
+code 04001112
+array 5
+str 7864675f746f706c6576656c
+int 6
+array 14
+array 5
+str 64657374726f79
+str 
+array 0
+int 1
+int 1
+array 5
+str 7365745f706172656e74
+str 3f6f
+array 1
+str 7864675f746f706c6576656c
+int 1
+int 0
+array 5
+str 7365745f7469746c65
+str 73
+array 1
+str 
+int 1
+int 0
+array 5
+str 7365745f6170705f6964
+str 73
+array 1
+str 
+int 1
+int 0
+array 5
+str 73686f775f77696e646f775f6d656e75
+str 6f756969
+array 4
+str 776c5f73656174
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 6d6f7665
+str 6f75
+array 2
+str 776c5f73656174
+str 
+int 1
+int 0
+array 5
+str 726573697a65
+str 6f7575
+array 3
+str 776c5f73656174
+str 
+str 
+int 1
+int 0
+array 5
+str 7365745f6d61785f73697a65
+str 6969
+array 2
+str 
+str 
+int 1
+int 0
+array 5
+str 7365745f6d696e5f73697a65
+str 6969
+array 2
+str 
+str 
+int 1
+int 0
+array 5
+str 7365745f6d6178696d697a6564
+str 
+array 0
+int 1
+int 0
+array 5
+str 756e7365745f6d6178696d697a6564
+str 
+array 0
+int 1
+int 0
+array 5
+str 7365745f66756c6c73637265656e
+str 3f6f
+array 1
+str 776c5f6f7574707574
+int 1
+int 0
+array 5
+str 756e7365745f66756c6c73637265656e
+str 
+array 0
+int 1
+int 0
+array 5
+str 7365745f6d696e696d697a6564
+str 
+array 0
+int 1
+int 0
+array 4
+array 5
+str 636f6e666967757265
+str 696961
+array 3
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 636c6f7365
+str 
+array 0
+int 1
+int 0
+array 5
+str 636f6e6669677572655f626f756e6473
+str 6969
+array 2
+str 
+str 
+int 4
+int 0
+array 5
+str 776d5f6361706162696c6974696573
+str 61
+array 1
+str 
+int 5
+int 0
+array 4
+array 2
+str 6572726f72
+array 3
+array 2
+str 696e76616c69645f726573697a655f65646765
+int 0
+array 2
+str 696e76616c69645f706172656e74
+int 1
+array 2
+str 696e76616c69645f73697a65
+int 2
+array 2
+str 726573697a655f65646765
+array 9
+array 2
+str 6e6f6e65
+int 0
+array 2
+str 746f70
+int 1
+array 2
+str 626f74746f6d
+int 2
+array 2
+str 6c656674
+int 4
+array 2
+str 746f705f6c656674
+int 5
+array 2
+str 626f74746f6d5f6c656674
+int 6
+array 2
+str 7269676874
+int 8
+array 2
+str 746f705f7269676874
+int 9
+array 2
+str 626f74746f6d5f7269676874
+int 10
+array 2
+str 7374617465
+array 9
+array 2
+str 6d6178696d697a6564
+int 1
+array 2
+str 66756c6c73637265656e
+int 2
+array 2
+str 726573697a696e67
+int 3
+array 2
+str 616374697661746564
+int 4
+array 2
+str 74696c65645f6c656674
+int 5
+array 2
+str 74696c65645f7269676874
+int 6
+array 2
+str 74696c65645f746f70
+int 7
+array 2
+str 74696c65645f626f74746f6d
+int 8
+array 2
+str 73757370656e646564
+int 9
+array 2
+str 776d5f6361706162696c6974696573
+array 4
+array 2
+str 77696e646f775f6d656e75
+int 1
+array 2
+str 6d6178696d697a65
+int 2
+array 2
+str 66756c6c73637265656e
+int 3
+array 2
+str 6d696e696d697a65
+int 4
+end
+method c
+cm 0 0 3 -1000003 ifaceXdgPopup WlProtocols 1 1
+src at 16559 16880
+lines 0 8
+temps
+code 04001112
+array 5
+str 7864675f706f707570
+int 6
+array 3
+array 5
+str 64657374726f79
+str 
+array 0
+int 1
+int 1
+array 5
+str 67726162
+str 6f75
+array 2
+str 776c5f73656174
+str 
+int 1
+int 0
+array 5
+str 7265706f736974696f6e
+str 6f75
+array 2
+str 7864675f706f736974696f6e6572
+str 
+int 3
+int 0
+array 3
+array 5
+str 636f6e666967757265
+str 69696969
+array 4
+str 
+str 
+str 
+str 
+int 1
+int 0
+array 5
+str 706f7075705f646f6e65
+str 
+array 0
+int 1
+int 0
+array 5
+str 7265706f736974696f6e6564
+str 75
+array 1
+str 
+int 3
+int 0
+array 1
+array 2
+str 6572726f72
+array 1
+array 2
+str 696e76616c69645f67726162
+int 0
+end
+method c
+cm 0 0 3 -1000003 ifaceZxdgDecorationManagerV1 WlProtocols 1 1
+src at 16904 17110
+lines 0 5
+temps
+code 04001112
+array 5
+str 7a7864675f6465636f726174696f6e5f6d616e616765725f7631
+int 1
+array 2
+array 5
+str 64657374726f79
+str 
+array 0
+int 1
+int 1
+array 5
+str 6765745f746f706c6576656c5f6465636f726174696f6e
+str 6e6f
+array 2
+str 7a7864675f746f706c6576656c5f6465636f726174696f6e5f7631
+str 7864675f746f706c6576656c
+int 1
+int 0
+array 0
+array 0
+end
+method c
+cm 0 0 3 -1000003 ifaceZxdgToplevelDecorationV1 WlProtocols 1 1
+src at 17134 17505
+lines 0 7
+temps
+code 04001112
+array 5
+str 7a7864675f746f706c6576656c5f6465636f726174696f6e5f7631
+int 1
+array 3
+array 5
+str 64657374726f79
+str 
+array 0
+int 1
+int 1
+array 5
+str 7365745f6d6f6465
+str 75
+array 1
+str 
+int 1
+int 0
+array 5
+str 756e7365745f6d6f6465
+str 
+array 0
+int 1
+int 0
+array 1
+array 5
+str 636f6e666967757265
+str 75
+array 1
+str 
+int 1
+int 0
+array 2
+array 2
+str 6572726f72
+array 4
+array 2
+str 756e636f6e666967757265645f627566666572
+int 0
+array 2
+str 616c72656164795f636f6e7374727563746564
+int 1
+array 2
+str 6f727068616e6564
+int 2
+array 2
+str 696e76616c69645f6d6f6465
+int 3
+array 2
+str 6d6f6465
+array 2
+array 2
+str 636c69656e745f73696465
+int 1
+array 2
+str 7365727665725f73696465
+int 2
 end
 endclass
 file 88-wire.st 13031 979121720

@@ -156,9 +156,11 @@ TestCase subclass: InventoryTest [
    #serviceMethods 963 -> 964: step 11's io extract: says the refused entries on the Transcript;
    964 -> 966 (TLS, merged meanwhile): step 3's TlsAnchorSet class >> system asks Platform current for
    the files of the system's trust anchors; step 8's Node >> connect:config:timeoutMs: opens its
-   Socket itself to put a TlsStream over it"
+   Socket itself to put a TlsStream over it;
+   966 -> 968 (2026-12-31, Wayland step 1, epic #616): Descriptor class >> sys:b: (op FD through
+   Socket) and Descriptor class >> fetch (Fs primFetch), the two entry points of passed descriptors"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 966) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 968) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 26) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
