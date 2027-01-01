@@ -9,8 +9,9 @@ TestCase subclass: X11ServerTest [
   tearDown [ conns do: [:c | c close]. srv isNil ifFalse: [srv close] ]
   serve: aPath [ srv := X11ServerSimulator listenOn: aPath width: 40 height: 30. ^srv ]
   client [ | c | c := X11Connection openUnix: srv path. conns add: c. ^c ]
-  "events queued on c once every client's requests are processed (a round trip each)"
-  eventsOf: c [ | r e | conns do: [:k | k isClosed ifFalse: [k sync]]. r := OrderedCollection new. [(e := c pollEvent) notNil] whileTrue: [r add: e]. ^r asArray ]
+  "events queued on c once every client's requests are processed (a round trip each, then one more on c:
+   its reply comes after the events the others' requests sent it)"
+  eventsOf: c [ | r e | conns do: [:k | k isClosed ifFalse: [k sync]]. c sync. r := OrderedCollection new. [(e := c pollEvent) notNil] whileTrue: [r add: e]. ^r asArray ]
   "the server has noticed that the others left"
   waitClients: n [ | tries | tries := 0. [srv clients size > n and: [tries < 200]] whileTrue: [(Delay forMilliseconds: 5) wait. tries := tries + 1] ]
   redirectMask [ ^X11Values eventMask: #(#substructureRedirect #substructureNotify) ]
@@ -59,6 +60,8 @@ TestCase subclass: X11ServerTest [
     w := b createWindowIn: b root x: 0 y: 0 width: 4 height: 4 border: 0 attributes: #().
     b sync.
     a changeWindow: w attributes: {#eventMask -> (X11Values eventMask: #(#propertyChange))}.
+    "the server serves each client in its own process: a's mask must be set before b's requests"
+    a sync.
     b changeProperty: w atom: 39 type: 31 format: 8 data: 'title'.
     b changeProperty: w atom: 39 type: 31 format: 8 data: '!' mode: 2.
     b deleteProperty: w atom: 39.
