@@ -9322,6 +9322,12 @@ Object subclass: SysRuntime [
     "(une version de l''optimiseur, que la file abaisse par l''IR, y entre à 8 opt-countdown : la
       traduction par l''IR coûte de l''ordre de 150 millions d''instructions, amorties sur des centaines
       de milliers d''appels)"
+    (n = (Lisp at: ''opt-countdown'') or: [n = (8 * (Lisp at: ''opt-countdown''))]) ifFalse: [^(0) as: ''Oop''].
+    "(a full queue would drop m, and the count passes its trigger only once: m, a hot method or a version
+      that stays hot, would never be optimized or lowered (at threshold 1 the queue fills with every
+      method the optimizer and the IR run). The count is put back, so m offers itself again at its next
+      activation, until the queue has room)"
+    ((Lisp at: ''opt-queue'') ~= 0 and: [(Lisp at: ''opt-qn'') >= (Lisp at: ''opt-queue-max'')]) ifTrue: [Memory at: c put: n - 1. ^(0) as: ''Oop''].
     n = (Lisp at: ''opt-countdown'') ifTrue: [(self optIsVersion: m) = 0 ifTrue: [^(self optEnqueue: m) as: ''Oop'']].
     n = (8 * (Lisp at: ''opt-countdown'')) ifTrue: [(self optIsVersion: m) = 1 ifTrue: [^(self optEnqueue: m) as: ''Oop'']].
     ^(0) as: ''Oop''
