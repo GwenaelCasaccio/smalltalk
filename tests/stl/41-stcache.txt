@@ -23,7 +23,11 @@ false
 '
 'error line 1: expression expected
 '
+true
+'error line 1: unknown primitive name
+'
+true
 false
 false
-3
+2
 'fin'

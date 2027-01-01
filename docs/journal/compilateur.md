@@ -2,6 +2,15 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+### Parse errors are no longer cached (#656, January 2027)
+**What.** `StLoader>>loadUsingCache:` no longer writes a compiled-cache entry (`$HOME/.st/cache`) for a text that fails to parse; the `#parseError` record and its replay are gone.
+
+**Why.** The cache key is the text plus the compiler sources (`StCache keyFor:`), but a parse error can depend on the running runtime: `<primitive: #name>` is resolved by `Primitive numberOf:`, the live primitive table. Regenerating the boot objects of #656 (new prim 366 `bytesInternetSum`, used by `88-netip.st`): the first startup on the old runtime failed with "unknown primitive name" and cached it; after a first-stage regeneration the runtime declared prim 366, yet the startup reload of the same `88-netip.st` replayed the cached error. The cache is shared by every worktree and session of the user.
+
+**Procedure** (also in `AGENTS.md`): a new primitive used by a kernel file needs a staged regeneration: without the pragma to a fixed point, then with it.
+
+**Tests.** `tests/stl/41-stcache.st`: a syntax error and an unknown primitive name both leave no cache entry (the directory now holds 2 files, not 3).
+
 ### Nil tests compiled inline (#659, December 2026)
 **What.** `StCompiler>>genInline:` compiles, as Pharo does, `isNil` (`rcv PUSH_NIL SEND_ARITH ==`), `notNil` (`(rcv == nil) == false`), and with literal blocks `ifNil:` (`DUP`, `== nil`, the block or the receiver), `ifNotNil:` (0 or 1 argument; with one, the receiver is duplicated, compared with nil and stored, on the not-nil path only, into a slot of the enclosing frame bound to the argument, like the variable of `to:do:`), `ifNil:ifNotNil:`, `ifNotNil:ifNil:` and `timesRepeat:` (a counter from 1 to the receiver in two hidden slots; the value is the receiver, as `Integer>>timesRepeat:`). As the receiver of an inlined `ifTrue:`/`ifFalse:`/`and:`/`or:`, `x notNil` becomes `x == nil` with the jump reversed. Values are Pharo's: `x ifNil: [...]` answers `x` when it is not nil, `ifNotNil:` answers nil when the receiver is nil. Non-literal block arguments, `super` and component references (sends to self) are still sent. Only existing bytecode shapes are emitted (`==` then a conditional jump, a merge with a value on the stack as for `ifTrue:ifFalse:`), so the method JIT, the optimizer's SSA builder (which already turns `==` followed by a jump into a raw branch) and the deoptimizer needed no change; no new opcode, no contract bump.
 

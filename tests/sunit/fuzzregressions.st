@@ -105,4 +105,41 @@ TestCase subclass: FuzzRegressionTest [
     (self expect: (ImageChangelog fromText: 'step 1 8 8') steps first name) to equal: '8'.
     (self expect: (ImageChangelog fromText: 'step 1 2 nom') steps first text) to equal: 'step 1 2 nom' , (String with: (Character value: 10))
   ]
+
+  "netip (#627): a FIN forged with the connection's own numbers (a 20-byte segment, flags FIN PSH
+   ACK, window 0) makes the two ends disagree on the sequence numbers; each answered the other's
+   ACKs with an ACK, for ever (20501 odd segments, 10 G instructions, in 10 s of simulated time). The answers to odd
+   segments are now one per 500 ms"
+  testTcpForgedFinNoAckWar [
+    | in a b w l ca cb now seg g |
+    in := self bytes: #(0 0 0 0 0 0 0 0 0 0 0 0 80 25 0 0 0 0 0 0).
+    now := 0.
+    a := IpStack mac: '52:54:00:00:00:0a'. a address: '10.0.0.10' prefix: 24.
+    b := IpStack mac: '52:54:00:00:00:0b'. b address: '10.0.0.1' prefix: 24.
+    a clock: [now]. b clock: [now].
+    a tcp secret: 1. b tcp secret: 2.
+    w := SimulatedWire new. w connect: a to: b.
+    l := b tcpListen: 80.
+    ca := a tcpConnect: '10.0.0.1' port: 80.
+    w flush: 1000.
+    cb := l acceptNow.
+    seg := [:bytes :sport | | x |
+      x := bytes copy.
+      NetBytes put16: x at: 1 value: sport.
+      NetBytes put16: x at: 3 value: 80.
+      NetBytes put16: x at: 17 value: (NetBytes fold: (NetBytes sum: x from: 1 to: x size initial: (TcpSegment pseudoSum: a ip dst: b ip length: x size))).
+      b receiveFrame: (EthernetFrame dst: b mac src: a mac type: 16r0800 payload: (Ipv4Packet src: a ip dst: b ip protocol: 6 payload: x) bytes) bytes].
+    seg value: in value: 40000.
+    seg value: in value: ca localPort.
+    g := in copy.
+    NetBytes put32: g at: 5 value: cb rcvNxt.
+    NetBytes put32: g at: 9 value: cb sndNxt.
+    seg value: g value: ca localPort.
+    (self expect: cb state) to equal: #closeWait.
+    w flush: 1000.
+    1 to: 40 do: [:i | now := now + 250. a tick. b tick. w flush: 1000].
+    ca write: 'ping'. cb write: 'pong'.
+    1 to: 40 do: [:i | now := now + 250. a tick. b tick. w flush: 1000].
+    (self expect: (cb counter: #unacceptable)) to beAtMost: 100
+  ]
 ]

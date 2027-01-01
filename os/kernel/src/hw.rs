@@ -238,9 +238,10 @@ pub fn latency_report() -> Option<alloc::string::String> {
 /// Memory windows a driver in Smalltalk may reach: (base, size), sized at boot.
 static WINDOWS: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
 
-/// Functions the kernel drives itself (the predicates of `ahci.rs`, `e1000.rs`, `fb.rs`).
+/// Functions the kernel drives itself (the predicates of `ahci.rs`, `e1000.rs`, `fb.rs`; of the AHCI
+/// controllers, only the one of its disk).
 fn kernel_device(d: &crate::pci::Device) -> bool {
-    (d.class == 1 && d.subclass == 6 && d.prog_if == 1)
+    (d.class == 1 && d.subclass == 6 && d.prog_if == 1 && crate::ahci::is_controller(d))
         || (d.vendor == 0x8086 && matches!(d.device, 0x100E | 0x100F | 0x10D3 | 0x153A) && rust_driver("e1000"))
         || (d.class == 3 && matches!((d.vendor, d.device), (0x1234, 0x1111) | (0x80EE, 0xBEEF)))
 }
