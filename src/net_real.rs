@@ -928,6 +928,30 @@ fn pread_into(fd: RawFd, off: u64, n: u64, out: &mut Vec<u8>) -> Result<u64, R> 
     Ok(got)
 }
 
+/// The descriptor of handle `h` if it is a pipe (`ESPIPE` otherwise), and whether `events` are ready
+/// now (`poll` without waiting).
+fn pipe_ready(x: Option<&Handle>, events: libc::c_short) -> Result<(RawFd, libc::c_short), R> {
+    let Some(x) = x else { return Err(err(EBADF)) };
+    let fd = x.fd.as_raw_fd();
+    let (mode, _) = fd_stat(fd)?;
+    if mode & libc::S_IFMT != libc::S_IFIFO {
+        return Err(err(crate::fs::ESPIPE));
+    }
+    // the wrong end (poll would only say "not ready")
+    // SAFETY: fcntl on a descriptor we hold.
+    let acc = unsafe { libc::fcntl(fd, libc::F_GETFL) } & libc::O_ACCMODE;
+    let want = if events == libc::POLLOUT { libc::O_RDONLY } else { libc::O_WRONLY };
+    if acc == want {
+        return Err(err(EBADF));
+    }
+    let mut p = libc::pollfd { fd, events, revents: 0 };
+    // SAFETY: poll of one descriptor we hold, without waiting.
+    if unsafe { libc::poll(&mut p, 1, 0) } < 0 {
+        return Err(last_err());
+    }
+    Ok((fd, p.revents))
+}
+
 impl Net {
     fn add_handle(&mut self, fd: OwnedFd, writable: bool) -> R {
         if self.handles.len() >= FD_MAX_HANDLES {
@@ -1044,6 +1068,7 @@ impl FdOps for Net {
             Err(r) => return r,
         };
         let size = match fd_stat(fd) {
+            Ok((m, _)) if m & libc::S_IFMT == libc::S_IFIFO => return err(crate::fs::ESPIPE),
             Ok((_, n)) => n,
             Err(r) => return r,
         };
@@ -1081,5 +1106,72 @@ impl FdOps for Net {
     }
     fn fd_close(&mut self, h: u64) -> R {
         self.handles.remove(&h).map_or_else(|| err(EBADF), |_| (0, Vec::new()))
+    }
+    fn fd_pipe(&mut self) -> R {
+        if self.handles.len() + 2 > FD_MAX_HANDLES {
+            return err(crate::fs::EMFILE);
+        }
+        let mut fds = [0 as RawFd; 2];
+        // SAFETY: pipe into a local array; both descriptors are ours.
+        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+            return last_err();
+        }
+        // SAFETY: the two descriptors pipe just made, owned from here on.
+        let (r, w) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+        for fd in [&r, &w] {
+            // SAFETY: fcntl on our own descriptor.
+            unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
+        }
+        let hr = self.add_handle(r, false).0;
+        let hw = self.add_handle(w, true).0;
+        (hr, hw.to_string().into_bytes())
+    }
+    fn fd_pread(&mut self, h: u64, max: u64) -> R {
+        let (fd, ev) = match pipe_ready(self.handles.get(&h), libc::POLLIN) {
+            Ok(x) => x,
+            Err(r) => return r,
+        };
+        if ev & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) == 0 {
+            return err(EAGAIN);
+        }
+        let mut out = vec![0u8; max.min(1 << 20) as usize];
+        loop {
+            // SAFETY: read into our buffer; poll said it will not wait.
+            let k = unsafe { libc::read(fd, out.as_mut_ptr().cast(), out.len()) };
+            if k < 0 {
+                let e = std::io::Error::last_os_error();
+                if e.kind() == ErrorKind::Interrupted {
+                    continue;
+                }
+                return os_err(&e);
+            }
+            out.truncate(k as usize);
+            return data(out);
+        }
+    }
+    fn fd_pwrite(&mut self, h: u64, b: &[u8]) -> R {
+        let (fd, ev) = match pipe_ready(self.handles.get(&h), libc::POLLOUT) {
+            Ok(x) => x,
+            Err(r) => return r,
+        };
+        if ev & libc::POLLERR != 0 {
+            return err(EPIPE);
+        }
+        if ev & libc::POLLOUT == 0 {
+            return err(EAGAIN);
+        }
+        loop {
+            // SAFETY: write from the caller's slice; at most PIPE_BUF once poll said writable, so it
+            // does not wait (SIGPIPE is ignored by the Rust runtime: EPIPE instead).
+            let k = unsafe { libc::write(fd, b.as_ptr().cast(), b.len()) };
+            if k < 0 {
+                let e = std::io::Error::last_os_error();
+                if e.kind() == ErrorKind::Interrupted {
+                    continue;
+                }
+                return os_err(&e);
+            }
+            return (k as i64, Vec::new());
+        }
     }
 }

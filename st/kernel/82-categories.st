@@ -76,7 +76,7 @@ Object subclass: SystemOrganizer [
       #('93-dialogs' 'Bureau-Dialogues') #('93-filedialog' 'Bureau-Dialogues') #('93-i18nui' 'Bureau-Traductions') #('93-desktop' 'Bureau')
       #('93-mirror' 'Code-Miroirs') #('93-model' 'Code-Modèles') #('94-browser' 'Outils-Navigateur') #('94-classversions' 'Code-Changements')
       #('94-filemanager' 'Outils-Fichiers') #('94-filewatcher' 'Outils-Fichiers') #('94-iojobstool' 'Outils-Fichiers') #('94-shelltool' 'Outils-Shell') #('94-typestools' 'Types-Outils') #('94-tools' 'Outils')
-      #('95-codenav' 'Outils-Navigateur') #('95-evalhistory' 'Outils-Workspace') #('95-profiletool' 'Outils-Profileur') #('95-shell' 'Shell') #('95-wm' 'Window manager')
+      #('95-codenav' 'Outils-Navigateur') #('95-evalhistory' 'Outils-Workspace') #('95-profiletool' 'Outils-Profileur') #('95-shell' 'Shell') #('95-wm' 'Window manager') #('95-wl' 'Wayland compositor')
       #('96-filetext' 'Texte-Tampons') #('96-piecetable' 'Texte-Tampons') #('96-' 'Shell') #('97-pipe' 'Shell')
       #('98-editor' 'Outils-Éditeur') #('99-chat' 'Discussion') #('99-db' 'Base objet')
       #('99-debugger' 'Outils-Débogueur') #('99-optimizertool' 'Compilateur-Optimiseur') #('99-lisp' 'Lisp') #('99-outline' 'Plans') #('99-sheet' 'Tableur') #('99-calendar' 'Agenda') #('99-planner' 'Agenda') #('99-deck' 'Présentations') #('99-slide' 'Présentations') #('99-nodetool' 'Distribution') #('99-nodemap' 'Distribution') #('99-captracetool' 'Distribution') #('99-peerworkspace' 'Distribution') #('99-reflectortool' 'Répliques') #('99-supervisortool' 'Distribution') #('99-sessionmonitor' 'Répliques') #('99-timetravel' 'Répliques') #('99-world' 'Conteneurs') #('99-domain' 'Conteneurs')

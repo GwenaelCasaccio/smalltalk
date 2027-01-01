@@ -91,6 +91,10 @@ Object subclass: Platform [
    the host name of the Xauthority entries; nil everywhere means there is no X server (the web page,
    the bare-metal system)"
   x11DisplayName [ ^nil ]
+  "Wayland (88-wayland.st, 95-wl*.st): the directory of the session's sockets (XDG_RUNTIME_DIR) and
+   the session's display (WAYLAND_DISPLAY); nil means there is no Wayland (the web page, bare metal)"
+  waylandRuntimeDirectory [ ^nil ]
+  waylandDisplayName [ ^nil ]
   x11AuthorityPath [ ^nil ]
   x11SocketDirectory [ ^nil ]
   hostName [ ^nil ]
@@ -139,6 +143,8 @@ Platform subclass: NativePlatform [
     ^home isNil ifTrue: [nil] ifFalse: [home , '/.Xauthority']
   ]
   x11SocketDirectory [ ^'/tmp/.X11-unix' ]
+  waylandRuntimeDirectory [ | d | d := Fs getenv: 'XDG_RUNTIME_DIR'. ^(d isNil or: [d isEmpty]) ifTrue: [nil] ifFalse: [d] ]
+  waylandDisplayName [ | d | d := Fs getenv: 'WAYLAND_DISPLAY'. ^(d isNil or: [d isEmpty]) ifTrue: [nil] ifFalse: [d] ]
   hostName [
     #('/proc/sys/kernel/hostname' '/etc/hostname') do: [:p |
       (Fs exists: p) ifTrue: [ | h | h := (Fs read: p) trimSeparators. h isEmpty ifFalse: [^h]]].

@@ -160,9 +160,22 @@ TestCase subclass: InventoryTest [
    966 -> 968 (2026-12-31, Wayland step 1, epic #616): Descriptor class >> sys:b: (op FD through
    Socket) and Descriptor class >> fetch (Fs primFetch), the two entry points of passed descriptors;
    968 -> 969 (os-st-drivers-3 merged after Wayland): IpStackRunner >> start, the priority of the network stack's
-   process (Processor), epic #631 steps 8-9"
+   process (Processor), epic #631 steps 8-9;
+   969 -> 983 (Wayland steps 3-13, #639, the 14 below counted from 922 on its branch):
+   922 -> 924 (Wayland step 3): the simulated peers of 88-waylandsim.st, a replay server that listens
+   and serves in its own process (WlReplayServer, ServerSocket and Processor) and a test client that
+   connects (WlTestClient, Socket); 924 -> 929 (Wayland step 4, the core compositor): WlServer>>start
+   and WlClient>>start fork the accept, frame and client processes (Processor), WlServer>>frameLoop
+   waits on a Delay, WlServer>>time reads the clock for frame callbacks, WlServer class >>
+   freeSocketPath asks the platform for the session's socket directory; 929 -> 933 (Wayland step 8,
+   nested output): WlNestedOutput>>setPath:width:height:title: connects to the host (Socket),
+   WlNestedOutput>>attach: forks the host's event process (Processor), WlNestedOutput class >>
+   hostPath asks the platform for WAYLAND_DISPLAY, WlServer class >> cliRun: prints its log as it
+   waits (Transcript, Delay); 933 -> 936 (Wayland step 10, Xwayland): WlXwayland>>listen opens
+   the private socket of Xwayland (ServerSocket) and forks its accept loop (Processor),
+   WlXwayland>>start launches Xwayland (Job)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 969) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 983) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 26) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
