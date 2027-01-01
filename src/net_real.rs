@@ -191,6 +191,23 @@ impl Conn for UnixStream {
     }
 }
 
+/// Where a descriptor can only be made close on exec after it exists (`pipe` then `fcntl`,
+/// `recvmsg` then `fcntl`: no `pipe2` nor `MSG_CMSG_CLOEXEC`, as on macOS), a child spawned by
+/// another thread in between inherits it and keeps it open while it runs: a pipe would then never
+/// reach end of file. These two-step paths hold this lock for reading, `RealFs` spawns for writing.
+pub(crate) static SPAWN_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+/// Held around a two-step close-on-exec descriptor creation.
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn two_step_cloexec() -> std::sync::RwLockReadGuard<'static, ()> {
+    SPAWN_LOCK.read().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Held around `Command::spawn` by `RealFs`: no two-step descriptor creation runs meanwhile.
+pub(crate) fn spawn_guard() -> std::sync::RwLockWriteGuard<'static, ()> {
+    SPAWN_LOCK.write().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Room for the descriptors of one `recvmsg`: `SCM_MAX_FD` (253) of them, header included.
 const CMSG_ROOM: usize = 1280;
 
@@ -212,6 +229,9 @@ fn recv_fds(fd: RawFd, buf: &mut [u8], fds: &mut Vec<OwnedFd>) -> std::io::Resul
     let flags = libc::MSG_CMSG_CLOEXEC;
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     let flags = 0;
+    // no MSG_CMSG_CLOEXEC: no spawn between recvmsg and the fcntl below
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    let _no_spawn = two_step_cloexec();
     // SAFETY: recvmsg on our socket with the header above.
     let n = unsafe { libc::recvmsg(fd, &mut msg, flags) };
     if n < 0 {
@@ -1112,16 +1132,30 @@ impl FdOps for Net {
             return err(crate::fs::EMFILE);
         }
         let mut fds = [0 as RawFd; 2];
-        // SAFETY: pipe into a local array; both descriptors are ours.
-        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        // Close on exec from the start: an end inherited by a child that another thread spawns
+        // stays open as long as that child runs, so the reader would see no end of file.
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        // SAFETY: pipe2 into a local array; both descriptors are ours.
+        let made = unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) };
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let made = {
+            let _no_spawn = two_step_cloexec();
+            // SAFETY: pipe into a local array, then fcntl on the two new descriptors.
+            unsafe {
+                let made = libc::pipe(fds.as_mut_ptr());
+                if made == 0 {
+                    for fd in fds {
+                        libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+                    }
+                }
+                made
+            }
+        };
+        if made != 0 {
             return last_err();
         }
-        // SAFETY: the two descriptors pipe just made, owned from here on.
+        // SAFETY: the two descriptors the call just made, owned from here on.
         let (r, w) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-        for fd in [&r, &w] {
-            // SAFETY: fcntl on our own descriptor.
-            unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
-        }
         let hr = self.add_handle(r, false).0;
         let hw = self.add_handle(w, true).0;
         (hr, hw.to_string().into_bytes())
