@@ -22,7 +22,10 @@ fn make_vm(entry: &[Step], keys: Vec<u64>, cols: u16, rows: u16) -> vm::Vm {
     // de la réactivité le règlent eux-mêmes)
     let mut steps = vec![Step::Load("Eval [ Desktop unresponsiveMicros: 1000000000000000 ]".into())];
     steps.extend(entry.iter().cloned());
-    let mut vm = common::st_image(1 << 25, || Some(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")))).vm(&steps);
+    let mut vm = common::st_image(common::ST_HEAP_CELLS, || {
+        Some(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")))
+    })
+    .vm(&steps);
     vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));
     vm.set_term_size(cols, rows);
     // horloge virtuelle : délai de grâce des do-it, Delay et touches programmées déterministes
@@ -1402,10 +1405,10 @@ fn the_text_editor_has_multiple_cursors() {
 fn ctrl_click_on_a_channel_reference_in_the_chat() {
     // un message qui cite #dev : Ctrl+clic sur #dev propose de rejoindre le canal (souris réelle
     // du terminal, modificateur Ctrl)
-    let fp = vm::fs::MemFs::certificate_fingerprint("/srv", "localhost,127.0.0.1");
+    let spki = vm::fs::MemFs::certificate_spki("/srv", "localhost,127.0.0.1");
     let mut now = tool('S');
     now.extend(typed(&format!(
-        "(ChatServer new directory: '/srv'; port: 7800; iterations: 2; yourself) addAccount: 'alice' password: 'secret1'; startInBackground. KnownServers remember: '{fp}' for: 'localhost:7800'\n"
+        "(ChatServer new directory: '/srv'; port: 7800; iterations: 2; yourself) addAccount: 'alice' password: 'secret1'; startInBackground. ChatClient knownHosts remember: 'localhost:7800' pin: '{spki}'\n"
     )));
     let run = |extra: Option<(u64, u64)>| {
         let mut vm = make_vm(&[Step::Gui], now.clone(), 100, 24);
@@ -1440,13 +1443,13 @@ fn ctrl_click_on_a_channel_reference_in_the_chat() {
 
 #[test]
 fn chat_from_a_desktop_shell() {
-    // un serveur lancé depuis un shell du bureau (réseau simulé), son empreinte déjà connue (la
+    // un serveur lancé depuis un shell du bureau (réseau simulé), its key already known (la
     // question de confiance est testée dans tests/stl/83-chat-tool.st), puis `chat` : serveur, port,
     // pseudo, mot de passe (masqué) ; un message envoyé s'affiche
-    let fp = vm::fs::MemFs::certificate_fingerprint("/srv", "localhost,127.0.0.1");
+    let spki = vm::fs::MemFs::certificate_spki("/srv", "localhost,127.0.0.1");
     let mut now = tool('S');
     now.extend(typed(&format!(
-        "(ChatServer new directory: '/srv'; port: 7800; iterations: 2; yourself) addAccount: 'alice' password: 'secret1'; startInBackground. KnownServers remember: '{fp}' for: 'localhost:7800'\n"
+        "(ChatServer new directory: '/srv'; port: 7800; iterations: 2; yourself) addAccount: 'alice' password: 'secret1'; startInBackground. ChatClient knownHosts remember: 'localhost:7800' pin: '{spki}'\n"
     )));
     let mut vm = make_vm(&[Step::Gui], now, 100, 24);
     // la frappe de la longue commande ci-dessus n'est finie que vers 20 s (temps virtuel) : les

@@ -35,6 +35,8 @@ Eval [
   p downReason printNl.
   (waitFor value: [has value: 'nm-alpha perd nm-beta (timeout)']) printNl.
   (has value: 'coupure nm-alpha — nm-beta') printNl.
+  "the tool's link view catches up with the lost peer in its own process"
+  waitFor value: [(t sync: [t link stateText]) = 'perdu (timeout)'].
   (t sync: [t link stateText]) printNl.
   "r : rétablir, n : nouvelle connexion"
   t window focusView: t list.

@@ -38,7 +38,8 @@ p close.
   circule pas). Puis battements de cœur : rien reçu pendant `timeoutMs`, le pair est tenu pour
   mort et ses références sont rompues (`VatGone`).
 - En TLS, le client épingle l'empreinte du certificat du serveur (`Crypto newCertificateIn:hosts:`
-  pour en faire un, `Socket` pour l'empreinte), comme pour la discussion.
+  pour en faire un, `Socket` pour l'empreinte). (The chat now trusts the server's key on first use
+  through `TlsKnownHosts`, see `docs/tls.md`.)
 - Mutual TLS with identities (`docs/tls.md`): `beta listenOn: 7000 host: h config: ((TlsConfig
   server: idB) requireClientCertificate: trust)` and `alpha connect: 'machine:7000' config:
   ((TlsConfig client: 'machine' trust: trust) identity: idA)`; both agree on `st-captp/1`, and

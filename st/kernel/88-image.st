@@ -215,6 +215,10 @@ Object subclass: ImageSource [
     (pos < 0 or: [n < 0 or: [pos + n > self size]]) ifTrue: [^ImageFormatError new signal: 'image: truncated'].
     ^ImageBytes on: (self bytesAt: pos size: n)
   ]
+  "forgets what is cached (nothing here)"
+  release [ ^self ]
+  "bytes held in a cache of the source"
+  cachedBytes [ ^0 ]
 ]
 
 ImageSource subclass: ImageStringSource [
@@ -243,6 +247,10 @@ ImageSource subclass: ImageFileSource [
   ]
   path [ ^path ]
   size [ ^size ]
+  "forgets the cached pages (up to maxPages * pageSize, 4 MiB): done before reading a section that
+   must fit next to the live heap (ImageLoader)"
+  release [ pages := Array new: ImageFileSource maxPages. keys := Array new: ImageFileSource maxPages ]
+  cachedBytes [ ^pages inject: 0 into: [:n :p | p isNil ifTrue: [n] ifFalse: [n + p size]] ]
   "cache à accès direct (case k \\ maxPages) : lu à chaque mot, il ne passe pas par un Dictionary"
   page: k [
     | i |

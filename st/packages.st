@@ -65,6 +65,9 @@
   #('X11' 'X11 client protocol, simulated X server and transcripts'
     #('Bureau' 'Noyau' 'Réseau' 'Système')
     #('88-x11' '88-x11server'))
+  #('Wayland' 'Wayland wire protocol and interface tables from the protocol XML'
+    #('Noyau' 'Réseau' 'Système')
+    #('88-wayland' '88-waylandprotocols'))
   #('Window manager' 'window manager for native X applications'
     #('Bureau' 'Noyau' 'X11')
     #('95-wm' '95-wmdisplay' '95-wmframe' '95-wmmove' '95-wmnet' '95-wmpanel' '95-wmpopup' '95-wmtile'))

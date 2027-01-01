@@ -166,8 +166,22 @@ Class extend [
   isClass [ ^true ]
   printOn: aStream [ aStream nextPutAll: self name ]
   article [ ^(self name at: 1) isVowel ifTrue: ['an'] ifFalse: ['a'] ]
-  new [ ^self basicNew ]
-  new: size [ ^self basicNew: size ]
+  "new and new: are the allocation primitives themselves (#662: no forwarding activation); when the
+   primitive fails (runtime-made class, wrong kind of class or size, no room, quota) the body does
+   what they did before: it sends basicNew or basicNew:, whose fallback retries or raises the error.
+   A class that redefines basicNew or basicNew: also redefines new or new: if they must use it"
+  new [
+    <primitive: #classBasicNew>
+    ^self basicNew
+  ]
+  new: size [
+    <primitive: #classBasicNewSized>
+    ^self basicNew: size
+  ]
+  "what the adaptive optimizer inlines for a send of new or new: that reaches Class>>new or Class>>new:
+   (Optimizer>>calleeFor:selector:)"
+  inlinedNew [ ^self basicNew ]
+  inlinedNewSized: size [ ^self basicNew: size ]
   basicNew [
     <primitive: #classBasicNew>
     ^self allocationFallback == #retry ifTrue: [self basicNew] ifFalse: [self error: 'cannot instantiate']
@@ -228,6 +242,8 @@ Metaclass extend [
 
 Boolean extend [
   isBoolean [ ^true ]
+  "true and false are unique (identity tests, inlined jumps): a copy is the object itself"
+  shallowCopy [ ^self ]
   displayString [ ^self printString ]
 ]
 
@@ -258,6 +274,8 @@ False extend [
 ]
 
 UndefinedObject extend [
+  "nil is unique: inlined nil tests (#659) compare with == nil, so a copy is nil itself"
+  shallowCopy [ ^self ]
   isNil [ ^true ]
   notNil [ ^false ]
   ifNil: aBlock [ ^aBlock value ]

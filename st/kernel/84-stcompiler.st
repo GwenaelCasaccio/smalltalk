@@ -583,10 +583,35 @@ StBytecodes subclass: StCompiler [
   "--- structures de contrôle inlinées"
   isLiteralBlock: aNode args: n [ ^aNode isBlock and: [aNode numArgs = n] ]
   argument: aNode at: i isBlock: n [ ^self isLiteralBlock: (aNode arguments at: i) args: n ]
+  "nil tests (#659, as in Pharo): a receiver that is neither super nor a component reference (those
+   are sends to self) can be compared with nil by the sealed == (SEND_ARITH), without a send"
+  canTestNil: rcv [ ^(self isSuper: rcv) not and: [(self refIndexOf: rcv) isNil] ]
+  "#isNil or #notNil when aNode is such a unary send that is compiled inline, nil otherwise"
+  nilTestOf: aNode [
+    | sel |
+    aNode isMessage ifFalse: [^nil].
+    sel := aNode selector.
+    ((sel == #isNil or: [sel == #notNil]) and: [self canTestNil: aNode receiver]) ifFalse: [^nil].
+    ^sel
+  ]
+  "rcv == nil (true when it is nil)"
+  genNilTest: rcv [
+    self genExpression: rcv.
+    self emit: PushNil.
+    self emitSend: #== argc: 1 sup: false
+  ]
+  "condition of an inlined if, and:, or: ; true when the value left is its negation (x notNil
+   leaves x == nil)"
+  genCondition: rcv [
+    | t |
+    t := self nilTestOf: rcv.
+    t isNil ifTrue: [self genExpression: rcv. ^false].
+    self genNilTest: rcv receiver.
+    ^t == #notNil
+  ]
   genIf: rcv then: tb else: fb [
     | jf d je |
-    self genExpression: rcv.
-    jf := self asm jumpForward: JumpFalse.
+    jf := self asm jumpForward: ((self genCondition: rcv) ifTrue: [JumpTrue] ifFalse: [JumpFalse]).
     d := self asm depth.
     tb isNil ifTrue: [self emit: PushNil] ifFalse: [self genInlineBody: tb].
     je := self asm jumpForward: Jump.
@@ -598,8 +623,9 @@ StBytecodes subclass: StCompiler [
   "and: / or: : jop = saut quand le receveur décide, result = valeur alors"
   genShort: rcv block: blk jump: jop result: result [
     | j d je |
-    self genExpression: rcv.
-    j := self asm jumpForward: jop.
+    j := self asm jumpForward: ((self genCondition: rcv)
+      ifTrue: [jop = JumpFalse ifTrue: [JumpTrue] ifFalse: [JumpFalse]]
+      ifFalse: [jop]).
     d := self asm depth.
     self genInlineBody: blk.
     je := self asm jumpForward: Jump.
@@ -663,10 +689,106 @@ StBytecodes subclass: StCompiler [
     self emit: PushNil.
     self truncateBinds: mark
   ]
+  "rcv timesRepeat: [...] : the receiver is the limit of a counter from 1 (Integer>>timesRepeat:),
+   the value is the receiver"
+  genTimes: rcv block: blk [
+    | i lim top jx |
+    i := self allocSlot.
+    lim := self allocSlot.
+    self genExpression: rcv.
+    self emit: StoreTemp x: lim.
+    self emit: Pop.
+    self emitLiteral: 1.
+    self emit: StoreTemp x: i.
+    self emit: Pop.
+    top := self asm pc.
+    self emit: PushTemp x: i.
+    self emit: PushTemp x: lim.
+    self emitSend: #<= argc: 1 sup: false.
+    jx := self asm jumpForward: JumpFalse.
+    self genInlineBody: blk.
+    self emit: Pop.
+    self emit: PushTemp x: i.
+    self emitLiteral: 1.
+    self emitSend: #+ argc: 1 sup: false.
+    self emit: StoreTemp x: i.
+    self emit: Pop.
+    self emit: Jump x: top.
+    self asm patch: jx.
+    self emit: PushTemp x: lim
+  ]
+  "rcv ifNil: [...] : the receiver when it is not nil, else the block's value"
+  genIfNil: rcv block: blk [
+    | j |
+    self genExpression: rcv.
+    self emit: Dup.
+    self emit: PushNil.
+    self emitSend: #== argc: 1 sup: false.
+    j := self asm jumpForward: JumpFalse.
+    self emit: Pop.
+    self genInlineBody: blk.
+    self asm patch: j
+  ]
+  "ifNotNil:, ifNil:ifNotNil:, ifNotNil:ifNil: ; nilBlk nil: the value is nil when the receiver is
+   nil. A one-argument notNilBlk binds its argument to a slot: the receiver is duplicated, compared
+   with nil, and stored only on the not-nil path (the type inference of the bytecodes narrows the
+   duplicate after the jump, TyBytecodeInferrer)"
+  genIfNil: rcv then: nilBlk else: notNilBlk [
+    | mark slot jf d je |
+    notNilBlk numArgs = 0 ifTrue: [
+      self genNilTest: rcv.
+      jf := self asm jumpForward: JumpFalse.
+      d := self asm depth.
+      nilBlk isNil ifTrue: [self emit: PushNil] ifFalse: [self genInlineBody: nilBlk].
+      je := self asm jumpForward: Jump.
+      self asm depth: d.
+      self asm patch: jf.
+      self genInlineBody: notNilBlk.
+      ^self asm patch: je].
+    mark := binds size.
+    slot := self allocSlot.
+    self genExpression: rcv.
+    self emit: Dup.
+    self emit: PushNil.
+    self emitSend: #== argc: 1 sup: false.
+    nilBlk isNil
+      ifTrue: [
+        "nil: the duplicate (nil) is the value"
+        je := self asm jumpForward: JumpTrue]
+      ifFalse: [
+        jf := self asm jumpForward: JumpFalse.
+        d := self asm depth.
+        self emit: Pop.
+        self genInlineBody: nilBlk.
+        je := self asm jumpForward: Jump.
+        self asm depth: d.
+        self asm patch: jf].
+    self emit: StoreTemp x: slot.
+    self emit: Pop.
+    self bind: notNilBlk argumentNames first frame: frame index: slot.
+    self genInlineBody: notNilBlk.
+    self truncateBinds: mark.
+    self asm patch: je
+  ]
   "tente d'inliner l'envoi ; vrai si c'est fait"
   genInline: aNode [
     | rcv sel args step |
     rcv := aNode receiver. sel := aNode selector. args := aNode arguments.
+    ((sel == #isNil or: [sel == #notNil or: [sel == #ifNil: or: [sel == #ifNotNil: or: [sel == #ifNil:ifNotNil:
+        or: [sel == #ifNotNil:ifNil: or: [sel == #timesRepeat:]]]]]]) and: [self canTestNil: rcv]) ifTrue: [
+      sel == #isNil ifTrue: [self genNilTest: rcv. ^true].
+      "(x == nil) == false"
+      sel == #notNil ifTrue: [self genNilTest: rcv. self emit: PushFalse. self emitSend: #== argc: 1 sup: false. ^true].
+      (sel == #ifNil: and: [self argument: aNode at: 1 isBlock: 0]) ifTrue: [self genIfNil: rcv block: args first. ^true].
+      (sel == #ifNotNil: and: [(self argument: aNode at: 1 isBlock: 0) or: [self argument: aNode at: 1 isBlock: 1]])
+        ifTrue: [self genIfNil: rcv then: nil else: args first. ^true].
+      (sel == #ifNil:ifNotNil: and: [(self argument: aNode at: 1 isBlock: 0)
+          and: [(self argument: aNode at: 2 isBlock: 0) or: [self argument: aNode at: 2 isBlock: 1]]])
+        ifTrue: [self genIfNil: rcv then: args first else: args last. ^true].
+      (sel == #ifNotNil:ifNil: and: [(self argument: aNode at: 2 isBlock: 0)
+          and: [(self argument: aNode at: 1 isBlock: 0) or: [self argument: aNode at: 1 isBlock: 1]]])
+        ifTrue: [self genIfNil: rcv then: args last else: args first. ^true].
+      (sel == #timesRepeat: and: [self argument: aNode at: 1 isBlock: 0]) ifTrue: [self genTimes: rcv block: args first. ^true]].
     (sel == #ifTrue: and: [self argument: aNode at: 1 isBlock: 0]) ifTrue: [self genIf: rcv then: args first else: nil. ^true].
     (sel == #ifFalse: and: [self argument: aNode at: 1 isBlock: 0]) ifTrue: [self genIf: rcv then: nil else: args first. ^true].
     (sel == #ifTrue:ifFalse: and: [(self argument: aNode at: 1 isBlock: 0) and: [self argument: aNode at: 2 isBlock: 0]])

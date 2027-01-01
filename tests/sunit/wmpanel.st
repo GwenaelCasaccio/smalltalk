@@ -33,6 +33,9 @@ TestCase subclass: WmPanelTest [
       wm processEvents.
       panel processEvents]
   ]
+  "settles until aBlock holds, at most 10 virtual seconds: a client whose connection drops is seen by
+   the server after its last requests, then by the manager, a number of turns that depends on the rhythm"
+  settleUntil: aBlock [ | tries | tries := 0. [self settle. aBlock value or: [tries >= 2000]] whileFalse: [(Delay forMilliseconds: 5) wait. tries := tries + 1] ]
   entryOf: a [ ^panel entries detect: [:e | e window = a window] ifNone: [nil] ]
   clientOf: a [ ^wm clients at: a window ]
   atom: aName [ ^conns first internAtom: aName ]
@@ -118,7 +121,7 @@ TestCase subclass: WmPanelTest [
     three := self app: 'three'.
     (self expect: (panel entries collect: [:e | e title]) asArray) to equal: #('three').
     three connection close.
-    self settle.
+    self settleUntil: [panel entries isEmpty].
     (self expect: panel entries isEmpty) to beTrue.
     "acting on a window that is gone does nothing"
     panel activate: (X11PanelEntry window: three window).

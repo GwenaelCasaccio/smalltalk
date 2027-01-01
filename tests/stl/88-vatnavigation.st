@@ -45,7 +45,9 @@ Eval [
   lv := Vat light: 'calculs'.
   s := Semaphore new.
   p := lv newProcess: [NavVatProbe new waitOn: s].
-  p name: 'attente'. p resume. Processor yield.
+  p name: 'attente'. p resume.
+  "until it waits on s: a slice may end before it gets there"
+  1 to: 100 do: [:k | p status == #waiting ifFalse: [Processor yield]].
   app := VatProcessTool openIn: d on: lv.
   (app processList items collect: [:m | m name]) printNl.
   app processList selectItem: (app processList items detect: [:m | m name = 'attente']).
@@ -64,7 +66,7 @@ Eval [
   1 to: 100 do: [:k | p status == #waiting ifFalse: [Processor yield]].
   p status printNl.
   app interruptProcess.
-  Processor yield.
+  1 to: 100 do: [:k | p status == #waiting ifFalse: [Processor yield]].
   {p status. d message} printNl.
   "un processus d'un autre vat n'est jamais montré ; refusé depuis un vat"
   (app processList items anySatisfy: [:m | m name = 'attente']) printNl.

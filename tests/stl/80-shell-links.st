@@ -1,7 +1,7 @@
 "Shell du bureau : résultats cliquables (lignes liées aux objets), menus d'actions, double-clic,
  clavier (Ctrl-↑), ouverture native (xdg-open / open, MemFs), liens OSC 8 du REPL"
 Eval [
-  | nl ls lines d s t wait click row rowOf labels esc v out e selObj |
+  | nl ls lines d s t wait click row rowOf labels esc v out e selObj tries |
   nl := String with: (Character value: 10).
   esc := String with: (Character value: 27).
   Fs mkdir: '/w'. Fs mkdir: '/w/sub'.
@@ -120,7 +120,10 @@ Eval [
   open opener printNl.
   env remove: 'DISPLAY'.
   (open dir: '/w/sub') printNl.
-  (Delay forMilliseconds: 50) wait.
+  "the opener runs as a job: until it has received the path, at most 2 virtual seconds"
+  tries := 0.
+  [((run command: 'memfs-opened' args: #()) output includesSubstring: '/w/sub') or: [tries >= 200]]
+    whileFalse: [(Delay forMilliseconds: 10) wait. tries := tries + 1].
   (run command: 'memfs-opened' args: #()) output printNl.
   Fs opener: nil.
   env remove: 'ST_OPENER'.

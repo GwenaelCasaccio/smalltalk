@@ -1298,7 +1298,9 @@ Eval [
 };
 
 fn image() -> &'static common::StImage {
-    st_image(1 << 25, || Some(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home"))))
+    st_image(common::ST_HEAP_CELLS, || {
+        Some(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")))
+    })
 }
 
 /// Plages d'`ip` des fonctions Lisp dont le nom commence par un des préfixes.
@@ -1782,13 +1784,15 @@ const KNOWNHOSTS: Target = Target {
     name: "knownhosts",
     // known hosts files of TLS (st/kernel/88-tls.st, epic #587 step 9): untrusted text;
     // TlsKnownHosts parse: never raises, keeps only 'host pin' lines with a pin of 64 lowercase
-    // hexadecimal digits, and what it keeps is written and read back to the same entries
+    // hexadecimal digits (or cert: and 64 of them), and what it keeps is written and read back to
+    // the same entries
     driver: r#"
 Eval [
   | pin |
   pin := String new: 64 withAll: $a.
   Fuzz seeds: {'localhost:443 ' , pin. 'a:1 ' , pin , (String with: (Character value: 10)) , 'b:2 ' , (String new: 64 withAll: $0).
-    'bad line'. ''. 'h ' , (String new: 63 withAll: $f). 'h ' , (String new: 64 withAll: $G)}.
+    'bad line'. ''. 'h ' , (String new: 63 withAll: $f). 'h ' , (String new: 64 withAll: $G).
+    'c:3 cert:' , pin. 'c:4 cert:' , (String new: 63 withAll: $a)}.
   Fuzz run: [:in | | d t |
     d := TlsKnownHosts parse: in.
     (d values allSatisfy: [:p | TlsKnownHosts isPin: p])
@@ -2218,6 +2222,92 @@ Eval [
     budget: 50_000_000,
 };
 
+const WAYLAND: Target = Target {
+    name: "wayland",
+    // Wayland wire protocol (st/kernel/88-wayland.st, epic #616 step 2): an input is read as protocol
+    // XML, as a message header, and as a stream of messages decoded by a server-side and a
+    // client-side connection that know a set of objects (every check a compositor makes: object,
+    // opcode, version, interface of object arguments, new ids, descriptors); only WaylandError is
+    // allowed, and every accepted message encodes again to bytes that decode to the same arguments
+    driver: r#"
+Object subclass: FzWayland [
+  Protocol := nil.
+  FzWayland class >> quiet: aBlock [ ^aBlock on: WaylandError do: [:e | e return: nil] ]
+  "the tables cost 150 ms to read: once per campaign"
+  FzWayland class >> protocol [ Protocol isNil ifTrue: [Protocol := WlProtocol standard]. ^Protocol ]
+  FzWayland class >> connection: aSide [
+    | c |
+    c := WlConnection side: aSide protocol: self protocol.
+    #(#(2 'wl_registry' 1) #(3 'wl_compositor' 6) #(4 'wl_shm' 1) #(5 'wl_surface' 6) #(6 'xdg_wm_base' 6)
+      #(7 'xdg_surface' 6) #(8 'xdg_toplevel' 6) #(9 'wl_seat' 9) #(10 'wl_pointer' 9) #(11 'wl_keyboard' 9)
+      #(12 'wl_output' 4) #(13 'wl_shm_pool' 2) #(14 'wl_buffer' 1) #(15 'wl_callback' 1) #(16 'xdg_positioner' 6)
+      #(17 'zxdg_toplevel_decoration_v1' 1) #(18 'xdg_popup' 6) #(19 'wl_region' 1))
+      do: [:o | c register: (o at: 1) as: (o at: 2) version: (o at: 3)].
+    ^c
+  ]
+  FzWayland class >> check: in [
+    | r |
+    self quiet: [WlXmlReader parse: in].
+    self quiet: [WlCodec header: in at: 1].
+    #(#server #client) do: [:side | | c |
+      c := self connection: side.
+      c feed: in fds: #('fd1' 'fd2' 'fd3').
+      r := self drain: c.
+      r isNil ifFalse: [^r]].
+    ^nil
+  ]
+  FzWayland class >> drain: c [
+    | m n |
+    n := 0.
+    [n < 64 and: [(m := self quiet: [c nextBuffered]) notNil]] whileTrue: [ | bytes fds again |
+      n := n + 1.
+      m printString.
+      bytes := WlCodec encode: m objectId spec: m spec args: m args.
+      fds := ReadStream on: (WlCodec fdsOf: m spec args: m args).
+      again := WlCodec decode: bytes at: 1 size: bytes size objectId: m objectId spec: m spec fds: [fds next].
+      again args = m args ifFalse: [^'round trip of ' , m printString , ' gave ' , again printString]].
+    ^nil
+  ]
+]
+Eval [
+  | c s seeds |
+  c := FzWayland connection: #client.
+  s := FzWayland connection: #server.
+  seeds := OrderedCollection new.
+  c send: 'get_registry' to: 1 args: #(20).
+  c send: 'bind' to: 2 args: {1. 'wl_shm'. 1. 21}.
+  c send: 'create_surface' to: 3 args: #(22).
+  c send: 'attach' to: 5 args: #(14 0 0).
+  c send: 'damage_buffer' to: 5 args: #(0 0 64 48).
+  c send: 'commit' to: 5 args: #().
+  c send: 'set_title' to: 8 args: #('terminal').
+  c send: 'create_pool' to: 4 args: #(23 'fd' 4096).
+  seeds add: c takeOutbox.
+  s send: 'configure' to: 8 args: {800. 600. (String new: 8 withAll: (Character value: 1))}.
+  s send: 'motion' to: 10 args: {7. -3/2. 1000}.
+  s send: 'global' to: 2 args: #(1 'wl_compositor' 6).
+  s send: 'error' to: 1 args: #(5 2 'bad').
+  seeds add: s takeOutbox.
+  seeds add: '<protocol name="p"><interface name="i" version="1"><request name="r"><arg name="a" type="int"/></request></interface></protocol>'.
+  Fuzz seeds: seeds asArray.
+  Fuzz run: [:in | FzWayland check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"\x00\x00\x08\x00",
+        b"\x00\x00\x0c\x00",
+        b"\x00\x00\x00\xff",
+        b"\x01\x00\x00\x00",
+        b"\x05\x00\x00\x00",
+        b"wl_shm\x00\x00",
+        b"<interface",
+        b"&amp;",
+    ],
+    max_len: 1024,
+    budget: 200_000_000,
+};
+
 const X11: Target = Target {
     name: "x11",
     // X11 protocol (st/kernel/88-x11.st, epic #560): an input is read as a connection setup answer,
@@ -2645,8 +2735,9 @@ fn target_named(n: &str) -> &'static Target {
         "x11" => &X11,
         "wm" => &WM,
         "netip" => &NETIP,
+        "wayland" => &WAYLAND,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places shell font reflector knownhosts image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm netip trashinfo mimedata desktopentry archive)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places shell font reflector knownhosts image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm netip wayland trashinfo mimedata desktopentry archive)"
         ),
     }
 }
@@ -2873,6 +2964,14 @@ fn x11_smoke() {
 fn netip_smoke() {
     let (e, found) = campaign(&NETIP, 1, 300, 600);
     let r = report(&NETIP, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn wayland_smoke() {
+    let (e, found) = campaign(&WAYLAND, 1, 300, 600);
+    let r = report(&WAYLAND, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

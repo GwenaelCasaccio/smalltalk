@@ -4,6 +4,8 @@ a DbIndexedSet(300 element(s) (#age ) (#address #city ))
 'index (#address #city ) = 'Lyon''
 'index (#age ) >= 10'
 'index (#age ) between 10 and 12'
+'index (#age ) = nil'
+'scan of 300 element(s)'
 'scan of 300 element(s)'
 'scan of 300 element(s)'
 'scan of 300 element(s)'

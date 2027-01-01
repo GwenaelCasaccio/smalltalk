@@ -248,11 +248,13 @@ TestCase subclass: IoCopyFileTest [
     MemFsControl pattern: '/cp/src/huge' size: size seed: 11.
     MemFsControl sink: '/cp/dst'.
     Smalltalk gcAtOnce.
-    before := Smalltalk memoryReport at: #heapBytes.
+    "live bytes after a full collection, not the heap size: the heap grows toward four times the live
+     bytes up to its maximum (128 MB in the harnesses), whatever is retained"
+    before := Smalltalk memoryReport at: #liveBytes.
     job := IoCopyFile from: '/cp/src/huge' to: '/cp/dst/huge'.
     job runHere.
     Smalltalk gcAtOnce.
-    after := Smalltalk memoryReport at: #heapBytes.
+    after := Smalltalk memoryReport at: #liveBytes.
     (self expect: job state) to equal: #done.
     (self expect: (Fs size: '/cp/dst/huge')) to equal: size.
     (self expect: (MemFsControl digestOf: '/cp/dst/huge')) to equal: (MemFsControl digestOf: '/cp/src/huge').

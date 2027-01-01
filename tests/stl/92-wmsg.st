@@ -15,7 +15,7 @@ View subclass: Box2 [
   bubbleKey: ev [ (Key code: ev) = Key enter ifTrue: [self keys add: #enter. ^true]. ^false ]
   drawOn: c [ self drawChildrenOn: c ]
 ]
-Eval [ | log a b c box d w t1 t2 n |
+Eval [ | log a b c box d w t1 t2 n k |
   log := OrderedCollection new.
   a := CountingView new. b := CountingView new. c := CountingView new.
   box := Box2 new kids: {a. b. c}; yourself.
@@ -66,7 +66,8 @@ Eval [ | log a b c box d w t1 t2 n |
   log := OrderedCollection new.
   t1 := d after: 10 do: [log add: #once].
   t2 := d every: 10 do: [:t | log add: #tick. t count >= 3 ifTrue: [t cancel]].
-  (Delay forMilliseconds: 100) wait.
+  "until both have run out, at most 2 virtual seconds (a fixed wait depends on when the timers are served)"
+  k := 0. [((log includes: #once) and: [t2 isActive not]) or: [k >= 200]] whileFalse: [(Delay forMilliseconds: 10) wait. k := k + 1].
   (log select: [:x | x == #once]) size printNl.
   (log select: [:x | x == #tick]) size printNl.
   t2 isActive printNl.

@@ -10,3 +10,25 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
 - **Course dans `ChatServer>>channelInfo:`** (2026-12-09). `join:`, `leave:`, `topic:` et l'accueil ajoutaient ou retiraient un membre sous le verrou, mais `channelInfo:` copiait la liste des membres (`SortedCollection`) hors du verrou : deux clients qui rejoignaient le même canal en même temps, une préemption pendant l'ajout, et la copie gardait un nil ; l'encodage du `SChannel` levait une `DataError`, non rattrapée hors de `sendFrame:`, et `serve:` fermait la session (`83-chat-refs`, bob déconnecté, « not connected » ; basculait selon la disposition du tas, 8 fois sur 12 avec une méthode quelconque ajoutée après les étapes 1-2 du plan mémoire). `channelInfo:` prend maintenant sa copie sous le verrou (jamais appelé en le tenant). Trouvé par une trace côté Rust des appels de `MemFs` (sans changer le rythme de la VM, ce que toute trace Smalltalk ou Lisp faisait) : le canal enregistré avec bob, puis sa socket fermée sans `SChannel`. Vérifié : 8 dispositions perturbées sur 8 passent.
 - **Sockets Unix** (plan des primitives distantes, étape 3b, détails dans [primitives.md](primitives.md)) : adresses `unix:CHEMIN` pour `NET_LISTEN` et `NET_CONNECT` (`RealFs` : fils génériques sur `TcpStream` / `UnixStream`, fichier retiré à la fermeture du serveur ; `MemFs` : clé de point d'écoute) ; `ServerSocket listenOnUnix:`, `Socket connectToUnix:`. Tests : `realfs_unix_sockets`, `memfs_unix_sockets`, `tests/sunit/rpctransports.st`.
 - **Attentes des sockets et des programmes qui tournaient pour rien** (plan des primitives distantes, étape 3d, détails dans [primitives.md](primitives.md)) : un signal resté sur le sémaphore d'une socket faisait un tour d'attente de plus, qui réinscrivait la socket une deuxième fois, d'où un nouveau signal en trop au prochain événement (8 tours et 30 opérations système par aller-retour au lieu de 3 et 8) ; les signaux restés sont oubliés avant l'inscription (`Socket>>waitUntil:`, `waitUntil:timeoutMs:`, `ServerSocket>>accept`, `Job>>waitUntil:`, `wait:`). Aller-retour d'une ligne sur TCP local 1,2 → 0,52 ms. Tests : `testStaleSignalIsForgotten`, `testSocketWaitsDoNotSpin` (`tests/sunit/rpctransports.st`).
+- **The chat on the TLS trust machinery** (2026-12-31, after epic #587). The client no longer
+  keeps its own pins (`KnownServers`, certificate fingerprints in `~/.st/chat/known_servers`, the
+  socket options `tlsTo:port:pin:`): `ChatClient>>tlsConnect` opens a `TlsStream` with
+  `TlsTrust knownHosts:` over `ChatClient knownHosts` (`~/.st/chat/known_hosts`, SPKI pins,
+  `knownHostsPath:` for tests) and ALPN `st-chat/1`. Same UX: a server seen for the first time is
+  passed to `trust:` (now with its key's pin; the desktop asks "Serveur … inconnu, clé …"),
+  accepted keys are remembered, refused ones end with `#refused` "server key not accepted (…)";
+  a changed key is refused for good (`#refused`, "server key changed for host:port, refused
+  (presented …; …)", no retry; before, the socket's "fingerprint mismatch" was retried). The
+  server is a `TlsServer` (`TlsIdentity` of `cert.pem` / `key.pem`, ALPN `st-chat/1`; a client
+  without ALPN is served too) instead of `ServerSocket tlsOn:`; `ChatServer>>spkiPin`, shown by
+  the Forum tool ("Clé (SPKI)") and written third in `ready` (`port fingerprint spki`). Migration of
+  the old store: see `docs/tls.md` ("The chat's former pin store"); entries become `cert:`
+  entries of `TlsKnownHosts`, replaced by the key at the next connection; the old file is kept,
+  read once. Tests: `tests/stl/82-chat-knownhosts.st` (new: nominal migration, done once, old
+  file kept, an old pin of another certificate refused, corrupted lines, oversized file, `cert:`
+  entries parsed and written back), `82-chat-client` (key remembered, changed key refused with
+  the reason and kept), `83-chat-server-tool`, the other chat programs (raw test clients use
+  `TlsStream connectTo:port:pin:`: the simulated network refuses a socket-TLS client to a clear
+  listener), `tests/chat.rs` (real network: key trusted, changed key refused, old store of
+  another user migrated), `tests/tui.rs` chat tests (key known through
+  `MemFs::certificate_spki`), `wasm/net-smoke.mjs`.

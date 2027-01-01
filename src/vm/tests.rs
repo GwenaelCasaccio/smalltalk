@@ -1177,6 +1177,38 @@ fn the_tick_count_is_deterministic() {
     assert_eq!(run_ticks(), run_ticks());
 }
 
+/// Instruction indexes at which the `TICK` handler ran, over `steps` steps with a slice of 100
+/// instructions and the rhythm seed `seed`.
+fn tick_instants(seed: u64, steps: usize) -> Vec<usize> {
+    let mut code = set_handler(TICK, 8);
+    code.extend([Push(100), SetQuantum, Sti, Nop, Jump(6), Push(1), Print, Ret(0)]);
+    let mut v = vm(code);
+    v.set_rhythm(seed);
+    let mut at = Vec::new();
+    for i in 0..steps {
+        let n = v.output().len();
+        v.step().unwrap();
+        if v.output().len() > n {
+            at.push(i);
+        }
+    }
+    at
+}
+
+#[test]
+fn the_rhythm_seed_moves_the_ticks_deterministically_and_zero_keeps_regular_slices() {
+    let regular = tick_instants(0, 5000);
+    let gaps = |t: &[usize]| t.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>();
+    // without a seed every slice is 100 instructions, the handler's included
+    assert!(gaps(&regular).iter().all(|&g| g == 100), "{:?}", gaps(&regular));
+    let a = tick_instants(7, 5000);
+    assert_eq!(a, tick_instants(7, 5000), "same seed, same ticks");
+    assert_ne!(a, tick_instants(8, 5000), "another seed, other ticks");
+    assert_ne!(a, regular);
+    // each slice stays within half and one and a half of the quantum
+    assert!(gaps(&a).iter().all(|&g| (50..=150).contains(&g)), "{:?}", gaps(&a));
+}
+
 #[test]
 fn clock_is_monotonic() {
     let v = run(vec![Clock, Clock, Halt]);

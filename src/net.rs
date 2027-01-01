@@ -12,7 +12,7 @@ use crate::sys::prelude::*;
 
 use alloc::collections::{BTreeMap, VecDeque};
 
-use crate::fs::{EAGAIN, EBADMSG, EINVAL, ENOENT, EPIPE, JOBS_VECTOR, Notifier};
+use crate::fs::{EACCES, EAGAIN, EBADF, EBADMSG, EFBIG, EINVAL, EMFILE, ENOENT, EPIPE, JOBS_VECTOR, Notifier};
 
 /// Bits de `NET_STATE`.
 pub const CONNECTED: i64 = 1;
@@ -25,6 +25,17 @@ pub const CONNECTING: i64 = 16;
 pub const PENDING: i64 = 32;
 /// Octets reçus et non lus au-delà desquels la lecture du réseau attend.
 pub const READ_LIMIT: usize = 1 << 20;
+
+/// Descriptor handles open at once in one `Fs` (op `FD`).
+pub const FD_MAX_HANDLES: usize = 1024;
+/// Descriptors attached to one `send` (libwayland's limit per message).
+pub const FD_MAX_SEND: usize = 28;
+/// Received descriptors waiting on one socket; more makes the connection fail.
+pub const FD_MAX_QUEUED: usize = 1024;
+/// Largest shared memory created or resized (`memfd`, `resize`).
+pub const FD_MAX_MEMORY: u64 = 1 << 30;
+/// Largest `read` (rows × bytes per row).
+pub const FD_MAX_READ: u64 = 16 << 20;
 
 type R = (i64, Vec<u8>);
 
@@ -152,6 +163,19 @@ struct MemSock {
     fingerprint: Option<String>,
     port: u16,
     tls: Option<Box<crate::tls::TlsSession>>,
+    /// a Unix socket (descriptors may be passed)
+    unix: bool,
+    /// descriptors received and not yet taken (`FD recv`): simulated memory objects
+    in_fds: VecDeque<u64>,
+}
+
+/// Simulated shared memory (`FD memfd`): bytes past `data` up to `size` read as zeros, so a large
+/// memory costs only what was written.
+struct MemShm {
+    data: Vec<u8>,
+    size: u64,
+    /// handles and queued descriptors that refer to it
+    refs: usize,
 }
 
 #[derive(Default)]
@@ -176,6 +200,12 @@ pub struct MemNet {
     tls_counter: u64,
     /// `MemFs`'s wall clock (seconds since 1970), for the TLS sessions
     pub(crate) now: u64,
+    /// simulated memory objects, by number
+    shm: BTreeMap<u64, MemShm>,
+    next_shm: u64,
+    /// descriptor handles (`FD`): (memory object, writable)
+    handles: BTreeMap<u64, (u64, bool)>,
+    next_handle: u64,
 }
 
 /// Validity of the certificates `MemFs` makes (as `rcgen`'s defaults: 1975 to 4096).
@@ -266,8 +296,10 @@ impl MemNet {
         };
         let c = self.next_id();
         let lid = self.listeners.iter().find(|(_, l)| l.key == key).map(|(k, _)| *k);
+        let unix = key.starts_with("unix:");
         let mut sock = MemSock {
             port,
+            unix,
             ..Default::default()
         };
         let mut tags = vec![crate::fs::sock_tag(c)];
@@ -315,6 +347,7 @@ impl MemNet {
                             connected: server.is_none(),
                             peer: Some(c),
                             port,
+                            unix,
                             fingerprint: server.as_ref().and_then(|t| t.info("fingerprint")),
                             tls: server,
                             ..Default::default()
@@ -491,6 +524,7 @@ impl MemNet {
             self.pump(id);
         }
         let Some(s) = self.socks.remove(&id) else { return err(ENOENT) };
+        s.in_fds.iter().for_each(|&o| self.shm_release(o));
         self.rendezvous.retain(|_, w| *w != id);
         if let Some(p) = s.peer
             && let Some(peer) = self.socks.get_mut(&p)
@@ -623,3 +657,222 @@ macro_rules! net_ops {
 #[cfg(feature = "native")]
 net_ops!(Net);
 net_ops!(MemNet);
+
+// --- descriptors passed over Unix sockets and shared memory (`fs::FD`, epic #616)
+
+/// Handle operations of `fs::FD`, for the real network (`RealFs`) and the simulated one (`MemFs`).
+pub trait FdOps {
+    /// next descriptor received on socket `sock`, as a new handle
+    fn fd_recv(&mut self, sock: u64) -> R;
+    /// descriptors waiting on socket `sock`
+    fn fd_count(&self, sock: u64) -> R;
+    /// `b` queued on `sock` with duplicates of `handles` attached to its first byte
+    fn fd_send(&mut self, sock: u64, handles: &[u64], b: &[u8]) -> R;
+    /// new writable shared memory of `size` bytes
+    fn fd_memfd(&mut self, size: u64) -> R;
+    fn fd_size(&self, h: u64) -> R;
+    /// `KIND SIZE rw|ro`
+    fn fd_info(&self, h: u64) -> R;
+    /// `rows` rows of `n` bytes at `off`, `off + stride`…, concatenated; stops at the end of the memory
+    fn fd_read(&self, h: u64, off: u64, n: u64, stride: u64, rows: u64) -> R;
+    fn fd_write(&mut self, h: u64, off: u64, b: &[u8]) -> R;
+    fn fd_resize(&mut self, h: u64, size: u64) -> R;
+    fn fd_close(&mut self, h: u64) -> R;
+}
+
+/// Op `fs::FD`: `cmd` is the command (see its documentation), `b` the bytes of `send` and `write`.
+pub fn fd_call(ops: &mut dyn FdOps, cmd: &str, b: &[u8]) -> R {
+    let mut words = cmd.split_whitespace();
+    let verb = words.next().unwrap_or("");
+    let nums: Option<Vec<u64>> = words.map(|w| w.parse::<u64>().ok()).collect();
+    let Some(nums) = nums else { return err(EINVAL) };
+    match (verb, nums.as_slice()) {
+        ("recv", &[s]) => ops.fd_recv(s),
+        ("count", &[s]) => ops.fd_count(s),
+        ("send", [s, hs @ ..]) => {
+            if hs.len() > FD_MAX_SEND || b.is_empty() {
+                return err(EINVAL);
+            }
+            ops.fd_send(*s, hs, b)
+        }
+        ("memfd", &[n]) if n > FD_MAX_MEMORY => err(EFBIG),
+        ("memfd", &[n]) => ops.fd_memfd(n),
+        ("size", &[h]) => ops.fd_size(h),
+        ("info", &[h]) => ops.fd_info(h),
+        ("read", &[h, off, n]) => checked_read(ops, h, off, n, n, 1),
+        ("read", &[h, off, n, stride, rows]) => checked_read(ops, h, off, n, stride, rows),
+        ("write", &[h, off]) => ops.fd_write(h, off, b),
+        ("resize", &[_, n]) if n > FD_MAX_MEMORY => err(EFBIG),
+        ("resize", &[h, n]) => ops.fd_resize(h, n),
+        ("close", &[h]) => ops.fd_close(h),
+        _ => err(EINVAL),
+    }
+}
+
+/// A `read` whose total size and positions fit the limits: rows that overlap are allowed (a stride
+/// smaller than a row), positions must not overflow.
+fn checked_read(ops: &dyn FdOps, h: u64, off: u64, n: u64, stride: u64, rows: u64) -> R {
+    let total = n.checked_mul(rows);
+    let last = rows
+        .checked_sub(1)
+        .map_or(Some(off), |r| stride.checked_mul(r).and_then(|d| d.checked_add(off)));
+    match (total, last.and_then(|l| l.checked_add(n))) {
+        (Some(t), Some(_)) if t <= FD_MAX_READ => ops.fd_read(h, off, n, stride, rows),
+        _ => err(EINVAL),
+    }
+}
+
+impl MemNet {
+    fn shm_release(&mut self, o: u64) {
+        if let Some(m) = self.shm.get_mut(&o) {
+            m.refs -= 1;
+            if m.refs == 0 {
+                self.shm.remove(&o);
+            }
+        }
+    }
+    fn new_handle(&mut self, obj: u64, writable: bool) -> R {
+        if self.handles.len() >= FD_MAX_HANDLES {
+            return err(EMFILE);
+        }
+        self.next_handle += 1;
+        self.handles.insert(self.next_handle, (obj, writable));
+        if let Some(m) = self.shm.get_mut(&obj) {
+            m.refs += 1;
+        }
+        (self.next_handle as i64, Vec::new())
+    }
+    fn handle_shm(&self, h: u64) -> Option<(&MemShm, bool)> {
+        let &(o, w) = self.handles.get(&h)?;
+        self.shm.get(&o).map(|m| (m, w))
+    }
+}
+
+impl FdOps for MemNet {
+    fn fd_recv(&mut self, sock: u64) -> R {
+        let Some(s) = self.socks.get_mut(&sock) else { return err(ENOENT) };
+        if self.handles.len() >= FD_MAX_HANDLES {
+            return err(EMFILE);
+        }
+        let Some(o) = s.in_fds.pop_front() else { return err(EAGAIN) };
+        let r = self.new_handle(o, false);
+        // the queue's reference moves to the handle
+        self.shm_release(o);
+        r
+    }
+    fn fd_count(&self, sock: u64) -> R {
+        self.socks
+            .get(&sock)
+            .map_or_else(|| err(ENOENT), |s| (s.in_fds.len() as i64, Vec::new()))
+    }
+    fn fd_send(&mut self, sock: u64, handles: &[u64], b: &[u8]) -> R {
+        let Some(s) = self.socks.get(&sock) else { return err(ENOENT) };
+        if !s.unix || s.fingerprint.is_some() {
+            return err(EINVAL);
+        }
+        let mut objs = Vec::with_capacity(handles.len());
+        for h in handles {
+            match self.handles.get(h) {
+                Some(&(o, _)) => objs.push(o),
+                None => return err(EBADF),
+            }
+        }
+        let peer = s.peer;
+        let r = self.write(sock, b);
+        if r.0 < 0 {
+            return r;
+        }
+        let Some(p) = peer.filter(|p| self.socks.contains_key(p)) else {
+            return r;
+        };
+        let ps = self.socks.get_mut(&p).unwrap();
+        if ps.in_fds.len() + objs.len() > FD_MAX_QUEUED {
+            // the receiving connection fails, as the real one does
+            ps.error.get_or_insert_with(|| "too many descriptors".into());
+            return r;
+        }
+        ps.in_fds.extend(objs.iter().copied());
+        for o in objs {
+            if let Some(m) = self.shm.get_mut(&o) {
+                m.refs += 1;
+            }
+        }
+        r
+    }
+    fn fd_memfd(&mut self, size: u64) -> R {
+        if self.handles.len() >= FD_MAX_HANDLES {
+            return err(EMFILE);
+        }
+        self.next_shm += 1;
+        let o = self.next_shm;
+        self.shm.insert(
+            o,
+            MemShm {
+                data: Vec::new(),
+                size,
+                refs: 0,
+            },
+        );
+        self.new_handle(o, true)
+    }
+    fn fd_size(&self, h: u64) -> R {
+        self.handle_shm(h).map_or_else(|| err(EBADF), |(m, _)| (m.size as i64, Vec::new()))
+    }
+    fn fd_info(&self, h: u64) -> R {
+        self.handle_shm(h).map_or_else(
+            || err(EBADF),
+            |(m, w)| data(format!("file {} {}", m.size, if w { "rw" } else { "ro" }).into_bytes()),
+        )
+    }
+    fn fd_read(&self, h: u64, off: u64, n: u64, stride: u64, rows: u64) -> R {
+        let Some((m, _)) = self.handle_shm(h) else { return err(EBADF) };
+        let mut out = Vec::new();
+        for r in 0..rows {
+            let at = off + r * stride;
+            let end = (at + n).min(m.size);
+            if at >= end {
+                break;
+            }
+            let len = m.data.len() as u64;
+            let copied = end.min(len).saturating_sub(at);
+            if copied > 0 {
+                out.extend_from_slice(&m.data[at as usize..(at + copied) as usize]);
+            }
+            out.resize(out.len() + (end - at - copied) as usize, 0);
+            if end < at + n {
+                break;
+            }
+        }
+        data(out)
+    }
+    fn fd_write(&mut self, h: u64, off: u64, b: &[u8]) -> R {
+        let Some(&(o, w)) = self.handles.get(&h) else { return err(EBADF) };
+        if !w {
+            return err(EACCES);
+        }
+        let m = self.shm.get_mut(&o).unwrap();
+        let Some(end) = off.checked_add(b.len() as u64).filter(|&e| e <= m.size) else {
+            return err(EINVAL);
+        };
+        if m.data.len() < end as usize {
+            m.data.resize(end as usize, 0);
+        }
+        m.data[off as usize..end as usize].copy_from_slice(b);
+        (b.len() as i64, Vec::new())
+    }
+    fn fd_resize(&mut self, h: u64, size: u64) -> R {
+        let Some(&(o, w)) = self.handles.get(&h) else { return err(EBADF) };
+        if !w {
+            return err(EACCES);
+        }
+        let m = self.shm.get_mut(&o).unwrap();
+        m.size = size;
+        m.data.truncate(size as usize);
+        (0, Vec::new())
+    }
+    fn fd_close(&mut self, h: u64) -> R {
+        let Some((o, _)) = self.handles.remove(&h) else { return err(EBADF) };
+        self.shm_release(o);
+        (0, Vec::new())
+    }
+}

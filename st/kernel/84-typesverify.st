@@ -170,8 +170,15 @@ Object subclass: TyBytecodeInferrer [
     op < 36 ifTrue: [^#(1 1 1 1 2 2 2 2 3 2 2 2 3 1 1 3 3 1 1 1 3 3 3 2 1 1 3 1 3 3 3 3 3 3 3 3) at: op + 1].
     ^3
   ]
+  "DUP PUSH_NIL SEND_ARITH == then a jump (op at the pc after p1, p2, p3, the previous instructions):
+   an inlined ifNil:/ifNotNil: (#659, StCompiler>>genIfNil:); the duplicate left on the stack is not
+   nil on one edge and nil on the other"
+  isNilDupJump: op after: p1 and: p2 and: p3 [
+    ^(op = 21 or: [op = 22]) and: [p3 notNil and: [(code at: p3) = 14 and: [(code at: p2) = 1
+      and: [(code at: p1) = 26 and: [(lits at: (code at: p1 + 1) + 1) == #==]]]]]
+  ]
   infer: m [
-    | pc op x y n live t home |
+    | pc op x y n live t home p1 p2 p3 nilDup |
     "méthode (pas un bloc analysé pour elle) : ses retours comprennent ceux des blocs"
     home := homeReturns isNil.
     home ifTrue: [homeReturns := OrderedCollection new].
@@ -187,6 +194,7 @@ Object subclass: TyBytecodeInferrer [
       op := code at: pc.
       x := pc < n ifTrue: [code at: pc + 1] ifFalse: [0].
       y := pc + 1 < n ifTrue: [code at: pc + 2] ifFalse: [0].
+      nilDup := self isNilDupJump: op after: p1 and: p2 and: p3.
       live ifTrue: [
         op = 0 ifTrue: [self push: TyType selfType].
         op = 1 ifTrue: [self push: TyType nilType].
@@ -215,10 +223,21 @@ Object subclass: TyBytecodeInferrer [
         (op = 17 or: [op = 19]) ifTrue: [returns add: self pop. live := false].
         op = 18 ifTrue: [returns add: TyType selfType. live := false].
         op = 20 ifTrue: [self merge: stack at: x + (y * 256). live := false].
-        (op = 21 or: [op = 22]) ifTrue: [self pop. self merge: stack at: x + (y * 256)].
+        (op = 21 or: [op = 22]) ifTrue: [
+          self pop.
+          nilDup
+            ifTrue: [| v taken |
+              v := self pop.
+              taken := stack copy.
+              "JUMP_FALSE: taken when the value is not nil"
+              taken addLast: (op = 21 ifTrue: [v withoutNil] ifFalse: [TyType nilType]).
+              self push: (op = 21 ifTrue: [TyType nilType] ifFalse: [v withoutNil]).
+              self merge: taken at: x + (y * 256)]
+            ifFalse: [self merge: stack at: x + (y * 256)]].
         op = 23 ifTrue: [self push: (TyType named: 'BlockClosure')].
         (op = 24 or: [op = 25]) ifTrue: [^TyType any].
         op = 26 ifTrue: [self push: (self send: (lits at: x + 1) argc: 1)]].
+      p3 := p2. p2 := p1. p1 := pc.
       pc := pc + (self lengthOf: op)].
     live ifTrue: [returns add: TyType selfType].
     home ifTrue: [returns addAll: homeReturns].

@@ -1,43 +1,10 @@
-"Client de discussion (modèle de l'outil du bureau) : connexion TLS épinglée (empreinte retenue à
- la première connexion dans KnownServers après confirmation, refusée si elle change), identification,
+"Client de discussion (modèle de l'outil du bureau) : TLS (ALPN st-chat/1) whose server key is
+ trusted on first use after confirmation and remembered in a TlsKnownHosts (~/.st/chat/known_hosts),
+ a changed key being refused; identification,
  processus lecteur qui tient les conversations à jour (messages, réactions, historique, sujets,
  membres, présence, non-lus, mentions) et prévient les observateurs (onEvent: [:événement :donnée |
  ], appelé depuis le processus lecteur : l'interface passe par la file du bureau) ; reconnexion
  automatique (délais croissants) tant qu'on n'a pas été refusé."
-
-"empreintes connues des serveurs : fichier de lignes « hôte:port empreinte »"
-Object subclass: KnownServers [
-  Path := nil.
-  KnownServers class >> path [ ^Path ifNil: [Fs expand: '~/.st/chat/known_servers'] ]
-  KnownServers class >> path: aString [ Path := aString ]
-  KnownServers class >> all [
-    | d |
-    d := Dictionary new.
-    (Fs exists: self path) ifTrue: [
-      (Fs read: self path) splitLines do: [:l | | w | w := l substrings. w size = 2 ifTrue: [d at: (w at: 1) put: (w at: 2)]]].
-    ^d
-  ]
-  KnownServers class >> fingerprintFor: address [ ^self all at: address ifAbsent: [nil] ]
-  KnownServers class >> remember: fingerprint for: address [
-    | d s dir |
-    d := self all.
-    d at: address put: fingerprint.
-    s := WriteStream on: String new.
-    d keys asArray sort do: [:k | s nextPutAll: k; space; nextPutAll: (d at: k); nl].
-    dir := Fs dirname: (Fs absolute: self path).
-    (Fs exists: dir) ifFalse: [Mkdir new parents: dir].
-    Fs write: self path with: s contents
-  ]
-  KnownServers class >> forget: address [
-    | d s |
-    d := self all.
-    (d includesKey: address) ifFalse: [^self].
-    d removeKey: address.
-    s := WriteStream on: String new.
-    d keys asArray sort do: [:k | s nextPutAll: k; space; nextPutAll: (d at: k); nl].
-    Fs write: self path with: s contents
-  ]
-]
 
 "une conversation : canal (#nom) ou message direct (@pseudo)"
 Object subclass: ChatConversation [
@@ -136,15 +103,66 @@ Object subclass: ChatConversation [
 ]
 
 Object subclass: ChatClient [
-  | host port nick password tls create channel state lastError conversations joined online listeners trust reader active reconnect stopping delays serverName fingerprint convLock |
+  | host port nick password tls create channel state lastError conversations joined online listeners trust reader active reconnect stopping delays serverName fingerprint convLock spkiPin |
+  KnownHostsPath := nil.
   ChatClient class >> host: h port: p nick: n password: pw [ ^self new setHost: h port: p nick: n password: pw ]
+  "--- the servers' keys: a TlsKnownHosts file of 'host:port pin' lines (SPKI pins). The chat's
+   former store, known_servers next to it ('host:port certificate-fingerprint' lines), is migrated
+   once, when the new file does not exist yet: its entries become certificate entries that the
+   next connection to each server replaces by the server's key. The old file is kept as it was
+   (an older system still reads it); it is no longer read once known_hosts exists"
+  ChatClient class >> knownHostsPath [ ^KnownHostsPath ifNil: [Fs expand: '~/.st/chat/known_hosts'] ]
+  ChatClient class >> knownHostsPath: aString [ KnownHostsPath := aString ]
+  ChatClient class >> knownServersPath [ ^(Fs dirname: (Fs absolute: self knownHostsPath)) , '/known_servers' ]
+  "the known hosts, read now (migrated first if needed)"
+  ChatClient class >> knownHosts [
+    | dir |
+    dir := Fs dirname: (Fs absolute: self knownHostsPath).
+    (Fs exists: dir) ifFalse: [Mkdir new parents: dir].
+    (Fs exists: self knownHostsPath) ifFalse: [
+      [self migrateKnownServers] on: ChatError do: [:e |
+        "nothing imported: the servers will be asked about again; the old file stays for a look"
+        Transcript showCr: 'chat: ' , self knownServersPath , ' not migrated (' , e messageText , ')'.
+        (TlsKnownHosts file: self knownHostsPath) save]].
+    ^TlsKnownHosts file: self knownHostsPath
+  ]
+  "writes known_hosts from known_servers if it does not exist yet; the number of servers imported.
+   A ChatError if the old file is not in its format (nothing is written then)"
+  ChatClient class >> migrateKnownServers [
+    | old d |
+    (Fs exists: self knownHostsPath) ifTrue: [^0].
+    old := self knownServersPath.
+    (Fs exists: old) ifFalse: [^0].
+    (Fs size: old) > self maxKnownServersBytes ifTrue: [^ChatError signal: 'known_servers: file too large'].
+    d := self parseKnownServers: (Fs read: old).
+    ^(TlsKnownHosts file: self knownHostsPath) importCertificatePins: d
+  ]
+  ChatClient class >> maxKnownServersBytes [ ^65536 ]
+  "the entries of the former store: 'host:port fingerprint' lines (SHA-256 of the certificate, 64
+   hexadecimal digits); blank lines are skipped. Untrusted text: anything else, or more than
+   maxKnownServersBytes, is a ChatError"
+  ChatClient class >> parseKnownServers: aString [
+    | d n |
+    aString size > self maxKnownServersBytes ifTrue: [^ChatError signal: 'known_servers: file too large'].
+    d := Dictionary new.
+    n := 0.
+    aString splitLines do: [:l | | w f |
+      n := n + 1.
+      w := l substrings.
+      w isEmpty ifFalse: [
+        w size = 2 ifFalse: [^ChatError signal: 'known_servers: line ' , n printString , ' is not ''host:port fingerprint'''].
+        f := (w at: 2) asLowercase.
+        (TlsKnownHosts isKeyPin: f) ifFalse: [^ChatError signal: 'known_servers: line ' , n printString , ' has no SHA-256 fingerprint'].
+        d at: (w at: 1) put: f]].
+    ^d
+  ]
   setHost: h port: p nick: n password: pw [
     host := h. port := p. nick := n. password := pw. tls := true. create := false.
     state := #disconnected. conversations := Dictionary new. convLock := Semaphore forMutualExclusion. joined := #(). online := SortedCollection new.
     listeners := OrderedCollection new. reconnect := true. stopping := false.
     delays := #(1000 2000 4000 8000 15000 30000 60000).
-    "empreinte inconnue : par défaut refusée (l'outil du bureau demande confirmation)"
-    trust := [:fp | false]
+    "unknown server key: refused by default (the desktop tool asks)"
+    trust := [:pin | false]
   ]
   "--- réglages"
   tls: aBoolean [ tls := aBoolean ]
@@ -153,7 +171,8 @@ Object subclass: ChatClient [
   reconnect: aBoolean [ reconnect := aBoolean ]
   "délais (ms) entre les tentatives de reconnexion"
   delays: anArray [ delays := anArray ]
-  "[:empreinte | vrai pour l'accepter] : appelé pour un serveur inconnu (première connexion)"
+  "[:pin | true to accept it]: called for a server seen for the first time with the SHA-256 of its
+   public key (SPKI pin, what ChatServer>>spkiPin answers), which is then remembered"
   trust: aBlock [ trust := aBlock ]
   onEvent: aBlock [ listeners add: aBlock ]
   address [ ^host , ':' , port printString ]
@@ -162,7 +181,9 @@ Object subclass: ChatClient [
   isConnected [ ^state == #connected ]
   lastError [ ^lastError ]
   serverName [ ^serverName ]
+  "the server's certificate (SHA-256) and public key (SPKI pin) of the last connection"
   fingerprint [ ^fingerprint ]
+  spkiPin [ ^spkiPin ]
   online [ ^online asArray ]
   isOnline: aNick [ ^online includes: aNick ]
   "canaux rejoints ('#nom'), triés"
@@ -222,32 +243,47 @@ Object subclass: ChatClient [
   ]
   "une connexion : jusqu'à sa fin"
   session [
-    | sock pin m accepted |
+    | sock m |
     self setState: #connecting.
     lastError := nil.
-    [pin := tls ifTrue: [KnownServers fingerprintFor: self address] ifFalse: [nil].
-     sock := tls
-       ifTrue: [Socket tlsTo: host port: port pin: pin]
-       ifFalse: [Socket connectTo: host port: port].
-     sock waitConnectedMs: 15000.
-     fingerprint := sock fingerprint.
-     "serveur inconnu : son empreinte doit être acceptée (puis retenue)"
-     accepted := (tls and: [pin isNil]) ifTrue: [trust value: fingerprint] ifFalse: [true].
-     accepted
-       ifFalse: [
-         sock close.
-         lastError := 'certificat du serveur non accepté (' , fingerprint , ')'.
-         state := #refused.
-         self notify: #error with: lastError]
-       ifTrue: [
-         (tls and: [pin isNil]) ifTrue: [KnownServers remember: fingerprint for: self address].
-         channel := ChatProtocol channel: sock.
-         channel send: (CLogin new nick: nick; password: password; create: create; yourself).
-         [(m := channel receive) notNil and: [stopping not]] whileTrue: [self handle: m]]]
+    [[sock := tls ifTrue: [self tlsConnect] ifFalse: [Socket connectTo: host port: port].
+      sock waitConnectedMs: 15000]
+       on: TlsError do: [:e | self tlsRefused: e. sock := nil].
+     sock isNil ifFalse: [
+       tls ifTrue: [fingerprint := sock fingerprint. spkiPin := sock spkiPin].
+       channel := ChatProtocol channel: sock.
+       channel send: (CLogin new nick: nick; password: password; create: create; yourself).
+       [(m := channel receive) notNil and: [stopping not]] whileTrue: [self handle: m]]]
       on: Error do: [:e | lastError := e messageText. self notify: #error with: lastError].
     channel isNil ifFalse: [channel close].
     channel := nil.
     state == #refused ifFalse: [self setState: #disconnected]
+  ]
+  "a TLS client of the server, its key checked against the known hosts: a new one is asked to
+   trust (then remembered), a changed one is refused (the known key stays)"
+  tlsConnect [
+    | known |
+    known := self class knownHosts.
+    known onNew: [:h :pin | spkiPin := pin. trust value: pin].
+    known onChanged: [:h :old :new | spkiPin := new. false].
+    ^TlsStream connectTo: host port: port
+      config: ((TlsConfig client: host trust: (TlsTrust knownHosts: known)) alpn: #('st-chat/1'); yourself)
+  ]
+  "a refused key ends the attempts with a clear reason; other TLS failures are retried"
+  tlsRefused: aTlsError [
+    | r |
+    r := aTlsError reason.
+    r == #unknownHost ifTrue: [^self refusedBecause: 'server key not accepted (' , (spkiPin ifNil: ['?']) , ')'].
+    r == #keyChanged ifTrue: [
+      ^self refusedBecause: 'server key changed for ' , self address , ', refused (presented ' , (spkiPin ifNil: ['?'])
+        , '; if the server really changed its key, forget it in ' , self class knownHostsPath , ')'].
+    lastError := aTlsError messageText.
+    self notify: #error with: lastError
+  ]
+  refusedBecause: aString [
+    lastError := aString.
+    state := #refused.
+    self notify: #error with: lastError
   ]
   "--- messages du serveur"
   handle: m [
@@ -370,4 +406,4 @@ Object subclass: ChatClient [
 "requires: Array CDelete CEdit CHistory CJoin CLeave CList CLogin CPassword CPost CReact CTopic ChatError
   ChatProtocol Delay Dictionary Error Fs Mkdir Object OrderedCollection SChannel SChannels SDeleted SEdited
   SError SHistory SLeft SMention SMessage SOk SPresence SReactions SRefused SWelcome Semaphore Set SmallInteger Socket
-  SortedCollection String WriteStream"
+  SortedCollection TlsConfig TlsError TlsKnownHosts TlsStream TlsTrust Transcript"

@@ -526,7 +526,7 @@ Au premier lancement de l'outil, sans aucune base et avec des plans dans le rép
 
 ## Discussion
 
-**Présentation** : le client du serveur de discussion du projet (canaux, messages directs, fils, réactions, modification et suppression de ses messages, présence), sur TLS avec épinglage du certificat. Le serveur se pilote depuis l'application « Forum (serveur de discussion) » (ci-dessous) ou se lance sans interface avec `st --chat-server` (voir le README).
+**Présentation** : le client du serveur de discussion du projet (canaux, messages directs, fils, réactions, modification et suppression de ses messages, présence), sur TLS (ALPN `st-chat/1`) : the server's key is shown on the first connection and, once accepted, remembered in `~/.st/chat/known_hosts` (`TlsKnownHosts`) ; a server presenting another key later is refused with the reason (see `docs/tls.md`). Le serveur se pilote depuis l'application « Forum (serveur de discussion) » (ci-dessous) ou se lance sans interface avec `st --chat-server` (voir le README).
 
 **Ouvrir** : menu (D) ou `chat` dans un shell. L'outil demande le serveur, le port, le pseudo et le mot de passe (saisie masquée). À la première connexion, il demande aussi de confirmer l'empreinte du serveur.
 

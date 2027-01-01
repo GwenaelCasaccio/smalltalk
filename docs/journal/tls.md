@@ -347,3 +347,83 @@ same scenarios.
   repository row.
 - Not done: a TLS bench (handshake, 1 MB) in `bench/`; type declarations of the new classes
   beyond what the type baseline accepts (not run: `bench/types.sh`).
+
+## Follow-up: `relay-tls` removed (2026-12-31)
+- **What**: the relay mode where `wasm/relay.mjs` made the TLS connection itself (`&tls=1`, socket
+  option `relay-tls`, deprecated since step 7) is gone. The relay only opens TCP connections and
+  carries ciphertext; a request with `tls=` is refused ("the relay does not make TLS connections:
+  TLS runs in the page"). `web/src/net.rs` lost the option, the pin check against the relay's
+  fingerprint and the socket's `fingerprint` (a relayed connection answers none: the certificate
+  is the `TlsStream`'s); the `vmnet.connect` import lost its `tls` argument (`web/www/net.js`).
+  The relay still answers `{"fingerprint": ""}` when connected, the reply every page and the
+  reflector test already read.
+- **Why**: a relay that sees the plaintext defeats end-to-end TLS, and since step 7 the page runs
+  TLS itself with the same trust as a host; nothing in the tree used the option.
+- Tests: `node --check wasm/relay.mjs`; a `tls=1` request answered by the refusal (by hand);
+  `node wasm/net-smoke.mjs` and `node wasm/display-smoke.mjs` after `./wasm/build-web.sh`
+  (`vm_web.wasm` 27,087,813 bytes): passed (smoke run with the chat change below).
+
+## Follow-up: the chat on `TlsKnownHosts` and `TlsServer` (2026-12-31)
+- The chat left the socket options: client over `TlsStream` with `TlsTrust knownHosts:` and ALPN
+  `st-chat/1`, server `TlsServer` with its `TlsIdentity` (details in
+  [discussion.md](discussion.md)). On hosts the chat's TLS now runs on the VM thread (billed as
+  `CRYPTO`) instead of the network threads.
+- `TlsKnownHosts` gained certificate entries (`host:port cert:<sha256>`, `importCertificatePins:`,
+  `certificatePinFor:`, `TlsKnownHosts class >> isKeyPin:` / `certificatePinOf:`): an entry
+  imported from an older store of certificate fingerprints pins that certificate (`pin=`) until
+  the next verified connection replaces it by the key, without asking `onNew:`. `isPin:` accepts
+  both forms, so the `knownhosts` fuzz target's invariant (kept entries are pins and read back
+  the same) covers them; a seed was added.
+- `MemFs::certificate_spki(dir, hosts)`: the SPKI pin of the harness's certificate, for tests.
+- Note: the simulated network (`MemNet`) refuses a socket-TLS client (`Socket tlsTo:`) to a clear
+  listener ("server is not tls"), so harness clients of the chat server now use `TlsStream
+  connectTo:port:pin:`; on a real network an old socket-TLS client still talks to the new server.
+- Tests: chat programs `82-chat*`, `83-chat*` (also under `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`
+  and `ST_GC_STEP=200 ST_GC_YOUNG=65536`), `tests/chat.rs`, the four chat tests of `tests/tui.rs`,
+  suites `tls*` (both variants too), the `knownhosts` fuzz smoke campaign, `node
+  wasm/net-smoke.mjs`; ratchets `kernelunits`, `kernelpackages`, `inventory`, `38-typesprims`,
+  `99-recipetool`; `bench/types.sh`: no new problem.
+
+## Follow-up: known hosts files bounded (2026-12-31)
+- `TlsKnownHosts>>load` read its file whatever its size. It now checks the size first (op 4):
+  over `TlsKnownHosts maxBytes` (1 MB, about 10,000 hosts) it raises `TlsError
+  #badConfiguration` ("tls: known hosts file too large") without reading; malformed lines stay
+  ignored by `parse:` (the fuzz target's invariant). For the chat, such a file makes each
+  connection fail with that message (retried), nothing is trusted.
+- Tests: `TlsTrustTest>>testKnownHostsFileBounds` (corrupted lines ignored) and
+  `testKnownHostsFileTooLarge` (a file one byte over the limit, made by `Fs truncate:to:`,
+  refused before it is read; without the check it times out reading and parsing 1 MB, which is
+  the cost the bound avoids). `tls*` suites also under both variants, chat programs,
+  `99-recipetool`: passed. No fuzz seed: the bound is in `load`, not in `parse:`.
+
+## Follow-up: a TlsStream shared by a reader and a writer process (2026-12-31)
+- Cause of `82-chat-client.st` failing (trap 9) under `ST_JIT_THRESHOLD=1` on x86_64 and
+  aarch64: the chat client reads in its reader process and posts from the caller's process, both
+  on one `TlsStream`. `pump` was not exclusive: a process preempted between `stream
+  receiveAvailable` (kept in `pendingIn`) and op 98 let the other process feed the same
+  ciphertext, which the session then got twice (`badRecord`). The session failed, the reader saw
+  the end of the stream, and bob was disconnected without an error, so a direct message to him
+  never arrived. The flush (op 99, then the stream's `send:`) could also reorder records between
+  two processes. With the socket TLS of the VM this could not happen: each op was atomic.
+- Fix: `TlsStream>>exclusive:`, a reentrant mutual exclusion (a semaphore and its owner process)
+  around what moves the session's records: `pump` (feed and flush), the plaintext loop of
+  `pull:`, each op 100 of `send:` with its pump, and `close`. It is never held while waiting (the
+  waits are in the wrapped stream's `waitUntil:`, whose block takes it for each pump) and the
+  wrapped streams' `send:` do not block.
+- Test: `TlsStreamTest>>testReaderAndWriterInTwoProcesses`: a reader process and a writer
+  process on one client over simulated TCP, the server echoing, under time slices of 2,003 to
+  15,013 instructions; without the fix it fails with `send: badRecord`. Note: with slices of 997
+  instructions such an exchange did not end within two minutes, with or without the fix.
+- Typing: the chat's new methods (`ChatClient` known hosts, migration, `tlsConnect`,
+  `tlsRefused:`, `spkiPin`; `ChatServer>>spkiPin`) are declared in `DiscussionTypes`, which brings
+  the Discussion package back over its 40 % floor (41 %, 253/614).
+- Then `82-chat-server.st` failed on the aarch64 JIT job (bob's first `SPresence` was not his full
+  list). That was an order assumption in the test, not a server bug. Alice's arrival is broadcast
+  `presenceDelay` ms after her login to every session registered by then, and bob's session is
+  registered before his full list is sent, so bob can get her arrival first. Clients take both
+  orders, because a repeated arrival changes nothing. The test now skips presence deltas until
+  bob's full list.
+- In the same change, `TlsStream>>send:` now writes the whole string under `exclusive:`, not each
+  op 100 on its own. Two processes writing on one stream, such as the server's presence broadcast
+  and a session's replies to the same client, can therefore never interleave the bytes of their
+  frames when a string is taken in several parts.

@@ -561,3 +561,32 @@ Trois tests dans `tests/sunit/imagesnapshot.st`, quelques secondes en tout :
 - `testOpenedSnapshotIsTheParentOfTheNext`.
 
 L'écrivain sur le système vivant (placement comme le parent, texte des classes calculé sur le système vivant, pages partagées) garde un seul programme, `88-imagesnapshot`. L'import d'une image complète reste couvert par `88-imageinstall`.
+
+## Changelog step names that are not words (fuzz, 2026-12-31)
+
+The `changelog` fuzz target found `step 1 8 8`: the tokenizer reads the name `8` as an integer, and `ImageMigrationStep>>text` wrote it with `nextPutAll:` (`doesNotUnderstand: do:`); a quoted name with a space was written bare and read back as another name. `ImageChangelog class>>fromText:` now keeps the name as the canonical text of its word (`tokenText:`), so a plain word is unchanged (same digests) and a number, symbol, constant or quoted name reads back to itself. Regression test `FuzzRegressionTest>>testChangelogStepNameThatIsNotAWord`.
+
+## Importing a full image next to the live heap (2026-12-31)
+
+PRs #633 and #640 failed in CI on `88-imageproxies`, `88-imageresume` and `88-imagerecompile` with trap 9 "cannot instantiate with this size" in `ImageFileSource>>bigBytesAt:size:`, called by `ImageLoader>>install:thenEvaluate:`; #682 hit trap 2 (heap full) in `88-imagemigrate` on aarch64.
+
+**Cause.** These programs write the whole system, then import it. The objects section is read into one string, and prim 360 (`image-install-prim!`) relocates the objects inside that string: the string *is* the new world, and it must be in the old space next to the old world, which dies only after the switch. On the kernel of #633, in the 64 MiB heap of the harnesses:
+- live heap 28.3 MB, objects section 28.0 MB;
+- while the section was allocated, the loader also kept two 4 MiB page caches alive (the `ImageFileSource` of the image, filled by the verification, and the verifier and heap above the stack pointer of `install:thenEvaluate:`): live 36.7 MB, so 28 MB did not fit, even after compaction.
+
+**The section cannot be streamed.** It is not a transient copy: it becomes the new world in place. A chunked read would still end in the same 28 MB string. `bigBytesAt:size:` already reads a section above 16 MB in 1 MiB pieces straight into its final string, so the only transient is one 1 MiB chunk.
+
+**Fix.** The loader keeps nothing but the section while it allocates it:
+- `ImageLoader>>verify:` runs the verifier in its own method, so the verifier and the heap it reads die with that context;
+- `ImageLoader>>objectsOf:` drops the page cache of the source (`ImageSource>>release`) before reading the section and again after it;
+- `install:thenEvaluate:` and `check:` use both.
+
+The same margin explains #682 (`inline-nil`): `88-imagemigrate` under `ST_JIT_THRESHOLD=1` stopped with trap 2 in `st-sys-capture!` (a 1 MiB chunk read while the 28 MB section was being filled): "listes 10242440, plus grand bloc 65520, tas 67108864", the heap at its maximum and too fragmented for the minor collection to promote. With the fix it passes, deterministically.
+
+Measured on the kernel of #633, right after reading the section of a full snapshot: live 57.4 MB in a heap of 64 MiB (67.1 MB with the eden), 1.7 MB free. Before the fix the same allocation failed.
+
+**What is left.** An import of the whole system needs the live heap plus the objects section, about twice the live heap. With 28 MB live, the 64 MiB heap of the harnesses has about 2 MB of margin plus the 2 MB low-space reserve: roughly 1 MB more of kernel breaks these programs again. The durable options are:
+- give the harnesses a heap that holds two worlds (`stt-main!` sets 64 MiB): this is a legitimate need of these programs, not a leak;
+- or let the runtime stage the section outside the heap, drop the old world, then place the new one: a new primitive and a contract bump.
+
+**Tests.** `ImageVerifyTest>>testObjectsReadWithoutCachedPages` (`tests/sunit/imageverify.st`): after `objectsOf:` the source caches nothing, and the section and `check:` are unchanged. Without the fix it fails on the cache. The `88-image*` programs and `85-optimizerwarm` pass on master. With the fix they also pass on #633 (`88-imageproxies`, `88-imageresume`, `88-imagerecompile`) and on #682 (`88-imagemigrate` under `ST_JIT_THRESHOLD=1`), which all failed without it.

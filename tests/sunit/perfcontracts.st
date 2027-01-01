@@ -399,7 +399,7 @@ TestCase subclass: PerfContractTest [
     (self expect: r status) to equal: #broken.
     w := r witnesses detect: [:x | x selector == #basicNew: and: [x isOnProfiledPath]] ifNone: [nil].
     (self expect: w notNil) to beTrue.
-    (self expect: (w detail includesSubstring: 'inlined from Class>>new:')) to beTrue
+    (self expect: (w detail includesSubstring: 'inlined from Class>>inlinedNewSized:')) to beTrue
   ]
   "the send that stays is named, at its line in the source of the method"
   testSendNotInlinedIsAWitness [
