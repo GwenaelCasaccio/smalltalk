@@ -10,9 +10,9 @@ TcP new
 new
 new:
 | tcLocal | tcLocal := 3. tcLocal
-TcPx := 1. TcP
-TcP
+TcPx := 1. TcPx
 TcPx
+TcPxClass
 zzUnknownVar fo
 (aucune complétion)
 x   
