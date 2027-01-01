@@ -508,3 +508,35 @@ Not done: one surface per desktop window (the issue's design note): the desktop 
 
 **Epic summary**: steps 1-12 are done. The compositor runs real GTK, foot and weston clients (CI, `tests/wayland/run.sh`), X clients through Xwayland, nested on GNOME, with server-side Monolithe frames, the shared window policy, a clipboard and the Smalltalk desktop as its desktop. Its limits per client and a fuzz target cover hostile clients. The only VM addition is op `FD` (descriptors, shared memory, pipes). Left, as follow-up issues: the real session (#672), one surface per desktop window and a Dock of Wayland clients (#673), drag and drop, the primary selection and bridging X selections (#674); and GPU buffers (`linux-dmabuf`), out of the epic's scope.
 
+
+## The session on a text console, #672 (2026-12-31)
+
+**What**: step 13's design built. `ffi/st-session` (C, outside cargo, Linux) and `WlDrmOutput` (`st/kernel/95-wlzsession.st`) make `st wayland --drm` the session of a VT; the guide's "Running as the session on a text console" is now a how-to.
+
+**Helper** (`ffi/st-session.c`, `make -C ffi st-session`):
+- logind through sd-bus (`TakeControl`, `TakeDevice`, `PauseDevice`/`ResumeDevice`, `SwitchTo`, `ReleaseControl`), DRM/KMS with the kernel's ioctls (no libdrm: the uapi headers are enough), two dumb buffers and page flips, libinput on the session's seat with devices opened through logind;
+- libsystemd, libudev and libinput are loaded with `dlopen` without their headers, as `st-display` loads GTK: none of their `-dev` packages is installed on this machine, and the helper builds with `cc` and `linux-libc-dev` only;
+- one change to the design: the shared memory is made by the VM, not the helper, because a descriptor the VM receives is read-only (op `FD`); the helper maps the VM's memory read-only;
+- double buffering with damage: the back buffer gets the previous frame's rectangles and the new ones; more than 64 rectangles, a VT switch or a failed flip mean a full copy;
+- the helper never blocks on the VM (its messages are queued, at most 1 MiB, then input is dropped), so its own keys always work: Ctrl-Alt-Backspace ends the session and Ctrl-Alt-Fn switches VT whatever the VM does; `--timeout S` ends it, with `alarm(S + 10)` as a backstop when the helper itself is stuck;
+- it refuses a session that is not of type `tty` (a terminal of GNOME), and an inactive one, before taking anything;
+- `--fake WxH` (memory buffers, a timer as vblank, `checksum`, `inject`, `fakeActive`) for tests without a GPU, `--probe` for a read-only look at the session and the connectors.
+
+**Compositor side**:
+- `WlOutputDevice>>isReady` (new, true by default) is asked by `WlServer>>composeFrame`: while a flip is pending or the VT is away, damage and frame callbacks wait, and `flipped` schedules the next frame. The vblank paces composition and frame callbacks, as the design asked; the headless and nested outputs are unchanged;
+- keys: evdev code + 8, read through the seat's own keymap text (`WlHostKeymap` on `WlKeymap>>text`, made again when the layout changes), the level from Shift, AltGr and Caps Lock held on the helper's devices; the keysym given to the seat, as the nested output does. `st wayland --layout us|fr` sets the seat's layout (any output);
+- the pointer from relative motion (1/256 pixel, kept on the output) or absolute motion; buttons left, right and middle; wheel notches of 15 degrees, finger scrolling by 10 pixels;
+- the software cursor: `WlNestedOutput arrow`, drawn into the rows written to the shared memory, never into the `Form` (so the composition and its oracle are unchanged), while no client has a cursor surface;
+- `Platform>>sessionHelperPath` (`ST_SESSION`, next to `st`, `ffi/st-session`); nil on the web page and bare metal;
+- every message from the helper is checked; a malformed one is a `WaylandError` that closes the output, and the compositor stops.
+
+**Tests**:
+- `tests/sunit/wlsession.st` (10 tests, `SessionSimulator`): output and memory, frames by damage (screen = composition = full composition), flips pacing composition and frame callbacks, a VT switch (held key released, nothing composed while away, full repaint), keys in `us` and `fr`, pointer, buttons and wheel, the software cursor in the frame only, 19 malformed messages, a hostile stream (4 GiB frame), bad outputs and a helper error at the handshake;
+- `ffi/tests/session.st` (4 tests, the real helper in `--fake` mode, in `ffi/test.sh`): the front buffer's checksum equals the composed `Form` after full and small frames (double buffering checked), a fake VT switch, injected input through the helper to the seat, a hostile injected event closing the output;
+- fuzzing: `wlsession` (the output against a hostile helper, `wlsession_smoke`), and `ffi/fuzz-session` (libFuzzer, ASan, UBSan: the helper's handling of the VM's byte stream with a mapped frame); 30 s locally, 1.15 M runs, nothing found;
+- `st wayland --drm --desktop --timeout 20` end to end with `ST_SESSION` set to a wrapper that adds `--fake 640x400`: the Monolithe desktop maps, the helper shows its frames, the timeout ends the helper and then the compositor (`st wayland: stopped`), the log file is written;
+- the suites `wlcompositor`, `wlnested`, `wlseat`, `wldisplay`, `wlhostile` still pass (the composition now asks `isReady`), `wlsession` also under `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` and `ST_GC_STEP=200 ST_GC_YOUNG=65536`; `./fuzz/run.sh wlsession 60`: 514 runs, nothing found;
+- inventory `#serviceMethods` 936 -> 938 (the helper's launch and path, the event process);
+- `st-session --probe` on this machine: `/dev/dri/card1`, eDP-1 1920 × 1080 at 60.020 Hz preferred (read-only, as a non-master; no logind session for the agent's process).
+
+**Not verified**: the real path on a VT (logind, modesetting, page flips, libinput, VT switches) was not run: the agent has no VT, and taking the console of the user's GNOME session was out of the question. The commands to try are in the guide; the user's report goes here. `vkms` is not loaded on this machine and loading it needs root, so no virtual KMS either.

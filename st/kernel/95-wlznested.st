@@ -323,45 +323,70 @@ WlOutputDevice subclass: WlNestedOutput [
   ]
 ]
 
-"st wayland [--width W] [--height H] [--headless] [--xwayland] [--desktop] [--socket NAME]: the compositor nested
- in a window of the Wayland session (WAYLAND_DISPLAY), or on a headless output with --headless (for
- real clients in CI, tests/wayland/run.sh, or a machine without a session), listening on NAME in
+"st wayland [--width W] [--height H] [--headless | --drm] [--xwayland] [--desktop] [--socket NAME]
+ [--layout us|fr] [--timeout S] [--card PATH] [--connector NAME]: the compositor nested in a window
+ of the Wayland session (WAYLAND_DISPLAY), on a headless output with --headless (for real clients in
+ CI, tests/wayland/run.sh, or a machine without a session), or as the session on a Linux text
+ console with --drm (95-wlzsession.st, the helper ffi/st-session: the size is the screen's, --timeout
+ ends the session after S seconds, --card and --connector pick the screen); listening on NAME in
  XDG_RUNTIME_DIR (default: the first free wayland-st-N), with Xwayland for X clients with
  --xwayland (95-xwayland.st), with the Monolithe desktop as the session's desktop with --desktop
- (95-wlzdisplay.st); the log is printed as it grows."
+ (95-wlzdisplay.st), the keyboard layout of the seat with --layout; the log is printed as it grows."
 WlServer class extend [
   cliRun: args [
-    | w h i host out path srv shown name headless xwayland xw desktop |
+    | w h i host out path srv shown name headless drm helperArgs logDir layout xwayland xw desktop |
     w := 1280. h := 800.
+    helperArgs := OrderedCollection new.
     i := 1.
-    [i <= args size] whileTrue: [ | a v |
+    [i <= args size] whileTrue: [ | a v s |
       a := args at: i.
       v := i < args size ifTrue: [[(args at: i + 1) asInteger] on: Error do: [:e | e return: nil]] ifFalse: [nil].
+      s := i < args size ifTrue: [args at: i + 1] ifFalse: [nil].
       a = '--desktop' ifTrue: [desktop := true] ifFalse: [
       a = '--xwayland' ifTrue: [xwayland := true] ifFalse: [
       a = '--headless' ifTrue: [headless := true] ifFalse: [
-      (a = '--socket' and: [i < args size and: [self isSocketName: (args at: i + 1)]])
-        ifTrue: [name := args at: i + 1. i := i + 1]
+      a = '--drm' ifTrue: [drm := true] ifFalse: [
+      (a = '--socket' and: [s notNil and: [self isSocketName: s]])
+        ifTrue: [name := s. i := i + 1]
+        ifFalse: [
+      (a = '--layout' and: [s = 'us' or: [s = 'fr']])
+        ifTrue: [layout := s asSymbol. i := i + 1]
+        ifFalse: [
+      (a = '--timeout' and: [v notNil and: [v between: 1 and: 86400]])
+        ifTrue: [helperArgs add: a; add: v printString. i := i + 1]
+        ifFalse: [
+      ((a = '--card' or: [a = '--connector']) and: [s notNil and: [s size <= 64 and: [(s startsWith: '-') not]]])
+        ifTrue: [helperArgs add: a; add: s. i := i + 1]
         ifFalse: [
           ((a = '--width' or: [a = '--height']) and: [v notNil and: [v between: 64 and: 8192]])
             ifTrue: [a = '--width' ifTrue: [w := v] ifFalse: [h := v]. i := i + 1]
-            ifFalse: [^Transcript showCr: 'usage: st wayland [--width W] [--height H] [--headless] [--xwayland] [--desktop] [--socket NAME]']]]]].
+            ifFalse: [^Transcript showCr: 'usage: st wayland [--width W] [--height H] [--headless | --drm] [--xwayland] [--desktop] [--socket NAME] [--layout us|fr] [--timeout S] [--card PATH] [--connector NAME]']]]]]]]]].
       i := i + 1].
-    headless == true ifFalse: [
+    (headless == true or: [drm == true]) ifFalse: [
       host := WlNestedOutput hostPath.
-      host isNil ifTrue: [^Transcript showCr: 'st wayland: no Wayland session (WAYLAND_DISPLAY and XDG_RUNTIME_DIR); try --headless'; flush]].
+      host isNil ifTrue: [^Transcript showCr: 'st wayland: no Wayland session (WAYLAND_DISPLAY and XDG_RUNTIME_DIR); try --headless, or --drm on a text console'; flush]].
     path := name isNil
       ifTrue: [WlServer freeSocketPath]
       ifFalse: [Platform current waylandRuntimeDirectory ifNotNil: [:d | d , '/' , name]].
     path isNil ifTrue: [^Transcript showCr: 'st wayland: no free socket name in XDG_RUNTIME_DIR'; flush].
     (name notNil and: [Fs exists: path]) ifTrue: [^Transcript showCr: 'st wayland: ' , path , ' exists'; flush].
-    out := host isNil
-      ifTrue: [WlHeadlessOutput width: w height: h]
-      ifFalse: [[WlNestedOutput connectTo: host width: w height: h title: 'Smalltalk Wayland compositor'] on: Error do: [:e | ^Transcript showCr: 'st wayland: ' , e messageText; flush]].
+    drm == true
+      ifTrue: [
+        logDir := Platform current waylandRuntimeDirectory ifNil: ['/tmp'].
+        helperArgs add: '--log'; add: logDir , '/st-session.log'.
+        out := [WlDrmOutput launch: helperArgs] on: Error do: [:e | ^Transcript showCr: 'st wayland: ' , e messageText; flush]]
+      ifFalse: [
+        out := host isNil
+          ifTrue: [WlHeadlessOutput width: w height: h]
+          ifFalse: [[WlNestedOutput connectTo: host width: w height: h title: 'Smalltalk Wayland compositor'] on: Error do: [:e | ^Transcript showCr: 'st wayland: ' , e messageText; flush]]].
     srv := WlServer listenOn: path output: out.
+    layout isNil ifFalse: [srv seat layout: layout].
     srv background: WmFrameStyle default desk; start.
-    host isNil ifFalse: [out attach: srv].
+    (host notNil or: [drm == true]) ifTrue: [out attach: srv].
     Transcript showCr: 'st wayland: listening; run clients with WAYLAND_DISPLAY=' , (path splitOn: $/) last; flush.
+    drm == true ifTrue: [ | screen |
+      screen := out name ifNil: ['screen'].
+      Transcript showCr: 'st wayland: ' , screen , ' ' , out width printString , 'x' , out height printString , '; Ctrl-Alt-Backspace ends the session'; flush].
     xwayland == true ifTrue: [
       xw := WlXwayland server: srv.
       [xw start. Transcript showCr: 'st wayland: X clients with DISPLAY=' , xw display; flush]
@@ -369,13 +394,14 @@ WlServer class extend [
     "the Monolithe desktop as the session's desktop, its clipboard the session's (95-wlzdisplay.st)"
     desktop == true ifTrue: [[Desktop openWayland: path appId: srv desktopAppId server: srv] fork].
     shown := 0.
-    [srv isRunning and: [host isNil or: [out isOpen]]] whileTrue: [
+    [srv isRunning and: [out isOpen]] whileTrue: [
       (Delay forSeconds: 1) wait.
       srv shell checkPingsAt: Delay millisecondClock.
       srv log size > shown ifTrue: [(srv log copyFrom: shown + 1 to: srv log size) do: [:l | Transcript showCr: 'st wayland: ' , l; flush]. shown := srv log size]].
-    host isNil ifFalse: [out log do: [:l | Transcript showCr: 'st wayland: ' , l; flush]].
+    (host notNil or: [drm == true]) ifTrue: [out log do: [:l | Transcript showCr: 'st wayland: ' , l; flush]].
     xw isNil ifFalse: [xw stop].
     srv isRunning ifTrue: [srv stop].
+    out close.
     Transcript showCr: 'st wayland: stopped'
   ]
   "a socket name of letters, digits, - and _ (no path)"
@@ -383,4 +409,4 @@ WlServer class extend [
 ]
 
 "unit of the kernel: free names (82-units.st, checked by tests/sunit/kernelunits.st)"
-"requires: Array Character Delay Descriptor Desktop Dictionary Error Form Fs Object OrderedCollection Platform Processor Set Socket String Transcript WaylandError WlConnection WlHeadlessOutput WlOutputDevice WlServer WlXwayland WmFrameStyle"
+"requires: Array Character Delay Descriptor Desktop Dictionary Error Form Fs Object OrderedCollection Platform Processor Set Socket String Transcript WaylandError WlConnection WlDrmOutput WlHeadlessOutput WlOutputDevice WlServer WlXwayland WmFrameStyle"

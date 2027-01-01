@@ -95,6 +95,9 @@ Object subclass: Platform [
    the session's display (WAYLAND_DISPLAY); nil means there is no Wayland (the web page, bare metal)"
   waylandRuntimeDirectory [ ^nil ]
   waylandDisplayName [ ^nil ]
+  "the helper that makes the Wayland compositor the session on a Linux VT (ffi/st-session, issue
+   #672): its path, nil when the platform has none"
+  sessionHelperPath [ ^nil ]
   x11AuthorityPath [ ^nil ]
   x11SocketDirectory [ ^nil ]
   hostName [ ^nil ]
@@ -132,6 +135,16 @@ Platform subclass: NativePlatform [
     ^RpcStreamTransport on: (JobByteStream on: (Job open: {path} , options))
   ]
   isNative [ ^true ]
+  "ST_SESSION, else st-session next to st, else ffi/st-session of the repository (nil: none built)"
+  sessionHelperPath [
+    | candidates |
+    candidates := OrderedCollection new.
+    (Fs getenv: 'ST_SESSION') ifNotNil: [:p | candidates add: p].
+    (Smalltalk at: #StExecutable ifAbsent: [nil]) ifNotNil: [:exe | candidates add: (Fs dirname: exe) , '/st-session'].
+    (Smalltalk at: #KernelDirectory ifAbsent: [nil]) ifNotNil: [:k | candidates add: k , '/../../ffi/st-session'].
+    candidates add: 'ffi/st-session'.
+    ^candidates detect: [:c | Fs exists: c] ifNone: [nil]
+  ]
   clipboardBackend [ ^SystemClipboard detectNative ]
   x11DisplayName [ | d | d := Fs getenv: 'DISPLAY'. ^(d isNil or: [d isEmpty]) ifTrue: [nil] ifFalse: [d] ]
   "XAUTHORITY, else ~/.Xauthority"

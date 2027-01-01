@@ -42,6 +42,10 @@ Object subclass: WlOutputDevice [
   present: rects [ ]
   "input from the output (nested windows): nil"
   nextEvent [ ^nil ]
+  "false while the output cannot take a frame (a page flip still pending, the VT switched away):
+   the server keeps the damage and the frame callbacks, and composes when the output schedules it"
+  isReady [ ^true ]
+  isOpen [ ^true ]
   close [ ]
 ]
 
@@ -210,6 +214,7 @@ Object subclass: WlServer [
   "--- composition"
   composeFrame [
     | rects cbs now |
+    output isReady ifFalse: [^self].
     rects := damage rects.
     damage := DamageList limit: 32.
     rects do: [:r | self compose: r on: output form].
