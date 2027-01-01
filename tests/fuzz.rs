@@ -2383,6 +2383,104 @@ Eval [
     budget: 200_000_000,
 };
 
+const NETIP: Target = Target {
+    name: "netip",
+    // The TCP/IP stack in Smalltalk (st/kernel/88-netip.st, #625, #626): an input is read as an
+    // Ethernet frame, an ARP packet, an IPv4 packet, an ICMP message, a UDP datagram, a DHCP and a
+    // DNS message (only NetFormatError), and given to a DHCP client and a resolver; what is read
+    // is written again and reads back the same, and the input given as a frame (also addressed to
+    // the stack as IPv4 and as ARP) to a stack on a simulated wire never raises and leaves it
+    // answering an echo
+    driver: r#"
+Object subclass: FzNetIp [
+  FzNetIp class >> quiet: aBlock [ ^aBlock on: NetFormatError do: [:e | nil] ]
+  FzNetIp class >> check: in [
+    | f a p m b w e |
+    f := self quiet: [EthernetFrame fromBytes: in].
+    f isNil ifFalse: [ | g |
+      g := EthernetFrame fromBytes: f bytes.
+      (g dst = f dst and: [g src = f src and: [g type = f type and: [(g payload copyFrom: 1 to: f payload size) = f payload]]])
+        ifFalse: [^'Ethernet frame rewritten differently']].
+    a := self quiet: [ArpPacket fromBytes: in].
+    a isNil ifFalse: [(ArpPacket fromBytes: a bytes) bytes = a bytes ifFalse: [^'ARP rewritten differently']].
+    p := self quiet: [Ipv4Packet fromBytes: in].
+    p isNil ifFalse: [ | q |
+      q := Ipv4Packet fromBytes: ((Ipv4Packet src: p src dst: p dst protocol: p protocol payload: p payload) ttl: p ttl; yourself) bytes.
+      (q src = p src and: [q dst = p dst and: [q protocol = p protocol and: [q payload = p payload and: [q ttl = p ttl]]]])
+        ifFalse: [^'IPv4 rewritten differently']].
+    m := self quiet: [IcmpPacket fromBytes: in].
+    self quiet: [UdpDatagram fromBytes: in src: 1 dst: 2].
+    self quiet: [DnsMessage fromBytes: in].
+    self quiet: [DnsMessage readName: in at: 1].
+    (self quiet: [DhcpMessage fromBytes: in]) ifNotNil: [:d | | e |
+      e := DhcpMessage fromBytes: d bytes.
+      (e xid = d xid and: [e type = d type and: [e options size = d options size]]) ifFalse: [^'DHCP rewritten differently']].
+    m isNil ifFalse: [ | n |
+      n := IcmpPacket fromBytes: m bytes.
+      (n type = m type and: [n code = m code and: [n ident = m ident and: [n seq = m seq and: [n data = m data]]]])
+        ifFalse: [^'ICMP rewritten differently']].
+    a := IpStack mac: '52:54:00:00:00:0a'.
+    a address: '10.0.0.10' prefix: 24 gateway: '10.0.0.1'.
+    b := IpStack mac: '52:54:00:00:00:0b'.
+    b address: '10.0.0.1' prefix: 24.
+    a clock: [0]. b clock: [0].
+    w := SimulatedWire new.
+    w connect: a to: b.
+    a receiveFrame: in.
+    "the input as the answer of a DHCP server and of a name server"
+    b nameServers: {a ip}.
+    (b resolve: 'x.example') isDone ifTrue: [^'resolved without an answer'].
+    b unconfigure.
+    b startDhcp.
+    w flush: 1000.
+    {67 -> 68. 53 -> 49152} do: [:ports |
+      b receiveFrame: (EthernetFrame dst: b mac src: a mac type: 16r0800
+        payload: (Ipv4Packet src: a ip dst: 16rFFFFFFFF protocol: 17 payload: ((UdpDatagram from: ports key to: ports value data: in) bytesFrom: a ip to: 16rFFFFFFFF)) bytes) bytes].
+    b address: '10.0.0.1' prefix: 24.
+    in size >= 14 ifTrue: [
+      #(16r0800 16r0806) do: [:t | | g |
+        g := in copy.
+        g primReplaceFrom: 1 to: 6 with: a mac startingAt: 1.
+        NetBytes put16: g at: 13 value: t.
+        a receiveFrame: g.
+        a receiveFrame: (g copyFrom: 1 to: 14) , (Ipv4Packet src: b ip dst: a ip protocol: (in basicAt: 1) payload: (g copyFrom: 15 to: g size)) bytes]].
+    w flush: 1000.
+    a tick.
+    e := b ping: '10.0.0.10'.
+    w flush: 1000.
+    e isAnswered ifFalse: [^'the stack stopped answering'].
+    ^nil
+  ]
+]
+Eval [
+  | a b ip |
+  a := IpStack mac: '52:54:00:00:00:0a'.
+  b := IpStack mac: '52:54:00:00:00:0b'.
+  ip := Ipv4Packet src: 16r0A00000B dst: 16r0A00000A protocol: 1 payload: (IcmpPacket type: 8 code: 0 ident: 1 seq: 2 data: 'abcd') bytes.
+  Fuzz seeds: {(EthernetFrame dst: a mac src: b mac type: 16r0800 payload: ip bytes) bytes.
+    (EthernetFrame dst: NetBytes broadcastMac src: b mac type: 16r0806
+      payload: (ArpPacket op: 1 senderMac: b mac senderIp: 16r0A00000B targetMac: (String new: 6) targetIp: 16r0A00000A) bytes) bytes.
+    ip bytes.
+    (IcmpPacket type: 0 code: 0 ident: 16r5354 seq: 1 data: 'xyz') bytes.
+    ((DhcpMessage op: 2 xid: 7 chaddr: a mac) type: 2; address: 16r0A000001 option: 54; yourself) bytes.
+    (DnsMessage query: 'x.example' id: 9) bytes}.
+  Fuzz run: [:in | FzNetIp check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"\x08\x00",
+        b"\x08\x06",
+        b"\x45\x00",
+        b"\x00\x01\x08\x00\x06\x04",
+        b"\x0a\x00\x00\x0a",
+        b"\xff\xff\xff\xff\xff\xff",
+        b"\x52\x54\x00\x00\x00\x0a",
+    ],
+    max_len: 1600,
+    budget: 100_000_000,
+};
+
 const WM: Target = Target {
     name: "wm",
     // the window manager against hostile clients (epic #560, step 10): an input is a stream of client
@@ -2636,9 +2734,10 @@ fn target_named(n: &str) -> &'static Target {
         "lir" => &LIR,
         "x11" => &X11,
         "wm" => &WM,
+        "netip" => &NETIP,
         "wayland" => &WAYLAND,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places shell font reflector knownhosts image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm wayland trashinfo mimedata desktopentry archive)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places shell font reflector knownhosts image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm netip wayland trashinfo mimedata desktopentry archive)"
         ),
     }
 }
@@ -2857,6 +2956,14 @@ fn font_smoke() {
 fn x11_smoke() {
     let (e, found) = campaign(&X11, 1, 300, 600);
     let r = report(&X11, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn netip_smoke() {
+    let (e, found) = campaign(&NETIP, 1, 300, 600);
+    let r = report(&NETIP, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

@@ -158,9 +158,11 @@ TestCase subclass: InventoryTest [
    the files of the system's trust anchors; step 8's Node >> connect:config:timeoutMs: opens its
    Socket itself to put a TlsStream over it;
    966 -> 968 (2026-12-31, Wayland step 1, epic #616): Descriptor class >> sys:b: (op FD through
-   Socket) and Descriptor class >> fetch (Fs primFetch), the two entry points of passed descriptors"
+   Socket) and Descriptor class >> fetch (Fs primFetch), the two entry points of passed descriptors;
+   968 -> 969 (os-st-drivers-3 merged after Wayland): IpStackRunner >> start, the priority of the network stack's
+   process (Processor), epic #631 steps 8-9"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 968) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 969) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 26) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
