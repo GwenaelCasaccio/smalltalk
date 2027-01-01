@@ -2,8 +2,10 @@
  module chargé dans le vat des extensions, démarré (startExtension), facette Bureau (texte copié,
  vérifié, révocable), ce que l'extension ne voit pas ; outil Isolation des applications"
 Eval [
-  | try f inst d g rows |
+  | try f inst d g rows waitFor |
   try := [:blk | [blk value] on: Error do: [:e | e class name , ' : ' , e messageText]].
+  "at most 3 virtual seconds until blk holds (a turn of the vat, then one of the host)"
+  waitFor := [:blk | | k | k := 0. [blk value or: [k >= 300]] whileFalse: [(Delay forMilliseconds: 10) wait. k := k + 1]].
   '--- facette' displayNl.
   f := DesktopFacet label: 'essai'.
   f message: 'bonjour'.
@@ -20,10 +22,10 @@ Eval [
   inst classNames printNl.
   VatExtensions loaded printNl.
   "le démarrage est un tour du vat ; le message de la facette, un tour de l'hôte"
-  Processor yield. (Delay forMilliseconds: 50) wait.
+  waitFor value: [VatExtensions facet recent notEmpty].
   VatExtensions facet recent printNl.
   (try value: [(VatExtensions vat evaluate: 'Bureau message: 3 printString. #ok') wait]) printNl.
-  (Delay forMilliseconds: 50) wait.
+  waitFor value: [VatExtensions facet recent last = '3'].
   VatExtensions facet recent last printNl.
   (try value: [(VatExtensions vat evaluate: 'Bureau message: 42') wait]) displayNl.
   (try value: [(VatExtensions vat evaluate: 'Bureau desktop') wait]) displayNl.

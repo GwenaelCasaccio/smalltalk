@@ -46,7 +46,9 @@ Anchors and pins can be combined (`(TlsTrust anchors: a) addSpkiPin: p; yourself
 hold. Pins are hexadecimal SHA-256 (any case, `:` allowed). An SPKI pin can be computed with
 `openssl x509 -in cert.pem -pubkey -noout | openssl pkey -pubin -outform der | sha256sum`.
 
-`TlsKnownHosts file: '~/.st/known_hosts'` keeps `host:port pin` lines. A new host is accepted by
+`TlsKnownHosts file: '~/.st/known_hosts'` keeps `host:port pin` lines (a line that is not one is
+ignored; a file over `TlsKnownHosts maxBytes`, 1 MB, is refused before it is read with `TlsError
+#badConfiguration`). A new host is accepted by
 `onNew: [:host :pin | …]` (default: yes) and remembered; nothing is sent to it before. A changed key
 is refused with the reason `#keyChanged`; `onChanged: [:host :old :new | …]` decides whether the
 new key is remembered for the next connection.
@@ -100,17 +102,27 @@ server serve.
 - **Bare metal**: TLS runs in the VM over the e1000 card's TCP (our provider; randomness from the
   processor). Put trust anchors in `/etc/st/tls/anchors.pem` (none are shipped), or pin.
 - **Web page**: TLS runs in the page's VM, over the relay (`wasm/relay.mjs`), which carries only
-  ciphertext. The relay's own TLS (`relay-tls` socket option, `&tls=1`) is deprecated: that relay
-  sees the plaintext.
+  ciphertext. The relay never terminates TLS: the former `relay-tls` socket option (`&tls=1`), where
+  it saw the plaintext, is removed and the relay refuses `tls=1`.
 - **Harness**: `MemNet` and `MemFs`, deterministic (fixed clock, randomness from the seed).
 
 ## Users
 | User | How | ALPN |
 |---|---|---|
 | Nodes (CapTP) | `node listenOn: p host: h config: (TlsConfig server: id) requireClientCertificate: t`, `node connect: 'h:p' config: ((TlsConfig client: 'h' trust: t) identity: id2)`; `peer peerSpki` | `st-captp/1` |
-| Chat | `ChatClient` and `ChatServer` keep the socket options (pins remembered by `KnownServers`) | — |
+| Chat | `ChatClient` trusts the server's key on first use (`trust: [:spkiPin | …]`, the desktop asks) and remembers it in `TlsKnownHosts` (`~/.st/chat/known_hosts`, `ChatClient knownHosts`); a changed key is refused (`#refused`, "server key changed…"). `ChatServer` is a `TlsServer` with its `TlsIdentity` (`cert.pem`, `key.pem`); `spkiPin` is what clients are asked to trust | `st-chat/1` |
 | Database web server | `web listenOn: p host: h config: (TlsConfig server: id) requireClientCertificate: t` (HTTPS) | `http/1.1` |
 | RPC | `RpcStreamTransport on: aTlsStream` | `st-rpc/1` (the caller's config) |
+
+### The chat's former pin store
+Before, the chat kept certificate fingerprints in `~/.st/chat/known_servers` (`host:port
+fingerprint` lines). When `known_hosts` does not exist yet, `ChatClient knownHosts` migrates it
+once: each entry becomes `host:port cert:fingerprint` in `known_hosts`, which still pins that
+certificate; the next connection to that server needs no question and replaces the entry by the
+server's key. The old file is left as it was (an older system still reads it) and is not read
+again. An old file over 64 KB or with a line that is not `host:port` and 64 hexadecimal digits
+is not imported at all (`ChatError`, reported on the Transcript): the servers are asked about
+again. `TlsKnownHosts` keeps such certificate entries for any user (`importCertificatePins:`).
 
 ## Connection information
 `fingerprint`, `spkiPin` (the server's certificate: the peer's for a client, ours for a server),

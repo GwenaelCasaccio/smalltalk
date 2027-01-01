@@ -27,8 +27,10 @@ Eval [
   "tas du conteneur épuisé : le tableau qui ne tient plus est refusé (erreur ordinaire), après une
    collecte complète qui parcourt les tableaux déjà alloués (d'où le temps plus long), ou le
    conteneur meurt « tas plein » (selon l'objet qui ne tient plus : la taille du noyau en décide) ;
-   l'hôte continue"
-  OutlineSandbox lispQuota: 8388608; totalMs: 3000.
+   l'hôte continue. The time limit leaves room for the slower path: when the last array still fits,
+   the next exhaustion runs more full cycles and a compaction (#659: a 14 KB smaller kernel took it,
+   about twice as long, more than 3 s)"
+  OutlineSandbox lispQuota: 8388608; totalMs: 10000.
   ([:r | ((r includesSubstring: 'cannot instantiate with this size') or: [r includesSubstring: 'tas plein'])
       ifTrue: ['outline not loaded: memory exhausted'] ifFalse: [r]]
     value: (load value: '| a | a := OrderedCollection new. [true] whileTrue: [a add: (Array new: 10000)]')) printNl.

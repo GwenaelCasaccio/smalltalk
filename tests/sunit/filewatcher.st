@@ -128,6 +128,7 @@ TestCase subclass: FileWatcherGioTest [
   ]
   "what is not an event is dropped, and the event files are released"
   testUntrustedValuesAreDropped [
+    | t |
     sim fire: 1 path: '/w/hint' other: nil.
     sim fire: 5 path: '/w/unmount' other: nil.
     sim fire: 99 path: '/w/x' other: nil.
@@ -142,8 +143,9 @@ TestCase subclass: FileWatcherGioTest [
     sim fire: 3 path: '/w/last' other: nil.
     self waitFor: 2.
     (self expect: (events collect: [:e | e printString]) asArray) to equal: #('deleted /w/r' 'created /w/last').
-    "releases are notifications: the helper reads them a little later"
-    (Delay forMilliseconds: 20) wait.
+    "releases are notifications: the helper reads them a little later (at most 2 virtual seconds)"
+    t := Delay clock.
+    [sim eventFiles = 0 or: [Delay clock - t > 2000000]] whileFalse: [(Delay forMilliseconds: 2) wait].
     (self expect: sim eventFiles) to equal: 0
   ]
   testStopCancelsTheMonitor [
@@ -238,7 +240,6 @@ TestCase subclass: FileWatcherSharedTest [
     (self expect: b asArray) to equal: #('changed /sb').
     (self expect: g isAlive) to beFalse.
     "the polling goes on: a file created later is seen"
-    (Delay forMilliseconds: 10) wait.
     Fs write: '/sa/n' with: 'n'.
     Fs touch: '/sa'.
     (self expect: (self eventually: [a size >= 2])) to beTrue.
@@ -286,14 +287,20 @@ TestCase subclass: FileWatcherPollTest [
   ]
   testCreatedAndDeleted [
     (self expect: watcher isPolling) to beTrue.
-    "the names are read by the polling process when it starts"
-    (Delay forMilliseconds: 10) wait.
     Fs write: '/pw/new' with: 'y'.
     Fs unlink: '/pw/old'.
     "MemFs stamps only the entry it changes: the folder is touched as a real file system does"
     Fs touch: '/pw'.
     self waitFor: 2.
     (self expect: events asArray) to equal: #('created /pw/new' 'deleted /pw/old')
+  ]
+  "a file made at once, before the polling process first runs, is created (its names were read
+   by that process when it started: the file came as a change of the folder)"
+  testAFileMadeRightAfterTheWatchIsCreated [
+    Fs write: '/pw/at-once' with: 'y'.
+    Fs touch: '/pw'.
+    self waitFor: 1.
+    (self expect: events asArray) to equal: #('created /pw/at-once')
   ]
   testChangeOfTheFolderItself [
     Fs touch: '/pw'.

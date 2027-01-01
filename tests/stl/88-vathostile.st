@@ -5,11 +5,13 @@
  conteneur : il meurt, l'hôte continue. Rappel : un vat léger n'a ni quota de mémoire ni quota de
  temps ; le code non fiable va dans un VmWorld."
 Eval [
-  | r long alive v view w try lights n |
+  | r long alive v view w try lights n waitFor |
   r := [:pr | [pr waitMs: 300] on: Error do: [:e | e class name , ' : ' , e messageText]].
   long := [:pr | [pr waitMs: 120000] on: Error do: [:e | e class name , ' : ' , e messageText]].
   try := [:blk | [blk value] on: Error do: [:e | e class name , ' : ' , e messageText]].
   alive := [:vat | (Process allProcesses select: [:p | p vat == vat and: [p isTerminated not]]) size].
+  "at most 2 virtual seconds until blk holds (what the vat's processes do takes a rhythm-dependent time)"
+  waitFor := [:blk | | k | k := 0. [blk value or: [k >= 200]] whileFalse: [(Delay forMilliseconds: 10) wait. k := k + 1]].
   lights := [:n | (Vat allInstances select: [:x | x isLight and: [x isDead not and: [x name = n]]]) size].
   '--- boucle sans fin dans un tour : l''hôte continue, stop l''arrête' displayNl.
   v := Vat light: 'boucle'.
@@ -21,7 +23,7 @@ Eval [
   '--- inondation de soi par envois différés' displayNl.
   v := Vat light: 'flood'.
   v evaluate: '| b | b := nil. b := [3 eventual factorial then: [:x | b value]]. b value. 1'.
-  (Delay forMilliseconds: 50) wait.
+  waitFor value: [v turnCount > 5].
   (v turnCount > 5) printNl.
   v stop.
   (Delay forMilliseconds: 10) wait.
@@ -32,7 +34,7 @@ Eval [
   view := VatView standard. view allow: #fork.
   v := Vat light: 'forks' view: view.
   v evaluate: '| b | b := nil. b := [[b value. b value. [true] whileTrue] fork]. b value. 1'.
-  (Delay forMilliseconds: 50) wait.
+  waitFor value: [(alive value: v) > 3].
   ((alive value: v) > 3) printNl.
   v stop.
   Vat local waitIdle.
@@ -44,7 +46,7 @@ Eval [
   v := Vat light: 'erreurs' view: view.
   v onError: [:e | n add: e messageText].
   (r value: (v evaluate: '[1 / 0] fork. [nil foo] fork. #lances')) printNl.
-  (Delay forMilliseconds: 20) wait.
+  waitFor value: [n size >= 2].
   {n asArray. alive value: v. (r value: (v evaluate: '6 * 7'))} printNl.
   v stop.
   "sans permission, fork n'est pas un sélecteur du vat"
@@ -55,7 +57,7 @@ Eval [
   view := VatView standard. view share: #Vat; allow: #light:; allow: #evaluate:; allow: #fork.
   v := Vat light: 'parent' view: view.
   (long value: (v evaluate: '((1 to: 5) collect: [:i | Vat light: ''enfant'']) do: [:c | c evaluate: ''[[true] whileTrue] fork. [true] whileTrue'']. #lances')) printNl.
-  (Delay forMilliseconds: 30) wait.
+  waitFor value: [(v children inject: 0 into: [:a :c | a + (alive value: c)]) >= 5].
   {lights value: 'enfant'. v children size. ((v children inject: 0 into: [:a :c | a + (alive value: c)]) >= 5)} printNl.
   v stop.
   Vat local waitIdle.

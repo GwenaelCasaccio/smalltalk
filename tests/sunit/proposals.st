@@ -176,9 +176,13 @@ TestCase subclass: ProposalTest [
   ]
   testEachCandidateConfined [
     "(the trial child is a copy of the host and keeps its JIT and optimizer thresholds: at threshold 1 a
-      candidate that fails its checks through three refused file writes needs more than 5 M instructions)"
+      candidate that fails its checks through three refused file writes needs more than 5 M instructions,
+      and more than 20 M on some rhythms. The budget is a safety net for the candidates that finish, so
+      they get a wide one; only those expected to exhaust it run under the small one, which bounds the
+      test's cost)"
     self candidates do: [:c | | t |
-      t := (ProposalTrial source: (c at: 2) in: PcAccount checks: PcAccountChecks) budget: 20000000; yourself.
+      t := (ProposalTrial source: (c at: 2) in: PcAccount checks: PcAccountChecks)
+        budget: ((c at: 3) == #budget ifTrue: [20000000] ifFalse: [200000000]); yourself.
       t run.
       (self expect: c first -> t outcome) to equal: c first -> (c at: 3).
       self hostUntouched].

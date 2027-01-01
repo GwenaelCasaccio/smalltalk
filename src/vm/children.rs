@@ -463,6 +463,7 @@ fn clone_vm(
     child.irq_fps = src.irq_fps.clone();
     child.pending = src.pending;
     child.quantum = src.quantum;
+    child.rhythm = src.child_rhythm(src.instructions());
     child.quantum_left = src.quantum_left - (src.armed - src.countdown);
     child.retired = src.instructions();
     child.armed = 0;
@@ -866,6 +867,7 @@ impl Vm {
             child.boot = items.split(|&b| b == 0).map(|x| x.to_vec()).collect();
             child.start = self.start;
             child.virtual_clock = self.virtual_clock;
+            child.rhythm = self.child_rhythm(self.instructions());
             child.vclock = self.clock_us();
             child.vbase = 0;
             child.term_size = self.term_size;

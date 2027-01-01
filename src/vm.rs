@@ -39,6 +39,14 @@ pub const VECTORS: u64 = 32;
 const SIGNAL_POLL: u64 = 1024;
 /// Horloge virtuelle : instructions par µs (≈ vitesse réelle de la VM).
 pub const VIRTUAL_IPS: u64 = 100;
+
+/// Non-zero state of the rhythm generator from a seed (splitmix64 finaliser), see `Vm::set_rhythm`.
+fn rhythm_mix(seed: u64) -> u64 {
+    let mut z = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    (z ^ (z >> 31)) | 1
+}
 /// Travail facturé (`Vm::bill`) : octets traités par une instruction par blocs (`MemCopy`,
 /// `MemFill`, `MemCmp`, `StrLen`, `MemFind`, `MemHash`) ou une op `Sys` qui déplace des octets
 /// (`FETCH`, entrées des ops du système de fichiers et du réseau) pour une instruction de temps.
@@ -186,6 +194,9 @@ pub struct Vm {
     /// Tranche en instructions (0 = aucune) et instructions restantes (`u64::MAX` si aucune).
     quantum: u64,
     quantum_left: u64,
+    /// Rhythm perturbation (tests, `set_rhythm`): xorshift state that draws each slice's length in
+    /// `[quantum / 2, 3 * quantum / 2]`; 0 = off, every slice is `quantum` long.
+    pub(crate) rhythm: u64,
     /// Seul test fait à chaque instruction : le chemin lent (`slow_path` : fin de tranche,
     /// livraison) tourne quand il atteint 0. Armé (`arm`) au reste de la tranche ; à 1 si une
     /// interruption est livrable ; au plus `SIGNAL_POLL` si IF est ouvert avec un handler.
@@ -403,6 +414,7 @@ impl Vm {
             notifier: fs::Notifier::default(),
             quantum: 0,
             quantum_left: u64::MAX,
+            rhythm: 0,
             countdown: u64::MAX,
             armed: u64::MAX,
             retired: 0,
@@ -542,6 +554,53 @@ impl Vm {
         self.virtual_clock = true;
         self.vclock = 0;
         self.vbase = self.timed();
+    }
+
+    /// Rhythm perturbation for tests: with a non-zero `seed`, the length of each slice set by
+    /// `SetQuantum` is drawn deterministically from `seed` in `[quantum / 2, 3 * quantum / 2]`
+    /// instead of being `quantum`, so timer ticks (preemption, `Delay` deadlines) fall at other
+    /// instructions; so is the slice with which `run` alternates this VM and its child VMs
+    /// (`tree_slice`). The same seed gives the same run; child VMs get a seed derived from it. 0 (the
+    /// default) turns it off.
+    pub fn set_rhythm(&mut self, seed: u64) {
+        self.rhythm = if seed == 0 { 0 } else { rhythm_mix(seed) };
+    }
+
+    /// Length of the next slice: `quantum`, or a length drawn around it under `set_rhythm`.
+    fn next_slice(&mut self) -> u64 {
+        if self.quantum == 0 {
+            return u64::MAX;
+        }
+        if self.rhythm == 0 {
+            return self.quantum;
+        }
+        (self.quantum / 2 + self.next_rhythm() % (self.quantum + 1)).max(1)
+    }
+
+    /// Rhythm seed of a child VM made at `salt` (its instruction count): derived from ours
+    /// (splitmix64), 0 when the rhythm is off.
+    pub(crate) fn child_rhythm(&self, salt: u64) -> u64 {
+        if self.rhythm == 0 { 0 } else { rhythm_mix(self.rhythm ^ salt) }
+    }
+
+    /// Slice of `run` when this VM has children (its own slice, then a round of its deterministic
+    /// queue with that budget): `DEFAULT_SLICE`, or a length drawn around it under `set_rhythm`, so
+    /// the interleaving of a VM and its children moves too.
+    fn tree_slice(&mut self) -> u64 {
+        if self.rhythm == 0 {
+            return DEFAULT_SLICE;
+        }
+        DEFAULT_SLICE / 2 + self.next_rhythm() % (DEFAULT_SLICE + 1)
+    }
+
+    /// Next value of the rhythm's xorshift generator (non-zero state stays non-zero).
+    fn next_rhythm(&mut self) -> u64 {
+        let mut x = self.rhythm;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.rhythm = x;
+        x
     }
 
     /// Instructions qui comptent dans le temps virtuel (toutes sauf celles de `fs::CLOCK_HIDE`).
@@ -777,7 +836,8 @@ impl Vm {
                 }
             } else {
                 // VM enfants : elles tournent par tranches avec celle-ci, sans jamais la bloquer
-                match self.run_slice(DEFAULT_SLICE)? {
+                let slice = self.tree_slice();
+                match self.run_slice(slice)? {
                     Status::Halted => return Ok(()),
                     Status::Parked => self.wait_parked(self.park_timeout()),
                     _ => {}
@@ -1052,7 +1112,7 @@ impl Vm {
             Instr::SetQuantum => {
                 self.retired += self.armed - self.countdown;
                 self.quantum = self.pop()?;
-                self.quantum_left = if self.quantum == 0 { u64::MAX } else { self.quantum };
+                self.quantum_left = self.next_slice();
                 self.arm();
             }
             Instr::Clock => {
@@ -1485,10 +1545,8 @@ impl Vm {
         self.armed = 0;
         if self.quantum_left == 0 {
             // fin de tranche : `TICK` en attente, tranche suivante
-            if self.quantum == 0 {
-                self.quantum_left = u64::MAX;
-            } else {
-                self.quantum_left = self.quantum;
+            self.quantum_left = self.next_slice();
+            if self.quantum != 0 {
                 self.pending |= 1 << TICK;
             }
         }
