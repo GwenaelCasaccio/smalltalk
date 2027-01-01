@@ -1,7 +1,7 @@
 "The TCP/IP stack written in Smalltalk (epic #631, steps 8-11), to replace the bare-metal
  kernel's smoltcp: Ethernet frames in and out of a link (a network card's driver on bare metal,
  a simulated wire in tests), ARP, IPv4 and ICMP (step 8, #625), UDP, a DHCP client and a DNS
- resolver (step 9, #626). Everything received is untrusted:
+ resolver (step 9, #626); TCP is in 88-nettcp.st (step 10, #627). Everything received is untrusted:
  each parser bounds every field by the bytes there are and raises only NetFormatError; the stack
  drops what does not parse and counts it (stats). The stack itself has no process and no clock of
  its own: its owner gives it frames (receiveFrame:), calls tick for its timers and gives it a link
@@ -28,14 +28,7 @@ Object subclass: NetBytes [
   ]
   "the one's complement sum of the 16-bit big-endian words of bytes a to b (an odd last byte
    padded with zero), added to sum, not folded"
-  NetBytes class >> sum: s from: a to: b initial: sum [
-    | t i |
-    t := sum.
-    i := a.
-    [i < b] whileTrue: [t := t + ((s basicAt: i) bitShift: 8) + (s basicAt: i + 1). i := i + 2].
-    i = b ifTrue: [t := t + ((s basicAt: i) bitShift: 8)].
-    ^t
-  ]
+  NetBytes class >> sum: s from: a to: b initial: sum [ ^s internetSumFrom: a to: b initial: sum ]
   "the Internet checksum (RFC 1071) of a sum: folded to 16 bits and complemented"
   NetBytes class >> fold: sum [
     | t |
@@ -303,7 +296,7 @@ Object subclass: IcmpEcho [
  (protocol: n handler: [:ipPacket | …]). Frames come in by receiveFrame: and go out through its
  link's transmit:. tick runs its timers; now is the clock (milliseconds) unless one is given."
 Object subclass: IpStack [
-  | mac ip mask gateway link arp waiting handlers echoes stats ident clock udpPorts nextPort nameServers timers dhcp resolver |
+  | mac ip mask gateway link arp waiting handlers echoes stats ident clock udpPorts nextPort nameServers timers dhcp resolver tcp scheduler sweepAt |
   IpStack class >> mac: aMac [ ^self new setMac: (NetBytes macFrom: aMac) ]
   setMac: m [
     mac := m. ip := 0. mask := 0. gateway := nil.
@@ -335,6 +328,14 @@ Object subclass: IpStack [
   resolve: aName [ ^self resolver resolve: aName ]
   link [ ^link ]
   link: aLink [ link := aLink ]
+  "the TCP layer (88-nettcp.st), made at the first use"
+  tcp [ tcp isNil ifTrue: [tcp := TcpLayer on: self. self protocol: Ipv4Packet tcp handler: [:p | tcp receive: p]. self addTimer: tcp]. ^tcp ]
+  "what runs the stack (an IpStackRunner): later: hands it a block; without one (tests), the
+   block runs at once"
+  scheduler: anObject [ scheduler := anObject ]
+  later: aBlock [ scheduler isNil ifTrue: [^aBlock value: self]. scheduler do: aBlock ]
+  "nothing more to read for now: what was put off until then (acknowledgements owed) goes"
+  idle [ tcp isNil ifFalse: [tcp idle] ]
   "a block answering milliseconds (tests); Delay millisecondClock otherwise"
   clock: aBlock [ clock := aBlock ]
   now [ ^clock isNil ifTrue: [Delay millisecondClock] ifFalse: [clock value] ]
@@ -507,14 +508,17 @@ Object subclass: IpStack [
   tick [
     | t |
     t := self now.
-    waiting keys asArray do: [:a | | q |
+    waiting isEmpty ifFalse: [waiting keys asArray do: [:a | | q |
       q := waiting at: a.
       t - (q at: 1) >= 1000 ifTrue: [
         (q at: 2) >= 3
           ifTrue: [waiting removeKey: a. (q at: 3) size timesRepeat: [self count: #unresolved]]
-          ifFalse: [q at: 1 put: t. q at: 2 put: (q at: 2) + 1. self requestArp: a]]].
-    arp keys asArray do: [:a | t - ((arp at: a) at: 2) > 600000 ifTrue: [arp removeKey: a]].
-    echoes keys asArray do: [:k | (t - (echoes at: k) sentAtMs) > 30000 ifTrue: [echoes removeKey: k]].
+          ifFalse: [q at: 1 put: t. q at: 2 put: (q at: 2) + 1. self requestArp: a]]]].
+    "the ARP cache and the echoes swept once a second (each tick cost two dictionary walks)"
+    (sweepAt isNil or: [t >= sweepAt]) ifTrue: [
+      sweepAt := t + 1000.
+      arp keys asArray do: [:a | t - ((arp at: a) at: 2) > 600000 ifTrue: [arp removeKey: a]].
+      echoes isEmpty ifFalse: [echoes keys asArray do: [:k | (t - (echoes at: k) sentAtMs) > 30000 ifTrue: [echoes removeKey: k]]]].
     timers do: [:x | x tick: t]
   ]
   printOn: aStream [ aStream nextPutAll: 'IpStack '; nextPutAll: (NetBytes mac: mac); space; nextPutAll: (NetBytes ip: ip) ]
@@ -959,7 +963,7 @@ Object subclass: DnsResolver [
  other end; flush delivers until both are quiet, in order, deterministically. A filter
  (filter: [:frame :fromA | true to deliver]) drops, and a tap sees every frame."
 Object subclass: SimulatedWire [
-  | a b toA toB filter frames |
+  | a b toA toB filter frames seed loss reorder duplicate |
   SimulatedWire class >> new [ ^super new init ]
   init [ toA := OrderedCollection new. toB := OrderedCollection new. frames := 0 ]
   "the stacks on each end (each given its end as link)"
@@ -970,18 +974,31 @@ Object subclass: SimulatedWire [
   ]
   filter: aBlock [ filter := aBlock ]
   frames [ ^frames ]
+  "a bad wire, deterministic from aSeed: each frame lost, delivered before the one queued ahead of
+   it, or delivered twice, with these chances in percent"
+  seed: aSeed loss: l reorder: r duplicate: d [ seed := aSeed. loss := l. reorder := r. duplicate := d ]
+  "the next number of a linear congruential generator, 0 to 99"
+  chance [ seed := (seed * 1103515245 + 12345) bitAnd: 16r7FFFFFFF. ^(seed bitShift: -16) \\ 100 ]
   from: sideA transmit: bytes [
+    | q |
     frames := frames + 1.
     (filter isNil or: [filter value: bytes value: sideA]) ifFalse: [^self].
-    sideA ifTrue: [toB add: bytes] ifFalse: [toA add: bytes]
+    q := sideA ifTrue: [toB] ifFalse: [toA].
+    seed isNil ifTrue: [^q add: bytes].
+    self chance < loss ifTrue: [^self].
+    (q notEmpty and: [self chance < reorder]) ifTrue: [q add: bytes beforeIndex: q size] ifFalse: [q add: bytes].
+    self chance < duplicate ifTrue: [q add: bytes copy]
   ]
-  "delivers until nothing is in flight (at most n frames): the frames delivered"
+  "delivers until nothing is in flight (at most n frames): the frames delivered. When both
+   ends are quiet they are told they are idle (what they put off then goes), as a runner does when
+   its inbox is empty"
   flush: n [
     | k |
     k := 0.
-    [k < n and: [toA notEmpty or: [toB notEmpty]]] whileTrue: [
+    [[k < n and: [toA notEmpty or: [toB notEmpty]]] whileTrue: [
       toB notEmpty ifTrue: [k := k + 1. b receiveFrame: toB removeFirst].
       toA notEmpty ifTrue: [k := k + 1. a receiveFrame: toA removeFirst]].
+     k < n and: [a idle. b idle. toA notEmpty or: [toB notEmpty]]] whileTrue.
     ^k
   ]
   flush [ ^self flush: 100000 ]
@@ -1021,8 +1038,8 @@ Object subclass: IpStackRunner [
   sync: aBlock [ ^self sync: aBlock timeoutMs: 5000 ]
   isRunning [ ^process notNil ]
   start [ self startAt: Processor userSchedulingPriority + 1 ]
-  startAt: aPriority [ process isNil ifTrue: [process := [self loop] forkAt: aPriority] ]
-  stop [ process isNil ifFalse: [process terminate. process := nil] ]
+  startAt: aPriority [ process isNil ifTrue: [stack scheduler: self. process := [self loop] forkAt: aPriority] ]
+  stop [ process isNil ifFalse: [process terminate. process := nil. stack scheduler: nil] ]
   loop [
     | next |
     next := stack now + 100.
@@ -1031,9 +1048,26 @@ Object subclass: IpStackRunner [
       x isNil ifFalse: [
         [x isString ifTrue: [stack receiveFrame: x] ifFalse: [x value: stack]]
           on: Error do: [:e | failures := failures + 1]].
+      inbox isEmpty ifTrue: [[stack idle] on: Error do: [:e | failures := failures + 1]].
       stack now >= next ifTrue: [
         [stack tick] on: Error do: [:e | failures := failures + 1].
         next := stack now + 100]]
+  ]
+]
+
+ArrayedCollection extend [
+  "the one's complement sum of the 16-bit big-endian words of bytes a to b (an odd last byte
+   padded with zero), added to sum, not folded (RFC 1071). The primitive (#627: in Smalltalk it
+   cost about 360 k VM instructions for a 1460-byte segment, most of the stack's time per segment)
+   takes 64 KiB at most and a sum under 2^40; the fallback gives the same result"
+  internetSumFrom: a to: b initial: sum [
+    <primitive: #bytesInternetSum>
+    | t i |
+    t := sum.
+    i := a.
+    [i < b] whileTrue: [t := t + ((self basicAt: i) bitShift: 8) + (self basicAt: i + 1). i := i + 2].
+    i = b ifTrue: [t := t + ((self basicAt: i) bitShift: 8)].
+    ^t
   ]
 ]
 
@@ -1043,4 +1077,4 @@ SharedQueue extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Character Delay Dictionary Error Integer NetError Object OrderedCollection Processor Semaphore SharedQueue String WriteStream"
+"requires: Array ArrayedCollection Character Delay Dictionary Error Integer NetError Object OrderedCollection Processor Semaphore SharedQueue String TcpLayer WriteStream"

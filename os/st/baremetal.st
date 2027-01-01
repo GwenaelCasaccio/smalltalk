@@ -38,13 +38,19 @@ Platform subclass: BareMetalPlatform [
  the REPL): the network card's when the kernel leaves it to Smalltalk (#624), bound by the
  machine's DeviceManager and supervised; like the kernel's own driver did, the address (DHCP)
  is waited for, 3 s at most. Nothing on a host (no /dev/drivers). A failure is reported, never
- raised: the system boots without the driver."
+ raised: the system boots without the driver. With the kernel word net=smalltalk (ST_NET), the
+ card's frames go to the TCP/IP stack in Smalltalk instead of the kernel's, and the sockets of
+ this VM to other machines through it (#628). Disks on the AHCI controllers other than the
+ kernel's are driven from Smalltalk (#629)."
 BareMetalPlatform class extend [
   startDrivers [
     | hw dm p end |
-    ((Fs exists: '/dev/drivers') and: [Fs exists: '/dev/netif']) ifFalse: [^self].
+    (Fs exists: '/dev/drivers') ifFalse: [^self].
+    [self startDisks] on: Error do: [:e | Transcript showCr: 'drivers: ' , e messageText].
+    (Fs exists: '/dev/netif') ifFalse: [^self].
     [hw := Hardware system.
      (hw leavesToSmalltalk: 'e1000') ifFalse: [^self].
+     (Fs getenv: 'ST_NET') = 'smalltalk' ifTrue: [^self startStackInSmalltalk].
      dm := DeviceManager system.
      dm register: E1000Driver pciDriver.
      dm scan.
@@ -52,6 +58,44 @@ BareMetalPlatform class extend [
      end := Delay millisecondClock + 3000.
      [p address isNil and: [Delay millisecondClock < end]] whileTrue: [(Delay forMilliseconds: 10) wait]]
       on: Error do: [:e | Transcript showCr: 'drivers: ' , e messageText]
+  ]
+  "the AHCI controllers the kernel leaves (all but its disk's, #629): their disks driven from
+   Smalltalk (AhciDriver all), each up within 2 s or reported"
+  startDisks [
+    | dm sups end |
+    dm := DeviceManager system.
+    dm register: AhciDriver pciDriver.
+    sups := dm scan select: [:s | s name startsWith: 'ahci'].
+    end := Delay millisecondClock + 2000.
+    [AhciDriver all size < sups size and: [Delay millisecondClock < end and: [sups allSatisfy: [:s | s gaveUp not]]]]
+      whileTrue: [(Delay forMilliseconds: 10) wait].
+    AhciDriver all size < sups size ifTrue: [
+      Transcript showCr: 'drivers: ahci: ' , (sups size - AhciDriver all size) printString , ' disk(s) not up'.
+      sups do: [:s | s history do: [:h | Transcript showCr: 'drivers: ' , s name , ': ' , h value asString]]]
+  ]
+  "the card's driver on a link to an IpStack run by its own process; its address fixed by
+   ST_NET_IP ('10.0.0.1/24', router ST_NET_GW) or asked by DHCP (5 s at most); then the sockets
+   of this VM to other machines go through it (TcpSockets)"
+  startStackInSmalltalk [
+    | stack runner link dm a end i |
+    stack := IpStack mac: '00:00:00:00:00:00'.
+    a := Fs getenv: 'ST_NET_IP'.
+    a isNil ifFalse: [
+      i := a indexOf: $/.
+      i = 0
+        ifTrue: [stack address: a prefix: 24 gateway: (Fs getenv: 'ST_NET_GW')]
+        ifFalse: [stack address: (a copyFrom: 1 to: i - 1) prefix: (a copyFrom: i + 1 to: a size) asInteger gateway: (Fs getenv: 'ST_NET_GW')]].
+    runner := IpStackRunner on: stack.
+    link := IpStackLink on: runner.
+    runner start.
+    dm := DeviceManager system.
+    dm register: (E1000Driver pciDriverWith: [:hw | link]).
+    dm scan.
+    end := Delay millisecondClock + 3000.
+    [link mac isNil and: [Delay millisecondClock < end]] whileTrue: [(Delay forMilliseconds: 10) wait].
+    link mac isNil ifTrue: [^Transcript showCr: 'drivers: e1000: the card did not come up'].
+    a isNil ifTrue: [(runner sync: [:s | s startDhcp]) waitBoundTimeoutMs: 5000].
+    TcpSockets use: runner
   ]
 ]
 

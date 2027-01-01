@@ -1,8 +1,9 @@
 //! SATA disk on an AHCI controller (the default disk controller of VirtualBox, built into the q35
 //! machine of QEMU, `-device ahci` on its pc machine): reads and writes by DMA, the processor
 //! waiting with `hlt` until the controller's interrupt (or the next timer tick) says the command
-//! is done. The first port with a disk is used; it is the `BlockDevice` of the file system
-//! (`vm::diskfs`).
+//! is done. The first port with a disk of the first controller that has one is used; it is the
+//! `BlockDevice` of the file system (`vm::diskfs`). Other controllers are left to drivers in
+//! Smalltalk (`AhciDriver`, #629).
 //!
 //! Memory is identity-mapped and below 4 GiB, so the controller is given the kernel's own
 //! addresses: a command list, a received-FIS area and one command table, and a bounce buffer of
@@ -54,6 +55,14 @@ const ATA_IDENTIFY: u8 = 0xEC;
 /// Port registers of the disk in use (0: none), for the interrupt handler.
 static PORT_REGS: AtomicUsize = AtomicUsize::new(0);
 static HBA_REGS: AtomicUsize = AtomicUsize::new(0);
+/// The controller in use, `bus << 16 | device << 8 | function` (`usize::MAX`: none).
+static CONTROLLER: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+/// Is this function the controller of the kernel's disk?
+pub fn is_controller(d: &pci::Device) -> bool {
+    CONTROLLER.load(Ordering::Relaxed) == (u32::from(d.bus) << 16 | u32::from(d.dev) << 8 | u32::from(d.func)) as usize
+}
+
 /// Interrupts received from the controller.
 pub static INTERRUPTS: AtomicU64 = AtomicU64::new(0);
 /// Its interrupt line (0xFF: none).
@@ -118,8 +127,22 @@ fn wait_clear(port: usize, reg: usize, bits: u32) -> bool {
 
 impl Ahci {
     /// The first disk of the first AHCI controller of bus 0, set up; `None` without one.
+    /// The first AHCI controller with a disk: the kernel's (the others are left to drivers in
+    /// Smalltalk, #629).
     pub fn init() -> Option<Ahci> {
-        let d = pci::devices().find(|d| d.class == 1 && d.subclass == 6 && d.prog_if == 1)?;
+        pci::devices()
+            .filter(|d| d.class == 1 && d.subclass == 6 && d.prog_if == 1)
+            .find_map(|d| {
+                let disk = Self::init_on(&d)?;
+                CONTROLLER.store(
+                    (u32::from(d.bus) << 16 | u32::from(d.dev) << 8 | u32::from(d.func)) as usize,
+                    Ordering::Relaxed,
+                );
+                Some(disk)
+            })
+    }
+
+    fn init_on(d: &pci::Device) -> Option<Ahci> {
         d.enable_dma();
         let hba = (d.bar(5) & !0xF) as usize;
         if hba == 0 {

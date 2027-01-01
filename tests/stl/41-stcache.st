@@ -2,7 +2,7 @@
  Le premier chargement enregistre ce qui est compilé ($HOME/.st/cache/<clé>.stc), le suivant le
  relit ; une méthode dont les hypothèses ne tiennent plus (variables d'instance, variable de
  classe ou globale) est recompilée depuis le texte ; les do-its sont réexécutés ; un fichier
- abîmé est ignoré et refait ; erreurs identiques."
+ abîmé est ignoré et refait ; erreurs identiques ; an unparsable text is not cached."
 Object subclass: CacheBox [ | a | ]
 
 Eval [
@@ -62,6 +62,12 @@ Eval [ Smalltalk at: #CacheRuns put: CacheRuns + 1 ]
 "' , pad , '"'.
   (StLoader loadCapturing: src3) printNl.
   (StLoader loadCapturing: src3) printNl.
+  "a parse error is not cached: it can depend on the runtime (a primitive name it does not declare yet)"
+  (StCache read: (StCache keyFor: src3)) isNil printNl.
+  src3 := 'Object subclass: CachePrim [ m [ <primitive: #noSuchPrimitiveName> ^1 ] ]
+"' , pad , '"'.
+  (StLoader loadCapturing: src3) printNl.
+  (StCache read: (StCache keyFor: src3)) isNil printNl.
   "petits textes et cache coupé : pas de fichier"
   (StCache enabledFor: 'Eval [ 1 ]') printNl.
   StCache enabled: false.

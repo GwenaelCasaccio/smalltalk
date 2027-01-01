@@ -14,7 +14,9 @@
 //!   none up (default 1024x768);
 //! - `keymap=NAME`: the keyboard layout (`us` by default, `fr`), as `ST_KEYMAP`;
 //! - `rustdrv=NAME[,NAME…]`, `rustdrv=all`: keep the Rust driver of a device that a Smalltalk
-//!   driver takes otherwise (`ps2`, `rtc`, `fb`, `e1000`; `hw.rs`, #617).
+//!   driver takes otherwise (`ps2`, `rtc`, `fb`, `e1000`; `hw.rs`, #617);
+//! - `net=smalltalk`: the card's TCP/IP in Smalltalk instead of the kernel's smoltcp for the
+//!   sockets of the root VM (#628; `ST_NET`, and `ip=`/`gw=` as `ST_NET_IP`/`ST_NET_GW`).
 //!
 //! Devices reach Smalltalk as files under `/dev` (`devfs.rs`); the environment variable
 //! `ST_PLATFORM` is `bare-metal` (`BareMetalPlatform`, `os/st/`).
@@ -194,10 +196,18 @@ extern "C" fn kernel_main(magic: u32, info: u32) -> ! {
     // the files: on the disk when there is one (the image too, when no module gives it)
     let virtual_clock = has_word("virtual-clock");
     let keymap = cmdline.split_whitespace().find_map(|w| w.strip_prefix("keymap="));
+    // `net=smalltalk`: the card's TCP/IP in Smalltalk (#628), its fixed address from `ip=`/`gw=`
+    let net_env: Vec<(&str, &str)> = [("net=", "ST_NET"), ("ip=", "ST_NET_IP"), ("gw=", "ST_NET_GW")]
+        .iter()
+        .filter_map(|&(k, e)| cmdline.split_whitespace().find_map(|w| w.strip_prefix(k)).map(|v| (e, v)))
+        .collect();
     let mem = || {
         let mut fs = vm::fs::MemFs::new().with_env("ST_PLATFORM", recipe::PLATFORM);
         if let Some(k) = keymap {
             fs = fs.with_env("ST_KEYMAP", k);
+        }
+        for &(e, v) in &net_env {
+            fs = fs.with_env(e, v);
         }
         if !virtual_clock {
             // with the virtual clock, the fixed time of the test harness (deterministic screens)

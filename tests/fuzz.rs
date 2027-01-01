@@ -2711,12 +2711,14 @@ Eval [
 
 const NETIP: Target = Target {
     name: "netip",
-    // The TCP/IP stack in Smalltalk (st/kernel/88-netip.st, #625, #626): an input is read as an
-    // Ethernet frame, an ARP packet, an IPv4 packet, an ICMP message, a UDP datagram, a DHCP and a
-    // DNS message (only NetFormatError), and given to a DHCP client and a resolver; what is read
-    // is written again and reads back the same, and the input given as a frame (also addressed to
-    // the stack as IPv4 and as ARP) to a stack on a simulated wire never raises and leaves it
-    // answering an echo
+    // The TCP/IP stack in Smalltalk (st/kernel/88-netip.st, 88-nettcp.st, #625-#627): an input is
+    // read as an Ethernet frame, an ARP packet, an IPv4 packet, an ICMP message, a UDP datagram, a
+    // DHCP and a DNS message, a TCP segment (only NetFormatError), and given to a DHCP client and a
+    // resolver; what is read is written again and reads back the same, and the input given as a
+    // frame (also addressed to the stack as IPv4 and as ARP) to a stack on a simulated wire never
+    // raises and leaves it answering an echo; the input as a TCP segment with a right checksum
+    // (to a listener and to a connection, its ports set) never raises, and the connection either
+    // was reset, or took the segment in sequence, or still carries data both ways
     driver: r#"
 Object subclass: FzNetIp [
   FzNetIp class >> quiet: aBlock [ ^aBlock on: NetFormatError do: [:e | nil] ]
@@ -2745,6 +2747,7 @@ Object subclass: FzNetIp [
       n := IcmpPacket fromBytes: m bytes.
       (n type = m type and: [n code = m code and: [n ident = m ident and: [n seq = m seq and: [n data = m data]]]])
         ifFalse: [^'ICMP rewritten differently']].
+    (self checkTcp: in) ifNotNil: [:problem | ^problem].
     a := IpStack mac: '52:54:00:00:00:0a'.
     a address: '10.0.0.10' prefix: 24 gateway: '10.0.0.1'.
     b := IpStack mac: '52:54:00:00:00:0b'.
@@ -2777,6 +2780,56 @@ Object subclass: FzNetIp [
     e isAnswered ifFalse: [^'the stack stopped answering'].
     ^nil
   ]
+  "the input as a TCP segment: read (and written back the same), then, with its checksum set, given
+   to a listener and to an established connection"
+  FzNetIp class >> checkTcp: in [
+    | s t a b w l ca cb now seg rcv |
+    s := self quiet: [TcpSegment fromBytes: in src: 1 dst: 2].
+    s isNil ifFalse: [
+      t := TcpSegment fromBytes: (s bytesFrom: 1 to: 2) src: 1 dst: 2.
+      ({t srcPort. t dstPort. t seq. t ack. t flags. t window. t mss. t wscale. t data} = {s srcPort. s dstPort. s seq. s ack. s flags. s window. s mss. s wscale. s data})
+        ifFalse: [^'TCP rewritten differently']].
+    in size < 20 ifTrue: [^nil].
+    now := 0.
+    a := IpStack mac: '52:54:00:00:00:0a'. a address: '10.0.0.10' prefix: 24.
+    b := IpStack mac: '52:54:00:00:00:0b'. b address: '10.0.0.1' prefix: 24.
+    a clock: [now]. b clock: [now].
+    a tcp secret: 1. b tcp secret: 2.
+    w := SimulatedWire new. w connect: a to: b.
+    l := b tcpListen: 80.
+    ca := a tcpConnect: '10.0.0.1' port: 80.
+    w flush: 1000.
+    cb := l acceptNow.
+    cb isNil ifTrue: [^'TCP: not connected'].
+    rcv := cb rcvNxt.
+    seg := [:bytes :dport :sport | | g |
+      g := bytes copy.
+      NetBytes put16: g at: 1 value: sport.
+      NetBytes put16: g at: 3 value: dport.
+      NetBytes put16: g at: 17 value: 0.
+      NetBytes put16: g at: 17 value: (NetBytes fold: (NetBytes sum: g from: 1 to: g size initial: (TcpSegment pseudoSum: a ip dst: b ip length: g size))).
+      b receiveFrame: (EthernetFrame dst: b mac src: a mac type: 16r0800 payload: (Ipv4Packet src: a ip dst: b ip protocol: 6 payload: g) bytes) bytes].
+    seg value: in value: 80 value: 40000.
+    seg value: in value: 80 value: ca localPort.
+    "the same once more with the connection's own numbers"
+    in size >= 12 ifTrue: [ | g |
+      g := in copy.
+      NetBytes put32: g at: 5 value: cb rcvNxt.
+      NetBytes put32: g at: 9 value: cb sndNxt.
+      seg value: g value: 80 value: ca localPort].
+    w flush: 1000.
+    1 to: 12 do: [:i | now := now + 1000. a tick. b tick. w flush: 1000].
+    (cb isClosed or: [ca isClosed]) ifTrue: [^nil].
+    "a segment taken in sequence (its numbers right: a forged FIN, data) moves the receiver past
+     what the sender sent; nothing tells the two apart, so the data cannot be asked for then"
+    (cb rcvNxt ~= rcv or: [cb ended]) ifTrue: [^nil].
+    ca write: 'ping'. cb write: 'pong'.
+    1 to: 12 do: [:i | now := now + 1000. a tick. b tick. w flush: 1000].
+    (cb isClosed or: [ca isClosed]) ifTrue: [^nil].
+    (cb receiveAvailable endsWith: 'ping') ifFalse: [^'TCP: the connection stopped carrying data'].
+    (ca receiveAvailable endsWith: 'pong') ifFalse: [^'TCP: the connection stopped carrying data back'].
+    ^nil
+  ]
 ]
 Eval [
   | a b ip |
@@ -2789,7 +2842,10 @@ Eval [
     ip bytes.
     (IcmpPacket type: 0 code: 0 ident: 16r5354 seq: 1 data: 'xyz') bytes.
     ((DhcpMessage op: 2 xid: 7 chaddr: a mac) type: 2; address: 16r0A000001 option: 54; yourself) bytes.
-    (DnsMessage query: 'x.example' id: 9) bytes}.
+    (DnsMessage query: 'x.example' id: 9) bytes.
+    ((TcpSegment from: 49152 to: 80 seq: 1000 ack: 2000 flags: 16r12 window: 4000 data: 'data') mss: 1460; wscale: 2; yourself) bytesFrom: 1 to: 2.
+    (TcpSegment from: 49152 to: 80 seq: 1000 ack: 2000 flags: 16r04 window: 0 data: '') bytesFrom: 1 to: 2.
+    (TcpSegment from: 49152 to: 80 seq: 1000 ack: 2000 flags: 16r19 window: 100 data: 'end') bytesFrom: 1 to: 2}.
   Fuzz run: [:in | FzNetIp check: in]
 ]
 "#,
@@ -2802,9 +2858,15 @@ Eval [
         b"\x0a\x00\x00\x0a",
         b"\xff\xff\xff\xff\xff\xff",
         b"\x52\x54\x00\x00\x00\x0a",
+        b"\x50\x12",
+        b"\x02\x04\x05\xb4",
+        b"\x01\x03\x03\x02",
     ],
     max_len: 1600,
-    budget: 100_000_000,
+    // an input costs about 20 million instructions with TCP (two stacks connected, then 24 timer
+    // ticks); at 100 million the short campaign reported a "loop" that the input alone does not
+    // redo (17 million), as for the object database's targets above
+    budget: 400_000_000,
 };
 
 const WM: Target = Target {

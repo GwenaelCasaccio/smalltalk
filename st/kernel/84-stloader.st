@@ -58,7 +58,7 @@ Object subclass: StLoader [
     data isNil ifFalse: [^self replay: data source: aString].
     record := OrderedCollection new.
     r := self load: aString interactive: false.
-    StCache write: key record: record.
+    record isNil ifFalse: [StCache write: key record: record].
     record := nil.
     ^r
   ]
@@ -92,10 +92,11 @@ Object subclass: StLoader [
     | tree items i it |
     ok := true. result := nil.
     programText := aString.
+    "a parse error is not cached (record dropped): it can depend on the runtime, not only on the
+     text and the compiler, e.g. a primitive name that the runtime in place does not declare yet"
     tree := self compiling: [[StParser parseProgram: aString] on: StParseError do: [:e |
-      record isNil ifFalse: [record add: {#parseError. e line. e messageText}].
       self error: e line message: e messageText. nil]].
-    tree isNil ifTrue: [^false].
+    tree isNil ifTrue: [record := nil. ^false].
     items := tree items.
     i := 1.
     [i <= items size and: [(ok or: [interactive not]) and: [StLoader primQuitting not]]] whileTrue: [
@@ -195,9 +196,6 @@ Object subclass: StLoader [
   replay: data source: aString [
     | i |
     ok := true. result := nil. source := aString. fallback := nil.
-    (data size = 1 and: [data first first == #parseError]) ifTrue: [
-      self error: (data first at: 2) message: (data first at: 3).
-      ^false].
     i := 1.
     [i <= data size and: [StLoader primQuitting not]] whileTrue: [
       self replayItem: (data at: i) index: i.
