@@ -47,23 +47,35 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # GC vérifié : un seul job prenait de 1 h à 2 h 30 ; puis programmes en quatre parts
-          # (20 à 63 min, faute de durées connues) et suites en un job (1 h 45 : sysruntime.st seul,
-          # 50 min). Maintenant programmes, suites et scénarios ensemble en quatre parts
-          # équilibrées par les durées mesurées sous cette variante (ST_SHARD,
-          # tests/shard-times.txt), et le reste à part ; le plus
-          # long, 88-imagecommand.st (38 min), borne chaque part
-          - name: GC vérifié, jeune génération de 64 Ko, part 1/4
-            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=0/4
+          # GC verified: programs, suites and scenarios together in eight parts balanced by the
+          # times measured under this variant (ST_SHARD, tests/shard-times.txt, medians of the CI
+          # artifacts shard-times-k), the rest apart. With four parts and a stale table, parts took
+          # 23 to 99 min (kernelpackages.st alone up to 97 min); eight parts with the long suites cut
+          # (#k/m keys) should take about 30 min, the time of the rest (boot_object_is_a_fixed_point,
+          # about 32 min), so more parts would not shorten the run
+          - name: GC vérifié, jeune génération de 64 Ko, part 1/8
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=0/8
             tests: smalltalk_
-          - name: GC vérifié, jeune génération de 64 Ko, part 2/4
-            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=1/4
+          - name: GC vérifié, jeune génération de 64 Ko, part 2/8
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=1/8
             tests: smalltalk_
-          - name: GC vérifié, jeune génération de 64 Ko, part 3/4
-            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=2/4
+          - name: GC vérifié, jeune génération de 64 Ko, part 3/8
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=2/8
             tests: smalltalk_
-          - name: GC vérifié, jeune génération de 64 Ko, part 4/4
-            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=3/4
+          - name: GC vérifié, jeune génération de 64 Ko, part 4/8
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=3/8
+            tests: smalltalk_
+          - name: GC vérifié, jeune génération de 64 Ko, part 5/8
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=4/8
+            tests: smalltalk_
+          - name: GC vérifié, jeune génération de 64 Ko, part 6/8
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=5/8
+            tests: smalltalk_
+          - name: GC vérifié, jeune génération de 64 Ko, part 7/8
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=6/8
+            tests: smalltalk_
+          - name: GC vérifié, jeune génération de 64 Ko, part 8/8
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536 ST_SHARD=7/8
             tests: smalltalk_
           - name: GC vérifié, jeune génération de 64 Ko, le reste
             env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536

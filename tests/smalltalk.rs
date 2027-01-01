@@ -223,11 +223,15 @@ fn smalltalk_programs() {
         .filter_map(|l| l.split_once(' ').and_then(|(t, n)| Some((n.to_string(), t.parse().ok()?))))
         .collect();
     let name_of = |t: &Path| t.file_name().unwrap().to_string_lossy().into_owned();
-    tests.sort_by(|a, b| {
-        let ta = previous.get(&name_of(a)).copied().unwrap_or(f64::MAX);
-        let tb = previous.get(&name_of(b)).copied().unwrap_or(f64::MAX);
-        tb.total_cmp(&ta)
-    });
+    // without a previous run (CI), the times of `tests/shard-times.txt`
+    let time_of = |t: &Path| {
+        previous
+            .get(&name_of(t))
+            .or_else(|| shard_table().get(&format!("stl/{}", name_of(t))))
+            .copied()
+            .unwrap_or(f64::MAX)
+    };
+    tests.sort_by(|a, b| time_of(b).total_cmp(&time_of(a)));
     // STL_SHARD=k/n : seulement la k-ième part (0 <= k < n) des programmes, en tourniquet après
     // le tri par durée (parts équilibrées) ; n processus à la fois (sous wasm, sans fils :
     // wasm/test-st.sh)
@@ -298,6 +302,10 @@ fn smalltalk_suites() {
     if files.is_empty() {
         return;
     }
+    // longest first (times of `tests/shard-times.txt`, an unknown suite at the head): the end of a
+    // part does not wait for a long suite that started last
+    let time_of = |u: &Unit| shard_table().get(&u.key).copied().unwrap_or(f64::MAX);
+    files.sort_by(|a, b| time_of(b).total_cmp(&time_of(a)));
     let img = common::st_image(common::ST_HEAP_CELLS, || Some(Box::new(stl_fs())));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failures = std::sync::Mutex::new(Vec::new());
