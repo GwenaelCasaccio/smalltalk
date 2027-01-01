@@ -104,6 +104,7 @@ TestCase subclass: FuzzRegressionTest [
       (self expect: again digest) to equal: s digest].
     (self expect: (ImageChangelog fromText: 'step 1 8 8') steps first name) to equal: '8'.
     (self expect: (ImageChangelog fromText: 'step 1 2 nom') steps first text) to equal: 'step 1 2 nom' , (String with: (Character value: 10))
+  ]
 
   "netip (#627): a FIN forged with the connection's own numbers (a 20-byte segment, flags FIN PSH
    ACK, window 0) makes the two ends disagree on the sequence numbers; each answered the other's

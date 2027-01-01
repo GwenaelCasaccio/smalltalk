@@ -184,7 +184,7 @@ TestCase subclass: InventoryTest [
    clock (Delay) ; 889 -> 892 (step 11, #628): the sockets over the stack in Smalltalk name the
    VM's sockets they stand beside: TcpSockets class >> use: (Socket backend:), TcpSockets >> listen:
    (ServerSocket, for the machine's own connections) and TcpSocketListener >> accept (Job, waiting
-   for the VM's listener); #writtenClassVariables 211 -> 211 (same step): Socket Backend (declared
+   for the VM's listener); #writtenClassVariables 210 -> 211 (same step): Socket Backend (declared
    shared), the stack that takes the connections to other machines, one per VM"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 989) #(#stateMethods 18)
