@@ -10158,6 +10158,9 @@ Object subclass: SysRuntime [
     Lisp at: ''ip-jit'' put: -2 - (self intVal: (self oopAt: m i: self mJit)).
     Lisp at: ''ip-code'' put: (Lisp at: ''stjit-trap'')
   ]
+  "(#710) activations before a straight method too big for this JIT, refused while the optimizer
+   queue was full, is offered to the optimizer again"
+  SysRtJit class >> stjitStraightRetry [ <constant> ^64 ]
   SysRtJit class >> stjitStart [
     <lisp: ''stjit-start''>
     (Lisp at: ''stjit-threshold'') = 0 ifTrue: [^1 << 60].
@@ -11358,7 +11361,15 @@ Object subclass: SysRuntime [
     (len > self stjitMaxStraight and: [(self sjHasLoop: len) not]) ifTrue: [
       "(épique #437, étape 2c : confiée à l''optimiseur s''il tourne, une seule fois ; il la traduit par
        l''IR, dont le code tient moins de place)"
-      ((Lisp at: ''opt-queue'') ~= 0 and: [(Lisp at: ''opt-sem'') ~= 0]) ifTrue: [Lisp call: ''opt-enqueue!'' with: m].
+      "(#710) the optimizer queue can be full when this happens (at threshold 1 every hot translation
+       waits there): the method is then not dropped but tried again stjitStraightRetry activations
+       later, instead of staying interpreted for good"
+      ((Lisp at: ''opt-queue'') ~= 0 and: [(Lisp at: ''opt-sem'') ~= 0]) ifTrue: [
+        (Lisp at: ''opt-qn'') < (Lisp at: ''opt-queue-max'') ifFalse: [
+          self stjitFail: m.
+          self oopAtPut: m i: self mJit v: (self stInt: self stjitStraightRetry).
+          ^0].
+        Lisp call: ''opt-enqueue!'' with: m].
       ^self stjitFail: m].
     Lisp at: ''stjit-base'' put: self cFixed + ((self methNargs: m) + (self methNtemps: m)).
     Lisp at: ''stjit-lits'' put: (self oopAt: m i: self mLits).

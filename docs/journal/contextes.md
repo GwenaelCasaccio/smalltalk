@@ -296,3 +296,29 @@ Tests: `syscompile` (new `testOpDispatchCallsHandlersDirectly`, which fails with
 cases), `sysdialect`, `systypes`, `runtimeupdate`, the step 1 and 2 suites and programs, both fixed
 points; the three variants (GC verify, GC step, JIT and optimizer at threshold 1) on the
 context, process, interrupt, debugger and GC programs and the `deoptimization` suite.
+
+## CI follow-up: a straight method lost in a full optimizer queue
+
+`OptimizerSsaTest>>testStraightMethodTooBigForTheJitGoesThroughIr` timed out in the threshold-1
+variant (`ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`, part `#0/3`). The cause is in the runtime, and it
+depends on rhythm.
+
+- **The single offer.** A straight method (no loop) too big for the method JIT is offered to the
+  optimizer once, when its first translation is refused (`opt-enqueue!`). Then `stjit-fail!` sets its
+  JIT state to 0 for good.
+- **How it gets lost.** At threshold 1, every hot translation also waits in the runtime queue, which
+  holds 64 methods (`opt-queue-max`). When the queue was full at that moment, the offer was dropped
+  silently and the method stayed interpreted forever. The test then ran its 20 000 calls in about
+  105 virtual seconds, too close to its 120 s timeout.
+- **Measured.** I measured the queue length right after the first call in instrumented copies of the
+  suite part: 53 on master and 37 with #710; both then succeed. Another instrumented run failed on
+  master too, with the method never optimized after 20 000 calls. So the outcome depends only on how
+  many translations get queued between `dropOptimizerQueue` and the first call.
+- **Not a change of semantics.** #710 changes how much work fits in a time slice. It does not change
+  when methods are queued or translated: the inline back-jump and activation countdowns take the same
+  branch as `stjit-loop!` and `activate!`.
+- **Fix.** When the queue is full at that moment, the straight path does not drop the method. It gives
+  it a new JIT countdown, `stjitStraightRetry` (64 activations), so the method is offered again later.
+  The generic fix for sampled translations (`opt-sample!`/`opt-enqueue!`, on another branch) cannot
+  reach this path: `stjit-fail!` overwrites the JIT state right after `opt-enqueue!`. The two fixes
+  are independent and compatible.
