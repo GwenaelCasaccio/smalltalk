@@ -241,6 +241,14 @@ Avec le noyau de l'épique #437, le banc `blocks` coûtait 2,2 % de plus que mas
 - **Correction.** `mc-probe` échange les deux cases quand il trouve l'entrée dans la seconde. Deux paires de même indice employées tour à tour paient un échange par envoi, à peu près le prix de la sonde d'avant.
 - **Mesure.** Une boucle de 30 000 `value:` (interpréteur seul) : +1 290 105 instructions contre master avant la correction, +31 après ; `blocks` revient au niveau de master.
 
+## Cheaper activation and return without frames (epic #105, #678, 2026-12-31)
+
+Lazy pc/sp of a new context, fewer JIT-state tests, recycled contexts keep their header, a free list
+ending with 1, `activate!` inlined in `send!`, one `fetch16` per send, and inlined temporaries assigned
+before use no longer zeroed by `SysCompiler`: a send and return on `fib` goes from 592 to 502 VM
+instructions (-15.3 %), the `bench/` programs from -2.4 % to -8.6 %, AWFY -1.5 % to -6.2 % in the
+interpreter. Details and tables in [stack-frames.md](stack-frames.md#follow-up-cheaper-activation-and-return-without-frames-678).
+
 ## Float fast path in SEND_ARITH (epic #654, 2026-12-31)
 
 The benchmark epic measured a float operation at about 3 times an integer one in the interpreter: the fast path of `SEND_ARITH` (sealed primitive methods run without a lookup) handled two SmallIntegers only, so `1.5 + x` went through a full send, a context and the primitive. Approved as an exception to "no new acceleration primitive"; no primitive is added to the table.

@@ -95,7 +95,8 @@ Lisp at: ''mc-size'' put: N.
   RuntimeUpdate class >> mutatedContextRecycling [
     | src new |
     src := (RuntimeFunctionMirror named: 'do-return!') source.
-    new := self text: src replacing: '(meta bitAnd: self metaEscaped) = 0' with: '0 = 0'.
+    "(#678: the test of the header, escaped bit 128 included, is (meta bitAnd: 255) = 0)"
+    new := self text: src replacing: '(meta bitAnd: 255) = 0' with: '(meta bitAnd: 127) = 0'.
     new = src ifTrue: [^self error: 'do-return! : test de l''échappement introuvable'].
     ^self module: #SysRtInterp method: new
   ]
