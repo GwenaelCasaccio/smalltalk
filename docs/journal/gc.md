@@ -676,9 +676,27 @@ Tests : `88-imagecommand` repasse ; `15-gc*` et `88-imagecommand` sous `ST_GC_VE
   `15-gcfallbackcopy.st` (a copy of half the maximum), `88-vatmemory.st` (an array of almost the
   whole maximum), `23-bigstring.st` (a string larger than the maximum: 100 MB now fit);
   `15-gcbig.txt` prints the new maximum.
+  `iojob.st testHugeCopyIntoASink` bounds the live bytes after a full collection instead of the heap
+  size, which now grows toward four times the live bytes up to 128 MB whatever the copy retains.
+  `15-gcpromotefrag.st` frees pieces of half a young object (not 1 KB) and preallocates the array
+  of its plugs: under `ST_GC_YOUNG=65536`, any young object bigger than the free pieces (such as a
+  growing collection's array) makes the minor collections compact, by the rule above, which spoilt
+  the setup. Its pieces are a bit less than half a young object (two side by side take no
+  `young-max` object), and its two holes (a bit more than one young object each) are freed before
+  the plugs, which take every block bigger than a hole: a state with no free block of `young-max`
+  bytes at all is what the older `gc-fragmented?` rule compacts at the next slow eden check (phase 0),
+  so the setup depended on where that check fell. It did fall there in the whole
+  `ST_GC_STEP=200 ST_GC_YOUNG=65536` program run (not with `STL_ONLY`): a compaction after the
+  plugs made one 50 MB free block and the six young objects went in without another. The test now
+  also checks that no compaction happened between the fragmentation and the six young objects.
+  `optimizerssa.st testIrTranslationSurvivesMovingCollections` allocates arrays of 500
+  slots (was 2,000): at 16 KB they were over `young-max` under `ST_GC_YOUNG=65536`, went straight to
+  the old space and, with 128 MB of room, never caused the moving collection the test needs (64 MB
+  did); 4 KB arrays are young in every configuration.
 - **Test**: `tests/stl/15-gcpromotefrag.st`, sized from `gcStats`: fills the heap to its maximum
-  with 1 KB objects, frees every other one (half of the heap free, in 1 KB pieces), takes every free
-  block of `young-max` bytes or more, frees two holes of almost two young objects, then six live
+  with objects of a bit less than half a young object, frees every other one (half of the heap
+  free) and two holes of a bit more than one young object, takes every free block bigger than a
+  hole, then six live
   young objects of `young-max` bytes go through a full collection. Before: trap 2 (`GC : tas plein
   (phase 0, listes 50827472, plus grand bloc 131032, zone 0, tas 134217728)`); after: the objects
   survive and `#compactions` grew.
