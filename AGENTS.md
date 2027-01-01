@@ -126,7 +126,7 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
 - Variables:
   - selection: `SUNIT_ONLY` (substring), `STL_ONLY` (prefix), `FEATURE_ONLY`;
   - output: `SUNIT_VERBOSE=1`, `STL_BLESS=1` (writes the obtained `.txt`: review the diff), `STL_TIMES=1`;
-  - sharding: `ST_SHARD=k/n` (balanced by `tests/shard-times.txt`; `ST_SHARD_TIMES=f`);
+  - sharding: `ST_SHARD=k/n` (balanced by `tests/shard-times.txt`; `ST_SHARD_TIMES=f`; refresh the table from green `variantes.yml` runs with `tests/shard-times.sh RUN_ID…`);
   - JIT and optimizer: `ST_JIT_THRESHOLD=1`, `ST_OPT_THRESHOLD=1` (with the previous: the CI variant), `ST_JIT_EMIT=3` (verify every LIR, stop at the first rejected one; CI job `jit`), `VM_JIT=0`;
   - GC: `ST_GC_VERIFY=1`, `ST_GC_YOUNG=bytes`, `ST_GC_STEP=n`;
   - debugging: `TUI_DEBUG=1`, `VM_CODE_STATS=1`.

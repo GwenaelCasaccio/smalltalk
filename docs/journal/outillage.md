@@ -141,6 +141,29 @@ Ces échecs étaient des délais en temps virtuel trop courts pour cette variant
   Informational only (`continue-on-error: true`, user decision): its result is in the job summary
   and never fails the job or the PR.
 
+## Variants workflow: eight GC-verified parts, fresh shard times (2027-01-01)
+
+**Measured before** (`gh run view --json jobs`, four recent `variantes.yml` runs: 53060598626, 53082705573, 53090794881, 53097697075):
+- GC-verified parts (`ST_SHARD=k/4`): 31 to 97, 30 to 68, 23 to 94 and 30 to 99 min in those runs. The slowest part set the run's length: 68 to 99 min.
+- "The rest" (fixed points and other non-`smalltalk_` tests, GC verified): 33 to 43 min. `boot_object_is_a_fixed_point` (about 32 min) and `kernel_object_is_a_fixed_point` (about 26 min) take most of it.
+- Small steps: 17 to 21 min. Threshold 1: 20 to 36 min.
+- Build: 20 to 25 s (`rust-cache` hits; the test step starts the test binary at once). Queue: 0 to 23 min, depending on the other workflows. Sharing the build between jobs would save nothing.
+
+**Cause**: the parts were unbalanced, not too few. `tests/shard-times.txt` was stale. Among the suites added since it was written, the heaviest had no line and so counted as the mean, about 80 s. According to the `shard-times-k` artifacts, the slowest are `kernelpackages.st` (3 841 to 5 845 s), `runtimebrowser.st` (2 609 to 4 921 s), `optimizerssa.st` (2 456 to 3 845 s), `glitches.st`, `sysruntime.st` and `lispmemory.st` (about 2 000 to 2 400 s each). Whichever part drew `kernelpackages.st` lasted as long as it did, up to 97 min. These are wall times under contention: three test functions with up to 4 threads each share a 4-vCPU runner. Suites also started in name order, so a long suite could start last.
+
+**Changes**:
+- `tests/shard-times.txt` is remade from the medians of the four runs' artifacts: 588 units (597 lines with the parts), about 73 000 s in total.
+- Each of the six longest suites is cut with `#k/m` keys: `kernelpackages`, `runtimebrowser` and `optimizerssa` in three parts, `glitches`, `sysruntime` and `lispmemory` in two. The cut is a round-robin over the sorted test selectors. It puts the two heavy tests of `kernelpackages.st` (`testLoadOrderIsTheFileOrder`, `testRequiresCoverLoading`) in different parts. Every test still runs exactly once per variant.
+- `tests/shard-times.sh RUN_ID...` downloads the artifacts of the given runs and rewrites the table (medians; keeps existing cuts; drops removed files). On the four runs above it reproduces the new table exactly. Checked with shellcheck.
+- `tests/smalltalk.rs` starts the longest units of a part first. Suites are ordered by the table. Programs use the table when there is no previous local run, which is always the case in CI. The end of a part no longer waits for a long unit that started late.
+- `variantes.yml`: eight GC-verified parts (`ST_SHARD=k/8`) instead of four.
+
+**Number of parts**: each of the eight parts gets about 9 100 s of unit time. The measured parts ran about 5 s of unit time per second of wall time. That puts each part at about 30 min, about as long as "the rest" (32 to 43 min, set by one fixed-point test). More parts would not shorten the run, and fewer would make the GC-verified parts the longest jobs again: six parts at about 12 000 s each come to about 40 min.
+
+Small steps and threshold 1 are not split. They already finish before "the rest", so splitting them would add two runners and gain no wall-clock time.
+
+**Expected**: the run takes about 35 to 43 min, set by "the rest", instead of 68 to 99 min. The workflow has 13 jobs instead of 9 (11 Smalltalk jobs, MSRV, latest stable). Runner minutes stay about the same: the same unit time, plus about 1 min of setup and kernel image per extra part. Queueing may grow when `ci.yml` runs at the same time, since the account shares its concurrent-job limit. After a new heavy suite, refresh the table with `tests/shard-times.sh` on the last green runs.
+
 ## Rhythm races: `ST_RHYTHM` and `tests/rhythm.sh` (2027-01-01)
 
 Many CI reds came from tests that pass for one interleaving only: the harness is deterministic, but
