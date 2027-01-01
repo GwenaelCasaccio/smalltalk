@@ -38,6 +38,9 @@ TestCase subclass: WmHostileTest [
       conns do: [:c | c isClosed ifFalse: [[c sync] on: X11ConnectionClosed do: [:e | e return: nil]]].
       wm processEvents]
   ]
+  "settles until aBlock holds, at most 10 virtual seconds: a client whose connection drops is seen by
+   the server after its last requests, then by the manager, a number of turns that depends on the rhythm"
+  settleUntil: aBlock [ | tries | tries := 0. [self settle. aBlock value or: [tries >= 2000]] whileFalse: [(Delay forMilliseconds: 5) wait. tries := tries + 1] ]
   isMapped: aWindow [ ^(srv window: aWindow) isMapped ]
   notes: aPrefix [ ^(wm log select: [:l | l startsWith: aPrefix]) size ]
   "every mapped window the manager created is the frame of one of its clients (or its popup)"
@@ -200,7 +203,7 @@ TestCase subclass: WmHostileTest [
     (self expect: self noOrphanFrames) to beTrue.
     (self expect: {wm clients keys asArray. wm log asArray. self isMapped: (ws at: 3) window}) to equal: {{(ws at: 3) window}. #(). true}.
     h close. conns remove: h.
-    self settle. (Delay forMilliseconds: 50) wait. self settle.
+    self settleUntil: [wm clients isEmpty].
     (self expect: wm clients isEmpty) to beTrue.
     (self expect: self noOrphanFrames) to beTrue
   ]

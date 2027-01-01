@@ -2,10 +2,9 @@
 //! socket de la VM (`NET_CONNECT`…) est une WebSocket vers un relais (`wasm/relay.mjs`), qui ouvre
 //! la connexion TCP et transmet les octets dans les deux sens. TLS runs in the VM (epic #587,
 //! step 7): `tls` is refused with `EOPNOTSUPP` and Smalltalk puts a `TlsStream` over the clear
-//! relayed connection, so the relay sees only ciphertext. `relay-tls` (deprecated) still asks the
-//! relay to make the TLS connection itself and to answer the certificate's fingerprint, checked
-//! against `pin=…`: that relay sees the plaintext. Pas d'écoute (`NET_LISTEN`) : une page n'est
-//! pas un serveur.
+//! relayed connection, so the relay sees only ciphertext; the relay never makes a TLS connection
+//! itself (the former `relay-tls` option, where it saw the plaintext, is removed). Pas d'écoute
+//! (`NET_LISTEN`) : une page n'est pas un serveur.
 //!
 //! Côté JavaScript (`web/www/net.js`) : imports `vmnet.connect` / `send` / `close` ; ce qui arrive
 //! est remis par `web_net_event` (connectée, données, fin, erreur), qui réveille la VM.
@@ -25,9 +24,9 @@ const EOPNOTSUPP: i64 = 95;
 #[cfg(target_family = "wasm")]
 #[link(wasm_import_module = "vmnet")]
 unsafe extern "C" {
-    /// Ouvre la WebSocket de la socket `id` vers `addr` (`tls` : 1) ; 0, ou -1 sans relais.
+    /// Opens the WebSocket of socket `id` to `addr`; 0, or -1 without a relay.
     #[link_name = "connect"]
-    fn host_connect(id: u32, addr: *const u8, len: usize, tls: i32) -> i32;
+    fn host_connect(id: u32, addr: *const u8, len: usize) -> i32;
     #[link_name = "send"]
     fn host_send(id: u32, ptr: *const u8, len: usize);
     #[link_name = "close"]
@@ -35,7 +34,7 @@ unsafe extern "C" {
 }
 
 #[cfg(not(target_family = "wasm"))]
-unsafe fn host_connect(_id: u32, _addr: *const u8, _len: usize, _tls: i32) -> i32 {
+unsafe fn host_connect(_id: u32, _addr: *const u8, _len: usize) -> i32 {
     -1
 }
 #[cfg(not(target_family = "wasm"))]
@@ -56,9 +55,6 @@ struct Sock {
     connected: bool,
     eof: bool,
     error: Option<String>,
-    tls: bool,
-    pin: Option<String>,
-    fingerprint: Option<String>,
 }
 
 #[derive(Default)]
@@ -98,17 +94,7 @@ impl WebNet {
     pub fn event(&mut self, id: u64, kind: i32, data: &[u8]) {
         let Some(s) = self.socks.get_mut(&id) else { return };
         match kind {
-            EV_CONNECTED => {
-                let fp = String::from_utf8_lossy(data).into_owned();
-                if s.tls && s.pin.as_deref().is_some_and(|p| !p.eq_ignore_ascii_case(&fp)) {
-                    s.error = Some(format!("certificate fingerprint mismatch (got {fp})"));
-                    // SAFETY: appel de l'hôte sans pointeur.
-                    unsafe { host_close(id as u32) };
-                } else {
-                    s.connected = true;
-                    s.fingerprint = (s.tls && !fp.is_empty()).then_some(fp);
-                }
-            }
+            EV_CONNECTED => s.connected = true,
             EV_DATA => s.inbound.extend_from_slice(data),
             EV_EOF => s.eof = true,
             EV_ERROR => {
@@ -135,20 +121,16 @@ impl NetOps for WebNet {
         self.next += 1;
         let id = self.next;
         // TLS runs in the VM (epic #587, step 7): `tls` is refused, and Smalltalk puts a
-        // `TlsStream` over a clear connection, so the relay sees only ciphertext. The relay's own
-        // TLS (it saw the plaintext) stays reachable as `relay-tls`, deprecated.
+        // `TlsStream` over a clear connection, so the relay sees only ciphertext.
         if option(opts, "tls").is_some() {
             return (-EOPNOTSUPP, b"no TLS in the relay: TlsStream over a clear connection".to_vec());
         }
-        let tls = option(opts, "relay-tls").is_some();
         let mut s = Sock {
             peer: addr.to_string(),
-            tls,
-            pin: option(opts, "pin").filter(|p| !p.is_empty()).map(str::to_string),
             ..Sock::default()
         };
         // SAFETY: l'hôte lit len octets à addr pendant l'appel.
-        if unsafe { host_connect(id as u32, addr.as_ptr(), addr.len(), i32::from(tls)) } < 0 {
+        if unsafe { host_connect(id as u32, addr.as_ptr(), addr.len()) } < 0 {
             s.error = Some("no network relay (see wasm/relay.mjs)".into());
         }
         self.socks.insert(id, s);
@@ -212,7 +194,8 @@ impl NetOps for WebNet {
             "peer" => Some(s.peer.clone()),
             "local" => Some("0.0.0.0:0".to_string()),
             "error" => s.error.clone(),
-            "fingerprint" => s.fingerprint.clone(),
+            // the relayed connection is clear: the certificate is the `TlsStream`'s
+            "fingerprint" => None,
             _ => return (-EINVAL, Vec::new()),
         };
         v.map_or_else(|| (-ENOENT, Vec::new()), |v| (v.len() as i64, v.into_bytes()))

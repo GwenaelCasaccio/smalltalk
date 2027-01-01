@@ -294,5 +294,118 @@ Object subclass: Crypto [
   ]
 ]
 
+"Descriptors passed over Unix sockets and shared memory (op FD 107, epic #616; src/fs.rs). The VM keeps
+ the descriptors in a handle table; a Descriptor is one handle. A received descriptor is read-only;
+ memory made here (sharedMemory:) is writable. Reads are positional (no mmap): when the peer
+ truncates its memory, a read answers fewer bytes, never a fault."
+NetError subclass: DescriptorError [
+  | code |
+  code [ ^code ]
+  code: n [ code := n ]
+]
+
+Object subclass: Descriptor [
+  | handle hs closed |
+  Descriptor class >> sys: aCommand b: aString [ ^Socket sys: 107 a: aCommand b: aString ]
+  "the result of the last command (op FETCH)"
+  Descriptor class >> fetch [ ^Fs primFetch ]
+  "status of a command; a negative one raises DescriptorError (EBADF 9, EACCES 13, EINVAL 22, EFBIG 27…)"
+  Descriptor class >> check: st doing: aCommand [
+    st < 0 ifTrue: [^(DescriptorError new) code: 0 - st; signal: aCommand , ': error ' , (0 - st) printString].
+    ^st
+  ]
+  "new anonymous shared memory of n bytes, zeroed, writable"
+  Descriptor class >> sharedMemory: n [
+    | cmd |
+    cmd := 'memfd ' , n printString.
+    ^self handle: (self check: (self sys: cmd b: nil) doing: cmd)
+  ]
+  Descriptor class >> handle: n [ ^self basicNew setHandle: n ]
+  setHandle: n [ handle := n. hs := n printString. closed := false ]
+  handle [ ^handle ]
+  "handle number as text (argument of the commands)"
+  handleString [ ^hs ]
+  run: aCommand b: aString [
+    closed ifTrue: [^(DescriptorError new) code: 9; signal: aCommand , ': descriptor closed'].
+    ^Descriptor check: (Descriptor sys: aCommand b: aString) doing: aCommand
+  ]
+  size [ ^self run: 'size ' , hs b: nil ]
+  "#(kind size writable): kind 'file', 'pipe', 'socket', 'directory' or 'other'"
+  info [
+    | w |
+    self run: 'info ' , hs b: nil.
+    w := Descriptor fetch substrings.
+    ^{w first. (w at: 2) asNumber. (w at: 3) = 'rw'}
+  ]
+  isWritable [ ^(self info at: 3) ]
+  "n bytes at offset (0-based); fewer at the end of the memory"
+  read: n at: offset [ ^self readRows: 1 of: n at: offset stride: n ]
+  "rows of n bytes at offset, offset + stride…, concatenated (one call for a rectangle of pixels);
+   stops at the end of the memory"
+  readRows: rows of: n at: offset stride: stride [
+    | st |
+    st := self run: 'read ' , hs , ' ' , offset printString , ' ' , n printString , ' ' , stride printString , ' ' , rows printString b: nil.
+    st = 0 ifTrue: [^''].
+    ^Descriptor fetch
+  ]
+  "aString written at offset, inside the size (memory made here only)"
+  write: aString at: offset [ ^self run: 'write ' , hs , ' ' , offset printString b: aString ]
+  resize: n [ ^self run: 'resize ' , hs , ' ' , n printString b: nil ]
+  "--- pipes (the clipboard of the Wayland compositor): reads and writes that never wait"
+  "a new pipe: {read end. write end}"
+  Descriptor class >> pipe [
+    | st r |
+    st := self check: (self sys: 'pipe' b: nil) doing: 'pipe'.
+    r := self handle: st.
+    ^{r. self handle: self fetch asNumber}
+  ]
+  "at most max bytes waiting in a pipe: '' once every writer is gone, nil when nothing waits yet"
+  readSome: max [
+    | st |
+    closed ifTrue: [^(DescriptorError new) code: 9; signal: 'pread: descriptor closed'].
+    st := Descriptor sys: 'pread ' , hs , ' ' , max printString b: nil.
+    st = -11 ifTrue: [^nil].
+    Descriptor check: st doing: 'pread'.
+    st = 0 ifTrue: [^''].
+    ^Descriptor fetch
+  ]
+  "how many bytes of aString a pipe took (0 when it is full; at most 4096 at once)"
+  writeSome: aString [
+    | st |
+    aString isEmpty ifTrue: [^0].
+    closed ifTrue: [^(DescriptorError new) code: 9; signal: 'pwrite: descriptor closed'].
+    st := Descriptor sys: 'pwrite ' , hs b: aString.
+    st = -11 ifTrue: [^0].
+    ^Descriptor check: st doing: 'pwrite'
+  ]
+  close [
+    closed ifFalse: [closed := true. Descriptor sys: 'close ' , hs b: nil]
+  ]
+  isClosed [ ^closed ]
+  printOn: aStream [ aStream nextPutAll: 'Descriptor('; print: handle; nextPutAll: (closed ifTrue: [' closed)'] ifFalse: [')']) ]
+]
+
+Socket extend [
+  "aString sent with descriptors attached to its first byte (Unix sockets only, at most 28)"
+  send: aString fds: aCollection [
+    | cmd st |
+    closed ifTrue: [^NetError signal: 'send: socket closed'].
+    cmd := aCollection inject: 'send ' , ids into: [:acc :d | acc , ' ' , d handleString].
+    st := Descriptor sys: cmd b: aString.
+    st < 0 ifTrue: [^(DescriptorError new) code: 0 - st; signal: 'send: error ' , (0 - st) printString].
+    ^aString
+  ]
+  "descriptors received and not yet taken"
+  fdCount [ closed ifTrue: [^0]. ^(Descriptor sys: 'count ' , ids b: nil) max: 0 ]
+  "the next received descriptor (they come in the order they were sent), nil if none waits"
+  nextFd [
+    | st |
+    closed ifTrue: [^nil].
+    st := Descriptor sys: 'recv ' , ids b: nil.
+    st = -11 ifTrue: [^nil].
+    ^Descriptor handle: (Descriptor check: st doing: 'recv')
+  ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Character Delay Error Fs Job Object Semaphore String TlsConfig TlsIdentity TlsServer TlsStream"
+"requires: Array Character Delay Error Fs Job Object Semaphore String TlsConfig TlsIdentity TlsServer TlsStream"

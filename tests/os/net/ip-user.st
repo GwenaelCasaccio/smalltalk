@@ -1,0 +1,22 @@
+"The TCP/IP stack in Smalltalk (#625) on QEMU's user network: the card's driver handing its
+ frames to an IpStack instead of the kernel's stack, a static address (no DHCP yet), echoes to the
+ router (10.0.2.2: ARP then ICMP, answered by QEMU), an address nobody has (three ARP requests,
+ then given up) and one outside the network (through the router, which QEMU answers or not)."
+Eval [
+  | stack runner e r |
+  stack := IpStack mac: '00:00:00:00:00:00'.
+  stack address: '10.0.2.15' prefix: 24 gateway: '10.0.2.2'.
+  runner := IpStackLink takeCardFor: stack.
+  Transcript showCr: 'the stack on ' , (runner sync: [:s | NetBytes mac: s mac]).
+  1 to: 3 do: [:i |
+    e := runner sync: [:s | s ping: '10.0.2.2' size: 56 * i].
+    r := e waitTimeoutMs: 3000.
+    Transcript showCr: 'echo ' , i printString , ' to 10.0.2.2: ' , (r notNil ifTrue: ['answered'] ifFalse: ['no answer'])].
+  Transcript showCr: 'router known: ' , (runner sync: [:s | (s macFor: (NetBytes parseIp: '10.0.2.2')) notNil]) printString.
+  e := runner sync: [:s | s ping: '10.0.2.77'].
+  Transcript showCr: 'echo to 10.0.2.77: ' , ((e waitTimeoutMs: 5000) isNil ifTrue: ['no answer'] ifFalse: ['answered']).
+  Transcript showCr: 'ARP requests: ' , (runner sync: [:s | s statAt: #arpRequested]) printString
+    , ', given up: ' , (runner sync: [:s | s statAt: #unresolved]) printString.
+  Transcript showCr: 'malformed frames: ' , (runner sync: [:s | s statAt: #malformed]) printString.
+  Transcript showCr: 'runner failures: ' , runner failures printString
+]

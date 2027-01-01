@@ -1,6 +1,6 @@
 // Réseau de la page (plan WASM, étape 5) sous Node : un vrai serveur de discussion (`st
 // --chat-server`, TLS) ; le relais (wasm/relay.mjs) ; la VM de la page s'y connecte par lui,
-// certificat épinglé, poste un message, qu'un client natif relit ; une mauvaise épingle est refusée.
+// server key trusted on first use, poste un message, qu'un client natif relit ; une mauvaise épingle est refusée.
 //   node wasm/net-smoke.mjs web/www/vm_web.wasm web/www/st.img target/release/st
 import { readFile, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
@@ -29,7 +29,7 @@ for (let i = 0; !existsSync(join(dir, "ready")); i++) {
   await pause(50);
 }
 await pause(50);
-const [chatPort, fp] = readFileSync(join(dir, "ready"), "utf8").trim().split(/\s+/);
+const [chatPort, fp, spki] = readFileSync(join(dir, "ready"), "utf8").trim().split(/\s+/);
 
 // relais, port choisi par le système
 const relayProc = spawn(process.execPath, [new URL("./relay.mjs", import.meta.url).pathname, "--port", "0"], { stdio: ["ignore", "pipe", "inherit"] });
@@ -64,7 +64,7 @@ const ask = async (line, expect, ms = 60000) => {
   if (!(await until((s) => expect.test(s), ms))) await quit(1, `${line} :\n${strip(screen)}`);
 };
 const t0 = Date.now();
-await ask(`c := (ChatClient host: '127.0.0.1' port: ${chatPort} nick: 'alice' password: 'secret1') reconnect: false; yourself. c trust: [:f | f = '${fp}']. c connect. n := 0. [c isConnected or: [n > 500]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. c state`, /=> #connected/);
+await ask(`c := (ChatClient host: '127.0.0.1' port: ${chatPort} nick: 'alice' password: 'secret1') reconnect: false; yourself. c trust: [:pin | pin = '${spki}']. c connect. n := 0. [c isConnected or: [n > 500]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. c state`, /=> #connected/);
 const connected = (Date.now() - t0) / 1000;
 await ask("c post: 'bonjour du navigateur' to: '#general'. n := 0. [(c conversation: '#general') messages notEmpty or: [n > 500]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. (c conversation: '#general') messages last text", /=> 'bonjour du navigateur'/);
 await ask("c fingerprint = '" + fp + "'", /=> true/);
@@ -77,7 +77,7 @@ const script = join(home, "bob.st");
 await writeFile(script, `Eval [
   | c n |
   c := (ChatClient host: '127.0.0.1' port: ${chatPort} nick: 'bob' password: 'secret2') reconnect: false; yourself.
-  c trust: [:f | f = '${fp}']. c connect.
+  c trust: [:pin | pin = '${spki}']. c connect.
   n := 0. [((c conversation: '#general') messages notEmpty) or: [n > 1000]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1].
   Transcript showCr: 'MSG ' , (c conversation: '#general') messages last author , ': ' , (c conversation: '#general') messages last text.
   c disconnect ]

@@ -279,3 +279,8 @@ image est écrite) : première image du bureau natif ≈ 0,2 s au lieu de 2,5 s,
 - `node wasm/display-smoke.mjs web/www/vm_web.wasm web/www/st.img` : l'écran de la page.
 
 Calque `#peercaret` (présence des sessions partagées, `docs/croquet.md`) : un filet vertical de deux pixels à gauche d'une cellule, de la couleur d'un participant. Données : `{couleur}`, l'une de `#red #green #yellow #blue #magenta #cyan`.
+
+## Over X11 and Wayland
+
+The display helper's protocol (version 1) also runs without `st-display`: over X11 (`X11Display`, `Desktop openX11`, [wm.md](wm.md)) and over Wayland (`WlDisplay`, `Desktop openWayland`, `st wayland --desktop`, [wayland.md](wayland.md)). Both keep the screen image like `DisplaySimulator`, so checksums are the same.
+

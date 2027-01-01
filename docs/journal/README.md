@@ -10,6 +10,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [lisp.md](lisp.md) | Lisp bas niveau et Lisp vivant |
 | [performance.md](performance.md) | Performance : profileur, bancs, optimiseur, interpréteur Smalltalk |
 | [benchmarks.md](benchmarks.md) | Benchmarks against other configurations and languages (Are We Fast Yet, epic #654): decisions, tables, optimization leads |
+| [stack-frames.md](stack-frames.md) | Stack frames instead of heap contexts (Cog StackInterpreter style, #675): design, prototype, measurements; cheaper activation and return without frames (#678) |
 | [gc.md](gc.md) | Ramasse-miettes, become rapide, changement de forme |
 | [profileur.md](profileur.md) | Profileur du code Smalltalk (callgrind) |
 | [jit.md](jit.md) | JIT : instructions de la VM et méthodes Smalltalk (étapes 1 à 6) |
@@ -52,6 +53,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [agenda.md](agenda.md) | Agenda objet (épique #202) : calendriers en DSL, récurrences, vues, rappels, iCalendar, partage répliqué |
 | [fichiers.md](fichiers.md) | File manager and asynchronous I/O manager (epic #573): jobs, chunked copies, MemFs test bed, decisions and measurements |
 | [wm.md](wm.md) | Window manager in Smalltalk, X11 first (epic #560): X11 protocol over a socket, simulated X server, ICCCM/EWMH manager |
+| [wayland.md](wayland.md) | Wayland compositor in Smalltalk (epic #616): descriptor passing and shared memory, protocol from the XML, simulated compositor, nested and real sessions |
 
 Guides : [jit.md](../jit.md), [benchmarks.md](../benchmarks.md), [grammars.md](../grammars.md), [vats.md](../vats.md), [types.md](../types.md), [tests.md](../tests.md), [numbers.md](../numbers.md), [applications.md](../applications.md), [bureau.md](../bureau.md), [web.md](../web.md), [composites.md](../composites.md).
 | [recherche/runtime-vivant/](recherche/runtime-vivant/README.md) | Recherche : le runtime vivant (épique #115) : état de l'art, verdicts et ordre des pistes |

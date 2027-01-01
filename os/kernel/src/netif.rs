@@ -20,7 +20,10 @@
 //!     receive queue, as frames written;
 //!   - writing `tx K OFF STRIDE N` (N at most 64, STRIDE 2048 at least): up to N frames to send
 //!     copied to K at OFF, OFF + STRIDE…; the status is their number, the result their lengths
-//!     (2 bytes each, little-endian); those not taken wait in the queue.
+//!     (2 bytes each, little-endian); those not taken wait in the queue;
+//!   - the same in binary (#631), so the driver does not print numbers: `rxb ` then K and BASE
+//!     and records OFF LEN (each a little-endian `u32`; the frame at BASE + OFF), `txb ` then K,
+//!     OFF, STRIDE and N.
 //! - `/dev/netaddr`: the stack's address (`A.B.C.D/N`), empty while it has none.
 
 use alloc::collections::VecDeque;
@@ -90,7 +93,39 @@ pub enum Splice {
     Tx(usize, usize, usize, usize),
 }
 
+/// A little-endian `u32` at `i` of `b`.
+fn u32_at(b: &[u8], i: usize) -> Option<usize> {
+    let w = b.get(i..i.checked_add(4)?)?;
+    Some(u32::from_le_bytes([w[0], w[1], w[2], w[3]]) as usize)
+}
+
 pub fn parse_splice(b: &[u8]) -> Option<Splice> {
+    // the binary forms (#631: built in Smalltalk with a few word writes instead of printing
+    // numbers): `rxb ` K BASE then records OFF LEN (u32 each, little-endian; a frame at BASE + OFF);
+    // `txb ` K OFF STRIDE N
+    if let Some(r) = b.strip_prefix(b"rxb ") {
+        let (k, base) = (u32_at(r, 0)?, u32_at(r, 4)?);
+        let recs = &r[8..];
+        if !recs.len().is_multiple_of(8) || recs.len() / 8 > BATCH {
+            return None;
+        }
+        let mut v = Vec::with_capacity(recs.len() / 8);
+        for rec in recs.as_chunks::<8>().0 {
+            let (o, l) = (u32_at(rec, 0)?, u32_at(rec, 4)?);
+            if !(MIN..=MAX).contains(&l) {
+                return None;
+            }
+            v.push((base.checked_add(o)?, l));
+        }
+        return Some(Splice::Rx(k, v));
+    }
+    if let Some(r) = b.strip_prefix(b"txb ") {
+        if r.len() != 16 {
+            return None;
+        }
+        let (k, off, stride, n) = (u32_at(r, 0)?, u32_at(r, 4)?, u32_at(r, 8)?, u32_at(r, 12)?);
+        return (stride >= MAX && n <= BATCH).then_some(Splice::Tx(k, off, stride, n));
+    }
     let t = core::str::from_utf8(b).ok()?;
     let mut w = t.split_ascii_whitespace();
     let kind = w.next()?;

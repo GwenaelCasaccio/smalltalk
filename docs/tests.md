@@ -51,6 +51,39 @@ en arrière-plan (`r` la sélection, Ctrl-R tout, `f` les échecs), affiche l'is
 code (`b`), relance un test sous le débogueur (`d`) et peut surveiller le code (`w` : tout
 changement relance). Voir [`bureau.md`](bureau.md#recette-tests).
 
+### Rhythm races
+
+The harness is deterministic, but a kernel or runtime change shifts the number of instructions
+between two events, and with it the order in which processes, vats, child VMs and timers meet. A
+test that passes only for one interleaving then fails on an unrelated change, usually under a CI
+variant. `ST_RHYTHM=seed` perturbs the rhythm of every test VM made from the kernel image
+(`Vm::set_rhythm`): each timer slice, and each slice that alternates a VM with its child VMs, gets
+a length drawn from the seed between half and one and a half of the usual one, so preemptions,
+`Delay` wake-ups and the turns of child VMs fall at other instructions. A seed
+always gives the same run; absent or 0, nothing changes. Child VMs get a seed derived from their
+parent's.
+
+`tests/rhythm.sh` reruns a selection under several seeds, optionally with the variants, and prints
+the command to replay each failure:
+
+```sh
+tests/rhythm.sh suites wm                 # SUNIT_ONLY=wm, ST_RHYTHM=1..6
+tests/rhythm.sh -n 9 -v programs 88-vat   # STL_ONLY=88-vat, alternating with the JIT and GC variants
+tests/rhythm.sh --jit -s 20 suites optimizerssa
+```
+
+Run it on the suites and programs you add or change that involve processes, vats, child VMs, the
+desktop, the network or the JIT. The usual fixes:
+
+- wait for the state you assert, not for an event that precedes it: a bounded loop
+  (`[cond or: [tries >= n]] whileFalse: [(Delay forMilliseconds: 10) wait. tries := tries + 1]`),
+  a semaphore, a promise's `waitMs:`, `Vat>>waitIdle`, `Desktop>>sync:`;
+- never a single `Processor yield` when the other process may need more than one turn
+  (`1 to: 100 do: [:k | p status == #waiting ifFalse: [Processor yield]]`);
+- never a fixed `Delay` as synchronisation before a positive check (it is fine before a check
+  that nothing happened);
+- an instruction budget is a safety net: give the runs that must finish a wide one.
+
 ## Cycle d'un test
 
 - Chaque test a sa propre instance : `setUp`, la méthode, puis `tearDown` (toujours, même après un
@@ -224,7 +257,7 @@ objet (lui seul). Le bloc de `stub:selector:do:` reçoit rien, les arguments du 
 receveur puis les arguments. Tout est rétabli après le test, même après un échec ou un délai
 dépassé. Rien n'est compilé ni noté dans le journal des modifications.
 
-Limites : les messages compilés en ligne (`ifTrue:`, `whileTrue:`, `and:`, `==`…) et les
+Limites : les messages compilés en ligne (`ifTrue:`, `whileTrue:`, `and:`, `==`, `isNil`, `ifNil:`, `timesRepeat:`…) et les
 opérations arithmétiques entre petits entiers (`+ - * < > <= >= = ~=`) ne passent pas par les
 méthodes ; ne remplacez pas ce dont le framework a besoin (`perform:withArguments:`,
 `Transcript`…).

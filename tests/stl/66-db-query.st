@@ -46,6 +46,9 @@ Eval [
   (c explain: [:p | p address city = 'Lyon']) printNl.
   (c explain: [:p | (p age >= 10) & (p age < 20)]) printNl.
   (c explain: [:p | (p age between: 10 and: 12) & (p name = 'p17')]) printNl.
+  "an index serves = nil; isNil is compiled inline (#659): the witness never sees it, the block scans"
+  (c explain: [:p | p age = nil]) printNl.
+  (c explain: [:p | p age isNil]) printNl.
   (c explain: [:p | p name = 'p17']) printNl.
   (c explain: [:p | (p age > 3) and: [p age < 5]]) printNl.
   (c explain: [:p | p age + 1 = 3]) printNl.

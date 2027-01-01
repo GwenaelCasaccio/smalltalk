@@ -449,7 +449,7 @@ WindowManager extend [
 
   "--- ping"
   "after this long without an answer (the desktop's unresponsiveMicros), a client is not responding"
-  pingMs [ ^Desktop unresponsiveMicros // 1000 ]
+  pingMs [ ^WmPolicy pingMs ]
   ping: c [
     (c protocols includes: (self atom: '_NET_WM_PING')) ifFalse: [^self].
     c pingTime notNil ifTrue: [^self].
@@ -470,7 +470,7 @@ WindowManager extend [
   ]
   checkPings [ self checkPingsAt: Delay millisecondClock ]
   "the title shown: the client's, or that it is not responding (_NET_WM_VISIBLE_NAME when it differs)"
-  shownTitleOf: c [ ^c isUnresponsive ifTrue: [c title , ' (not responding)'] ifFalse: [c title] ]
+  shownTitleOf: c [ ^WmPolicy shownTitle: c title unresponsive: c isUnresponsive ]
   showTitle: c [
     | t |
     t := self shownTitleOf: c.
@@ -497,4 +497,4 @@ WindowManager extend [
 ]
 
 "unit of the kernel: free names (82-units.st, checked by tests/sunit/kernelunits.st)"
-"requires: Array Delay Desktop Form Object OrderedCollection Platform Rect WindowManager WmClient WmDrag WmFrameStyle X11Error X11Values"
+"requires: Array Delay Form Object OrderedCollection Platform Rect WindowManager WmClient WmDrag WmFrameStyle WmPolicy X11Error X11Values"

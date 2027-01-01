@@ -46,6 +46,7 @@ This file holds the rules. History, plans and measurements are in [`docs/journal
 | Native GUI (pixels, Monolithe theme, display helper) | `st/kernel/91-*.st`, `93-desktopnative.st`, `93-desktopmonolithe.st`, `ffi/st-display.c`, `ffi/display-core.c`, `web/www/display.js` | [ihm-native](docs/journal/ihm-native.md), `docs/ihm-native.md` |
 | File manager, I/O manager (file jobs), `MemFs` test bed | `st/kernel/86-iojob.st` (`IoJob`, `IoProgress`, `IoCopyFile`), `86-iojobs.st` (copy, move, delete, trash, mkdir, rename, scan jobs, `IoUndoManager`, the `io` shell command), `94-iojobstool.st` (jobs panel, question dialogs, desktop watcher and top-bar indicator, drops as copy jobs), `IoPromptAnswerer` (shell prompt), `86-iomanager.st` (`IoManager`, `IoQuestion`, observers), `94-filemanager.st` (`FileManager` app, `FileListing` background listing, `FileListView`, `FilePlacesFile` places parser), `94-filewatcher.st` (`FileWatcher`: `GioFileEvents` through the remote FFI helper, `PollFileEvents` fallback), `86-trash.st` (`Trash`, `TrashInfo`), `86-filekinds.st` (`FileKind`, MIME globs and magic, desktop entries, `mimeapps.list`), `86-archives.st` (inflate, deflate, gzip, tar, zip), `src/fs/testbed.rs`, `MemFsControl` (`85-files.st`) | [fichiers](docs/journal/fichiers.md), `docs/files.md` |
 | Window manager (X11 client library, simulated X server, ICCCM/EWMH manager, desktop as an X client, workspaces and tiling, hostile clients) | `st/kernel/88-x11.st`, `88-x11server.st`, `95-wm*.st`, `tests/x11/` | [wm](docs/journal/wm.md), `docs/wm.md` |
+| Wayland compositor (descriptor passing and shared memory `Sys` op `FD`, wire protocol from the XML, simulated peers and transcripts, core compositor, xdg-shell, seat, decorations, nested output, real clients `tests/wayland/run.sh`, Xwayland, hostile clients, clipboard, the desktop as a Wayland client, the session on a text console) | `src/fs.rs` (`FD`), `src/net.rs`, `src/net_real.rs`, `st/kernel/88-net.st` (`Descriptor`), `88-wayland.st`, `88-waylandprotocols.st` (generated), `88-waylandsim.st`, `95-wlserver.st`, `95-wlshell.st`, `95-wlzseat.st`, `95-wlznested.st` (`st wayland`), `95-wlzclipboard.st`, `95-wlzdisplay.st` (`WlDisplay`, `Desktop openWayland`), `95-wlzsession.st` (`WlDrmOutput`, `SessionSimulator`), `ffi/st-session.c`, `95-xwayland.st` (`WlXwm`), `95-wmpolicy.st` (shared with the X11 manager), `tests/wayland/` | [wayland](docs/journal/wayland.md), `docs/wayland.md` |
 | Desktop and applications | `st/kernel/93-desktop*.st`, `92-widgets.st`, `92-w*.st` | [bureau](docs/journal/bureau.md), `docs/bureau.md`, `docs/applications.md` |
 | Spreadsheet, slides, calendar | `st/kernel/99-sheet*.st`, `99-deck*.st`, `86-datetime.st`, `99-calendar*.st`, `99-planner*.st` | [tableur](docs/journal/tableur.md), [presentation](docs/journal/presentation.md), [agenda](docs/journal/agenda.md) and guides |
 | Web page | `web/`, `wasm/` | [wasm](docs/journal/wasm.md), `docs/web.md` |
@@ -90,6 +91,7 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
 - Remote FFI helper (C, outside cargo, GLib ≥ 2.80): `make -C ffi`, `ffi/test.sh` (`FFI_GTK=1`, `FFI_FUZZ_SECONDS=n`; CI job `ffi`). Its stdout carries only channel frames.
 - Display helper tests:
   - `ST_DISPLAY=ffi/st-display ./target/release/st --test ffi/tests/display.st` (`--headless`);
+  - session helper (Linux): `make -C ffi st-session`, `ST_SESSION=ffi/st-session ./target/release/st --test ffi/tests/session.st` (its `--fake` mode: no GPU, no logind); `ffi/st-session --probe` is read-only; never run `st wayland --drm` from an agent (it takes the VT);
   - `FFI_DISPLAY_ONLY=1 FFI_WINDOW=1 ffi/test.sh`;
   - CI job `ffi-macos`.
 
@@ -98,11 +100,13 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
 - **After changing any `st/kernel/*.st` file, run `st/boot/regen.sh`** (about 1 min 30 to 3 min; the kernel object is split over 4 child VMs), then rebuild. Its last lines say which objects were remade.
   - Checks: `cargo test --release --test smalltalk kernel_object_is_a_fixed_point` (it writes `kernel.stobj.new`), and `boot_object_is_a_fixed_point` for runtime modules (it writes `runtime.sysobj.new`).
   - When the current runtime cannot start on the new kernel object, the script makes a transition runtime first.
+- Each runtime module compiles against the **running** runtime: a `Lisp call:` or `Lisp addressOf:` of a function that another module adds in the same change fails ("fonction ou globale Lisp inconnue"), even through the transition step. Add the function first (called only inside its module), run `regen.sh`, then add the cross-module uses and run it again.
 - Until the objects are remade, `st` and the harnesses recompile changed kernel files at startup (`StLoader reloadKernelFile:`). That run is not identical to a booted object: it can show spurious failures (wrong translations, heap full in long suites), and instruction counts are inflated. **Regenerate before trusting an unrelated-looking failure or a measurement.**
 - The compiler recompiles itself when its file changed: a new method must come before the methods that call it in the file.
 - A driver is the zero-argument call of an object function: `(st-cli-main!)`, `(stt-main!)`, `(rt-test!)`.
 - `ST_BOOT_DIR=dir`: `st` starts on the objects of that directory (no image, no cache).
 - The objects are kept in git but never merged: `st/boot/regen.sh --git` declares the `boot-object` merge driver (a merge keeps our side); then remake them with the script.
+- Each runtime module is compiled against the **running** runtime (`SysEnvironment`): a new runtime global, or a call from one module to a function new in another module, fails ("globale/fonction Lisp inconnue") until the running runtime has it. Regenerate in steps: the new globals alone, then the new functions with their callers in the same module, then the callers in other modules.
 - An instance variable removed from a kernel class stays in the live class of the system that rebuilds the object. `KernelObject` compiles against the shape declared by the source (`StLoader reloadedShapeOf:`, `KernelObject>>scopeFor:`).
 - Adding an instance variable to a kernel class that **already has a subclass** in `st/boot` fails at startup ("cannot add instance variables": `class-add-ivars!` refuses a used class), so `regen.sh` cannot run. Transition: regenerate once with the subclasses removed from the source, then put them back with the new variables and regenerate again.
 
@@ -128,6 +132,7 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
   - debugging: `TUI_DEBUG=1`, `VM_CODE_STATS=1`.
 - `smalltalk_programs` reports only the **first** failing program: after a fix, rerun them all.
 - The method JIT cache is shared by the programs of one run: a rhythm-sensitive test can pass alone and fail in the full run under a variant.
+- Rhythm races: `tests/rhythm.sh [-v] suites|programs PATTERN` reruns a selection under `ST_RHYTHM=seed` (timer and child-VM slices of random length, deterministic per seed; see `docs/tests.md`). Run it on tests you add or change that involve processes, vats, child VMs, the desktop, the network or the JIT.
 - Harnesses use **`MemFs`** and a **virtual clock** (deterministic; 1 µs per 100 VM instructions; heap from 16 MB up to 128 MB (64 MB on wasm32), `ST_HEAP_MAX`/`ST_HEAP_CELLS` in `tests/common`; containers in the deterministic queue).
 - Every feature is tested: nominal case, bounds (`i64::MIN/MAX`, `SmallInteger maxVal`), stack, errors. JIT, GC and compiler changes are also tested under the variants.
   - Check that a new regression test fails without the fix.
@@ -264,13 +269,16 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
     - kinds denied in a light vat are in the table (`vat-denied?`); in a sealed container, `vmw-sealed-denied?`.
 - **Interpreter** (`SysRtInterp`, `run-fast!`):
   - `ip-code`/`ip-lits` are recomputed by `ctx-cache!`: **any code that sets `ip-ctx` other than via `ctx-load!` calls it**;
+  - the pc and sp fields of the active context are not kept up to date (`activate!` does not even set them; `ip-pc`/`ip-sp` are the truth): **code that hands `ip-ctx` to Smalltalk or keeps it for later without a send calls `ctx-save!` first** (as `thisContext`, the first block, prim 125, `step-stop!` do);
+  - a context is recycled only if its meta is exactly `size << 8`, and one taken from the free list (which ends with 1, not nil or 0) keeps its header;
   - stop `run!` with `(st-abort! 1|2)`;
   - inline bytecodes neither collect, allocate nor switch context;
   - **interrupts are delivered only after an `op-table` handler** (send, return, back jump…), so a loop entirely inside JIT code that never reaches one cannot be interrupted;
   - code that replaces `op-table` entries calls `op-hook!`.
 - **Sealed fast paths**:
-  - `SEND_ARITH` and `==` execute sealed primitive methods (`SmallInteger>>+`, `Object>>==`, `prim-fast!`): redefining them without their primitive is refused;
+  - `SEND_ARITH` and `==` execute sealed primitive methods (`SmallInteger>>+`, `Float>>+` on a `SmallFloat64` receiver through `arith-float`, `Object>>==`, `prim-fast!`): redefining them without their primitive is refused;
   - `SEND_SPECIAL` (`special-sels`, same list as `SpecialSels` in `84-stcompiler.st`) respects redefinitions: primitives 1–24 are reached through lookup or `^self other args` forwards.
+  - `isNil`, `notNil`, `ifNil:`, `ifNotNil:`, `ifNil:ifNotNil:`, `ifNotNil:ifNil:` (literal blocks) and `timesRepeat:` are compiled inline, as in Pharo (#659): `== nil`, no send. A class (proxy, query witness, mock) that redefines them is reached only by `perform:`; nil, true and false must stay unique (`shallowCopy` answers self).
 - **Adaptive optimizer and deoptimization**: code on the uncommon-trap path (`Context>>deoptimizeUncommon`, `Deoptimizer class>>mapOf:`, `DeoptMap`) must not send a message that an optimized version could take, such as `do:` over a collection. Otherwise the trap re-enters itself forever, inside native code. Use inline loops (`to:do:`, `whileTrue:`); `tests/sunit/deoptimization.st` checks it.
 - **Runtime ↔ image contract** (`SysRtImage`, `st/contract/N.txt`):
   - When to bump: changing object layouts, a field read at a fixed place, the roots of `roots-map!`, the opcodes or the primitive table requires incrementing `image-contract-version` and adding `st/contract/N+1.txt` (`image_contract_matches_its_version` writes the obtained text).

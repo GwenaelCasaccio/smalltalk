@@ -1784,13 +1784,15 @@ const KNOWNHOSTS: Target = Target {
     name: "knownhosts",
     // known hosts files of TLS (st/kernel/88-tls.st, epic #587 step 9): untrusted text;
     // TlsKnownHosts parse: never raises, keeps only 'host pin' lines with a pin of 64 lowercase
-    // hexadecimal digits, and what it keeps is written and read back to the same entries
+    // hexadecimal digits (or cert: and 64 of them), and what it keeps is written and read back to
+    // the same entries
     driver: r#"
 Eval [
   | pin |
   pin := String new: 64 withAll: $a.
   Fuzz seeds: {'localhost:443 ' , pin. 'a:1 ' , pin , (String with: (Character value: 10)) , 'b:2 ' , (String new: 64 withAll: $0).
-    'bad line'. ''. 'h ' , (String new: 63 withAll: $f). 'h ' , (String new: 64 withAll: $G)}.
+    'bad line'. ''. 'h ' , (String new: 63 withAll: $f). 'h ' , (String new: 64 withAll: $G).
+    'c:3 cert:' , pin. 'c:4 cert:' , (String new: 63 withAll: $a)}.
   Fuzz run: [:in | | d t |
     d := TlsKnownHosts parse: in.
     (d values allSatisfy: [:p | TlsKnownHosts isPin: p])
@@ -2220,6 +2222,418 @@ Eval [
     budget: 50_000_000,
 };
 
+const WLCOMPOSITOR: Target = Target {
+    name: "wlcompositor",
+    // the Wayland compositor against hostile clients (epic #616, step 11): an input is a stream of
+    // requests from three test clients on the compositor (st/kernel/95-wl*.st): surfaces, buffers of
+    // any size and stride, attach, damage, commit, toplevels with titles of any length, popups with
+    // positioners of any values and parents, subsurfaces, regions, frame callbacks, objects
+    // destroyed in any order, configure acknowledgements, raw garbage on a connection; with the
+    // seat's input (pointer, buttons, keys, wheel), the shell's actions (maximize, fullscreen,
+    // minimize, close, tile) and frames composed in between. Afterwards the compositor still runs,
+    // no compositor error was noted (an error of the compositor's code: a client error is a protocol
+    // error of that client only), every view and window belongs to a connected client, the
+    // damage-only composition equals a full one; once the clients are closed, nothing of theirs is
+    // left. The server is made once per VM and kept between inputs; a finding makes it again
+    driver: r#"
+Object subclass: FzWlc [
+  | srv out clients objs r |
+  World := nil.
+  FzWlc class >> check: in [
+    | v |
+    World isNil ifTrue: [ | o s |
+      o := WlHeadlessOutput width: 160 height: 100.
+      s := WlServer listenOn: '/tmp/fzwlc' output: o.
+      s beManual; background: 16r101010; start.
+      World := {s. o}].
+    v := [self new check: in world: World] on: Error do: [:e | 'error ' , e class name , ': ' , (e messageText ifNil: [''])].
+    v isNil ifFalse: [self reset].
+    ^v
+  ]
+  FzWlc class >> reset [
+    World isNil ifTrue: [^self].
+    [World first stop] on: Error do: [:e | e return: nil].
+    World := nil
+  ]
+  byte [ ^r atEnd ifTrue: [0] ifFalse: [r next value] ]
+  value [
+    | b |
+    b := self byte.
+    b < 240 ifTrue: [^b - 16].
+    ^{16r7FFFFFFF. -2147483648. 0. 1. 65535. 8192. 8193. -1. 4096. 100. 200. 16r1000000. 3. 4. 5. 2} at: b - 239
+  ]
+  text [ | n | n := self byte. n >= 250 ifTrue: [n := 5000]. n := n \\ 64 max: n // 250 * 5000. ^String new: n withAll: ('abc é' at: self byte \\ 5 + 1) ]
+  pick [ ^self byte \\ 3 + 1 ]
+  "an object of client k made by the input (nil: none), of an interface when given"
+  objectOf: k [ | l | l := objs at: k. l isEmpty ifTrue: [^nil]. ^l at: self byte \\ l size + 1 ]
+  objectOf: k named: anInterface [ | l | l := (objs at: k) select: [:o | (o at: 2) = anInterface]. l isEmpty ifTrue: [^nil]. ^(l at: self byte \\ l size + 1) first ]
+  made: anId as: anInterface by: k [ (anId notNil and: [(objs at: k) size < 64]) ifTrue: [(objs at: k) add: {anId. anInterface}]. ^anId ]
+  check: in world: aWorld [
+    | v |
+    r := ReadStream on: in.
+    srv := aWorld first. out := aWorld at: 2.
+    srv lock critical: [[srv log isEmpty] whileFalse: [srv log removeFirst]].
+    objs := (1 to: 3) collect: [:i | OrderedCollection new].
+    clients := (1 to: 3) collect: [:i | | c |
+      c := WlTestClient connect: srv path.
+      c roundtrip.
+      c bindAll: #('wl_compositor' 'wl_shm' 'xdg_wm_base' 'wl_seat' 'wl_subcompositor' 'wl_data_device_manager').
+      c].
+    v := [self play] ensure: [clients do: [:c | [c close] on: Error do: [:e | e return: nil]]].
+    v isNil ifFalse: [^v].
+    ^self cleared
+  ]
+  play [
+    | ops |
+    ops := 0.
+    [r atEnd or: [ops >= 48]] whileFalse: [ | k |
+      ops := ops + 1.
+      k := self pick.
+      [self step: self byte \\ 16 client: k] on: Error do: [:e | e return: nil]].
+    clients do: [:c | [c roundtrip] on: Error do: [:e | e return: nil]].
+    ^self verdict
+  ]
+  step: op client: k [
+    | c s b xs |
+    c := clients at: k.
+    c isClosed ifTrue: [^self].
+    op = 0 ifTrue: [^self made: c surface as: 'wl_surface' by: k].
+    op = 1 ifTrue: [^self made: (c buffer: self byte \\ 48 + 1 height: self byte \\ 40 + 1 color: self byte * 65793) as: 'wl_buffer' by: k].
+    op = 2 ifTrue: [
+      s := self objectOf: k named: 'wl_surface'. s isNil ifTrue: [^self].
+      b := self objectOf: k named: 'wl_buffer'.
+      c send: 'attach' to: s args: {b ifNil: [0]. self value. self value}.
+      c damage: s x: self value y: self value width: self value height: self value.
+      ^c commit: s].
+    op = 3 ifTrue: [
+      s := self objectOf: k named: 'wl_surface'. s isNil ifTrue: [^self].
+      xs := c toplevel: s title: self text.
+      self made: xs first as: 'xdg_surface' by: k.
+      self made: (xs at: 2) as: 'xdg_toplevel' by: k.
+      ^c commit: s].
+    op = 4 ifTrue: [ | p par |
+      s := self objectOf: k named: 'wl_surface'. s isNil ifTrue: [^self].
+      p := c send: 'create_positioner' to: (c at: 'xdg_wm_base') new: 'xdg_positioner' args: #(#new).
+      c send: 'set_size' to: p args: {self value. self value}.
+      c send: 'set_anchor_rect' to: p args: {self value. self value. self value. self value}.
+      c send: 'set_anchor' to: p args: {self byte \\ 10}.
+      c send: 'set_gravity' to: p args: {self byte \\ 10}.
+      c send: 'set_constraint_adjustment' to: p args: {self byte \\ 64}.
+      c send: 'set_offset' to: p args: {self value. self value}.
+      xs := c send: 'get_xdg_surface' to: (c at: 'xdg_wm_base') new: 'xdg_surface' args: {#new. s}.
+      par := self objectOf: k named: 'xdg_surface'.
+      self made: xs as: 'xdg_surface' by: k.
+      self made: (c send: 'get_popup' to: xs new: 'xdg_popup' args: {#new. par ifNil: [0]. p}) as: 'xdg_popup' by: k.
+      self byte \\ 2 = 0 ifTrue: [c send: 'grab' to: ((objs at: k) last first) args: {c at: 'wl_seat'. self value}].
+      ^c commit: s].
+    op = 5 ifTrue: [ | sub par |
+      s := self objectOf: k named: 'wl_surface'. par := self objectOf: k named: 'wl_surface'.
+      (s isNil or: [par isNil]) ifTrue: [^self].
+      sub := c send: 'get_subsurface' to: (c at: 'wl_subcompositor') new: 'wl_subsurface' args: {#new. s. par}.
+      self made: sub as: 'wl_subsurface' by: k.
+      c send: 'set_position' to: sub args: {self value. self value}.
+      self byte \\ 2 = 0 ifTrue: [c send: 'set_desync' to: sub args: #()].
+      ^c commit: par].
+    op = 6 ifTrue: [ | o |
+      o := self objectOf: k. o isNil ifTrue: [^self].
+      (objs at: k) remove: o.
+      ^c destroy: o first].
+    op = 7 ifTrue: [ | g |
+      s := self objectOf: k named: 'wl_surface'. s isNil ifTrue: [^self].
+      g := c send: 'create_region' to: (c at: 'wl_compositor') new: 'wl_region' args: #(#new).
+      self byte \\ 4 timesRepeat: [c send: (self byte \\ 2 = 0 ifTrue: ['add'] ifFalse: ['subtract']) to: g args: {self value. self value. self value. self value}].
+      c send: (self byte \\ 2 = 0 ifTrue: ['set_opaque_region'] ifFalse: ['set_input_region']) to: s args: {g}.
+      ^c destroy: g].
+    op = 8 ifTrue: [s := self objectOf: k named: 'wl_surface'. s isNil ifTrue: [^self]. c frame: s. ^c commit: s].
+    op = 9 ifTrue: [^self input].
+    op = 10 ifTrue: [^srv lock critical: [srv composeFrame]].
+    op = 11 ifTrue: [ | n bytes |
+      n := self byte \\ 24.
+      bytes := String new: n.
+      1 to: n do: [:i | bytes at: i put: (Character value: self byte)].
+      ^c connection socket send: bytes].
+    op = 12 ifTrue: [xs := self objectOf: k named: 'xdg_surface'. xs isNil ifTrue: [^self]. ^c send: 'ack_configure' to: xs args: {self value}].
+    op = 13 ifTrue: [ | t |
+      t := self objectOf: k named: 'xdg_toplevel'. t isNil ifTrue: [^self].
+      c send: (self byte \\ 2 = 0 ifTrue: ['set_title'] ifFalse: ['set_app_id']) to: t args: {self text}.
+      c send: (#('set_maximized' 'unset_maximized' 'set_minimized' 'unset_fullscreen') at: self byte \\ 4 + 1) to: t args: #().
+      ^c send: 'set_min_size' to: t args: {self value. self value}].
+    op = 14 ifTrue: [^self shell].
+    c roundtrip
+  ]
+  input [
+    | b |
+    b := self byte \\ 5.
+    srv lock critical: [ | seat |
+      seat := srv seat.
+      b = 0 ifTrue: [seat pointerX: self byte \\ 170 y: self byte \\ 110].
+      b = 1 ifTrue: [seat button: 16r110 + (self byte \\ 3) pressed: self byte \\ 2 = 0].
+      b = 2 ifTrue: [seat keyName: (#('a' 'Return' 'space' 'Tab' 'Escape' 'eacute' 'F4') at: self byte \\ 7 + 1) codepoint: 97 pressed: self byte \\ 2 = 0].
+      b = 3 ifTrue: [seat axisX: self value \\ 5 - 2 y: self value \\ 5 - 2].
+      b = 4 ifTrue: [seat keyName: 'Alt_L' codepoint: 0 pressed: self byte \\ 2 = 0]]
+  ]
+  shell [
+    | b |
+    b := self byte \\ 6.
+    srv lock critical: [ | sh w |
+      sh := srv shell.
+      w := sh windows isEmpty ifTrue: [nil] ifFalse: [sh windows at: self byte \\ sh windows size + 1].
+      w isNil ifFalse: [
+        b = 0 ifTrue: [sh maximize: w].
+        b = 1 ifTrue: [sh fullscreen: w].
+        b = 2 ifTrue: [sh minimize: w].
+        b = 3 ifTrue: [sh restore: w].
+        b = 4 ifTrue: [w close].
+        b = 5 ifTrue: [sh focus: w]]]
+  ]
+  "nothing of the clients is left once they are closed"
+  cleared [
+    | tries left |
+    tries := 0.
+    [(srv lock critical: [srv clients isEmpty]) or: [tries >= 400]] whileFalse: [(Delay forMilliseconds: 5) wait. tries := tries + 1].
+    left := srv lock critical: [
+      srv clients isEmpty ifFalse: ['clients left after closing: ' , srv clients size printString] ifTrue: [
+        srv stack isEmpty ifFalse: ['views left: ' , srv stack printString] ifTrue: [
+          srv shell windows isEmpty ifFalse: ['windows left: ' , srv shell windows printString] ifTrue: [
+            srv shell popups isEmpty ifFalse: ['popups left'] ifTrue: [nil]]]]].
+    ^left ifNil: [self verdict]
+  ]
+  verdict [
+    ^srv lock critical: [ | bad full |
+      bad := srv log detect: [:l | l startsWith: 'compositor error'] ifNone: [nil].
+      bad notNil ifTrue: [^'note: ' , bad].
+      srv isRunning ifFalse: [^'the compositor stopped'].
+      srv stack do: [:v | (srv clients includes: v client) ifFalse: [^'a view of a gone client: ' , v printString]].
+      srv shell windows do: [:w | (srv clients includes: w client) ifFalse: [^'a window of a gone client: ' , w printString]].
+      srv composeFrame.
+      full := srv fullComposition.
+      full bits = out form bits ifFalse: [^'the damage-only composition differs from a full one'].
+      nil]
+  ]
+]
+Eval [
+  | seeds |
+  seeds := {
+    #(0 0 1 1 20 20 9 2 0 0 0 0 0 0 0 0 0 3 0 0 3 10 15).
+    #(0 0 0 0 0 1 0 5 5 9 2 0 0 0 0 0 0 0 3 0 0 0 0 5 0 0 0 0 10 2 0 0 0 0 0 0 10 6 0 0 10).
+    #(0 0 0 0 0 0 1 0 6 6 0 3 0 0 0 4 0 0 0 30 30 4 4 4 4 1 1 1 0 0 0 10 9 0 50 50 9 1 0 1 10 14 0 0 0 10).
+    #(0 11 20 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 0 0 0 10)} collect: [:a | String fromCodePoints: a].
+  FzWlc check: seeds first.
+  Fuzz seeds: seeds.
+  Fuzz run: [:in | FzWlc check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"\x00", b"\x01", b"\x02", b"\x03", b"\x04", b"\x05", b"\x09", b"\x0a", b"\x0b", b"\x0e", b"\xf0", b"\xf1",
+    ],
+    max_len: 512,
+    budget: 2_000_000_000,
+};
+
+const WLSESSION: Target = Target {
+    name: "wlsession",
+    // the compositor's side of the session helper (issue #672, st/kernel/95-wlzsession.st): an input
+    // is a stream of messages from a hostile st-session (helper messages of every kind with arguments
+    // of any type, size and range, and raw Wire bytes), handled by a WlDrmOutput on a compositor with
+    // frames composed in between. Only WaylandError may be raised; afterwards the pointer is on the
+    // output (here and in the seat), the keys held are bounded, the devices are bounded, and no
+    // compositor error was noted. The compositor is made once per VM; a finding makes it again
+    driver: r#"
+Object subclass: FzWlSession [
+  | r out srv |
+  World := nil.
+  FzWlSession class >> check: in [
+    | v |
+    World isNil ifTrue: [ | o s |
+      o := WlDrmOutput detachedWidth: 160 height: 100.
+      s := WlServer listenOn: '/tmp/fzwls' output: o.
+      s beManual; background: 16r101010; start.
+      o server: s.
+      World := {s. o}].
+    v := [self new check: in world: World] on: Error do: [:e | 'error ' , e class name , ': ' , (e messageText ifNil: [''])].
+    v isNil ifFalse: [self reset].
+    ^v
+  ]
+  FzWlSession class >> reset [
+    World isNil ifTrue: [^self].
+    [World first stop] on: Error do: [:e | e return: nil].
+    World := nil
+  ]
+  byte [ ^r atEnd ifTrue: [0] ifFalse: [r next value] ]
+  value [
+    | b |
+    b := self byte.
+    b < 200 ifTrue: [^b - 20].
+    ^#(0 1 -1 767 768 16r110 16r111 16r112 1073741824 1073741825 -1073741825 100000000000 100000000001 8192 8193
+       1500 -1500 750 4294967295 4294967296 1152921504606846976 30 42 16 66 100 159 160 1000 1000000) at: b - 200 \\ 30 + 1
+  ]
+  kinds [ ^#(#hello #output #error #flipped #active #checksum #key #button #motion #motionAbsolute #axis #device #later) ]
+  argument [
+    | b |
+    b := self byte \\ 8.
+    b = 0 ifTrue: [^self byte \\ 2 = 0].
+    b = 1 ifTrue: [^String new: (self byte \\ 4 = 0 ifTrue: [300] ifFalse: [self byte \\ 16]) withAll: $d].
+    b = 2 ifTrue: [^#(#added #removed #keyboard #x) at: self byte \\ 4 + 1].
+    b = 3 ifTrue: [^self byte \\ 2 = 0 ifTrue: [#(#keyboard #pointer)] ifFalse: [#(1 'x')]].
+    ^self value
+  ]
+  message [
+    | op n a |
+    op := self byte.
+    op >= 240 ifTrue: [
+      n := self byte \\ 32.
+      a := String new: n.
+      1 to: n do: [:i | a at: i put: (Character value: self byte)].
+      ^[Wire decode: a] on: WireError do: [:e | e return: #(#garbage)]].
+    a := OrderedCollection with: (self kinds at: op \\ self kinds size + 1).
+    n := self byte \\ 6.
+    n timesRepeat: [a add: self argument].
+    ^a asArray
+  ]
+  check: in world: aWorld [
+    | ops |
+    srv := aWorld first. out := aWorld at: 2.
+    r := ReadStream on: in.
+    ops := 0.
+    [r atEnd or: [ops >= 64]] whileFalse: [ | m |
+      ops := ops + 1.
+      m := self message.
+      srv lock critical: [[out handle: m] on: WaylandError do: [:e | e return: nil]].
+      self byte \\ 4 = 0 ifTrue: [srv lock critical: [srv composeFrame]]].
+    ^self verdict
+  ]
+  verdict [
+    ^srv lock critical: [ | bad |
+      bad := srv log detect: [:l | l startsWith: 'compositor error'] ifNone: [nil].
+      bad notNil ifTrue: [^'note: ' , bad].
+      bad := out log detect: [:l | l startsWith: 'compositor error'] ifNone: [nil].
+      bad notNil ifTrue: [^'note: ' , bad].
+      ((out pointerX between: 0 and: 159) and: [out pointerY between: 0 and: 99]) ifFalse: [^'the pointer left the output'].
+      ((srv seat pointerX between: 0 and: 159) and: [srv seat pointerY between: 0 and: 99]) ifFalse: [^'the seat pointer left the output'].
+      out pressedKeys size > 768 ifTrue: [^'too many keys held'].
+      out devices size > 64 ifTrue: [^'too many devices'].
+      nil]
+  ]
+]
+Eval [
+  | seeds |
+  seeds := {
+    #(6 2 4 30 4 1 6 2 4 30 4 0 0).
+    #(9 2 4 210 4 25 8 2 4 30 4 205 0 10 3 4 0 4 215 4 1 0).
+    #(4 1 0 0 4 1 0 1 0 11 3 2 0 1 5 3 0).
+    #(240 6 6 2 5 3 107 101 121 3 0)} collect: [:a | String fromCodePoints: a].
+  FzWlSession check: seeds first.
+  Fuzz seeds: seeds.
+  Fuzz run: [:in | FzWlSession check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"\x00", b"\x01", b"\x04", b"\x06", b"\x07", b"\x08", b"\x0a", b"\x0b", b"\xc8", b"\xd2", b"\xf0",
+    ],
+    max_len: 256,
+    budget: 1_000_000_000,
+};
+
+const WAYLAND: Target = Target {
+    name: "wayland",
+    // Wayland wire protocol (st/kernel/88-wayland.st, epic #616 step 2): an input is read as protocol
+    // XML, as a message header, as a recorded transcript decoded message by message (step 3,
+    // 88-waylandsim.st), and as a stream of messages decoded by a server-side and a
+    // client-side connection that know a set of objects (every check a compositor makes: object,
+    // opcode, version, interface of object arguments, new ids, descriptors); only WaylandError is
+    // allowed, and every accepted message encodes again to bytes that decode to the same arguments
+    driver: r#"
+Object subclass: FzWayland [
+  Protocol := nil.
+  FzWayland class >> quiet: aBlock [ ^aBlock on: WaylandError do: [:e | e return: nil] ]
+  "the tables cost 150 ms to read: once per campaign"
+  FzWayland class >> protocol [ Protocol isNil ifTrue: [Protocol := WlProtocol standard]. ^Protocol ]
+  FzWayland class >> connection: aSide [
+    | c |
+    c := WlConnection side: aSide protocol: self protocol.
+    #(#(2 'wl_registry' 1) #(3 'wl_compositor' 6) #(4 'wl_shm' 1) #(5 'wl_surface' 6) #(6 'xdg_wm_base' 6)
+      #(7 'xdg_surface' 6) #(8 'xdg_toplevel' 6) #(9 'wl_seat' 9) #(10 'wl_pointer' 9) #(11 'wl_keyboard' 9)
+      #(12 'wl_output' 4) #(13 'wl_shm_pool' 2) #(14 'wl_buffer' 1) #(15 'wl_callback' 1) #(16 'xdg_positioner' 6)
+      #(17 'zxdg_toplevel_decoration_v1' 1) #(18 'xdg_popup' 6) #(19 'wl_region' 1))
+      do: [:o | c register: (o at: 1) as: (o at: 2) version: (o at: 3)].
+    ^c
+  ]
+  FzWayland class >> check: in [
+    | r |
+    self quiet: [WlXmlReader parse: in].
+    self quiet: [WlCodec header: in at: 1].
+    self quiet: [(WlTranscript fromBytes: in) messagesOf: $C].
+    #(#server #client) do: [:side | | c |
+      c := self connection: side.
+      c feed: in fds: #('fd1' 'fd2' 'fd3').
+      r := self drain: c.
+      r isNil ifFalse: [^r]].
+    ^nil
+  ]
+  FzWayland class >> drain: c [
+    | m n |
+    n := 0.
+    [n < 64 and: [(m := self quiet: [c nextBuffered]) notNil]] whileTrue: [ | bytes fds again |
+      n := n + 1.
+      m printString.
+      bytes := WlCodec encode: m objectId spec: m spec args: m args.
+      fds := ReadStream on: (WlCodec fdsOf: m spec args: m args).
+      again := WlCodec decode: bytes at: 1 size: bytes size objectId: m objectId spec: m spec fds: [fds next].
+      again args = m args ifFalse: [^'round trip of ' , m printString , ' gave ' , again printString]].
+    ^nil
+  ]
+]
+Eval [
+  | c s seeds |
+  c := FzWayland connection: #client.
+  s := FzWayland connection: #server.
+  seeds := OrderedCollection new.
+  c send: 'get_registry' to: 1 args: #(20).
+  c send: 'bind' to: 2 args: {1. 'wl_shm'. 1. 21}.
+  c send: 'create_surface' to: 3 args: #(22).
+  c send: 'attach' to: 5 args: #(14 0 0).
+  c send: 'damage_buffer' to: 5 args: #(0 0 64 48).
+  c send: 'commit' to: 5 args: #().
+  c send: 'set_title' to: 8 args: #('terminal').
+  c send: 'create_pool' to: 4 args: #(23 'fd' 4096).
+  seeds add: c takeOutbox.
+  s send: 'configure' to: 8 args: {800. 600. (String new: 8 withAll: (Character value: 1))}.
+  s send: 'motion' to: 10 args: {7. -3/2. 1000}.
+  s send: 'global' to: 2 args: #(1 'wl_compositor' 6).
+  s send: 'error' to: 1 args: #(5 2 'bad').
+  seeds add: s takeOutbox.
+  c := WlConnection side: #client protocol: FzWayland protocol.
+  s := WriteStream on: String new.
+  s nextPutAll: WlTranscript magic.
+  c send: 'get_registry' to: 1 new: 'wl_registry' args: #(#new).
+  s nextPutAll: (WlTranscript frame: $C bytes: c takeOutbox fdSizes: #()).
+  c send: 'bind' to: 2 new: 'wl_shm' args: {4. 'wl_shm'. 1. #new}.
+  s nextPutAll: (WlTranscript frame: $C bytes: c takeOutbox fdSizes: #()).
+  c send: 'create_pool' to: 3 new: 'wl_shm_pool' args: {#new. 'fd'. 4096}.
+  s nextPutAll: (WlTranscript frame: $C bytes: c takeOutbox fdSizes: #(4096)).
+  seeds add: s contents.
+  seeds add: '<protocol name="p"><interface name="i" version="1"><request name="r"><arg name="a" type="int"/></request></interface></protocol>'.
+  Fuzz seeds: seeds asArray.
+  Fuzz run: [:in | FzWayland check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"\x00\x00\x08\x00",
+        b"\x00\x00\x0c\x00",
+        b"\x00\x00\x00\xff",
+        b"\x01\x00\x00\x00",
+        b"\x05\x00\x00\x00",
+        b"wl_shm\x00\x00",
+        b"<interface",
+        b"&amp;",
+    ],
+    max_len: 1024,
+    budget: 200_000_000,
+};
+
 const X11: Target = Target {
     name: "x11",
     // X11 protocol (st/kernel/88-x11.st, epic #560): an input is read as a connection setup answer,
@@ -2293,6 +2707,104 @@ Eval [
     ],
     max_len: 2048,
     budget: 200_000_000,
+};
+
+const NETIP: Target = Target {
+    name: "netip",
+    // The TCP/IP stack in Smalltalk (st/kernel/88-netip.st, #625, #626): an input is read as an
+    // Ethernet frame, an ARP packet, an IPv4 packet, an ICMP message, a UDP datagram, a DHCP and a
+    // DNS message (only NetFormatError), and given to a DHCP client and a resolver; what is read
+    // is written again and reads back the same, and the input given as a frame (also addressed to
+    // the stack as IPv4 and as ARP) to a stack on a simulated wire never raises and leaves it
+    // answering an echo
+    driver: r#"
+Object subclass: FzNetIp [
+  FzNetIp class >> quiet: aBlock [ ^aBlock on: NetFormatError do: [:e | nil] ]
+  FzNetIp class >> check: in [
+    | f a p m b w e |
+    f := self quiet: [EthernetFrame fromBytes: in].
+    f isNil ifFalse: [ | g |
+      g := EthernetFrame fromBytes: f bytes.
+      (g dst = f dst and: [g src = f src and: [g type = f type and: [(g payload copyFrom: 1 to: f payload size) = f payload]]])
+        ifFalse: [^'Ethernet frame rewritten differently']].
+    a := self quiet: [ArpPacket fromBytes: in].
+    a isNil ifFalse: [(ArpPacket fromBytes: a bytes) bytes = a bytes ifFalse: [^'ARP rewritten differently']].
+    p := self quiet: [Ipv4Packet fromBytes: in].
+    p isNil ifFalse: [ | q |
+      q := Ipv4Packet fromBytes: ((Ipv4Packet src: p src dst: p dst protocol: p protocol payload: p payload) ttl: p ttl; yourself) bytes.
+      (q src = p src and: [q dst = p dst and: [q protocol = p protocol and: [q payload = p payload and: [q ttl = p ttl]]]])
+        ifFalse: [^'IPv4 rewritten differently']].
+    m := self quiet: [IcmpPacket fromBytes: in].
+    self quiet: [UdpDatagram fromBytes: in src: 1 dst: 2].
+    self quiet: [DnsMessage fromBytes: in].
+    self quiet: [DnsMessage readName: in at: 1].
+    (self quiet: [DhcpMessage fromBytes: in]) ifNotNil: [:d | | e |
+      e := DhcpMessage fromBytes: d bytes.
+      (e xid = d xid and: [e type = d type and: [e options size = d options size]]) ifFalse: [^'DHCP rewritten differently']].
+    m isNil ifFalse: [ | n |
+      n := IcmpPacket fromBytes: m bytes.
+      (n type = m type and: [n code = m code and: [n ident = m ident and: [n seq = m seq and: [n data = m data]]]])
+        ifFalse: [^'ICMP rewritten differently']].
+    a := IpStack mac: '52:54:00:00:00:0a'.
+    a address: '10.0.0.10' prefix: 24 gateway: '10.0.0.1'.
+    b := IpStack mac: '52:54:00:00:00:0b'.
+    b address: '10.0.0.1' prefix: 24.
+    a clock: [0]. b clock: [0].
+    w := SimulatedWire new.
+    w connect: a to: b.
+    a receiveFrame: in.
+    "the input as the answer of a DHCP server and of a name server"
+    b nameServers: {a ip}.
+    (b resolve: 'x.example') isDone ifTrue: [^'resolved without an answer'].
+    b unconfigure.
+    b startDhcp.
+    w flush: 1000.
+    {67 -> 68. 53 -> 49152} do: [:ports |
+      b receiveFrame: (EthernetFrame dst: b mac src: a mac type: 16r0800
+        payload: (Ipv4Packet src: a ip dst: 16rFFFFFFFF protocol: 17 payload: ((UdpDatagram from: ports key to: ports value data: in) bytesFrom: a ip to: 16rFFFFFFFF)) bytes) bytes].
+    b address: '10.0.0.1' prefix: 24.
+    in size >= 14 ifTrue: [
+      #(16r0800 16r0806) do: [:t | | g |
+        g := in copy.
+        g primReplaceFrom: 1 to: 6 with: a mac startingAt: 1.
+        NetBytes put16: g at: 13 value: t.
+        a receiveFrame: g.
+        a receiveFrame: (g copyFrom: 1 to: 14) , (Ipv4Packet src: b ip dst: a ip protocol: (in basicAt: 1) payload: (g copyFrom: 15 to: g size)) bytes]].
+    w flush: 1000.
+    a tick.
+    e := b ping: '10.0.0.10'.
+    w flush: 1000.
+    e isAnswered ifFalse: [^'the stack stopped answering'].
+    ^nil
+  ]
+]
+Eval [
+  | a b ip |
+  a := IpStack mac: '52:54:00:00:00:0a'.
+  b := IpStack mac: '52:54:00:00:00:0b'.
+  ip := Ipv4Packet src: 16r0A00000B dst: 16r0A00000A protocol: 1 payload: (IcmpPacket type: 8 code: 0 ident: 1 seq: 2 data: 'abcd') bytes.
+  Fuzz seeds: {(EthernetFrame dst: a mac src: b mac type: 16r0800 payload: ip bytes) bytes.
+    (EthernetFrame dst: NetBytes broadcastMac src: b mac type: 16r0806
+      payload: (ArpPacket op: 1 senderMac: b mac senderIp: 16r0A00000B targetMac: (String new: 6) targetIp: 16r0A00000A) bytes) bytes.
+    ip bytes.
+    (IcmpPacket type: 0 code: 0 ident: 16r5354 seq: 1 data: 'xyz') bytes.
+    ((DhcpMessage op: 2 xid: 7 chaddr: a mac) type: 2; address: 16r0A000001 option: 54; yourself) bytes.
+    (DnsMessage query: 'x.example' id: 9) bytes}.
+  Fuzz run: [:in | FzNetIp check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"\x08\x00",
+        b"\x08\x06",
+        b"\x45\x00",
+        b"\x00\x01\x08\x00\x06\x04",
+        b"\x0a\x00\x00\x0a",
+        b"\xff\xff\xff\xff\xff\xff",
+        b"\x52\x54\x00\x00\x00\x0a",
+    ],
+    max_len: 1600,
+    budget: 100_000_000,
 };
 
 const WM: Target = Target {
@@ -2381,7 +2893,7 @@ Object subclass: FzWm [
   ]
   "the input's clients are gone: none is left, nothing of theirs is shown"
   cleared [
-    | tries |
+    | tries left |
     tries := 0.
     [wm processEvents. wm clients isEmpty or: [tries >= 40]] whileFalse: [(Delay forMilliseconds: 5) wait. tries := tries + 1].
     wm clients isEmpty ifFalse: [^'clients left after their connections closed: ' , wm clients keys asArray printString].
@@ -2548,8 +3060,12 @@ fn target_named(n: &str) -> &'static Target {
         "lir" => &LIR,
         "x11" => &X11,
         "wm" => &WM,
+        "netip" => &NETIP,
+        "wayland" => &WAYLAND,
+        "wlcompositor" => &WLCOMPOSITOR,
+        "wlsession" => &WLSESSION,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places trashinfo mimedata desktopentry archive shell font reflector image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm knownhosts)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places shell font reflector knownhosts image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm netip wayland wlcompositor wlsession trashinfo mimedata desktopentry archive)"
         ),
     }
 }
@@ -2768,6 +3284,38 @@ fn font_smoke() {
 fn x11_smoke() {
     let (e, found) = campaign(&X11, 1, 300, 600);
     let r = report(&X11, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn netip_smoke() {
+    let (e, found) = campaign(&NETIP, 1, 300, 600);
+    let r = report(&NETIP, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn wayland_smoke() {
+    let (e, found) = campaign(&WAYLAND, 1, 300, 600);
+    let r = report(&WAYLAND, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn wlsession_smoke() {
+    let (e, found) = campaign(&WLSESSION, 1, 40, 600);
+    let r = report(&WLSESSION, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn wlcompositor_smoke() {
+    let (e, found) = campaign(&WLCOMPOSITOR, 1, 4, 600);
+    let r = report(&WLCOMPOSITOR, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

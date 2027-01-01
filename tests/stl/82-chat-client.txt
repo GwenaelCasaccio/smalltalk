@@ -3,10 +3,13 @@ true
 nil
 true
 true
+true
 ('#general' )
 'st-chat'
 true
 'bad nick or password'
+true
+true
 true
 true
 true

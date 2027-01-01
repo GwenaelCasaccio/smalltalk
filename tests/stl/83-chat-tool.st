@@ -3,7 +3,7 @@
  menu d'un message (répondre, réagir, fil), notifications, invite masquée, confiance d'un serveur"
 Eval [
   | srv until d s ta tb ca cb lines typeIn w |
-  KnownServers path: '/tool/known'.
+  ChatClient knownHostsPath: '/tool/known_hosts'.
   srv := ChatServer new directory: '/srv'; port: 7700; iterations: 2; yourself.
   srv addAccount: 'alice' password: 'secret1'.
   srv addAccount: 'bob' password: 'secret2'.

@@ -413,7 +413,9 @@ fn stl_fs() -> vm::fs::MemFs {
 }
 
 /// File system of a suite: the X11 and window manager suites (`x11*`, `wm*`) also see the recorded
-/// X sessions of `tests/x11/*.xrec` in `/x11/` (epic #560); the others see nothing more.
+/// X sessions of `tests/x11/*.xrec` in `/x11/` (epic #560), the Wayland suites (`wl*`) the protocol
+/// files and the transcripts of `tests/wayland/*.wlrec` under `/wayland/` (epic #616); the others see
+/// nothing more.
 fn suite_fs(name: &str) -> vm::fs::MemFs {
     let mut mem = stl_fs();
     if name.starts_with("x11") || name.starts_with("wm") {
@@ -427,6 +429,26 @@ fn suite_fs(name: &str) -> vm::fs::MemFs {
         for p in recs {
             let n = p.file_name().unwrap().to_string_lossy().into_owned();
             assert!(mem.restore_file(&format!("/x11/{n}"), fs::read(&p).unwrap(), None, 0));
+        }
+    }
+    // the Wayland suites (`wl*`, epic #616) see the protocol XML and the tables generated from it
+    if name.starts_with("wl") {
+        assert!(mem.restore_dir("/wayland", None, 0));
+        assert!(mem.restore_dir("/wayland/protocols", None, 0));
+        for e in fs::read_dir(root().join("tests/wayland/protocols")).unwrap() {
+            let p = e.unwrap().path();
+            let n = p.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(mem.restore_file(&format!("/wayland/protocols/{n}"), fs::read(&p).unwrap(), None, 0));
+        }
+        let tables = fs::read(root().join("st/kernel/88-waylandprotocols.st")).unwrap();
+        assert!(mem.restore_file("/wayland/88-waylandprotocols.st", tables, None, 0));
+        // transcripts recorded against weston (step 3)
+        for e in fs::read_dir(root().join("tests/wayland")).unwrap() {
+            let p = e.unwrap().path();
+            if p.extension().is_some_and(|e| e == "wlrec") {
+                let n = p.file_name().unwrap().to_string_lossy().into_owned();
+                assert!(mem.restore_file(&format!("/wayland/{n}"), fs::read(&p).unwrap(), None, 0));
+            }
         }
     }
     mem

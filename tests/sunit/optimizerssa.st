@@ -112,7 +112,9 @@ Object subclass: SsaOptBench [
   | hook |
   hook: aBlock [ hook := aBlock ]
   "sortie rare d'un accès indexé et validité hors de portée des envois (#474)"
-  arrSum: a [ | s | s := 0. 1 to: a size do: [:k | s := s + (a at: k)]. hook isNil ifFalse: [hook value]. ^s ]
+  arrSum: a [ | s | s := 0. 1 to: a size do: [:k | s := s + (a at: k)]. self hasHook ifTrue: [hook value]. ^s ]
+  "a real send for the optimizer to inline (isNil is compiled inline since #659)"
+  hasHook [ ^hook notNil ]
   "allocation en ligne (#476)"
   alloc: aClass n: n [ | p | p := aClass new setX: 0 y: 0. 1 to: n do: [:i | p := aClass new setX: p x + 1 y: i]. ^p x + p y ]
   loop: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dot: p) + p x]. ^s ]
@@ -734,6 +736,10 @@ TestCase subclass: OptimizerSsaTest [
      r1 := (1 to: n) inject: big into: [:s :k | s + (big max: k)].
      wasRunning := Optimizer isRunning.
      wasRunning ifFalse: [Optimizer startFromRuntime: 1].
+     "the runtime's queue emptied first: at threshold 1 it keeps the hot translations of the tests
+      before, which the optimizer lowered one by one ahead of this method; whether it came to it
+      within the calls below depended on the rhythm (ST_RHYTHM=11 with the CI variant)"
+     self dropOptimizerQueue.
      (self expect: (b straight: 5)) to equal: r0.
      [n := 0.
       [m optimizedVersion isNil and: [n < 20000]] whileTrue: [

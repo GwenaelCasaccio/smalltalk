@@ -57,6 +57,12 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   wm [--replace] [--display D] [--desktop]
                  the window manager for native X applications (docs/wm.md); --desktop also runs the
                  desktop as the session's panel
+  wayland [--width W] [--height H] [--headless | --drm] [--xwayland] [--desktop] [--socket NAME]
+          [--layout us|fr] [--timeout S] [--card PATH] [--connector NAME]
+                 the Wayland compositor in a window of the Wayland session, on a headless output,
+                 or as the session on a Linux text console with --drm (the helper ffi/st-session;
+                 Ctrl-Alt-Backspace ends it); its clients connect with WAYLAND_DISPLAY=NAME
+                 (docs/wayland.md)
   --gui=x11      the desktop as an X client on $DISPLAY, without st-display: it covers the screen and its
                  menu bar and Dock are the panel of the X session (docs/wm.md)
   --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)
@@ -460,6 +466,8 @@ fn run() -> Result<ExitCode, String> {
     let mut typecheck_command: Option<Vec<String>> = None;
     // `st [FICHIERS] wm …`: the window manager (WindowManager class >> cliRun:)
     let mut wm_command: Option<Vec<String>> = None;
+    // `st [FILES] wayland …`: the Wayland compositor nested in the session (WlServer class >> cliRun:)
+    let mut wayland_command: Option<Vec<String>> = None;
     let mut native_gui = false;
     let mut x11_gui = false;
     let mut test_filter: Option<String> = None;
@@ -567,6 +575,9 @@ fn run() -> Result<ExitCode, String> {
             "wm" => {
                 wm_command = Some(args.by_ref().collect());
             }
+            "wayland" => {
+                wayland_command = Some(args.by_ref().collect());
+            }
             f => files.push(f.to_string()),
         }
     }
@@ -621,6 +632,7 @@ fn run() -> Result<ExitCode, String> {
                         && image_command.is_none()
                         && typecheck_command.is_none()
                         && wm_command.is_none()
+                        && wayland_command.is_none()
                     {
                         match v {
                             "repl" => interactive = true,
@@ -658,6 +670,7 @@ fn run() -> Result<ExitCode, String> {
         && image_command.is_none()
         && typecheck_command.is_none()
         && wm_command.is_none()
+        && wayland_command.is_none()
     {
         return Err(USAGE.to_string());
     }
@@ -798,6 +811,11 @@ fn run() -> Result<ExitCode, String> {
     if let Some(a) = &wm_command {
         let list: Vec<String> = a.iter().map(|x| st_string(x)).collect();
         file_texts.push(format!("Eval [ WindowManager cliRun: {{{}}} ]\n", list.join(". ")));
+    }
+    // the Wayland compositor: after the files too
+    if let Some(a) = &wayland_command {
+        let list: Vec<String> = a.iter().map(|x| st_string(x)).collect();
+        file_texts.push(format!("Eval [ WlServer cliRun: {{{}}} ]\n", list.join(". ")));
     }
     let late = sources.len() - kernel.len() + file_texts.len();
     // taille maximale de l'ancien tas : 1 Gio ou quatre fois sa taille de départ, au moins celle-ci.

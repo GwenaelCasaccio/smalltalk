@@ -1,0 +1,31 @@
+true
+true
+'cert:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+true
+true
+true
+nil
+0
+true
+true
+true
+'ChatError: known_servers: line 1 is not 'host:port fingerprint''
+'ChatError: known_servers: line 2 has no SHA-256 fingerprint'
+'ChatError: known_servers: line 1 has no SHA-256 fingerprint'
+'ChatError: known_servers: line 1 is not 'host:port fingerprint''
+'ChatError: known_servers: file too large'
+Dictionary ()
+'ChatError: known_servers: line 2 is not 'host:port fingerprint''
+false
+chat: /kh3/known_servers not migrated (known_servers: line 2 is not 'host:port fingerprint')
+OrderedCollection ()
+true
+true
+true
+'ChatError: known_servers: file too large'
+chat: /kh4/known_servers not migrated (known_servers: file too large)
+OrderedCollection ()
+('a:1' )
+true
+64
+nil

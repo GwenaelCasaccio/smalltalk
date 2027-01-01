@@ -406,6 +406,31 @@ pub const TLS_IDENTITY: u64 = 105;
 pub const TLS_ANCHORS: u64 = 106;
 /// The last of the TLS ops (97 to 106, handled by the VM, billed as `CRYPTO`).
 pub const TLS_LAST: u64 = TLS_ANCHORS;
+/// File descriptors passed over Unix sockets and shared memory (epic #616, `net::fd_call`). `p1` is a
+/// command, `p2` the bytes of `send` and `write`. Descriptors live in a handle table of the `Fs`
+/// (numbers, never raw descriptors; at most `net::FD_MAX_HANDLES` open: `-EMFILE`):
+/// - `recv SOCK`: the next descriptor received on the Unix socket SOCK, as a new handle (`-EAGAIN`:
+///   none waiting); `count SOCK`: how many are waiting (at most `net::FD_MAX_QUEUED`; more makes the
+///   connection fail);
+/// - `send SOCK H…`: queues `p2` (not empty) with duplicates of the handles attached to its first
+///   byte (at most `net::FD_MAX_SEND`); status = bytes queued; `-EINVAL` on a TCP or TLS socket;
+/// - `memfd SIZE`: new anonymous shared memory of SIZE bytes (at most `net::FD_MAX_MEMORY`: `-EFBIG`),
+///   writable; `resize H SIZE` (only such memory: `-EACCES` otherwise);
+/// - `size H`; `info H` → `KIND SIZE rw|ro` (KIND `file`, `pipe`, `socket`, `directory`, `other`);
+/// - `read H OFF N [STRIDE ROWS]`: ROWS rows of N bytes at OFF, OFF + STRIDE… (N × ROWS at most
+///   `net::FD_MAX_READ`), concatenated, by `FETCH`; fewer bytes when the memory is shorter (a peer
+///   may truncate it: positional reads, no `mmap`, so never `SIGBUS`);
+/// - `write H OFF`: `p2` written at OFF, inside the current size (`-EINVAL`), only on memory created
+///   here (`-EACCES`: a received descriptor is read-only);
+/// - `close H`. An unknown handle: `-EBADF`; an unknown socket: `-ENOENT`. Work billed like other
+///   bulk ops (input bytes, then `FETCH`).
+/// - pipes (step 12, the clipboard): `pipe` → the read end's handle as the status, the write end's
+///   by `FETCH`; `pread H MAX` → at most MAX bytes (at most `net::FD_MAX_READ`) by `FETCH`, status 0
+///   with no bytes once every writer is gone, `-EAGAIN` when nothing waits; `pwrite H` → how many
+///   bytes of `p2` were taken (at most `net::FD_PIPE_WRITE`), `-EAGAIN` when full, `-EPIPE` without a
+///   reader. Neither waits; on a received pipe too (the other end may be another program's), and
+///   only on pipes (`-ESPIPE`), as `read`, `write` and `resize` are only for memory.
+pub const FD: u64 = 107;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();
@@ -580,6 +605,9 @@ pub const EISDIR: i64 = 21;
 pub const EINVAL: i64 = 22;
 pub const EAGAIN: i64 = 11;
 pub const EPIPE: i64 = 32;
+pub const EBADF: i64 = 9;
+pub const EMFILE: i64 = 24;
+pub const ESPIPE: i64 = 29;
 /// The network has no TLS of its own (bare metal, the web page): Smalltalk puts a `TlsStream`
 /// over a clear connection (`Socket class>>tlsOver:options:`).
 pub const EOPNOTSUPP: i64 = 95;
@@ -1657,6 +1685,9 @@ impl Fs for RealFs {
         if let Some(r) = net_call(&mut self.net, op, pa, b) {
             return r;
         }
+        if op == FD {
+            return crate::net::fd_call(&mut self.net, pa, b);
+        }
         match op {
             STAT_ALL => real_stat_all(pa),
             READDIR_STAT => real_readdir_stat(pa),
@@ -2516,6 +2547,14 @@ impl MemFs {
             .map(|(c, _)| crate::tls::sha256_hex(&c))
             .unwrap_or_default()
     }
+    /// SPKI pin (SHA-256 of the public key, hex) of that same certificate: what a client that
+    /// remembers keys (`TlsKnownHosts`) keeps for that server (tests pin it).
+    pub fn certificate_spki(dir: &str, hosts: &str) -> String {
+        Self::certificate(dir, hosts)
+            .ok()
+            .and_then(|(c, _)| crate::tls::spki_pin(&c))
+            .unwrap_or_default()
+    }
 }
 
 impl Fs for MemFs {
@@ -2546,6 +2585,9 @@ impl Fs for MemFs {
         }
         if let Some(r) = net_call(&mut self.net, op, pa, b) {
             return r;
+        }
+        if op == FD {
+            return crate::net::fd_call(&mut self.net, pa, b);
         }
         if op == STAT_ALL {
             return stat_all(self, pa);
@@ -3482,6 +3524,255 @@ mod tests {
         assert!(m.call(NET_LISTEN, b"0.0.0.0:7001", b"").0 > 0);
         let c = m.call(NET_CONNECT, b"unix:/run/absent.sock", b"").0;
         assert_eq!(wait_net(&mut m, c, ERROR) & ERROR, ERROR);
+    }
+
+    /// Op `FD` (epic #616): a connected pair of Unix sockets (client, server side).
+    fn unix_pair(f: &mut dyn Fs, addr: &str) -> (i64, i64, i64) {
+        use crate::net::*;
+        let srv = f.call(NET_LISTEN, addr.as_bytes(), b"").0;
+        assert!(srv > 0, "listen {addr}: {srv}");
+        let c = f.call(NET_CONNECT, addr.as_bytes(), b"").0;
+        assert_eq!(wait_net(f, srv, PENDING) & PENDING, PENDING);
+        let s = f.call(NET_ACCEPT, srv.to_string().as_bytes(), b"").0;
+        assert!(s > 0);
+        assert_eq!(wait_net(f, c, CONNECTED) & CONNECTED, CONNECTED);
+        (srv, c, s)
+    }
+
+    fn fd(f: &mut dyn Fs, cmd: &str, b: &[u8]) -> (i64, Vec<u8>) {
+        f.call(FD, cmd.as_bytes(), b)
+    }
+
+    /// Descriptor passing and shared memory, the same on `MemFs` and `RealFs`: nominal case, sharing
+    /// after the pass, strided reads, a peer that truncates its memory, limits and errors.
+    fn fd_passing(f: &mut dyn Fs, addr: &str, tcp: &str) {
+        use crate::net::*;
+        let (srv, c, s) = unix_pair(f, addr);
+        let h = fd(f, "memfd 4096", b"").0;
+        assert!(h > 0);
+        assert_eq!(fd(f, &format!("write {h} 100"), b"hello").0, 5);
+        assert_eq!(fd(f, &format!("read {h} 100 5"), b"").1, b"hello");
+        assert_eq!(fd(f, &format!("size {h}"), b"").0, 4096);
+        assert_eq!(s_(fd(f, &format!("info {h}"), b"")), "file 4096 rw");
+        // passed with a message: it arrives with the bytes
+        assert_eq!(fd(f, &format!("send {c} {h}"), b"msg").0, 3);
+        assert_eq!(read_n(f, s, 3), "msg");
+        assert_eq!(fd(f, &format!("count {s}"), b"").0, 1);
+        let r = fd(f, &format!("recv {s}"), b"").0;
+        assert!(r > 0 && r != h);
+        assert_eq!(fd(f, &format!("count {s}"), b"").0, 0);
+        assert_eq!(fd(f, &format!("recv {s}"), b"").0, -EAGAIN);
+        assert_eq!(s_(fd(f, &format!("info {r}"), b"")), "file 4096 ro");
+        assert_eq!(fd(f, &format!("read {r} 100 5"), b"").1, b"hello");
+        // a received descriptor is read-only
+        assert_eq!(fd(f, &format!("write {r} 0"), b"x").0, -EACCES);
+        assert_eq!(fd(f, &format!("resize {r} 10"), b"").0, -EACCES);
+        // shared: the sender's later writes are seen
+        assert_eq!(fd(f, &format!("write {h} 0"), b"ab..cd..ef").0, 10);
+        assert_eq!(fd(f, &format!("read {r} 0 2 4 3"), b"").1, b"abcdef");
+        // rows past the end: the last one cut, the rest dropped
+        assert_eq!(fd(f, &format!("read {r} 4090 4 4 3"), b"").1, vec![0; 6]);
+        // the owner truncates: fewer bytes, never a fault
+        assert_eq!(fd(f, &format!("resize {h} 102"), b"").0, 0);
+        assert_eq!(fd(f, &format!("size {r}"), b"").0, 102);
+        assert_eq!(fd(f, &format!("read {r} 100 5"), b"").1, b"he");
+        assert_eq!(fd(f, &format!("read {r} 200 5"), b"").1, b"");
+        assert_eq!(fd(f, &format!("write {h} 100"), b"hello").0, -EINVAL);
+        // the most descriptors in one message, and one more
+        let many = vec![h.to_string(); FD_MAX_SEND].join(" ");
+        assert_eq!(fd(f, &format!("send {c} {many}"), b"m").0, 1);
+        assert_eq!(read_n(f, s, 1), "m");
+        assert_eq!(fd(f, &format!("count {s}"), b"").0, FD_MAX_SEND as i64);
+        for _ in 0..FD_MAX_SEND {
+            let x = fd(f, &format!("recv {s}"), b"").0;
+            assert!(x > 0);
+            assert_eq!(fd(f, &format!("close {x}"), b"").0, 0);
+        }
+        assert_eq!(fd(f, &format!("send {c} {many} {h}"), b"m").0, -EINVAL);
+        // errors
+        assert_eq!(fd(f, &format!("send {c} {h}"), b"").0, -EINVAL);
+        assert_eq!(fd(f, &format!("send {c} 999"), b"m").0, -EBADF);
+        assert_eq!(fd(f, &format!("send 99999 {h}"), b"m").0, -ENOENT);
+        assert_eq!(fd(f, "recv 99999", b"").0, -ENOENT);
+        assert_eq!(fd(f, "read 999 0 1", b"").0, -EBADF);
+        assert_eq!(fd(f, "size 999", b"").0, -EBADF);
+        assert_eq!(fd(f, &format!("memfd {}", FD_MAX_MEMORY + 1), b"").0, -EFBIG);
+        assert_eq!(fd(f, &format!("resize {h} {}", FD_MAX_MEMORY + 1), b"").0, -EFBIG);
+        assert_eq!(fd(f, &format!("read {h} 0 {}", FD_MAX_READ + 1), b"").0, -EINVAL);
+        assert_eq!(fd(f, &format!("read {h} 0 4096 4096 4097"), b"").0, -EINVAL);
+        assert_eq!(fd(f, &format!("read {h} {} 2", u64::MAX), b"").0, -EINVAL);
+        assert_eq!(fd(f, &format!("read {h} 0 1 {} 3", u64::MAX), b"").0, -EINVAL);
+        assert_eq!(fd(f, &format!("write {h} {}", u64::MAX), b"x").0, -EINVAL);
+        assert_eq!(fd(f, "unknown 1", b"").0, -EINVAL);
+        assert_eq!(fd(f, "close x", b"").0, -EINVAL);
+        assert_eq!(fd(f, "", b"").0, -EINVAL);
+        // the sender closes its handle: the receiver's stays valid
+        assert_eq!(fd(f, &format!("close {h}"), b"").0, 0);
+        assert_eq!(fd(f, &format!("close {h}"), b"").0, -EBADF);
+        assert_eq!(fd(f, &format!("read {r} 0 2"), b"").1, b"ab");
+        assert_eq!(fd(f, &format!("close {r}"), b"").0, 0);
+        // TCP carries no descriptors
+        let tsrv = f.call(NET_LISTEN, tcp.as_bytes(), b"").0;
+        let local = String::from_utf8(f.call(NET_INFO, tsrv.to_string().as_bytes(), b"local").1).unwrap();
+        let tc = f.call(NET_CONNECT, local.as_bytes(), b"").0;
+        assert_eq!(wait_net(f, tc, CONNECTED) & CONNECTED, CONNECTED);
+        let m = fd(f, "memfd 8", b"").0;
+        assert_eq!(fd(f, &format!("send {tc} {m}"), b"x").0, -EINVAL);
+        // no descriptor: like NET_WRITE
+        assert_eq!(fd(f, &format!("send {c}"), b"plain").0, 5);
+        assert_eq!(read_n(f, s, 5), "plain");
+        for id in [tc, tsrv, c, s, srv] {
+            f.call(NET_CLOSE, id.to_string().as_bytes(), b"");
+        }
+        assert_eq!(fd(f, &format!("close {m}"), b"").0, 0);
+    }
+
+    fn s_(r: (i64, Vec<u8>)) -> String {
+        String::from_utf8_lossy(&r.1).into_owned()
+    }
+
+    /// Pipes of op `FD`, the same on `MemFs` and `RealFs`: bytes in order, a pipe passed over a
+    /// socket and written by the receiver, end of file, a reader gone, errors.
+    fn fd_pipes(f: &mut dyn Fs, addr: &str) {
+        use crate::net::*;
+        let (srv, c, s) = unix_pair(f, addr);
+        let (r, wb) = fd(f, "pipe", b"");
+        assert!(r > 0);
+        let w: i64 = s_((0, wb)).parse().unwrap();
+        assert!(w > 0 && w != r);
+        assert!(s_(fd(f, &format!("info {r}"), b"")).starts_with("pipe "));
+        assert_eq!(fd(f, &format!("pread {r} 10"), b"").0, -EAGAIN);
+        assert_eq!(fd(f, &format!("pwrite {w}"), b"hello").0, 5);
+        assert_eq!(fd(f, &format!("pread {r} 3"), b"").1, b"hel");
+        assert_eq!(fd(f, &format!("pread {r} 10"), b"").1, b"lo");
+        // the wrong end, memory, sizes
+        assert_eq!(fd(f, &format!("pwrite {r}"), b"x").0, -EBADF);
+        let m = fd(f, "memfd 16", b"").0;
+        assert_eq!(fd(f, &format!("pread {m} 1"), b"").0, -ESPIPE);
+        assert_eq!(fd(f, &format!("pwrite {m}"), b"x").0, -ESPIPE);
+        assert_eq!(fd(f, &format!("read {r} 0 1"), b"").0, -ESPIPE);
+        assert_eq!(fd(f, &format!("write {w} 0"), b"x").0, -ESPIPE);
+        assert_eq!(fd(f, &format!("pread {r} {}", FD_MAX_READ + 1), b"").0, -EINVAL);
+        assert_eq!(fd(f, "pread 999 1", b"").0, -EBADF);
+        assert_eq!(fd(f, "pipe 1", b"").0, -EINVAL);
+        // a long write is taken in part
+        let big = vec![b'z'; FD_PIPE_WRITE + 10];
+        assert_eq!(fd(f, &format!("pwrite {w}"), &big).0, FD_PIPE_WRITE as i64);
+        assert_eq!(fd(f, &format!("pread {r} {}", FD_PIPE_WRITE * 2), b"").1.len(), FD_PIPE_WRITE);
+        // the write end passed to a peer, which writes into it; the sender's copy closed
+        assert_eq!(fd(f, &format!("send {c} {w}"), b"p").0, 1);
+        assert_eq!(read_n(f, s, 1), "p");
+        let pw = fd(f, &format!("recv {s}"), b"").0;
+        assert!(pw > 0);
+        assert_eq!(fd(f, &format!("close {w}"), b"").0, 0);
+        assert_eq!(fd(f, &format!("pwrite {pw}"), b"from the peer").0, 13);
+        assert_eq!(fd(f, &format!("close {pw}"), b"").0, 0);
+        assert_eq!(fd(f, &format!("pread {r} 100"), b"").1, b"from the peer");
+        // every writer gone: end of file
+        assert_eq!(fd(f, &format!("pread {r} 100"), b""), (0, Vec::new()));
+        assert_eq!(fd(f, &format!("close {r}"), b"").0, 0);
+        // the reader gone: EPIPE
+        let (r2, wb2) = fd(f, "pipe", b"");
+        let w2: i64 = s_((0, wb2)).parse().unwrap();
+        assert_eq!(fd(f, &format!("close {r2}"), b"").0, 0);
+        assert_eq!(fd(f, &format!("pwrite {w2}"), b"x").0, -EPIPE);
+        assert_eq!(fd(f, &format!("close {w2}"), b"").0, 0);
+        assert_eq!(fd(f, &format!("close {m}"), b"").0, 0);
+        for id in [c, s, srv] {
+            f.call(NET_CLOSE, id.to_string().as_bytes(), b"");
+        }
+    }
+
+    #[test]
+    fn memfs_fd_pipes() {
+        let mut m = MemFs::default();
+        fd_pipes(&mut m, "unix:/run/pipe.sock");
+        // a full simulated pipe
+        let f: &mut dyn Fs = &mut m;
+        let (r, wb) = fd(f, "pipe", b"");
+        let w: i64 = s_((0, wb)).parse().unwrap();
+        let chunk = vec![1u8; crate::net::FD_PIPE_WRITE];
+        for _ in 0..crate::net::FD_PIPE_CAPACITY / crate::net::FD_PIPE_WRITE {
+            assert_eq!(fd(f, &format!("pwrite {w}"), &chunk).0, chunk.len() as i64);
+        }
+        assert_eq!(fd(f, &format!("pwrite {w}"), b"x").0, -EAGAIN);
+        assert_eq!(fd(f, &format!("pread {r} 1"), b"").1, vec![1]);
+        assert_eq!(fd(f, &format!("pwrite {w}"), b"xy").0, 1);
+        // the handle table: a pipe needs two
+        for h in [r, w] {
+            assert_eq!(fd(f, &format!("close {h}"), b"").0, 0);
+        }
+        let mut last = 0;
+        for _ in 0..crate::net::FD_MAX_HANDLES - 1 {
+            last = fd(f, "memfd 1", b"").0;
+            assert!(last > 0);
+        }
+        assert_eq!(fd(f, "pipe", b"").0, -EMFILE);
+        assert_eq!(fd(f, &format!("close {last}"), b"").0, 0);
+        assert!(fd(f, "pipe", b"").0 > 0);
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn realfs_fd_pipes() {
+        let mut f = RealFs::default();
+        let dir = std::env::temp_dir().join(format!("vmpipe-{}", crate::sys::process_id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let addr = format!("unix:{}", dir.join("pipe.sock").display());
+        fd_pipes(&mut f, &addr);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn memfs_fd_passing() {
+        let mut m = MemFs::default();
+        fd_passing(&mut m, "unix:/run/fd.sock", "127.0.0.1:7100");
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn realfs_fd_passing() {
+        let mut f = RealFs::default();
+        let dir = std::env::temp_dir().join(format!("vmfd-{}", crate::sys::process_id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let addr = format!("unix:{}", dir.join("fd.sock").display());
+        fd_passing(&mut f, &addr, "127.0.0.1:0");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `MemFs` limits that would exhaust a real process's descriptors: the handle table, and a peer
+    /// that sends more descriptors than the receiver takes (its connection fails); a closed peer.
+    #[test]
+    fn memfs_fd_limits() {
+        use crate::net::*;
+        let mut m = MemFs::default();
+        let f: &mut dyn Fs = &mut m;
+        let (_, c, s) = unix_pair(f, "unix:/run/lim.sock");
+        let first = fd(f, "memfd 16", b"").0;
+        for _ in 1..FD_MAX_HANDLES {
+            assert!(fd(f, "memfd 16", b"").0 > 0);
+        }
+        assert_eq!(fd(f, "memfd 16", b"").0, -EMFILE);
+        let many = vec![first.to_string(); FD_MAX_SEND].join(" ");
+        assert_eq!(fd(f, &format!("send {c} {many}"), b"x").0, 1);
+        assert_eq!(fd(f, &format!("recv {s}"), b"").0, -EMFILE);
+        assert_eq!(fd(f, &format!("close {first}"), b"").0, 0);
+        assert_eq!(fd(f, &format!("send {c} {many}"), b"x").0, -EBADF);
+        let h = fd(f, "memfd 16", b"").0;
+        let many = vec![h.to_string(); FD_MAX_SEND].join(" ");
+        let mut queued = FD_MAX_SEND as i64;
+        while queued + (FD_MAX_SEND as i64) <= FD_MAX_QUEUED as i64 {
+            assert_eq!(fd(f, &format!("send {c} {many}"), b"x").0, 1);
+            queued += FD_MAX_SEND as i64;
+        }
+        assert_eq!(fd(f, &format!("count {s}"), b"").0, queued);
+        assert_eq!(f.call(NET_STATE, s.to_string().as_bytes(), b"").0 & ERROR, 0);
+        assert_eq!(fd(f, &format!("send {c} {many}"), b"x").0, 1);
+        assert_eq!(f.call(NET_STATE, s.to_string().as_bytes(), b"").0 & ERROR, ERROR);
+        assert_eq!(fd(f, &format!("count {s}"), b"").0, queued);
+        // the receiver closes: its queued descriptors are released; the sender then gets EPIPE
+        f.call(NET_CLOSE, s.to_string().as_bytes(), b"");
+        assert_eq!(fd(f, &format!("send {c} {h}"), b"x").0, -EPIPE);
     }
 
     /// `rendezvous:SALLE` (réseau simulé, comme le relais de la page) : la première connexion

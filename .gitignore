@@ -5,4 +5,6 @@
 /ffi/st-display
 /ffi/st-display-gtk
 /ffi/fuzz-wire
+/ffi/st-session
+/ffi/fuzz-session
 st/contract/*.txt.new

@@ -94,4 +94,15 @@ TestCase subclass: FuzzRegressionTest [
     (self expect: (EventCalendar fromICalendar: t) asICalendar) to equal: t.
     (self expect: (EventCalendar fromICalendar: t) events first uid) to equal: ';'
   ]
+  "target changelog: a step name read as a number (step 1 8 8) was written with nextPutAll:, which
+   sent do: to the integer; a quoted name with a space was written bare and read back as another name"
+  testChangelogStepNameThatIsNotAWord [
+    #('step 1 8 8' 'step 1 2 #sym' 'step 1 2 ''a b''' 'step 1 2 true' 'step 1 2 @G') do: [:in | | s again |
+      s := (ImageChangelog fromText: in) steps first.
+      again := ImageMigrationStep fromText: s text.
+      (self expect: again text) to equal: s text.
+      (self expect: again digest) to equal: s digest].
+    (self expect: (ImageChangelog fromText: 'step 1 8 8') steps first name) to equal: '8'.
+    (self expect: (ImageChangelog fromText: 'step 1 2 nom') steps first text) to equal: 'step 1 2 nom' , (String with: (Character value: 10))
+  ]
 ]

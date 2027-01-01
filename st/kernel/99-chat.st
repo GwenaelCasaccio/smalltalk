@@ -308,14 +308,14 @@ Object subclass: ChatServer [
    manquent), ST_CHAT_PLAIN 1 : sans TLS, ST_CHAT_DB 1 : base objet, ST_CHAT_RATE requêtes par
    connexion et par 10 s (30 ; 0 : sans limite), ST_CHAT_ITER itérations PBKDF2 (100000),
    ST_CHAT_KEEP messages gardés en mémoire par conversation (1000). Au démarrage, le fichier ready
-   du répertoire contient « port empreinte ». Journal des connexions (connexion, refus, erreur,
+   du répertoire contient « port empreinte clé » (the certificate's SHA-256 and the key's SPKI pin). Journal des connexions (connexion, refus, erreur,
    départ) sur la sortie standard."
   ChatServer class >> runFromEnvironment [
     | srv |
     srv := self fromEnvironment.
     srv onTrace: [:line | Transcript showCr: 'chat: ' , line; flush].
     srv start.
-    srv trace: 'écoute sur ' , srv port printString , (srv fingerprint ifNil: [' sans TLS'] ifNotNil: [:f | ' (TLS, empreinte ' , f , ')']).
+    srv trace: 'écoute sur ' , srv port printString , (srv fingerprint ifNil: [' sans TLS'] ifNotNil: [:f | ' (TLS, empreinte ' , f , ', clé ' , (srv spkiPin ifNil: ['-']) , ')']).
     ^srv run
   ]
   directory: aPath [ dir := Fs absolute: aPath ]
@@ -356,6 +356,8 @@ Object subclass: ChatServer [
   loadInfo [ ^loadInfo ]
   isRunning [ ^running ]
   fingerprint [ ^server isNil ifTrue: [nil] ifFalse: [server fingerprint] ]
+  "the SHA-256 of the server's public key: what clients are asked to trust and remember"
+  spkiPin [ ^(tls and: [server notNil]) ifTrue: [server config identity spkiPin] ifFalse: [nil] ]
   path: f [
     dir isNil ifTrue: [self directory: '~/.st/chat-server'].
     (Fs exists: dir) ifFalse: [Mkdir new parents: dir].
@@ -769,11 +771,13 @@ Object subclass: ChatServer [
     tls ifTrue: [
       cert := self path: 'cert.pem'.
       (Fs exists: cert) ifFalse: [Crypto newCertificateIn: dir hosts: 'localhost,127.0.0.1'].
-      server := ServerSocket tlsOn: port host: host cert: cert key: (self path: 'key.pem')]
+      "TLS in the image (TlsServer, ALPN st-chat/1); a client without ALPN is served too"
+      server := TlsServer on: (ServerSocket listenOn: port host: host options: '')
+        config: ((TlsConfig server: (TlsIdentity certificate: cert key: (self path: 'key.pem'))) alpn: #('st-chat/1'); yourself)]
     ifFalse: [server := ServerSocket listenOn: port host: host options: ''].
     running := true.
-    "prêt : port réel et empreinte (outillage, tests)"
-    Fs write: (self path: 'ready') with: self port printString , ' ' , (self fingerprint ifNil: ['-']) , (String with: (Character value: 10)).
+    "ready: the real port, the certificate's fingerprint and the key's pin (tools, tests)"
+    Fs write: (self path: 'ready') with: self port printString , ' ' , (self fingerprint ifNil: ['-']) , ' ' , (self spkiPin ifNil: ['-']) , (String with: (Character value: 10)).
     ^self
   ]
   run [
@@ -1266,4 +1270,4 @@ Object subclass: ChatSession [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Character Crypto DataRegistry DataType Delay Dictionary Error Framing Fs MessageChannel Mkdir
   Object ObjectDB OrderedCollection PersistentDictionary PersistentList Semaphore ServerSocket Set SharedQueue
-  SmallInteger SortedCollection String Transcript Wire WireError WriteStream"
+  SmallInteger SortedCollection String TlsConfig TlsIdentity TlsServer Transcript Wire WireError WriteStream"

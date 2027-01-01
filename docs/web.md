@@ -105,8 +105,9 @@ connexion TCP et transmet les octets dans les deux sens.
 
 TLS runs in the page's VM (epic #587, `docs/tls.md`): `tlsTo:port:pin:` answers a `TlsStream` over
 the relayed connection, so **the relay sees only ciphertext**; pins, anchors and known hosts work
-as on a host (`certificate fingerprint mismatch` for a wrong pin). The relay's own TLS (the
-`relay-tls` socket option, `&tls=1`), where it saw the plaintext, is deprecated. Run the relay
+as on a host (`certificate fingerprint mismatch` for a wrong pin). The relay never terminates TLS:
+the former `relay-tls` socket option (`&tls=1`), where it saw the plaintext, is removed, and the
+relay refuses a `tls=1` request. Run the relay
 yourself anyway: it sees who talks to whom.
 Par défaut il n'accepte que des destinations locales (`localhost`, `127.0.0.1`, `::1`) ;
 `--allow hôte:port,autre-hôte` en ajoute, `--allow-any` les permet toutes. Les pages permises :

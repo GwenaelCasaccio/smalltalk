@@ -1,0 +1,9 @@
+bound: true
+address 10.0.2.15/24, router 10.0.2.2, name servers ('10.0.2.3' ), lease of a day: true
+echo: one from 10.0.2.2:47314
+echo: two from 10.0.2.2:47314
+echo: three from 10.0.2.2:47314
+host.test: ('192.0.2.1' '192.0.2.2' )
+again, from the cache: true
+nowhere.test: no such name: nowhere.test
+malformed: 0, runner failures: 0

@@ -22,6 +22,9 @@ TestCase subclass: WmMoveTest [
       conns do: [:c | c isClosed ifFalse: [[c sync] on: X11ConnectionClosed do: [:e | e return: nil]]].
       wm processEvents]
   ]
+  "settles until aBlock holds, at most 10 virtual seconds: a client whose connection drops is seen by
+   the server after its last requests, then by the manager, a number of turns that depends on the rhythm"
+  settleUntil: aBlock [ | tries | tries := 0. [self settle. aBlock value or: [tries >= 2000]] whileFalse: [(Delay forMilliseconds: 5) wait. tries := tries + 1] ]
   "the screen equals the one after every frame is sent whole"
   checkScreen [ | s | s := srv checksum. wm style: wm style. self settle. (self expect: srv checksum) to equal: s ]
   "a point of the title tab of c, on the root"
@@ -164,7 +167,7 @@ TestCase subclass: WmMoveTest [
     srv pointerX: t first y: (t at: 2). srv press: 1. self settle.
     (self expect: srv grab notNil) to beTrue.
     a connection close.
-    self settle.
+    self settleUntil: [wm clients isEmpty and: [srv grab isNil]].
     (self expect: wm clients isEmpty) to beTrue.
     (self expect: srv grab) to beNil.
     srv release: 1. self settle.
@@ -236,7 +239,7 @@ TestCase subclass: WmMoveTest [
     (self expect: wm popup) to beNil.
     (self expect: wm focused) to beIdenticalTo: (wm clientOf: a window).
     (self expect: srv keyboardGrab notNil) to beTrue.
-    other close. self settle.
+    other close. self settleUntil: [srv keyboardGrab isNil].
     (self expect: srv keyboardGrab) to beNil
   ]
   testSwitcherClosedWhenAListedClientGoes [
@@ -249,7 +252,7 @@ TestCase subclass: WmMoveTest [
     srv keyDown: 16rFFE9 mods: 0. self settle.
     srv key: 16rFF09 mods: 8. self settle.
     (self expect: wm popup notNil) to beTrue.
-    a connection close. self settle.
+    a connection close. self settleUntil: [wm popup isNil and: [srv keyboardGrab isNil]].
     (self expect: wm popup) to beNil.
     (self expect: srv keyboardGrab) to beNil.
     (self expect: wm log) to equal: OrderedCollection new

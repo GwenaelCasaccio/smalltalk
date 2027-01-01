@@ -2,7 +2,9 @@
 #   make              st-ffi et st-display
 #   make st-display   assistant d'affichage de l'IHM native : Cocoa sous macOS, ailleurs GTK 4 par dlopen
 #                     (ni en-têtes ni pkg-config)
-#   make fuzz         fuzz-wire (clang, libFuzzer + ASan + UBSan) ; ./fuzz-wire -max_total_time=60 corpus/
+#   make st-session   Linux only: the Wayland compositor as the session on a VT (logind, DRM/KMS, libinput,
+#                     loaded by dlopen: the kernel headers and a C compiler suffice; docs/wayland.md)
+#   make fuzz         fuzz-wire and fuzz-session (clang, libFuzzer + ASan + UBSan) ; ./fuzz-wire -max_total_time=60 corpus/
 #   make check        ./test.sh (codec contre la VM, protocole sur Gio et GObject, GTK si un écran existe)
 # Sans pkg-config pour GLib : make GI_CFLAGS='-I…' GI_LIBS='…'
 
@@ -32,15 +34,22 @@ endif
 st-display-gtk: st-display.c $(DISPLAY_CORE)
 	$(CC) $(CFLAGS) $(WARN) -o $@ st-display.c display-core.c wire.c -ldl -lm
 
+# Linux only (DRM/KMS ioctls of the kernel headers, linux/input-event-codes.h)
+st-session: st-session.c wire.c wire.h
+	$(CC) $(CFLAGS) $(WARN) -o $@ st-session.c wire.c -ldl -lm
+
+fuzz-session: fuzz-session.c st-session.c wire.c wire.h
+	clang -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined $(WARN) -Wno-unused-function -o $@ fuzz-session.c wire.c -ldl -lm
+
 fuzz-wire: fuzz-wire.c wire.c wire.h
 	clang -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined $(WARN) -o $@ fuzz-wire.c wire.c -lm
 
-fuzz: fuzz-wire
+fuzz: fuzz-wire fuzz-session
 
 check: st-ffi st-display
 	./test.sh
 
 clean:
-	rm -f st-ffi st-display st-display-gtk fuzz-wire
+	rm -f st-ffi st-display st-display-gtk st-session fuzz-wire fuzz-session
 
 .PHONY: all fuzz check clean

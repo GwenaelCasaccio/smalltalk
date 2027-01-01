@@ -248,7 +248,42 @@ PY
   check net/server tests/os/net/server $?
   # two machines on one wire: A (NAME-a.st) listens and serves, B (NAME-b.st) connects once A
   # prints "ready"
-  for pair in wire node; do
+  # the stack in Smalltalk (#625) on QEMU's user network
+  run_script tests/os/net/ip-user.st --net user
+  check net/ip-user tests/os/net/ip-user $?
+  # UDP, DHCP and DNS (#626): a UDP echo on 47314 and a name server on 47315, for 60 s
+  python3 - <<'PY' &
+import socket, select, struct, time
+echo = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); echo.bind(("127.0.0.1", 47314))
+dns = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); dns.bind(("127.0.0.1", 47315))
+def name(n):
+    return b"".join(bytes([len(l)]) + l for l in n.encode().split(b".")) + b"\0"
+end = time.time() + 60
+while time.time() < end:
+    r, _, _ = select.select([echo, dns], [], [], 1)
+    for s in r:
+        data, peer = s.recvfrom(2048)
+        if s is echo:
+            s.sendto(data, peer)
+            continue
+        i, q = 12, []
+        while data[i]:
+            q.append(data[i + 1:i + 1 + data[i]].decode().lower()); i += 1 + data[i]
+        question = data[12:i + 5]
+        if ".".join(q) == "host.test":
+            rr = b"\xc0\x0c" + struct.pack(">HHIH", 5, 1, 60, len(name("real.test"))) + name("real.test")
+            for a in (b"\xc0\x00\x02\x01", b"\xc0\x00\x02\x02"):
+                rr += name("real.test") + struct.pack(">HHIH", 1, 1, 60, 4) + a
+            s.sendto(data[:2] + struct.pack(">HHHHH", 0x8180, 1, 3, 0, 0) + question + rr, peer)
+        else:
+            s.sendto(data[:2] + struct.pack(">HHHHH", 0x8183, 1, 0, 0, 0) + question, peer)
+PY
+  udp_server=$!
+  sleep 0.5
+  run_script tests/os/net/udp-user.st --net user
+  check net/udp-user tests/os/net/udp-user $?
+  kill $udp_server 2>/dev/null
+  for pair in wire node ip; do
     rm -f "$tmp/out"
     ( OS_TIMEOUT=120 run_script "tests/os/net/$pair-a.st" --net socket,listen=127.0.0.1:47313 \
         --mac 52:54:00:00:00:01 --append ip=10.0.0.1/24 ) &
