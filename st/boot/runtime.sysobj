@@ -100222,7 +100222,7 @@ locals b old m c fl f l m2 fl2 primReturn:v:/v primReturn:v:/v primReturn:v:/v p
  ret 1
 end
 module SysRtInterp
-source 93564
+source 93730
 SysModule subclass: SysRtInterp [
   SysRtInterp class >> ctxCache [
     <lisp: 'ctx-cache!'>
@@ -101345,7 +101345,7 @@ SysModule subclass: SysRtInterp [
     <var: #e2 type: 'Oop'>
     | rcv opt m deps src e copy i lits e2 |
     rcv := self arg: argc i: 0.
-    n = 356 ifTrue: [opt := self arg: argc i: 1. m := self arg: argc i: 2. deps := self arg: argc i: 3. (rcv = (Lisp at: 'st-smirror') and: [((Lisp at: 'st-smirror') ~= 0) and: [(argc = 3) and: [(self isPtr: m) and: [(self oopClass: m) = (Lisp at: 'cls-method')]]]]) not ifTrue: [^0]. opt = (Lisp at: 'st-nil') ifTrue: [(self optEntryOf: m) ifTrue: [self optUnlinkAt: (SysRtBase hashGet: (Lisp at: 'opt-index') k: (Lisp call: 'oop-oid' with: m)) - 1]. ^self primReturn: argc v: m]. ((self methPrim: m) = 0 and: [(self isPtr: opt) and: [((self oopClass: opt) = (Lisp at: 'cls-method')) and: [(opt ~= m) and: [((self methPrim: opt) = 0) and: [((self methSel: opt) = (self methSel: m)) and: [((self methOwner: opt) = (self methOwner: m)) and: [((self methNargs: opt) = (self methNargs: m)) and: [(Lisp call: 'ptr-array?' with: deps) and: [(((self methNtemps: opt) + (self methStack: opt)) >= ((self methNtemps: m) + (self methStack: m))) and: [(self isOptSymbols: deps) and: [self optVerify: opt cls: (self methOwner: m)]]]]]]]]]]]) not ifTrue: [^0]. Lisp call: 'gc-ensure!' with: 512 + (8 * (self oopSize: (self arg: argc i: 3))). src := self arg: argc i: 3. e := Lisp call: 'array-new' with: 3. copy := 0. i := 0. copy := Lisp call: 'array-new' with: (self oopSize: src). [i < (self oopSize: src)] whileTrue: [self ctxAtPut: copy i: i v: (self oopAt: src i: i). i := i + 1]. self optLink: (self arg: argc i: 2) opt: (self arg: argc i: 1) deps: copy e: e. lits := self methLits: (self arg: argc i: 1). ((Lisp at: 'opt-map-class') = 0 and: [(lits ~= (Lisp at: 'st-nil')) and: [((self oopSize: lits) > 0) and: [self isPtr: (self oopAt: lits i: (self oopSize: lits) - 1)]]]) ifTrue: [Lisp at: 'opt-map-class' put: (self oopClass: (self oopAt: lits i: (self oopSize: lits) - 1))]. Lisp call: 'opt-vm-text!' with: (self arg: argc i: 1). ^self primReturn: argc v: (self arg: argc i: 2)].
+    n = 356 ifTrue: [opt := self arg: argc i: 1. m := self arg: argc i: 2. deps := self arg: argc i: 3. (rcv = (Lisp at: 'st-smirror') and: [((Lisp at: 'st-smirror') ~= 0) and: [(argc = 3) and: [(self isPtr: m) and: [(self oopClass: m) = (Lisp at: 'cls-method')]]]]) not ifTrue: [^0]. opt = (Lisp at: 'st-nil') ifTrue: [(self optEntryOf: m) ifTrue: [self optUnlinkAt: (SysRtBase hashGet: (Lisp at: 'opt-index') k: (Lisp call: 'oop-oid' with: m)) - 1]. ^self primReturn: argc v: m]. ((self methPrim: m) = 0 and: [(self isPtr: opt) and: [((self oopClass: opt) = (Lisp at: 'cls-method')) and: [(opt ~= m) and: [((self methPrim: opt) = 0) and: [((self methSel: opt) = (self methSel: m)) and: [((self methOwner: opt) = (self methOwner: m)) and: [((self methNargs: opt) = (self methNargs: m)) and: [(Lisp call: 'ptr-array?' with: deps) and: [(((self methNtemps: opt) + (self methStack: opt)) >= ((self methNtemps: m) + (self methStack: m))) and: [(self isOptSymbols: deps) and: [self optVerify: opt cls: (self methOwner: m)]]]]]]]]]]]) not ifTrue: [^0]. Lisp call: 'gc-ensure!' with: 512 + (8 * (self oopSize: (self arg: argc i: 3))). src := self arg: argc i: 3. e := Lisp call: 'array-new' with: 3. copy := 0. i := 0. copy := Lisp call: 'array-new' with: (self oopSize: src). [i < (self oopSize: src)] whileTrue: [self ctxAtPut: copy i: i v: (self oopAt: src i: i). i := i + 1]. self optLink: (self arg: argc i: 2) opt: (self arg: argc i: 1) deps: copy e: e. lits := self methLits: (self arg: argc i: 1). ((Lisp at: 'opt-map-class') = 0 and: [(lits ~= (Lisp at: 'st-nil')) and: [((self oopSize: lits) > 0) and: [(self isPtr: (self oopAt: lits i: (self oopSize: lits) - 1)) and: [(((Memory at: (self oopAt: lits i: (self oopSize: lits) - 1) + 16) bitAnd: 3) = 0) and: [(self oopSize: (self oopAt: lits i: (self oopSize: lits) - 1)) = 5]]]]]) ifTrue: [Lisp at: 'opt-map-class' put: (self oopClass: (self oopAt: lits i: (self oopSize: lits) - 1))]. Lisp call: 'opt-vm-text!' with: (self arg: argc i: 1). ^self primReturn: argc v: (self arg: argc i: 2)].
     n = 357 ifTrue: [e2 := ((self isPtr: rcv) and: [(self oopClass: rcv) = (Lisp at: 'cls-method')]) ifTrue: [self optEntryOf: rcv] ifFalse: [0 as: 'Oop']. ^self primReturn: argc v: (e2 ifTrue: [self oopAt: e2 i: 1] ifFalse: [(Lisp at: 'st-nil')])].
     n = 358 ifTrue: [^self optDeoptPrim: argc].
     n = 359 ifTrue: [^self optControlPrim: argc].
@@ -114698,6 +114698,52 @@ locals rcv opt m deps src e copy i lits e2 optVerify:cls:/cls optVerify:cls:/r c
  and
  not
  jf 36
+ loadLocal 8
+ loadLocal 8
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ push 16
+ add
+ load
+ push 3
+ and
+ push 0
+ eq
+ jf 36
+ loadLocal 8
+ loadLocal 8
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 1
+ sub
+ push 3
+ add
+ push 8
+ mul
+ add
+ load
+ push 16
+ add
+ load
+ push 8
+ shr
+ push 5
+ eq
+ jf 36
  line 1123
  pushGlobal opt-map-class
  loadLocal 8
@@ -120785,7 +120831,7 @@ locals k a b r isSpHit:cls:sel:/e
  ret 1
 end
 module SysRtJit
-source 147341
+source 147434
 SysModule subclass: SysRtJit [
   RC0 := 0.
   SR := 0.
@@ -123642,8 +123688,9 @@ SysModule subclass: SysRtJit [
     lits := self methLits: opt.
     (lits = (Lisp at: 'st-nil') or: [(self oopSize: lits) = 0]) ifTrue: [^0].
     mp := self oopAt: lits i: (self oopSize: lits) - 1.
-    "(opt-map-class est la classe du dernier littéral de la première version liée, qui peut être un
-     tremplin : un objet d'octets, un symbole ; seule une table de pointeurs à cinq champs est lue)"
+    "(opt-map-class is the class of the last literal of the first linked version whose last literal
+     is a table of five pointer fields (its deoptimization map): a trampoline linked first (a symbol
+     or a block as last literal) no longer sets it, which left every later version untranslated)"
     ((self isPtr: mp) and: [((self oopClass: mp) = (Lisp at: 'opt-map-class')) and: [(((Memory at: mp + 16) bitAnd: 3) = 0) and: [(self oopSize: mp) = 5]]]) not ifTrue: [^0].
     e := self ssaTranslate: (self oopAt: mp i: 4) opt: opt.
     e < 0 ifTrue: [^0].
@@ -150003,7 +150050,7 @@ locals e old
  loadLocal 0
  ret 1
 end
-function opt-vm-text! 1 2849 2865
+function opt-vm-text! 1 2849 2866
 params opt
 locals lits mp e oopAtPut:i:v:/v oopAtPut:i:v:/p
  alloc 5
@@ -150062,7 +150109,7 @@ locals lits mp e oopAtPut:i:v:/v oopAtPut:i:v:/p
  add
  load
  storeLocal 1
- line 2859
+ line 2860
  loadLocal 1
  push 3
  and
@@ -150117,12 +150164,12 @@ locals lits mp e oopAtPut:i:v:/v oopAtPut:i:v:/p
  label 14
  label 9
  label 8
- line 2859
+ line 2860
  push 0
  ret 1
  label 6
  label 7
- line 2860
+ line 2861
  loadLocal 1
  push 56
  add
@@ -150130,24 +150177,24 @@ locals lits mp e oopAtPut:i:v:/v oopAtPut:i:v:/p
  loadLocal -1
  call ssa-translate! 2
  storeLocal 2
- line 2861
+ line 2862
  loadLocal 2
  push 0
  lt
  jf 15
- line 2861
+ line 2862
  push 0
  ret 1
  label 15
  label 16
- line 2862
+ line 2863
  pushGlobal stjit-compiled
  pushGlobal stjit-compiled
  load
  push 1
  add
  store
- line 2863
+ line 2864
  push -2
  loadLocal 2
  sub
@@ -150168,30 +150215,30 @@ locals lits mp e oopAtPut:i:v:/v oopAtPut:i:v:/p
  loadLocal 3
  call wb-at! 3
  pop
- line 2864
+ line 2865
  loadLocal 2
  ret 1
 end
-function op-h-jit-run 1 2866 2869
+function op-h-jit-run 1 2867 2870
 params fn
 locals
- line 2868
+ line 2869
  loadLocal -1
  callIndirect 0
  ret 1
 end
-function op-h-jit 0 2876 2882
+function op-h-jit 0 2877 2883
 params
 locals c moves fn opHJitRun:/fn
  alloc 4
- line 2879
+ line 2880
  pushGlobal ip-pc
  pushGlobal ip-pc
  load
  push 1
  sub
  store
- line 2880
+ line 2881
  pushGlobal ip-jit
  load
  storeLocal 3
@@ -150200,15 +150247,15 @@ locals c moves fn opHJitRun:/fn
  push 0
  eq
  jf 1
- line 2880
+ line 2881
  pushGlobal ip-ctx
  load
  storeLocal 0
- line 2880
+ line 2881
  pushGlobal gc-moves
  load
  storeLocal 1
- line 2880
+ line 2881
  pushGlobal ip-code
  pushGlobal ip-ctx
  load
@@ -150221,7 +150268,7 @@ locals c moves fn opHJitRun:/fn
  push 24
  add
  store
- line 2880
+ line 2881
  pushGlobal op-table
  load
  call fetch! 0
@@ -150230,11 +150277,11 @@ locals c moves fn opHJitRun:/fn
  add
  load
  storeLocal 2
- line 2880
+ line 2881
  loadLocal 2
  callIndirect 0
  pop
- line 2880
+ line 2881
  pushGlobal gc-moves
  load
  loadLocal 1
@@ -150263,22 +150310,22 @@ locals c moves fn opHJitRun:/fn
  or
  eq
  jf 3
- line 2880
+ line 2881
  pushGlobal ip-code
  pushGlobal stjit-trap
  load
  store
- line 2880
+ line 2881
  push 0
  ret 1
  label 3
  label 4
- line 2880
+ line 2881
  push 0
  ret 1
  label 1
  label 2
- line 2881
+ line 2882
  push 0
  ret 1
 end
