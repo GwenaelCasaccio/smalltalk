@@ -16,7 +16,8 @@ st programme.st                                        # départ 64 Mo, maximum 
 Les tailles sont en octets.
 
 Seules les pages touchées coûtent de la mémoire réelle. Les harnais de test partent de 16 Mo, avec
-un maximum de 64 Mo.
+un maximum de 128 Mo, 64 Mo sur wasm32 (64 Mo partout jusqu'au 2026-12-31 : importing a whole image needs about twice the live
+heap, which left 1-2 MB of margin).
 
 `Smalltalk gcStats` (et `Smalltalk memoryReport`) donnent notamment :
 
@@ -72,6 +73,20 @@ When a minor collection could not promote its young objects (the heap at its max
 than the young objects hold), the runtime first reclaims the old space without that minor collection
 (a whole marking and sweep, the young objects as roots), then compacts it if it is fragmented. Trap 2
 remains only when the live objects really do not fit.
+
+"Fragmented" does not mean "no free block of `young-max` bytes": the young objects are copied one
+by one, and the first ones can take the room a later big one needed. Before a minor collection
+that cannot grow the heap, the runtime counts the room the free blocks surely take (a block of `c`
+bytes takes at least `c - l` bytes of objects of at most `l` bytes before refusing one) and compacts
+when it is less than the young objects to promote. Allocating primitives that take a whole size at
+once (Wire encoding and decoding) fail when `gc-ensure!` could not
+find that room in one block even after a full collection and a compaction; their Smalltalk fallback
+then raises an ordinary error instead of a trap 2.
+
+| Key | Meaning |
+|---|---|
+| `#largestFreeBytes` | largest free room in one piece, the eden's included |
+| `#oldLargestFreeBytes` | largest free block of the old space alone (what an object over `young-max` bytes needs) |
 
 ## Alerte de mémoire basse
 
