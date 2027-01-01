@@ -253,7 +253,9 @@ Eval [
   "senders / implementors dans le volet"
   br goToAddress: 'Pt>>x'.
   br searchImplementors.
-  (br pane: #results) title printNl.
+  "the count depends on every implementor of #x in the kernel: only its form and Pt>>x are checked"
+  ((br pane: #results) title startsWith: 'Implementors de x (') printNl.
+  ((br pane: #results) list labels includes: 'Pt>>x') printNl.
   (br goToAddress: 'Pt>>half') printNl.
   br searchSenders.
   (br pane: #results) title printNl.
