@@ -389,7 +389,7 @@ WlServer class extend [
       Transcript showCr: 'st wayland: ' , screen , ' ' , out width printString , 'x' , out height printString , '; Ctrl-Alt-Backspace ends the session'; flush].
     xwayland == true ifTrue: [
       xw := WlXwayland server: srv.
-      [xw start. Transcript showCr: 'st wayland: X clients with DISPLAY=' , xw display; flush]
+      [xw start. Transcript showCr: 'st wayland: X clients with DISPLAY=' , (xw display ifNil: ['?']); flush]
         on: Error do: [:e | Transcript showCr: 'st wayland: ' , e messageText; flush. xw stop. xw := nil]].
     "the Monolithe desktop as the session's desktop, its clipboard the session's (95-wlzdisplay.st)"
     desktop == true ifTrue: [[Desktop openWayland: path appId: srv desktopAppId server: srv] fork].
