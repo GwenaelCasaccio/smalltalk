@@ -16,10 +16,11 @@ true
 true
 'Serveur démarré sur le port 7810'
 true
+true
 'alice'
 true
 (('alice' 'alice@example.org' true ) ('bob' '' false ) )
-OrderedCollection ('État :' 'Empreinte :' 'Répertoire :' 'Utilisateurs :' 'n nouveau · m courriel · p mot de passe · d supprimer · k déconnecter' )
+OrderedCollection ('État :' 'Empreinte :' 'Clé (SPKI) :' 'Répertoire :' 'Utilisateurs :' 'n nouveau · m courriel · p mot de passe · d supprimer · k déconnecter' )
 'État : en marche — 127.0.0.1:7810 (TLS)'
 'Utilisateurs : 2 · en ligne : 1 · inscription libre : non'
 nil

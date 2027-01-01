@@ -1171,7 +1171,8 @@ TypeDeclarations subclass: DiscussionTypes [
       'reconnect' 'Boolean'
       'stopping' 'Boolean'
       'delays' 'Array'
-      'convLock' 'Semaphore').
+      'convLock' 'Semaphore'
+      'spkiPin' '(String | nil)').
     env class: 'ChatClient' sigs: #('active: any -> self'
       'connect -> self'
       'conversation: String -> any'
@@ -1186,11 +1187,22 @@ TypeDeclarations subclass: DiscussionTypes [
       'onEvent: any -> self'
       'online -> Array<any>'
       'post: any to: any replyTo: nil -> any'
+      'refusedBecause: String -> self'
       'runLoop -> self'
       'session -> self'
       'setHost: any port: any nick: any password: any -> self'
-      'setState: Symbol -> self').
-    env classSide: 'ChatClient' sigs: #('host: any port: any nick: any password: any -> ChatClient').
+      'setState: Symbol -> self'
+      'spkiPin -> (String | nil)'
+      'tlsConnect -> TlsStream'
+      'tlsRefused: TlsError -> self').
+    env classSide: 'ChatClient' sigs: #('host: any port: any nick: any password: any -> ChatClient'
+      'knownHosts -> TlsKnownHosts'
+      'knownHostsPath -> String'
+      'knownHostsPath: String -> self'
+      'knownServersPath -> String'
+      'maxKnownServersBytes -> Integer'
+      'migrateKnownServers -> Integer'
+      'parseKnownServers: String -> Dictionary').
     env class: 'ChatConversation' ivars: #('messages' 'OrderedCollection'
       'unread' 'Integer'
       'mentions' 'Integer'
@@ -1336,6 +1348,7 @@ TypeDeclarations subclass: DiscussionTypes [
       'setPassword: any for: any email: any -> self'
       'settings -> Array'
       'settings: any -> self'
+      'spkiPin -> (String | nil)'
       'start -> self'
       'startInBackground -> self'
       'stop -> self'
@@ -1473,10 +1486,6 @@ TypeDeclarations subclass: DiscussionTypes [
       'openIn: any host: any port: any nick: any -> self'
       'saveSettings: Array -> self'
       'vatFiles -> Array').
-    env classSide: 'KnownServers' sigs: #('all -> Dictionary'
-      'forget: any -> self'
-      'path: any -> self'
-      'remember: any for: any -> self').
     env class: 'SChannel' ivars: #('name' 'String').
     env class: 'SError' ivars: #('text' 'String').
     env class: 'SLeft' ivars: #('channel' 'String').

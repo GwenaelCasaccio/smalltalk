@@ -1,10 +1,9 @@
 // Réseau de la page (plan WASM, étape 5 ; web/src/net.rs) : chaque socket de la VM est une
 // WebSocket vers le relais (wasm/relay.mjs), `<relais>?to=hôte:port`. Le relais répond
-// d'abord par un texte JSON ({fingerprint} une fois connecté, ou {error}), puis les octets passent
+// d'abord par un texte JSON ({fingerprint: ""} une fois connecté, ou {error}), puis les octets passent
 // en messages binaires dans les deux sens ; la fermeture est la fin du flux.
-// TLS runs in the VM (epic #587, step 7): the relay carries ciphertext only. `&tls=1` (the relay
-// making the TLS connection and seeing the plaintext) is asked only for the deprecated `relay-tls`
-// socket option.
+// TLS runs in the VM (epic #587, step 7): the relay carries ciphertext only and never makes a TLS
+// connection itself (the former `relay-tls` option, where it saw the plaintext, is removed).
 const EV_CONNECTED = 0, EV_DATA = 1, EV_EOF = 2, EV_ERROR = 3;
 
 // Adresse réservée : l'écran natif de la page (IHM native, étape 10). Une socket vers
@@ -21,9 +20,9 @@ export function vmnetImports(getInstance, relay, event, display = null) {
   const enc = new TextEncoder(), dec = new TextDecoder();
   const bytes = (p, n) => new Uint8Array(getInstance().exports.memory.buffer, p, n).slice();
   return {
-    connect(id, p, n, tls) {
+    connect(id, p, n) {
       const addr = dec.decode(bytes(p, n));
-      if (addr === DISPLAY_ADDRESS && display && !tls) {
+      if (addr === DISPLAY_ADDRESS && display) {
         shown.add(id);
         display.open(id);
         // remis après l'appel (la VM est en train d'exécuter l'op de connexion)
@@ -33,7 +32,7 @@ export function vmnetImports(getInstance, relay, event, display = null) {
       if (!relay) return -1;
       let ws;
       try {
-        ws = new WebSocket(`${relay}?to=${encodeURIComponent(addr)}${tls ? "&tls=1" : ""}`);
+        ws = new WebSocket(`${relay}?to=${encodeURIComponent(addr)}`);
       } catch (_) { return -1; }
       ws.binaryType = "arraybuffer";
       const s = { ws, open: false, done: false };
@@ -44,7 +43,7 @@ export function vmnetImports(getInstance, relay, event, display = null) {
           let m = {};
           try { m = JSON.parse(e.data); } catch (_) { m = { error: "bad relay reply" }; }
           if (m.error) finish(EV_ERROR, enc.encode(m.error));
-          else { s.open = true; event(id, EV_CONNECTED, enc.encode(m.fingerprint ?? "")); }
+          else { s.open = true; event(id, EV_CONNECTED, new Uint8Array(0)); }
         } else event(id, EV_DATA, new Uint8Array(e.data));
       };
       ws.onerror = () => { if (!s.open) finish(EV_ERROR, enc.encode("network relay unreachable")); };

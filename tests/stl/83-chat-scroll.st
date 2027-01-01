@@ -6,12 +6,12 @@
 Eval [
   | srv until d s ta ca cb conv histories rows wheel anchor c sm |
   Processor timeSlice: 0.
-  KnownServers path: '/scroll/known'.
+  ChatClient knownHostsPath: '/scroll/known_hosts'.
   srv := ChatServer new directory: '/scrollsrv'; port: 7720; iterations: 2; rateLimit: 0; yourself.
   srv addAccount: 'alice' password: 'secret1'.
   srv addAccount: 'bob' password: 'secret2'.
   srv startInBackground.
-  KnownServers remember: srv fingerprint for: 'localhost:7720'.
+  ChatClient knownHosts remember: 'localhost:7720' pin: srv spkiPin.
   until := [:cond | | n | n := 0. [cond value or: [n > 1000]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. cond value].
   "bob écrit 120 messages avant l'arrivée d'alice"
   cb := (ChatClient host: 'localhost' port: 7720 nick: 'bob' password: 'secret2') reconnect: false; yourself.

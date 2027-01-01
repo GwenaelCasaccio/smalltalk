@@ -4,7 +4,7 @@
  canaux, messages directs, présence, reconnexion automatique"
 Eval [
   | srv until mk a b events c m k b2 |
-  KnownServers path: '/chat-client/known'.
+  ChatClient knownHostsPath: '/chat-client/known_hosts'.
   srv := ChatServer new directory: '/srv'; port: 7500; iterations: 2; yourself.
   srv addAccount: 'alice' password: 'secret1'.
   srv addAccount: 'bob' password: 'secret2'.
@@ -17,16 +17,17 @@ Eval [
   a := mk value: 'alice' value: 'secret1'.
   a connect.
   (until value: [a state == #refused]) printNl.
-  ((a lastError indexOfSubstring: 'non accepté') > 0) printNl.
-  (KnownServers fingerprintFor: 'localhost:7500') printNl.
+  ((a lastError indexOfSubstring: 'server key not accepted') > 0) printNl.
+  (ChatClient knownHosts pinFor: 'localhost:7500') printNl.
   a := mk value: 'alice' value: 'secret1'.
   a reconnect: true; delays: #(50).
   events := OrderedCollection new.
   a onEvent: [:e :d | events add: e].
-  a trust: [:fp | fp size = 64].
+  a trust: [:pin | pin = srv spkiPin].
   a connect.
   (until value: [a isConnected]) printNl.
-  ((KnownServers fingerprintFor: 'localhost:7500') = srv fingerprint) printNl.
+  ((ChatClient knownHosts pinFor: 'localhost:7500') = srv spkiPin) printNl.
+  (a fingerprint = srv fingerprint and: [a spkiPin = srv spkiPin]) printNl.
   a channels printNl.
   a serverName printNl.
   "--- mauvais mot de passe ; empreinte changée"
@@ -34,14 +35,18 @@ Eval [
   b connect.
   (until value: [b state == #refused]) printNl.
   b lastError printNl.
-  "un autre serveur (autre certificat) dont on a retenu une mauvaise empreinte"
+  "another server (another key) where a different key was remembered: refused, for good (no
+   retry), with the reason; the known key stays"
   m := ChatServer new directory: '/srv2'; port: 7501; iterations: 2; yourself.
   m startInBackground.
-  KnownServers remember: (String new: 64 withAll: $a) for: 'localhost:7501'.
-  b := (ChatClient host: 'localhost' port: 7501 nick: 'bob' password: 'secret2') reconnect: false; yourself.
+  ChatClient knownHosts remember: 'localhost:7501' pin: (String new: 64 withAll: $a).
+  b := (ChatClient host: 'localhost' port: 7501 nick: 'bob' password: 'secret2') delays: #(50); yourself.
+  b trust: [:pin | true].
   b connect.
-  (until value: [b state == #disconnected and: [b lastError notNil]]) printNl.
-  ((b lastError indexOfSubstring: 'fingerprint mismatch') > 0) printNl.
+  (until value: [b state == #refused]) printNl.
+  ((b lastError indexOfSubstring: 'server key changed for localhost:7501') > 0) printNl.
+  ((b lastError indexOfSubstring: m spkiPin) > 0) printNl.
+  ((ChatClient knownHosts pinFor: 'localhost:7501') = (String new: 64 withAll: $a)) printNl.
   m stop.
   "--- reconnexion automatique d'alice après le redémarrage du serveur (même certificat : même empreinte)"
   srv stop.
