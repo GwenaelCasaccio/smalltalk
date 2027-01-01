@@ -506,3 +506,46 @@ sysruntime, deoptimization, runtimeinvariants, lispmemory; programs 12-, 30-, 41
 80-thiscontext, 82-debugger; `runtime_tests`; under the two GC variants 70-, 43-stjit, 12-; under
 `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` the deoptimization suite, 70-, 43-stjit, 82-debugger, 12-.
 `st/boot/regen.sh` run twice: the second run leaves both objects unchanged.
+
+### Item 3: inlined boolean functions as conditions
+
+**What.** A general fix rather than one for `ctx-recyclable?`: when the condition of a jump
+(`jumpIfFalse:to:`, `jumpIfTrue:to:`, so `ifTrue:`, `ifFalse:`, `and:`, `or:`, `not`, the loops) is a
+call of a function inlined there whose body ends with `^e`, `SysCompiler` inlines it with `e`
+compiled as the jump itself (`inlinedJump:ifTrue:to:`; `inline:args:value:expand:` takes
+`{jumpIfTrue. label}` as its value argument). An `and:`, `or:` or comparison in `e` then jumps
+directly instead of pushing 0 or 1 and testing it again. Inlinable functions return only at their
+end, so no other `^` has to become a jump.
+
+**Measurements** (item 2 → item 3): 4 VM instructions fewer per send and return in every
+configuration (interpreter full 497 → 493, quick 152, two 682 → 678; jit1 577 → 573, 205, 584 → 580;
+default 603 → 599, 200, 628 → 624). `bench/run.sh`: fib 1595 → 1587, blocks 2049 → 2038, collection
+2334 → 2325, dictionary 10860 → 10810, identity 9536 → 9487, numbers 35767 → 35622, ocollection
+1342 → 1335, strings 4696 → 4674, accessors 1750 → 1746, loop unchanged. AWFY ratchet against item 2:
+-0.1 to -0.7 % everywhere (mandelbrot unchanged). The runtime object is 9 KB smaller.
+
+**Tests.** `testInlinedConditionJumpsDirectly` in `tests/sunit/syscompile.st`: inlined `and:`, `or:`,
+`not` of an inlined function, an inlined function in an `or:` and in a `whileFalse` condition, under
+`ifTrue:`, `ifFalse:` and `ifTrue:ifFalse:`, with their results for the four combinations and no
+`push 0`/`push 1` left in them (it fails before the change). Same runs as item 2; the two regens
+reach a fixed point, the test modules are unchanged.
+
+### Step 3b in all (base eaefa00f → item 3)
+
+| configuration | full | quick | two |
+|---|---:|---:|---:|
+| interpreter | 515 → 493 (-4.3 %) | 164 → 152 | 700 → 678 |
+| jit1 | 701 → 573 (-18 %) | 238 → 205 | 692 → 580 |
+| default | 720 → 599 (-17 %) | 230 → 200 | 730 → 624 |
+
+AWFY ratchet, base against item 3 (second iteration): st-jit1 bounce -8.3 %, list -7.4 %, permute
+-10.2 %, queens -10.9 %, storage -7.7 %, towers -9.0 %, nbody -4.2 %, richards -12.3 %, deltablue
+-8.6 %, json -4.7 %, cd -9.2 %, sieve -0.4 %, mandelbrot unchanged; st-interp -0.7 to -5.1 % except
+deltablue +2.3 % (the method cache collision of item 1, image layout). `bench/run.sh`: fib 1631 →
+1587 (-2.7 %), strings 4735 → 4674, dictionary 11188 → 10810, blocks 2078 → 2038.
+
+A send and return of translated code (573) still costs more than an interpreted one (493), against
++186 before. What is left is mostly the two calls: `stjit-send!` and `stjit-return!` are runtime
+functions called from translated code, with their arguments, and the translated callee is called
+through `fn value` and nested; the interpreter's send stays inside `run-fast!`. Going further means
+inlining the fast path into the translated code (LIR), which is larger work.

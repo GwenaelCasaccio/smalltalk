@@ -196,6 +196,30 @@ SysModule subclass: SysCtl [
     (self expect: (#(0 1 2) collect: [:c | Lisp call: 'SysDa>>useCases:' with: c])) to equal: #(10 20 30).
     (self expect: (#('SysDa>>useBoth:' 'SysDa>>useCond:' 'SysDa>>useCases:') collect: [:n | self resetsIn: n])) to equal: #(0 0 0)
   ]
+  "(#713) an inlined function whose body ends with ^e, used as a condition, is compiled with e as the
+   jump itself: no boolean is pushed and tested again"
+  condSource [ ^'SysModule subclass: SysCj [
+  SysCj class >> both: a with: b [ <inline> ^a > 3 and: [b > 4] ]
+  SysCj class >> either: a with: b [ <inline> | t | t := a + 0. ^t > 3 or: [b > 4] ]
+  SysCj class >> neither: a with: b [ <inline> ^(self either: a with: b) not ]
+  SysCj class >> useBoth: a with: b [ (self both: a with: b) ifTrue: [^10]. ^20 ]
+  SysCj class >> useEither: a with: b [ (self either: a with: b) ifFalse: [^10]. ^20 ]
+  SysCj class >> useNeither: a with: b [ ^(self neither: a with: b) ifTrue: [10] ifFalse: [20] ]
+  SysCj class >> useOr: a with: b [ ((self both: a with: b) or: [(self either: b with: a) not]) ifTrue: [^10]. ^20 ]
+  SysCj class >> count: n [ | k c | k := 0. c := 0. [self both: k with: 5] whileFalse: [k := k + 1. c := c + 7]. ^c + n ]
+]' ]
+  testInlinedConditionJumpsDirectly [
+    | pairs |
+    SysCompiler load: self condSource named: 'test-cj'.
+    pairs := #(#(0 0) #(0 9) #(9 0) #(9 9)).
+    (self expect: (pairs collect: [:p | Lisp call: 'SysCj>>useBoth:with:' with: p])) to equal: #(20 20 20 10).
+    (self expect: (pairs collect: [:p | Lisp call: 'SysCj>>useEither:with:' with: p])) to equal: #(10 20 20 20).
+    (self expect: (pairs collect: [:p | Lisp call: 'SysCj>>useNeither:with:' with: p])) to equal: #(10 20 20 20).
+    (self expect: (pairs collect: [:p | Lisp call: 'SysCj>>useOr:with:' with: p])) to equal: #(10 20 20 10).
+    (self expect: (Lisp call: 'SysCj>>count:' with: 1)) to equal: 29.
+    (self expect: (#('SysCj>>useBoth:with:' 'SysCj>>useEither:with:' 'SysCj>>useNeither:with:' 'SysCj>>count:') collect: [:n |
+      ((self mnemonicsOf: n) select: [:m | m = 'push 0' or: [m = 'push 1']]) size])) to equal: #(0 0 0 3)
+  ]
   testConstantsAreFolded [
     SysCompiler load: self ctlSource named: 'test-fold'.
     (self expect: (self mnemonicsOf: 'SysCtl>>fold')) to equal: #('push -2' 'ret 1').

@@ -809,6 +809,21 @@ Object subclass: SysCompiler [
     ^#(#< #lt #<= #lte #> #gt #>= #gte #= #eq #~= #neq #== #eq #~~ #neq) at: (#(#< #<= #> #>= #= #~= #== #~~) indexOf: sel) * 2 ifAbsent: [nil]
   ]
   isOperatorSend: t [ ^t first == #send and: [(t at: 3) first ~~ #builtin and: [(t at: 3) first ~~ #self and: [(t at: 3) first ~~ #module and: [(t at: 3) first ~~ #struct]]]] ]
+  "(#713) a condition that calls a function inlined here whose body ends with ^e: the function is
+   inlined with e compiled as the jump itself (jumpIfTrue:to: when aBoolean, else jumpIfFalse:to:), so
+   an and:, or: or comparison in e jumps directly instead of leaving a value that is tested again.
+   Answers false, with nothing emitted, when t is not such a call"
+  inlinedJump: t ifTrue: aBoolean to: l [
+    | g ss |
+    (t first == #send and: [((t at: 3) first == #self or: [(t at: 3) first == #module]) and: [(self isControl: (t at: 2)) not]]) ifFalse: [^false].
+    g := self functionCalledBy: t in: self current module.
+    (g isNil or: [g isExpand]) ifTrue: [^false].
+    ((self canInline: g) and: [(frames anySatisfy: [:fr | fr first == g]) not]) ifFalse: [^false].
+    ss := g tree at: 2.
+    (ss notEmpty and: [ss last first == #return]) ifFalse: [^false].
+    self inline: g args: (t at: 4) value: {aBoolean. l} expand: false.
+    ^true
+  ]
   jumpIfFalse: t to: l [
     | c sel l2 |
     c := self constantOf: t.
@@ -825,6 +840,7 @@ Object subclass: SysCompiler [
       (self comparisonOp: sel) notNil ifTrue: [
         self value: (t at: 3); value: (t at: 4) first.
         ^self emit: (self comparisonOp: sel); emit: #jf with: l]].
+    (self inlinedJump: t ifTrue: false to: l) ifTrue: [^self].
     self value: t.
     self emit: #jf with: l
   ]
@@ -844,6 +860,7 @@ Object subclass: SysCompiler [
       (self comparisonOp: sel) notNil ifTrue: [
         self value: (t at: 3); value: (t at: 4) first.
         ^self emit: (self comparisonOp: sel); emit: #jt with: l]].
+    (self inlinedJump: t ifTrue: true to: l) ifTrue: [^self].
     self value: t.
     self emit: #jt with: l
   ]
@@ -1366,6 +1383,8 @@ Object subclass: SysCompiler [
   readsBeforeAssigning: x in: g [
     ^(self assigned: x afterAll: (g tree at: 2) given: false) isNil
   ]
+  "v: whether the value is needed, or {jumpIfTrue. label} for a condition (inlinedJump:ifTrue:to:, g
+   ends with ^e)"
   inline: g args: args value: v expand: isExpand [
     | map ss assigned anyAssign saved |
     map := Dictionary new.
@@ -1394,7 +1413,9 @@ Object subclass: SysCompiler [
      ss isEmpty ifTrue: [v ifTrue: [self emit: #push with: 0]] ifFalse: [
        1 to: ss size - 1 do: [:k | self effect: (ss at: k)].
        ss last first == #return
-         ifTrue: [v ifTrue: [self value: (ss last at: 2)] ifFalse: [self effect: (ss last at: 2)]]
+         ifTrue: [v isArray
+           ifTrue: [(v at: 1) ifTrue: [self jumpIfTrue: (ss last at: 2) to: (v at: 2)] ifFalse: [self jumpIfFalse: (ss last at: 2) to: (v at: 2)]]
+           ifFalse: [v ifTrue: [self value: (ss last at: 2)] ifFalse: [self effect: (ss last at: 2)]]]
          ifFalse: [self effect: ss last. v ifTrue: [self emit: #push with: 0]]]]
       ensure: [frames removeLast. noLines := saved]
   ]
