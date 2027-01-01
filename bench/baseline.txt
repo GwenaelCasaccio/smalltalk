@@ -19,7 +19,7 @@ fib 2066
 floats 57471
 fonts 34239670
 gc 832
-gcpause 3328
+gcpause 3988
 grammar 308932
 icons 17705228
 identity 9935
