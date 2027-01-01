@@ -57,9 +57,12 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   wm [--replace] [--display D] [--desktop]
                  the window manager for native X applications (docs/wm.md); --desktop also runs the
                  desktop as the session's panel
-  wayland [--width W] [--height H] [--headless] [--xwayland] [--desktop] [--socket NAME]
-                 the Wayland compositor in a window of the Wayland session, or on a headless output;
-                 its clients connect with WAYLAND_DISPLAY=NAME (docs/wayland.md)
+  wayland [--width W] [--height H] [--headless | --drm] [--xwayland] [--desktop] [--socket NAME]
+          [--layout us|fr] [--timeout S] [--card PATH] [--connector NAME]
+                 the Wayland compositor in a window of the Wayland session, on a headless output,
+                 or as the session on a Linux text console with --drm (the helper ffi/st-session;
+                 Ctrl-Alt-Backspace ends it); its clients connect with WAYLAND_DISPLAY=NAME
+                 (docs/wayland.md)
   --gui=x11      the desktop as an X client on $DISPLAY, without st-display: it covers the screen and its
                  menu bar and Dock are the panel of the X session (docs/wm.md)
   --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)

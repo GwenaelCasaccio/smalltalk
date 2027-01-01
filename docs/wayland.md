@@ -14,9 +14,8 @@ Done:
 - real clients checked in CI (step 9);
 - X applications through Xwayland, with the X11 manager's code as its window manager (step 10);
 - limits against hostile clients and a fuzz target (step 11);
-- the clipboard, and the Smalltalk desktop as a Wayland client and as the session's desktop (step 12).
-
-Not done: running as the session on a Linux console (DRM/KMS, libinput, logind). Step 13 decided how ([below](#running-as-the-session-design)); the prototype is a follow-up.
+- the clipboard, and the Smalltalk desktop as a Wayland client and as the session's desktop (step 12);
+- running as the session on a Linux text console, `st wayland --drm` (#672, [below](#running-as-the-session-on-a-text-console)): built and tested without a GPU; the check on a real VT is the user's to do.
 
 **On GNOME Wayland today**, run the compositor nested in a window of the session ([Trying it on GNOME](#trying-it-on-gnome-nested)):
 
@@ -229,32 +228,89 @@ X windows are windows of the compositor: placed by the same policy, framed in Mo
 
 `st wayland --headless [--width W --height H] --socket NAME` serves the compositor without a window, for clients started by hand on a machine without a session.
 
-## Running as the session (design)
+## Running as the session on a text console
 
-Step 13 (#615) decided how the compositor would be the session on a Linux virtual terminal. It is not built yet (#672).
+`st wayland --drm` makes the compositor the session of a Linux virtual terminal: it draws on the screen through DRM/KMS and reads the keyboard, mouse and touchpad through libinput. What needs the kernel is done by a small native program, `ffi/st-session` (C, outside cargo, issue #672); the compositor, the keymaps and the cursor stay in the VM.
 
-**A dedicated helper, not `st-ffi`.** What needs the kernel is done by a small native program, `st-session` (C, in `ffi/`, outside cargo), and the compositor stays in the VM:
-- logind (sd-bus): `TakeControl` of the session, `TakeDevice` for `/dev/dri/card*` and `/dev/input/event*`, `PauseDevice`/`ResumeDevice` on a VT switch, `SwitchTo` for Ctrl-Alt-Fn;
-- DRM/KMS (libdrm): the connector and its preferred mode, two dumb buffers, page flips, the vblank event;
-- libinput (udev seat, devices opened through logind's descriptors).
+### Trying it
 
-`st-ffi` cannot do it: it reaches libraries through GObject introspection, and libdrm and libinput have no typelibs, their ioctls and structures are not representable, and its transport is a pipe, which carries no descriptors. logind alone would be reachable through Gio's D-Bus, but the device descriptors would stay in the helper.
+You need a text console you are logged in on (not a terminal of the GNOME session: its session already has a compositor, and `st-session` refuses it).
 
-**Its protocol** (versioned, on a Unix socket so that descriptors pass with op `FD`):
-- `hello` (version), `output` (name, width, height, refresh) at start and on a hotplug;
-- the pixels: the helper makes a shared memory of the frame and passes it once; the VM writes the damaged rows into it (`Descriptor write:at:`, as `WlNestedOutput` writes its host buffer) and sends `frame` with the damaged rectangles; the helper copies those rows into the back dumb buffer and flips; `flipped` (vblank time) paces the frame callbacks, as the host's buffer release does for the nested output;
-- input as libinput gives it: `motion dx dy`, `motionAbsolute x y`, `button code pressed`, `axis`, `key evdev-code pressed`, devices added and removed. Keys go through the compositor's own keymap (`WlKeymap`: xkb codes are evdev codes + 8), so layouts stay in Smalltalk;
-- `active` true or false (VT switch): the compositor stops composing while inactive and repaints everything when back; `switch n` from the VM.
-- Every size and count from the helper is bounded on the VM side (`WaylandError`), as for any untrusted peer.
+1. In any terminal, build and look:
 
-**In Smalltalk**: `WlDrmOutput`, a `WlOutputDevice` like `WlHeadlessOutput` and `WlNestedOutput` (`present:`, `attach:`, a software cursor composed by the compositor), tested in the harness against a simulated helper (frames, flips pacing callbacks, input, VT switches).
+   ```sh
+   cargo build --release
+   make -C ffi st-session          # a C compiler and the kernel headers; libsystemd, libudev, libinput are loaded at run time
+   ./ffi/st-session --probe        # read-only: the session, the cards and their connectors, what --drm would use
+   ```
 
-**Trying it** (once built), from a spare VT logged in as the user: `st wayland --drm --desktop`, then `Ctrl-Alt-F2` and back to check the pause and resume.
+2. Switch to a text console with **Ctrl-Alt-F3**, log in, go to the repository.
+3. First try, ended automatically after 30 seconds:
 
-**Bare metal and the web page.** There are no foreign Wayland clients there: Wayland needs Unix sockets carrying descriptors and memory shared between processes, and the bare-metal OS (epic #81, `FramebufferDisplay`) runs only the VM. Wayland over TCP is not a thing; `waypipe` serializes buffers over a stream, and a waypipe-compatible peer in Smalltalk is the only way remote Wayland applications could show there. X11 is a network protocol, so foreign applications on bare metal go through X11 instead (epic #560, the X server simulator, #559 for the comparison). The compositor could run on bare metal with in-image clients only (the desktop through `WlDisplay`), which adds nothing over the desktop drawing to `FramebufferDisplay` directly. `Platform current waylandDisplayName` answers nil there and on the web page.
+   ```sh
+   ./target/release/st wayland --drm --timeout 30 --layout fr 2>&1 | tee ~/st-drm.log
+   ```
+
+   The screen should show the desk colour at the screen's own resolution, with an arrow pointer that follows the mouse and the touchpad. After 30 seconds the text console comes back, and the output ends with `st wayland: stopped`.
+4. Then with the Monolithe desktop as the session's desktop, and an application:
+
+   ```sh
+   (sleep 10; WAYLAND_DISPLAY=wayland-st GDK_BACKEND=wayland gnome-text-editor) &
+   ./target/release/st wayland --drm --desktop --socket wayland-st --layout fr --timeout 600 2>&1 | tee ~/st-drm.log
+   ```
+
+**Ending it.** Each of these gives the console back:
+- **Ctrl-Alt-Backspace**: handled by `st-session` itself, whatever the VM does;
+- `--timeout S`: ends after S seconds; if even that is stuck, the helper is killed 10 seconds later by its own alarm;
+- from another console or over SSH: `pkill -TERM -x st-session` (then `st` stops too);
+- the VM stopping or crashing (the helper sees its socket close).
+
+When the helper ends, it puts the screen's mode back, releases the devices and logind's control of the session; logind then gives the VT back to the text console. If the helper itself is killed, logind does the same when its bus connection drops. **Ctrl-Alt-F1…F12** switch VT through logind (handled by the helper): the compositor pauses while away and repaints everything when you come back.
+
+**What to check**: the picture (native resolution, no tearing, no stale rectangles after windows move), the pointer (mouse, touchpad, tap to click, two-finger scroll), typing with `--layout`, a VT switch away and back (Ctrl-Alt-F2 to GNOME, Ctrl-Alt-F3 back), the console after the end.
+
+**Logs**: the helper writes `$XDG_RUNTIME_DIR/st-session.log` (the session, the card and connector, devices, pauses, page flip errors); the compositor's notes are in the output of `st` (the `tee` file).
+
+**When it fails**, `st wayland: …` says why and nothing was taken, so the console is as before. The usual reasons:
+- `this session is of type wayland` (or `x11`): you ran it from a terminal of the graphical session;
+- `the session is not active`: the console is not in front (run it from the console itself, not over SSH);
+- `TakeControl: …`: another compositor controls this session;
+- `no connected output`: see `--probe`; `--card /dev/dri/cardN` and `--connector eDP-1` pick another;
+- `st-session not found`: `make -C ffi st-session`, or set `ST_SESSION`.
+
+Options: `--timeout S`, `--layout us|fr`, `--card PATH`, `--connector NAME`, with the usual `--desktop`, `--xwayland` and `--socket NAME`.
+
+### How it works
+
+**A dedicated helper, not `st-ffi`.** `st-ffi` reaches libraries through GObject introspection: libdrm and libinput have no typelibs, their ioctls and structures are not representable, and its pipe carries no descriptors. `st-session` loads `libsystemd.so.0`, `libudev.so.1` and `libinput.so.10` with `dlopen`, without their headers (as `st-display` loads GTK), and speaks DRM/KMS with the kernel's ioctls (`drm/drm_mode.h`), so it builds with a C compiler and the kernel headers:
+- logind (sd-bus): `TakeControl` of the session, `TakeDevice` for `/dev/dri/card*` and `/dev/input/event*`, `PauseDevice`/`ResumeDevice` on a VT switch, `SwitchTo` for Ctrl-Alt-Fn, `ReleaseControl` at the end;
+- DRM/KMS: the first connected connector and its preferred mode, two dumb buffers, page flips with their completion event; the CRTC as it was is restored at the end;
+- libinput on the session's udev seat, devices opened through logind; touchpads get tap to click.
+
+**Its protocol** (version 1, Wire frames on a Unix socket of the VM, which starts the helper with `--socket PATH`; the full list is at the top of `ffi/st-session.c`):
+- `hello` both ways, then `output` (name, width, height, refresh in mHz, size in mm);
+- the pixels: the VM makes one shared memory of the frame (`Descriptor sharedMemory:`, the helper maps it read-only) and passes it with `buffer` (op `FD`). A frame writes the damaged rows of the composed `Form` into it and sends `frame` with the rectangles. The helper copies them, with the previous frame's rectangles (double buffering), into the back dumb buffer, flips, and answers `flipped` at the vblank;
+- `active` false or true on a VT switch; `switch n` from the VM;
+- input as libinput gives it: `key` (evdev code), `button`, `motion` (1/256 pixel), `motionAbsolute`, `axis` (value × 100 and source), `device` added or removed;
+- `error` before the helper exits on a failure;
+- `--fake WxH` (tests): no logind, DRM or input devices; two memory buffers flipped by a timer, with `checksum`, `inject` (an input event sent back) and `fakeActive` (a VT switch).
+
+**In Smalltalk** (`95-wlzsession.st`): `WlDrmOutput` is a `WlOutputDevice` like the headless and nested outputs.
+- It is not ready (`WlOutputDevice>>isReady`) while a flip is pending or the VT is away: the server keeps the damage and the frame callbacks until the output schedules a frame, so the vblank paces composition and frame callbacks.
+- Keys go through the seat's own keymap (`WlKeymap`, read back with `WlHostKeymap`; xkb codes are evdev codes + 8), so layouts stay in Smalltalk (`--layout`, `server seat layout: #fr`). Keys and buttons held when the VT goes away are released.
+- The cursor is an arrow drawn in software into the shared memory only (never into the composed `Form`) while no client sets a cursor surface; client cursors are composed by the server.
+- The helper is an untrusted peer: every message is checked (kind, argument types, ranges, string sizes, at most 8 arguments, 64 devices), and a malformed one raises `WaylandError`, which closes the output and stops its compositor.
+- `SessionSimulator` plays the helper's side in the image, for the harness.
+
+**Not done**: output hotplug (an `output` of another size is ignored), several screens, keyboard LEDs and repeat on the helper's side (clients repeat keys themselves), touch screens, tablets, gestures, GPU buffers.
+
+### Bare metal and the web page
+
+There are no foreign Wayland clients there: Wayland needs Unix sockets carrying descriptors and memory shared between processes, and the bare-metal OS (epic #81, `FramebufferDisplay`) runs only the VM. Wayland over TCP is not a thing; `waypipe` serializes buffers over a stream, and a waypipe-compatible peer in Smalltalk is the only way remote Wayland applications could show there. X11 is a network protocol, so foreign applications on bare metal go through X11 instead (epic #560, the X server simulator, #559 for the comparison). The compositor could run on bare metal with in-image clients only (the desktop through `WlDisplay`), which adds nothing over the desktop drawing to `FramebufferDisplay` directly. `Platform current waylandDisplayName` answers nil there and on the web page, and `sessionHelperPath` too.
 
 ## Tests
 
 - Rust: `cargo test --release --lib fd_` for the op, on `MemFs` and on a real Unix socket with a real `memfd` and real pipes.
-- Suites, which see the protocol files and the transcripts under `/wayland/`: `SUNIT_ONLY=wlfd`, `wlproto`, `wlsim`, `wlcompositor`, `wlshell`, `wlseat`, `wldeco`, `wlnested`, `wlxwayland`, `wlhostile`, `wlclipboard` and `wldisplay`, with `cargo test --release --test smalltalk smalltalk_suites`.
-- Fuzzing: `./fuzz/run.sh wayland 60` (the codec) and `./fuzz/run.sh wlcompositor 60` (the compositor against three hostile clients); the short campaigns are `wayland_smoke` and `wlcompositor_smoke` in `tests/fuzz.rs`.
+- Suites, which see the protocol files and the transcripts under `/wayland/`: `SUNIT_ONLY=wlfd`, `wlproto`, `wlsim`, `wlcompositor`, `wlshell`, `wlseat`, `wldeco`, `wlnested`, `wlxwayland`, `wlhostile`, `wlclipboard`, `wldisplay` and `wlsession` (the session against `SessionSimulator`), with `cargo test --release --test smalltalk smalltalk_suites`.
+- The real `st-session` in its fake mode: `ST_SESSION=ffi/st-session ./target/release/st --test ffi/tests/session.st` (run by `ffi/test.sh`, CI job `ffi`).
+- Fuzzing: `./fuzz/run.sh wayland 60` (the codec), `./fuzz/run.sh wlcompositor 60` (the compositor against three hostile clients) and `./fuzz/run.sh wlsession 60` (the output against a hostile helper); the short campaigns are `wayland_smoke`, `wlcompositor_smoke` and `wlsession_smoke` in `tests/fuzz.rs`. The helper's side: `make -C ffi fuzz-session`, then `./ffi/fuzz-session -max_total_time=60` (or `FFI_FUZZ_SECONDS=60 ffi/test.sh`).

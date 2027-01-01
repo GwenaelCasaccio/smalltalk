@@ -157620,7 +157620,7 @@ global Open
 sym new
 sym at:put:
 end
-file 88-platform.st 11861 664104626
+file 88-platform.st 12622 836704021
 class define Platform Object 5 -
 method c
 cm 0 0 4 0 current Platform 1 8
@@ -157928,36 +157928,43 @@ temps
 code 011112
 end
 method i
+cm 0 0 3 -1000000 sessionHelperPath Platform 0 0
+src at 5449 5475
+lines 0 1
+temps
+code 011112
+end
+method i
 cm 0 0 3 -1000000 x11AuthorityPath Platform 0 0
-src at 5300 5325
+src at 5478 5503
 lines 0 1
 temps
 code 011112
 end
 method i
 cm 0 0 3 -1000000 x11SocketDirectory Platform 0 0
-src at 5328 5355
+src at 5506 5533
 lines 0 1
 temps
 code 011112
 end
 method i
 cm 0 0 3 -1000000 hostName Platform 0 0
-src at 5358 5375
+src at 5536 5553
 lines 0 1
 temps
 code 011112
 end
 method i
 cm 1 0 3 -1000002 killProcess: Platform 0 0
-src at 5538 5565
+src at 5716 5743
 lines 0 1
 temps pid
 code 031112
 end
 method i
 cm 1 0 5 0 printOn: Platform 0 6
-src at 5568 5651
+src at 5746 5829
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e000f02000f03010d04040f05010d12
@@ -157969,10 +157976,10 @@ char 41
 sym nextPut:
 end
 endclass
-class define NativePlatform Platform 108 -
+class define NativePlatform Platform 111 -
 method i
 cm 0 0 3 -1000003 name NativePlatform 0 1
-src at 5755 5772
+src at 5933 5950
 lines 0 1
 temps
 code 04001112
@@ -157980,7 +157987,7 @@ sym native
 end
 method i
 cm 0 0 3 -1000003 tlsAnchorPaths NativePlatform 0 1
-src at 5917 6135
+src at 6095 6313
 lines 0 3
 temps
 code 04001112
@@ -157994,14 +158001,14 @@ str 2f6574632f73742f746c732f616e63686f72732e70656d
 end
 method i
 cm 0 0 3 -1 warmUpImage NativePlatform 0 0
-src at 6331 6352
+src at 6509 6530
 lines 0 1
 temps
 code 001112
 end
 method i
 cm 0 0 4 0 warmUpBinaryImage NativePlatform 0 3
-src at 6550 6610
+src at 6728 6788
 lines 0 1
 temps
 code 070004010f02010d12
@@ -158013,7 +158020,7 @@ sym prewarmScales:
 end
 method i
 cm 1 5 9 0 displayTransport: NativePlatform 0 30
-src at 6788 7449
+src at 6966 7627
 lines 0 3 8 4 34 5 72 6 105 7 113 8 125 9
 temps options candidates path p exe k
 code 07000f010009010d070204030f04010e011a050916210009030d050105030f06010d0707040817090f0a020e011a050916470009040d0501070205040f0b01040c0f0d010f06010d0707040e170f0f0a020e011a050916680009050d0501050504100f0d010f06010d050104110f06010d0501171217130f140209020d071507160717071804190f1a010e041905020f1b020d05000f0d010f1c010f1d010f1d011112
@@ -158079,14 +158086,68 @@ sym on:
 end
 method i
 cm 0 0 3 -1000001 isNative NativePlatform 0 0
-src at 7452 7470
+src at 7630 7648
 lines 0 1
 temps
 code 021112
 end
 method i
+cm 0 4 5 0 sessionHelperPath NativePlatform 0 21
+src at 7751 8231
+lines 0 3 8 4 34 5 72 6 105 7 113 8
+temps candidates p exe k
+code 07000f010009000d070204030f04010e011a050916210009010d050005010f06010d0707040817090f0a020e011a050916470009020d0500070205020f0b01040c0f0d010f06010d0707040e170f0f0a020e011a050916680009030d0500050304100f0d010f06010d050004110f06010d0500171217130f14021112
+global OrderedCollection
+sym new
+global Fs
+str 53545f53455353494f4e
+sym getenv:
+sym ==
+sym add:
+global Smalltalk
+sym StExecutable
+block
+cm 0 0 3 0 . NativePlatform 0 0
+src -
+lines 0 5
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym dirname:
+str 2f73742d73657373696f6e
+sym ,
+sym KernelDirectory
+block
+cm 0 0 3 0 . NativePlatform 0 0
+src -
+lines 0 6
+temps
+code 0113
+end
+str 2f2e2e2f2e2e2f6666692f73742d73657373696f6e
+str 6666692f73742d73657373696f6e
+block
+cm 1 0 4 0 . NativePlatform 0 2
+src -
+lines 0 8
+temps c
+code 070005000f010113
+global Fs
+sym exists:
+end
+block
+cm 0 0 3 0 . NativePlatform 0 0
+src -
+lines 0 8
+temps
+code 0113
+end
+sym detect:ifNone:
+end
+method i
 cm 0 0 3 0 clipboardBackend NativePlatform 0 2
-src at 7473 7523
+src at 8234 8284
 lines 0 1
 temps
 code 07000f01001112
@@ -158095,7 +158156,7 @@ sym detectNative
 end
 method i
 cm 0 1 4 0 x11DisplayName NativePlatform 0 5
-src at 7526 7631
+src at 8287 8392
 lines 0 1
 temps d
 code 070004010f020109000d0500011a0309161b0005000f0400141c00021523000114250005001112
@@ -158107,7 +158168,7 @@ sym isEmpty
 end
 method i
 cm 0 2 4 0 x11AuthorityPath NativePlatform 0 8
-src at 7669 7881
+src at 8430 8642
 lines 0 3 10 4 40 5 50 6
 temps a home
 code 070004010f020109000d0500011a0309161b0005000f0400141c000315260005001101142700010d070004050f020109010d0501011a0309153f0001144600050104060f07011112
@@ -158122,7 +158183,7 @@ sym ,
 end
 method i
 cm 0 0 3 -1000003 x11SocketDirectory NativePlatform 0 1
-src at 7884 7924
+src at 8645 8685
 lines 0 1
 temps
 code 04001112
@@ -158130,7 +158191,7 @@ str 2f746d702f2e5831312d756e6978
 end
 method i
 cm 0 1 4 0 waylandRuntimeDirectory NativePlatform 0 5
-src at 7927 8049
+src at 8688 8810
 lines 0 1
 temps d
 code 070004010f020109000d0500011a0309161b0005000f0400141c00021523000114250005001112
@@ -158142,7 +158203,7 @@ sym isEmpty
 end
 method i
 cm 0 1 4 0 waylandDisplayName NativePlatform 0 5
-src at 8052 8169
+src at 8813 8930
 lines 0 1
 temps d
 code 070004010f020109000d0500011a0309161b0005000f0400141c00021523000114250005001112
@@ -158154,7 +158215,7 @@ sym isEmpty
 end
 method i
 cm 0 0 4 0 hostName NativePlatform 0 3
-src at 8172 8354
+src at 8933 9115
 lines 0 2 2 3 8 4
 temps
 code 040017010f02010d011112
@@ -158177,7 +158238,7 @@ sym do:
 end
 method i
 cm 1 0 7 0 killProcess: NativePlatform 0 14
-src at 8404 8547
+src at 9165 9308
 lines 0 2 30 3 76 4
 temps pid
 code 05000f0000151200050004011a020314130003151a0001141d000311010d0703070404050f06010e040104070f08020d0e0409040a0f08020d0e040505000f0b000f08020d0f0c010f0d000d021112
@@ -158198,7 +158259,7 @@ sym wait
 end
 method i
 cm 0 5 9 0 ffiTransport NativePlatform 0 30
-src at 8729 9308
+src at 9490 10069
 lines 0 3 8 4 34 5 72 6 105 7 113 8 125 9
 temps candidates path p exe k
 code 07000f010009000d070204030f04010e011a050916210009020d050005020f06010d0707040817090f0a020e011a050916470009030d0500070205030f0b01040c0f0d010f06010d0707040e170f0f0a020e011a050916680009040d0500050404100f0d010f06010d050004110f06010d0500171217130f140209010d071507160717071804190f1a010e041905010f1b020d0f1c010f1d010f1d011112
@@ -158278,7 +158339,7 @@ sym on:
 end
 method i
 cm 0 2 7 0 volumes NativePlatform 0 19
-src at 9394 9859
+src at 10155 10620
 lines 0 3 10 4 18 5 72 8 78 9
 temps user r
 code 070004010f020109000d07030f040009010d0500011a05091520000406144300070704080f09010e040a040b05000f0c010f0d020d0e0408040e05000f0c010f0d020d040f0f0c0117100f11010d05010f12001112
@@ -158362,10 +158423,10 @@ sym do:
 sym asArray
 end
 endclass
-class define WebPlatform Platform 187 -
+class define WebPlatform Platform 200 -
 method i
 cm 0 0 3 -1000003 name WebPlatform 0 1
-src at 10182 10196
+src at 10943 10957
 lines 0 1
 temps
 code 04001112
@@ -158373,14 +158434,14 @@ sym web
 end
 method i
 cm 0 0 3 -1000001 isWeb WebPlatform 0 0
-src at 10199 10214
+src at 10960 10975
 lines 0 1
 temps
 code 021112
 end
 method i
 cm 0 0 3 -1000003 templatePlacement WebPlatform 0 1
-src at 10369 10397
+src at 11130 11158
 lines 0 1
 temps
 code 04001112
@@ -158388,14 +158449,14 @@ str 646574
 end
 method i
 cm 0 0 3 -1000002 runsPrograms WebPlatform 0 0
-src at 10400 10423
+src at 11161 11184
 lines 0 1
 temps
 code 031112
 end
 method i
 cm 1 0 4 0 openNative: WebPlatform 0 4
-src at 10501 10581
+src at 11262 11342
 lines 0 1
 temps aPath
 code 07000f010004020f03011112
@@ -158406,7 +158467,7 @@ sym signal:
 end
 method i
 cm 0 0 3 -1000003 dataDirectories WebPlatform 0 1
-src at 10584 10608
+src at 11345 11369
 lines 0 1
 temps
 code 04001112
@@ -158414,7 +158475,7 @@ array 0
 end
 method i
 cm 0 0 3 -1000003 configDirectories WebPlatform 0 1
-src at 10611 10637
+src at 11372 11398
 lines 0 1
 temps
 code 04001112
@@ -158422,7 +158483,7 @@ array 0
 end
 method i
 cm 2 0 4 0 launch:files: WebPlatform 0 4
-src at 10640 10737
+src at 11401 11498
 lines 0 1
 temps aDesktopEntry paths
 code 07000f010004020f03011112
@@ -158433,7 +158494,7 @@ sym signal:
 end
 method i
 cm 0 0 3 -1000003 reflectorAddress WebPlatform 0 1
-src at 10740 10774
+src at 11501 11535
 lines 0 1
 temps
 code 04001112
@@ -158441,7 +158502,7 @@ str 7265666c6563746f723a
 end
 method i
 cm 0 0 3 -1000003 tlsAnchorPaths WebPlatform 0 1
-src at 10879 10902
+src at 11640 11663
 lines 0 1
 temps
 code 04001112
@@ -158449,7 +158510,7 @@ array 0
 end
 method i
 cm 0 0 3 -1000003 clipboardBackend WebPlatform 0 1
-src at 10905 10933
+src at 11666 11694
 lines 0 1
 temps
 code 04001112
@@ -158457,7 +158518,7 @@ sym osc52
 end
 method i
 cm 0 0 3 -1000003 preferencesDirectory WebPlatform 0 1
-src at 10936 10968
+src at 11697 11729
 lines 0 1
 temps
 code 04001112
@@ -158465,7 +158526,7 @@ str 2f2e7374
 end
 method i
 cm 0 0 4 0 warmUpImage WebPlatform 0 3
-src at 11209 11263
+src at 11970 12024
 lines 0 1
 temps
 code 070004010f02010d12
@@ -158477,7 +158538,7 @@ sym prewarmScales:
 end
 method i
 cm 1 1 5 0 displayTransport: WebPlatform 0 7
-src at 11413 11565
+src at 12174 12326
 lines 0 3 12 4 18 5
 temps options s
 code 0700040104020f030209010d05010f04000d070505010f06011112
@@ -351439,7 +351500,7 @@ str 3d3d3e
 sym pipe
 end
 endclass
-file 95-wlserver.st 36546 289358833
+file 95-wlserver.st 36818 712872509
 class define WlOutputDevice Object 27 -
 ivars form
 method i
@@ -351527,18 +351588,32 @@ temps
 code 011112
 end
 method i
+cm 0 0 3 -1000001 isReady WlOutputDevice 0 0
+src at 2627 2644
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 0 0 3 -1000001 isOpen WlOutputDevice 0 0
+src at 2647 2663
+lines 0 1
+temps
+code 021112
+end
+method i
 cm 0 0 2 -1 close WlOutputDevice 0 0
-src at 2431 2440
+src at 2666 2675
 lines
 temps
 code 12
 end
 endclass
-class define WlHeadlessOutput WlOutputDevice 49 -
+class define WlHeadlessOutput WlOutputDevice 53 -
 ivars presented lastRects
 method c
 cm 2 0 5 0 width:height: WlHeadlessOutput 1 2
-src at 2629 2688
+src at 2864 2923
 lines 0 1
 temps w h
 code 000f0000050005010f01021112
@@ -351547,7 +351622,7 @@ sym setWidth:height:
 end
 method i
 cm 2 0 5 0 setWidth:height: WlHeadlessOutput 0 4
-src at 2691 2782
+src at 2926 3017
 lines 0 1
 temps w h
 code 0700050005010f01020a000d04020a010d04030a020d12
@@ -351558,7 +351633,7 @@ array 0
 end
 method i
 cm 0 0 3 -1000003 name WlHeadlessOutput 0 1
-src at 2785 2807
+src at 3020 3042
 lines 0 1
 temps
 code 04001112
@@ -351566,7 +351641,7 @@ str 484541444c4553532d31
 end
 method i
 cm 0 0 3 -1000003 description WlHeadlessOutput 0 1
-src at 2810 2854
+src at 3045 3089
 lines 0 1
 temps
 code 04001112
@@ -351574,7 +351649,7 @@ str 536d616c6c74616c6b20686561646c657373206f7574707574
 end
 method i
 cm 1 0 4 0 present: WlHeadlessOutput 0 2
-src at 2857 2922
+src at 3092 3157
 lines 0 1
 temps rects
 code 060104001a01000a010d05000a020d12
@@ -351583,21 +351658,21 @@ sym +
 end
 method i
 cm 0 0 3 -3 presented WlHeadlessOutput 0 0
-src at 2925 2949
+src at 3160 3184
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 lastRects WlHeadlessOutput 0 0
-src at 2952 2976
+src at 3187 3211
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 4 0 checksum WlHeadlessOutput 0 2
-src at 2979 3026
+src at 3214 3261
 lines 0 1
 temps
 code 070006000f01011112
@@ -351605,11 +351680,11 @@ global DisplaySimulator
 sym checksumOf:
 end
 endclass
-class define WlServer Object 62 -
+class define WlServer Object 66 -
 ivars listener path output globals nextGlobal clients lock stack serial callbacks running acceptProcess frameProcess frameSem manual frames damage background log stats seat shell requestRate clipboard desktopAppId
 method c
 cm 0 0 3 -1000003 maxClients WlServer 1 1
-src at 3343 3361
+src at 3578 3596
 lines 0 1
 temps
 code 04001112
@@ -351617,7 +351692,7 @@ int 64
 end
 method c
 cm 0 0 3 -1000003 maxObjects WlServer 1 1
-src at 3572 3592
+src at 3807 3827
 lines 0 1
 temps
 code 04001112
@@ -351625,7 +351700,7 @@ int 4096
 end
 method c
 cm 0 0 3 -1000003 maxSurfaces WlServer 1 1
-src at 3613 3634
+src at 3848 3869
 lines 0 1
 temps
 code 04001112
@@ -351633,7 +351708,7 @@ int 1024
 end
 method c
 cm 0 0 3 -1000003 maxPools WlServer 1 1
-src at 3655 3671
+src at 3890 3906
 lines 0 1
 temps
 code 04001112
@@ -351641,7 +351716,7 @@ int 32
 end
 method c
 cm 0 0 3 -1000003 maxPoolBytes WlServer 1 1
-src at 3692 3720
+src at 3927 3955
 lines 0 1
 temps
 code 04001112
@@ -351649,7 +351724,7 @@ int 2147483648
 end
 method c
 cm 0 0 3 -1000003 maxQueuedFds WlServer 1 1
-src at 3840 3860
+src at 4075 4095
 lines 0 1
 temps
 code 04001112
@@ -351657,7 +351732,7 @@ int 28
 end
 method c
 cm 0 0 3 -1000003 maxPoolsInAll WlServer 1 1
-src at 3966 3988
+src at 4201 4223
 lines 0 1
 temps
 code 04001112
@@ -351665,7 +351740,7 @@ int 512
 end
 method c
 cm 0 0 3 -1000003 maxPopupDepth WlServer 1 1
-src at 4106 4127
+src at 4341 4362
 lines 0 1
 temps
 code 04001112
@@ -351673,7 +351748,7 @@ int 16
 end
 method c
 cm 0 0 3 -1000003 maxBufferSide WlServer 1 1
-src at 4245 4268
+src at 4480 4503
 lines 0 1
 temps
 code 04001112
@@ -351681,7 +351756,7 @@ int 8192
 end
 method c
 cm 0 0 3 -1000003 maxBufferArea WlServer 1 1
-src at 4289 4316
+src at 4524 4551
 lines 0 1
 temps
 code 04001112
@@ -351689,7 +351764,7 @@ int 16588800
 end
 method c
 cm 2 0 5 0 listenOn:output: WlServer 1 2
-src at 4337 4420
+src at 4572 4655
 lines 0 1
 temps aPath anOutput
 code 000f0000050005010f01021112
@@ -351698,7 +351773,7 @@ sym setPath:output:
 end
 method c
 cm 0 4 4 0 freeSocketPath WlServer 1 14
-src at 4566 4793
+src at 4801 5028
 lines 0 3 11 4 33 5 100 6
 temps dir i - p
 code 07000f01000f020009000d0500011a0309151a00011101141b00010d040409010d040509020d050105021a0604156200050004070f080105010f09000f080109030d070a05030f0b0115500001145400050311010d0501040c1a0d0009010d142600010d011112
@@ -351719,7 +351794,7 @@ sym +
 end
 method i
 cm 2 0 6 0 setPath:output: WlServer 0 29
-src at 4796 5711
+src at 5031 5946
 lines 0 2 10 3 31 4 52 5 76 6 99 7 110 8 118 9 123 10 134 11 145 12 156 13 167 14 178 15
 temps aPath anOutput
 code 05000a010d05010a020d07000f01000a030d04020a040d07000f01000a050d07030f04000a060d07000f01000a070d04050a080d07000f01000a090d030a0a0d07030f01000a0d0d030a0e0d04050a0f0d070604070f08010a100d07000f01000a120d07090f0a000f0b000a110d070c0f01000a130d040d0a160d00040e040f07100f11030d000412040207130f11030d000414041507160f11030d000417040207180f11030d000419041a071b0f11030d000f1c000d12
@@ -351755,7 +351830,7 @@ sym installExtensions
 end
 method i
 cm 0 0 3 0 installExtensions WlServer 0 2
-src at 5785 5842
+src at 6020 6077
 lines 0 1
 temps
 code 000f00000d000f01000d12
@@ -351764,14 +351839,14 @@ sym installSeat
 end
 method i
 cm 0 0 3 -22 seat WlServer 0 0
-src at 5845 5859
+src at 6080 6094
 lines 0 1
 temps
 code 06141112
 end
 method i
 cm 1 0 4 0 surfaceGone: WlServer 0 2
-src at 5921 5997
+src at 6156 6232
 lines 0 1
 temps aSurface
 code 0614011a0009150d0001141400061405000f01010d12
@@ -351780,77 +351855,77 @@ sym forgetSurface:
 end
 method i
 cm 0 0 3 -3 path WlServer 0 0
-src at 6000 6014
+src at 6235 6249
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 output WlServer 0 0
-src at 6017 6035
+src at 6252 6270
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -8 lock WlServer 0 0
-src at 6038 6052
+src at 6273 6287
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 0 0 3 -7 clients WlServer 0 0
-src at 6055 6075
+src at 6290 6310
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 3 -9 stack WlServer 0 0
-src at 6078 6094
+src at 6313 6329
 lines 0 1
 temps
 code 06071112
 end
 method i
 cm 0 0 3 -20 log WlServer 0 0
-src at 6097 6109
+src at 6332 6344
 lines 0 1
 temps
 code 06121112
 end
 method i
 cm 0 0 3 -17 frames WlServer 0 0
-src at 6112 6130
+src at 6347 6365
 lines 0 1
 temps
 code 060f1112
 end
 method i
 cm 0 0 3 -19 background WlServer 0 0
-src at 6133 6159
+src at 6368 6394
 lines 0 1
 temps
 code 06111112
 end
 method i
 cm 1 0 3 -1017 background: WlServer 0 0
-src at 6162 6205
+src at 6397 6440
 lines 0 1
 temps aColor
 code 05000a110d12
 end
 method i
 cm 0 0 3 -21 stats WlServer 0 0
-src at 6261 6277
+src at 6496 6512
 lines 0 1
 temps
 code 06131112
 end
 method i
 cm 1 0 5 0 count: WlServer 0 2
-src at 6280 6318
+src at 6515 6553
 lines 0 1
 temps aKey
 code 00050004000f01020d12
@@ -351859,7 +351934,7 @@ sym count:by:
 end
 method i
 cm 2 0 7 0 count:by: WlServer 0 4
-src at 6321 6397
+src at 6556 6632
 lines 0 1
 temps aKey n
 code 061305000613050017000f010205011a02001c03020d12
@@ -351877,7 +351952,7 @@ sym at:put:
 end
 method i
 cm 1 0 4 0 note: WlServer 0 5
-src at 6400 6476
+src at 6635 6711
 lines 0 1
 temps aString
 code 061205000f00010d06121c010004021a0303151d0006120f0400141e00010d12
@@ -351889,7 +351964,7 @@ sym removeFirst
 end
 method i
 cm 0 0 6 0 desktopAppId WlServer 0 7
-src at 6580 6741
+src at 6815 6976
 lines 0 1
 temps
 code 06180e011a0009151b000d04011702070317040f05020f06010a181112
@@ -351922,7 +351997,7 @@ sym ,
 end
 method i
 cm 0 0 5 0 clipboard WlServer 0 3
-src at 6793 6864
+src at 7028 7099
 lines 0 1
 temps
 code 06170e011a00091513000d0701000f02010a171112
@@ -351932,21 +352007,21 @@ sym server:
 end
 method i
 cm 0 0 3 -24 requestRate WlServer 0 0
-src at 6956 6984
+src at 7191 7219
 lines 0 1
 temps
 code 06161112
 end
 method i
 cm 1 0 3 -1022 requestRate: WlServer 0 0
-src at 6987 7022
+src at 7222 7257
 lines 0 1
 temps n
 code 05000a160d12
 end
 method i
 cm 0 0 5 0 poolCount WlServer 0 3
-src at 7085 7149
+src at 7320 7384
 lines 0 1
 temps
 code 0605040017010f02021112
@@ -351964,21 +352039,21 @@ sym inject:into:
 end
 method i
 cm 0 0 3 0 beManual WlServer 0 0
-src at 7213 7240
+src at 7448 7475
 lines 0 1
 temps
 code 020a0e0d12
 end
 method i
 cm 0 0 3 -16 isManual WlServer 0 0
-src at 7243 7263
+src at 7478 7498
 lines 0 1
 temps
 code 060e1112
 end
 method i
 cm 0 0 4 0 nextSerial WlServer 0 4
-src at 7266 7330
+src at 7501 7565
 lines 0 1
 temps
 code 060804001a010004021c03010a080d06081112
@@ -351989,14 +352064,14 @@ sym bitAnd:
 end
 method i
 cm 0 0 3 -10 serial WlServer 0 0
-src at 7333 7351
+src at 7568 7586
 lines 0 1
 temps
 code 06081112
 end
 method i
 cm 0 0 4 0 time WlServer 0 4
-src at 7404 7456
+src at 7639 7691
 lines 0 1
 temps
 code 07000f010004021c03011112
@@ -352007,14 +352082,14 @@ sym bitAnd:
 end
 method i
 cm 0 0 3 -5 globals WlServer 0 0
-src at 7509 7529
+src at 7744 7764
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 3 0 7 0 addGlobal:version:class: WlServer 0 9
-src at 7532 7673
+src at 7767 7908
 lines 0 2 49 3
 temps anInterface v aClass
 code 0603070004010f02010e040306040f04020d0e040505000f04020d0e040605010f04020d0e040105020f04020d0f07010d060404031a08000a040d12
@@ -352030,7 +352105,7 @@ sym +
 end
 method i
 cm 1 0 5 0 global: WlServer 0 3
-src at 7676 7749
+src at 7911 7984
 lines 0 1
 temps aName
 code 0603170017010f02021112
@@ -352055,7 +352130,7 @@ sym detect:ifNone:
 end
 method i
 cm 0 0 5 0 start WlServer 0 10
-src at 7768 8034
+src at 8003 8269
 lines 0 2 4 3 9 4 19 5 32 6
 temps
 code 020a0a0d000f00000d070106010f02010a000d170307040f05000f06010a0b0d060e15290001143a00170707040f050004081a09000f06010a0c0d12
@@ -352086,14 +352161,14 @@ sym +
 end
 method i
 cm 0 0 3 -12 isRunning WlServer 0 0
-src at 8037 8059
+src at 8272 8294
 lines 0 1
 temps
 code 060a1112
 end
 method i
 cm 0 2 5 0 acceptLoop WlServer 0 14
-src at 8062 8367
+src at 8297 8602
 lines 0 3 27 4 43 5 58 6
 temps s c
 code 060a15170006000f00000900011a0109031a01091418000315560006051c020007030f04001a0505153a000004060f07010d05000f080014520007090005000f0a0209010d0606170b0f0c010d05010f0d000d140000010d12
@@ -352121,7 +352196,7 @@ sym start
 end
 method i
 cm 0 2 5 0 frameLoop WlServer 0 16
-src at 8370 8728
+src at 8605 8963
 lines 0 2 5 3 13 4 21 5 26 6 34 7 42 8 55 9
 temps t0 spent
 code 060a155b00060d04000f01010d060d04020f03010d060a15560007040f050009000d060617060f07010d07040f050005001a080109010d0704040906020f0a001c0b0105011a0801040c0f0d010f0e010f0f00145700010d140000010d12
@@ -352151,7 +352226,7 @@ sym wait
 end
 method i
 cm 0 0 3 0 schedule WlServer 0 1
-src at 8778 8806
+src at 9013 9041
 lines 0 1
 temps
 code 060d0f00000d12
@@ -352159,7 +352234,7 @@ sym signal
 end
 method i
 cm 0 0 4 0 stop WlServer 0 5
-src at 8809 9107
+src at 9044 9342
 lines 0 2 4 3 23 6 31 7 37 8
 temps
 code 030a0a0d0600011a00091511000114160006000f01000d060617020f03010d060d0f04000d06020f01000d12
@@ -352187,7 +352262,7 @@ sym signal
 end
 method i
 cm 1 0 5 0 removeClient: WlServer 0 9
-src at 9126 9351
+src at 9361 9586
 lines 0 2 10 3 23 4 33 5
 temps aClient
 code 0605050017000f01020d060717020f030117040f05010d060917060f07010a090d000f08000d12
@@ -352232,7 +352307,7 @@ sym schedule
 end
 method i
 cm 1 0 5 0 map: WlServer 0 5
-src at 9393 9488
+src at 9628 9723
 lines 0 1
 temps aView
 code 0607050017000f01020d060705000f02010d0005000f03000f04010d12
@@ -352250,7 +352325,7 @@ sym damage:
 end
 method i
 cm 1 0 4 0 unmap: WlServer 0 4
-src at 9491 9610
+src at 9726 9845
 lines 0 2 18 3 28 4
 temps aView
 code 060705000f0001150e00011411000011010d0005000f01000f02010d060705000f03010d12
@@ -352261,7 +352336,7 @@ sym remove:
 end
 method i
 cm 1 0 4 0 raise: WlServer 0 5
-src at 9613 9736
+src at 9848 9971
 lines 0 1
 temps aView
 code 060705000f0001150e00011411000011010d060705000f01010d060705000f02010d0005000f03000f04010d12
@@ -352273,7 +352348,7 @@ sym damage:
 end
 method i
 cm 2 0 4 0 viewAtX:y: WlServer 0 2
-src at 9788 9878
+src at 10023 10113
 lines 0 1
 temps x y
 code 060717000f01010d011112
@@ -352289,7 +352364,7 @@ sym reverseDo:
 end
 method i
 cm 3 0 7 0 show:x:y: WlServer 0 3
-src at 9963 10039
+src at 10198 10274
 lines 0 1
 temps aSurface x y
 code 0007000500050105020f01030f02011112
@@ -352299,7 +352374,7 @@ sym map:
 end
 method i
 cm 1 1 4 0 damage: WlServer 0 6
-src at 10042 10157
+src at 10277 10392
 lines 0 1
 temps aRect r
 code 050006020f00000f01000f020109010d05010f0300151c0001142800061005010f04010d000f05000d12
@@ -352312,7 +352387,7 @@ sym schedule
 end
 method i
 cm 0 0 4 0 damageAll WlServer 0 3
-src at 10160 10205
+src at 10395 10440
 lines 0 1
 temps
 code 0006020f00000f01000f02010d12
@@ -352322,7 +352397,7 @@ sym damage:
 end
 method i
 cm 2 0 4 0 addCallbacks:of: WlServer 0 4
-src at 10259 10375
+src at 10494 10610
 lines 0 1
 temps ids aClient
 code 050017000f01010d05000f020015140001141800000f03000d12
@@ -352344,11 +352419,12 @@ sym isEmpty
 sym schedule
 end
 method i
-cm 0 3 4 0 composeFrame WlServer 0 15
-src at 10398 10817
-lines 0 3 8 4 18 5 26 6 56 7 63 8 76 9 84 10
+cm 0 3 4 0 composeFrame WlServer 0 16
+src at 10633 11089
+lines 0 3 16 4 24 5 34 6 42 7 72 8 79 9 92 10 100 11
 temps rects cbs now
-code 06100f000009000d070104020f03010a100d050017040f05010d05000f060015260001143700060205000f07010d060f04081a09000a0f0d000f0a0009020d060909010d070b0f0c000a090d0501170d0f05010d000f0e000d12
+code 06020f0000150c0001140f000011010d06100f010009000d070204030f04010a100d050017050f06010d05000f070015360001144700060205000f08010d060f04091a0a000a0f0d000f0b0009020d060909010d070c0f0d000a090d0501170e0f06010d000f0f000d12
+sym isReady
 sym rects
 global DamageList
 int 32
@@ -352356,7 +352432,7 @@ sym limit:
 block
 cm 1 0 5 0 . WlServer 0 2
 src -
-lines 0 5
+lines 0 6
 temps r
 code 00050006020f00000f010213
 sym form
@@ -352373,7 +352449,7 @@ sym new
 block
 cm 1 0 5 0 . WlServer 0 5
 src -
-lines 0 9
+lines 0 10
 temps p
 code 05000f00000f010015200005000f0000050004021c03010801020f04021421000113
 sym first
@@ -352386,7 +352462,7 @@ sym flushAll
 end
 method i
 cm 0 0 4 0 flushAll WlServer 0 2
-src at 10894 10933
+src at 11166 11205
 lines 0 1
 temps
 code 060517000f01010d12
@@ -352402,7 +352478,7 @@ sym do:
 end
 method i
 cm 2 0 6 0 compose:on: WlServer 0 6
-src at 11002 11293
+src at 11274 11565
 lines 0 2 10 3 18 5
 temps r aForm
 code 0501050006110f00020d060717010f02010d0614011a0309162b0006140f0400011a0309031a0309142c0003153f0006140f040005000501000f0503144000010d12
@@ -352422,7 +352498,7 @@ sym draw:on:server:
 end
 method i
 cm 0 1 5 0 fullComposition WlServer 0 6
-src at 11384 11513
+src at 11656 11785
 lines 0 3 18 4 30 5
 temps f
 code 070006020f010006020f02000f030209000d0005000f040005000f05020d05001112
@@ -352434,11 +352510,11 @@ sym bounds
 sym compose:on:
 end
 endclass
-class define WlClient Object 241 -
+class define WlClient Object 246 -
 ivars server socket conn resources process alive windowStart windowCount
 method c
 cm 2 0 5 0 server:socket: WlClient 1 2
-src at 11703 11788
+src at 11975 12060
 lines 0 1
 temps aServer aSocket
 code 000f0000050005010f01021112
@@ -352447,7 +352523,7 @@ sym setServer:socket:
 end
 method i
 cm 2 0 7 0 setServer:socket: WlClient 0 9
-src at 11791 12043
+src at 12063 12315
 lines 0 2 14 3 24 4 30 5 38 6
 temps aServer aSocket
 code 05000a000d05010a010d020a050d070005010f01010a020d06020f02000d07030f04000a030d0603040507060004050f07021c08020d12
@@ -352463,35 +352539,35 @@ sym at:put:
 end
 method i
 cm 0 0 3 -2 server WlClient 0 0
-src at 12046 12064
+src at 12318 12336
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -4 connection WlClient 0 0
-src at 12067 12087
+src at 12339 12359
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -7 isAlive WlClient 0 0
-src at 12090 12108
+src at 12362 12380
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 3 -5 resources WlClient 0 0
-src at 12111 12135
+src at 12383 12407
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 5 0 at: WlClient 0 2
-src at 12138 12186
+src at 12410 12458
 lines 0 1
 temps anId
 code 0603050017000f01021112
@@ -352506,7 +352582,7 @@ sym at:ifAbsent:
 end
 method i
 cm 2 1 5 0 at:kind: WlClient 0 3
-src at 12245 12367
+src at 12517 12639
 lines 0 1
 temps anId aClass r
 code 0603050017000f010209020d050205010f0201151b000502141c00011112
@@ -352522,7 +352598,7 @@ sym isKindOf:
 end
 method i
 cm 1 0 6 0 add: WlClient 0 11
-src at 12370 12579
+src at 12642 12851
 lines 0 2 34 3 47 4
 temps aResource
 code 06031c000007010f02001a030515200007040405040604070f08031101142100010d060305000f090005001c0a020d05001112
@@ -352540,7 +352616,7 @@ sym at:put:
 end
 method i
 cm 1 0 5 0 count: WlClient 0 3
-src at 12614 12718
+src at 12886 12990
 lines 0 1
 temps aClass
 code 0603040017010f02021112
@@ -352559,7 +352635,7 @@ sym inject:into:
 end
 method i
 cm 0 0 4 0 poolCount WlClient 0 2
-src at 12721 12760
+src at 12993 13032
 lines 0 1
 temps
 code 0007000f01011112
@@ -352568,7 +352644,7 @@ sym count:
 end
 method i
 cm 0 0 5 0 poolBytes WlClient 0 3
-src at 12763 12874
+src at 13035 13146
 lines 0 1
 temps
 code 0603040017010f02021112
@@ -352588,7 +352664,7 @@ sym inject:into:
 end
 method i
 cm 0 1 4 0 spend WlClient 0 12
-src at 12945 13206
+src at 13217 13478
 lines 0 3 8 4 64 5 74 6
 temps now
 code 07000f010009000d0606011a0209162e00050006061a030104041a0505162a00050006061a0602142b0002142f0002153e0005000a060d04070a07143f00010d060704081a09000a070d060706000f0a001a0b041112
@@ -352607,7 +352683,7 @@ sym <=
 end
 method i
 cm 0 0 4 0 start WlClient 0 4
-src at 13209 13274
+src at 13481 13546
 lines 0 1
 temps
 code 170007010f02000f03010a040d12
@@ -352625,7 +352701,7 @@ sym forkAt:
 end
 method i
 cm 0 1 4 0 loop WlClient 0 7
-src at 13357 13656
+src at 13629 13928
 lines 0 2 5 3 16 4 21 5 29 6 37 7 50 8
 temps more
 code 060515440006000f000017010f02010d0605153f0006010f030009000d05000f040015320006000f000017050f0201143c0006000f000017060f0201144000010d140000010d12
@@ -352661,7 +352737,7 @@ end
 end
 method i
 cm 0 1 6 0 dispatchBuffered WlClient 0 14
-src at 13724 14175
+src at 13996 14447
 lines 0 3 26 4 33 5 42 6 58 8 98 9
 temps m
 code 0605151600000f00000900011a0109031a010914170003153800000f0200152a000005000f0301143400000404040504060f07030d140000010d0605154f0006010f080007090f0a001a0b03145000031560000004040405040c0f0703146100010d0605156e00000f0d00146f00010d12
@@ -352682,7 +352758,7 @@ sym flush
 end
 method i
 cm 0 0 5 0 nextOrFail WlClient 0 4
-src at 14178 14283
+src at 14450 14555
 lines 0 1
 temps
 code 1700070117020f03021112
@@ -352709,7 +352785,7 @@ sym on:do:
 end
 method i
 cm 3 0 6 0 post:on:code: WlClient 0 6
-src at 14383 14602
+src at 14655 14874
 lines 0 2 10 3 32 4
 temps e anId aCode
 code 050007000f01011520000005000f020005000f030005000f04000f0503142d00000501050205000f04000f05030d12
@@ -352722,7 +352798,7 @@ sym postError:code:text:
 end
 method i
 cm 1 1 5 0 dispatch: WlClient 0 7
-src at 14605 15168
+src at 14877 15440
 lines 0 3 15 6 17 7 19 9
 temps m r
 code 060305000f000017010f020209010d1703070417050f06020d12
@@ -352793,7 +352869,7 @@ sym on:do:
 end
 method i
 cm 1 1 9 0 destroyed: WlClient 0 12
-src at 15267 15469
+src at 15539 15741
 lines 0 2 26 3 34 4
 temps anId r
 code 0603050017000f01020e011a020916190009010d05010f03000d060205000f04010d060205000f0501154800060204060407070804070f09010e040705000f0a020d0f0b03144900010d12
@@ -352818,7 +352894,7 @@ sym send:to:args:
 end
 method i
 cm 2 0 5 0 finishCallback:time: WlClient 0 6
-src at 15547 15828
+src at 15819 16100
 lines 0 2 13 3 35 4
 temps anId t
 code 060515090001140c000011010d060205000f0001011a0109152100001101142200010d1702070317040f05020d12
@@ -352857,7 +352933,7 @@ sym on:do:
 end
 method i
 cm 3 0 5 0 send:to:args: WlClient 0 4
-src at 15831 15995
+src at 16103 16267
 lines 0 2 13 3
 temps aName anId anArray
 code 060515090001140c000111010d1700070117020f03021112
@@ -352883,7 +352959,7 @@ sym on:do:
 end
 method i
 cm 3 0 5 0 postError:code:text: WlClient 0 8
-src at 16051 16294
+src at 16323 16566
 lines 0 2 13 3 26 4 36 5
 temps anId aCode aString
 code 060515090001140c000011010d0600040005020f01010f02010d1703070417050f06020d000f07000d12
@@ -352920,7 +352996,7 @@ sym close
 end
 method i
 cm 0 0 5 0 flush WlClient 0 4
-src at 16297 16385
+src at 16569 16657
 lines 0 1
 temps
 code 06051511001700070117020f0302141200010d12
@@ -352946,7 +353022,7 @@ sym on:do:
 end
 method i
 cm 0 0 4 0 close WlClient 0 6
-src at 16388 16601
+src at 16660 16873
 lines 0 2 13 3 17 4 25 5 33 6 39 7
 temps
 code 060515090001140c000011010d030a050d060317000f01010d07020f03000a030d06020f04000d0600000f05010d12
@@ -352982,11 +353058,11 @@ sym close
 sym removeClient:
 end
 endclass
-class define WlResource Object 349 -
+class define WlResource Object 354 -
 ivars client id
 method c
 cm 2 0 5 0 client:id: WlResource 1 2
-src at 16745 16816
+src at 17017 17088
 lines 0 1
 temps aClient anId
 code 000f0000050005010f01021112
@@ -352995,7 +353071,7 @@ sym setClient:id:
 end
 method i
 cm 2 0 3 0 setClient:id: WlResource 0 1
-src at 16819 16891
+src at 17091 17163
 lines 0 1
 temps aClient anId
 code 05000a000d05010a010d000f00000d12
@@ -353003,28 +353079,28 @@ sym init
 end
 method i
 cm 0 0 2 -1 init WlResource 0 0
-src at 16894 16902
+src at 17166 17174
 lines
 temps
 code 12
 end
 method i
 cm 0 0 3 -2 client WlResource 0 0
-src at 16905 16923
+src at 17177 17195
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 id WlResource 0 0
-src at 16926 16936
+src at 17198 17208
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 0 server WlResource 0 1
-src at 16939 16964
+src at 17211 17236
 lines 0 1
 temps
 code 06000f00001112
@@ -353032,7 +353108,7 @@ sym server
 end
 method i
 cm 0 0 4 0 version WlResource 0 2
-src at 16967 17011
+src at 17239 17283
 lines 0 1
 temps
 code 06000f000006010f01011112
@@ -353041,7 +353117,7 @@ sym versionOf:
 end
 method i
 cm 2 0 6 0 send:args: WlResource 0 1
-src at 17014 17084
+src at 17286 17356
 lines 0 1
 temps aName anArray
 code 06000500060105010f00031112
@@ -353049,7 +353125,7 @@ sym send:to:args:
 end
 method i
 cm 2 0 7 0 fail:text: WlResource 0 4
-src at 17123 17225
+src at 17395 17497
 lines 0 1
 temps aCode aString
 code 070006010500040105010f02010f03031112
@@ -353060,21 +353136,21 @@ sym object:code:text:
 end
 method i
 cm 0 0 2 -1 bound WlResource 0 0
-src at 17276 17285
+src at 17548 17557
 lines
 temps
 code 12
 end
 method i
 cm 0 0 2 -1 destroyed WlResource 0 0
-src at 17341 17354
+src at 17613 17626
 lines
 temps
 code 12
 end
 method i
 cm 1 0 5 0 printOn: WlResource 0 7
-src at 17357 17450
+src at 17629 17722
 lines 0 1
 temps aStream
 code 05000e001c00000f01000f02010d0e04030f04010d0e06010f05010d04060f04010d12
@@ -353087,10 +353163,10 @@ sym print:
 char 41
 end
 endclass
-class define WlDisplayRes WlResource 368 -
+class define WlDisplayRes WlResource 373 -
 method i
 cm 1 0 5 0 sync: WlDisplayRes 0 5
-src at 17492 17562
+src at 17764 17834
 lines 0 1
 temps m
 code 0600050004000f0101000f02000f03000f04020d12
@@ -353102,7 +353178,7 @@ sym finishCallback:time:
 end
 method i
 cm 1 0 7 0 getRegistry: WlDisplayRes 0 6
-src at 17565 17652
+src at 17837 17924
 lines 0 1
 temps m
 code 060007000600050004010f02010f03020f04010f05000d12
@@ -353114,10 +353190,10 @@ sym add:
 sym announce
 end
 endclass
-class define WlRegistryRes WlResource 373 -
+class define WlRegistryRes WlResource 378 -
 method i
 cm 0 0 4 0 announce WlRegistryRes 0 4
-src at 17695 17792
+src at 17967 18064
 lines 0 1
 temps
 code 000f00000f010017020f03010d12
@@ -353144,7 +353220,7 @@ sym do:
 end
 method i
 cm 1 3 7 0 bind: WlRegistryRes 0 23
-src at 17795 18281
+src at 18067 18553
 lines 0 3 17 4 65 5 75 6 128 7 155 8
 temps m g v r
 code 000f00000f0100170217030f040209010d050104051c0601050004050f07011a080615290001144000000409040a0500040b0f07010f0c000f0d010f0e0211010d0500040f0f070109020d05020501040f1c06011a1003157e00000409050104051c060104110f0d0105020f0c000f0d0104120f0d010f0e021101147f00010d0600050104131c06010600050004130f07010f14020f150109030d05030f16000d12
@@ -353196,12 +353272,12 @@ sym add:
 sym bound
 end
 endclass
-class define WlCallbackRes WlResource 386 -
+class define WlCallbackRes WlResource 391 -
 endclass
-class define WlCompositorRes WlResource 388 -
+class define WlCompositorRes WlResource 393 -
 method i
 cm 1 0 7 0 createSurface: WlCompositorRes 0 13
-src at 18366 18592
+src at 18638 18864
 lines 0 2 36 3
 temps m
 code 060007000f010107020f03001a040515220007050406040704080f09031101142300010d060007000600050004060f0a010f0b020f0c010d12
@@ -353221,7 +353297,7 @@ sym add:
 end
 method i
 cm 1 0 7 0 createRegion: WlCompositorRes 0 5
-src at 18595 18670
+src at 18867 18942
 lines 0 1
 temps m
 code 060007000600050004010f02010f03020f04010d12
@@ -353232,11 +353308,11 @@ sym client:id:
 sym add:
 end
 endclass
-class define WlRegionRes WlResource 397 -
+class define WlRegionRes WlResource 402 -
 ivars rects
 method c
 cm 0 0 3 -1000003 maxRects WlRegionRes 1 1
-src at 18827 18844
+src at 19099 19116
 lines 0 1
 temps
 code 04001112
@@ -353244,7 +353320,7 @@ int 256
 end
 method i
 cm 0 0 3 0 init WlRegionRes 0 2
-src at 18847 18886
+src at 19119 19158
 lines 0 1
 temps
 code 07000f01000a020d12
@@ -353253,14 +353329,14 @@ sym new
 end
 method i
 cm 0 0 3 -4 rects WlRegionRes 0 0
-src at 18889 18905
+src at 19161 19177
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 1 0 8 0 rectOf: WlRegionRes 0 11
-src at 18908 19054
+src at 19180 19326
 lines 0 1
 temps m
 code 0700050004010f020104030f0401050004050f020104030f0401050004060f020104070f0801050004090f020104070f08010f0a041112
@@ -353278,7 +353354,7 @@ sym x:y:width:height:
 end
 method i
 cm 1 1 5 0 add: WlRegionRes 0 14
-src at 19057 19349
+src at 19329 19621
 lines 0 3 9 4 25 5 40 6 48 7
 temps m r
 code 0005000f000109010d05010f0100151700001101141800010d060207020f030017040f05020a020d060205010f06010d06021c070007080f09001a0a03154d0000040b040c0f0d021101144e00010d12
@@ -353308,7 +353384,7 @@ sym fail:text:
 end
 method i
 cm 1 1 5 0 subtract: WlRegionRes 0 12
-src at 19352 19600
+src at 19624 19872
 lines 0 3 9 4 24 5
 temps m r
 code 0005000f000109010d060207010f020017030f04020a020d06021c050007060f07001a0803153500000409040a0f0b021101143600010d12
@@ -353336,18 +353412,18 @@ sym fail:text:
 end
 method i
 cm 0 0 3 0 snapshot WlRegionRes 0 1
-src at 19687 19714
+src at 19959 19986
 lines 0 1
 temps
 code 06020f00001112
 sym asArray
 end
 endclass
-class define WlSurfaceRes WlResource 423 -
+class define WlSurfaceRes WlResource 428 -
 ivars attached pendingBuffer pendingDx pendingDy pendingDamage pendingFrames pendingOpaque pendingInput pendingScale image opaque input scale role view committed dx dy subsurfaces
 method c
 cm 0 0 3 -1000003 maxDamageRects WlSurfaceRes 1 1
-src at 20143 20165
+src at 20415 20437
 lines 0 1
 temps
 code 04001112
@@ -353355,7 +353431,7 @@ int 64
 end
 method i
 cm 0 0 3 0 init WlSurfaceRes 0 5
-src at 20168 20395
+src at 20440 20667
 lines 0 2 20 3 40 4
 temps
 code 030a020d07000f01000a060d07000f01000a070d04020a040d04020a050d04020a120d04020a130d04030a0e0d04040a0c0d010a0d0d04020a110d12
@@ -353367,14 +353443,14 @@ array 0
 end
 method i
 cm 0 0 3 -13 image WlSurfaceRes 0 0
-src at 20398 20414
+src at 20670 20686
 lines 0 1
 temps
 code 060b1112
 end
 method i
 cm 0 0 4 0 width WlSurfaceRes 0 3
-src at 20417 20474
+src at 20689 20746
 lines 0 1
 temps
 code 060b011a0009150e000401141300060b0f02001112
@@ -353384,7 +353460,7 @@ sym width
 end
 method i
 cm 0 0 4 0 height WlSurfaceRes 0 3
-src at 20477 20536
+src at 20749 20808
 lines 0 1
 temps
 code 060b011a0009150e000401141300060b0f02001112
@@ -353394,7 +353470,7 @@ sym height
 end
 method i
 cm 0 0 4 0 hasContent WlSurfaceRes 0 1
-src at 20539 20567
+src at 20811 20839
 lines 0 1
 temps
 code 060b011a0009031a00091112
@@ -353402,49 +353478,49 @@ sym ==
 end
 method i
 cm 0 0 3 -14 opaque WlSurfaceRes 0 0
-src at 20570 20588
+src at 20842 20860
 lines 0 1
 temps
 code 060c1112
 end
 method i
 cm 0 0 3 -15 input WlSurfaceRes 0 0
-src at 20611 20627
+src at 20883 20899
 lines 0 1
 temps
 code 060d1112
 end
 method i
 cm 0 0 3 -17 role WlSurfaceRes 0 0
-src at 20630 20644
+src at 20902 20916
 lines 0 1
 temps
 code 060f1112
 end
 method i
 cm 1 0 3 -1015 role: WlSurfaceRes 0 0
-src at 20647 20682
+src at 20919 20954
 lines 0 1
 temps anObject
 code 05000a0f0d12
 end
 method i
 cm 0 0 3 -18 view WlSurfaceRes 0 0
-src at 20685 20699
+src at 20957 20971
 lines 0 1
 temps
 code 06101112
 end
 method i
 cm 1 0 3 -1016 view: WlSurfaceRes 0 0
-src at 20702 20731
+src at 20974 21003
 lines 0 1
 temps aView
 code 05000a100d12
 end
 method i
 cm 0 0 5 0 subsurfaces WlSurfaceRes 0 3
-src at 20788 20862
+src at 21060 21134
 lines 0 1
 temps
 code 06140e011a00091512000d07010f02000a141112
@@ -353454,7 +353530,7 @@ sym new
 end
 method i
 cm 0 3 6 0 rootViewAndOffset WlSurfaceRes 0 16
-src at 20955 21222
+src at 21227 21494
 lines 0 3 14 4 91 5
 temps s ox oy
 code 0009000d040009010d040009020d05000f0100011a020915270005000f030007040f050114280003155900050105000f03000f06001a070009010d050205000f03000f08001a070009020d05000f03000f090009000d140e00010d05000f0100011a0209156b0001149000070a040b0f0c010e040d05000f01000f0e020d0e040f05010f0e020d0e040b05020f0e020d1112
@@ -353477,7 +353553,7 @@ int 2
 end
 method i
 cm 1 1 7 0 outputRectOf: WlSurfaceRes 0 8
-src at 21314 21437
+src at 21586 21709
 lines 0 1
 temps r a
 code 000f00000e011a0109162a0009010d05010f02000500050104031c0401050104051c04010f06020f07011112
@@ -353492,7 +353568,7 @@ sym outputRectOf:
 end
 method i
 cm 1 1 4 0 isAncestorOf: WlSurfaceRes 0 5
-src at 21440 21624
+src at 21712 21896
 lines 0 3 5 4 64 5
 temps aSurface s
 code 050009010d0501011a0009161b0005010f010007020f0301141c0003153e0005010f01000f040009010d0501001a0009153900021101143a00010d140500010d031112
@@ -353504,28 +353580,28 @@ sym parent
 end
 method i
 cm 0 0 3 -19 committed WlSurfaceRes 0 0
-src at 21646 21670
+src at 21918 21942
 lines 0 1
 temps
 code 06111112
 end
 method i
 cm 0 0 3 -20 dx WlSurfaceRes 0 0
-src at 21755 21765
+src at 22027 22037
 lines 0 1
 temps
 code 06121112
 end
 method i
 cm 0 0 3 -21 dy WlSurfaceRes 0 0
-src at 21768 21778
+src at 22040 22050
 lines 0 1
 temps
 code 06131112
 end
 method i
 cm 0 1 6 0 takeOffset WlSurfaceRes 0 6
-src at 21781 21837
+src at 22053 22109
 lines 0 1
 temps r
 code 070004010f02010e040306120f04020d0e040106130f04020d09000d04050a120d04050a130d05001112
@@ -353538,7 +353614,7 @@ int 0
 end
 method i
 cm 1 0 5 0 attach: WlSurfaceRes 0 14
-src at 21857 22181
+src at 22129 22453
 lines 0 2 4 3 40 4 74 5 101 6
 temps m
 code 020a020d050004000f010104021a0306151700011425000600050004000f010107040f05020a030d050004060f010104021a0707164600050004080f010104021a070714470002157b00000f0900040a1a0b05156300000408040c0f0d021101146400010d050004060f01010a040d050004080f01010a05147c00010d12
@@ -353559,7 +353635,7 @@ sym fail:text:
 end
 method i
 cm 1 0 4 0 offset: WlSurfaceRes 0 3
-src at 22184 22242
+src at 22456 22514
 lines 0 1
 temps m
 code 050004000f01010a040d050004020f01010a050d12
@@ -353569,7 +353645,7 @@ int 2
 end
 method i
 cm 1 0 4 0 damage: WlSurfaceRes 0 1
-src at 22245 22276
+src at 22517 22548
 lines 0 1
 temps m
 code 0005000f00010d12
@@ -353577,7 +353653,7 @@ sym addDamage:
 end
 method i
 cm 1 0 4 0 damageBuffer: WlSurfaceRes 0 1
-src at 22279 22316
+src at 22551 22588
 lines 0 1
 temps m
 code 0005000f00010d12
@@ -353585,7 +353661,7 @@ sym addDamage:
 end
 method i
 cm 1 1 8 0 addDamage: WlSurfaceRes 0 22
-src at 22319 22744
+src at 22591 23016
 lines 0 3 26 4 62 5 78 6 94 7 113 8
 temps m r
 code 0700050004010f020104030f0401050004050f020104030f0401050004060f020107070f08000f09010500040a0f020107070f08000f09010f0b0409010d05010f0c00154c00001101144d00010d06061c0d00070e0f0f001a100515710007110606050117120f13020f14010a06147800060605010f15010d12
@@ -353621,7 +353697,7 @@ sym add:
 end
 method i
 cm 1 0 7 0 frame: WlSurfaceRes 0 11
-src at 22747 22945
+src at 23019 23217
 lines 0 2 28 3 48 4
 temps m
 code 06071c000004011a0205151a0000040304040f05021101141b00010d060007060600050004070f08010f09020f0a010d0607050004070f08010f0a010d12
@@ -353639,7 +353715,7 @@ sym add:
 end
 method i
 cm 1 0 5 0 setOpaqueRegion: WlSurfaceRes 0 9
-src at 22948 23095
+src at 23220 23367
 lines 0 1
 temps m
 code 050004000f010104021a030615140004041431000600050004000f010107050f06020e011a0709152e000d0011010f08000a080d12
@@ -353655,7 +353731,7 @@ sym snapshot
 end
 method i
 cm 1 0 5 0 setInputRegion: WlSurfaceRes 0 9
-src at 23098 23245
+src at 23370 23517
 lines 0 1
 temps m
 code 050004000f010104021a030615140004041431000600050004000f010107050f06020e011a0709152e000d0011010f08000a090d12
@@ -353671,7 +353747,7 @@ sym snapshot
 end
 method i
 cm 1 0 7 0 setBufferScale: WlSurfaceRes 0 8
-src at 23248 23381
+src at 23520 23653
 lines 0 1
 temps m
 code 050004000f010104001a02021529000004030404050004000f01010f05000f06010f07021101142a00010d050004000f01010a0a0d12
@@ -353686,7 +353762,7 @@ sym fail:text:
 end
 method i
 cm 1 0 7 0 setBufferTransform: WlSurfaceRes 0 9
-src at 23384 23516
+src at 23656 23788
 lines 0 1
 temps m
 code 050004000f0101040204030f040215150001142c000004000405050004000f01010f06000f07010f080211010d12
@@ -353702,7 +353778,7 @@ sym fail:text:
 end
 method i
 cm 1 2 5 0 commit: WlSurfaceRes 0 18
-src at 23519 24930
+src at 23791 25202
 lines 0 3 10 4 32 5 54 6 90 7 120 8 141 9 154 10 159 11 163 13 184 14 202 15 221 16 233 17 241 18 261 19 274 20 324 21 334 23
 temps m rects old
 code 061104001a01000a110d060a011a020915170001141f00060a0a0e0d010a0a0d0608011a0209152d000114350006080a0c0d010a080d0609011a020915430001145900060904031a02091551000114530006090a0d0d010a090d061206041a01000a120d061306051a01000a130d04040a040d04040a050d0610011a020915850001148a0006100f050009020d060609010d07060f07000a060d060215db00030a020d0603011a020916b40006030f080014b5000215ca00010a0b0d010a030d07060f0700090114d80000060305010f090209010d010a0314dc00010d000f0a00060706000f0b020d07060f07000a070d060f011a020915fe0001140401060f000f0c010d0610011a020915120101144d010502011a0209151f0101144301050206100f05001a0d0615300101144301000f0a000e05020f0e010d06100f05000f0e010d0501170f0f100111010d050117110f10010d12
@@ -353746,7 +353822,7 @@ end
 end
 method i
 cm 2 1 6 0 take:damage: WlSurfaceRes 0 16
-src at 25074 25549
+src at 25346 25821
 lines 0 3 49 4 76 5 105 7 111 8 117 9
 temps aBuffer rects all
 code 060b011a0009162d00060b0f010005000f01001a0207162900060b0f030005000f03001a0207142a0002142e000209020d0502154a00070405000f010005000f03000f05020a0b144b00010d0502156700070604070f08010e0407060b0f09000f0a020d1469000501170b0f0c010d05000f0d000d0502158700070e060b0f09000f0f0114890005011112
@@ -353779,7 +353855,7 @@ sym with:
 end
 method i
 cm 0 0 4 0 destroyed WlSurfaceRes 0 8
-src at 25552 25818
+src at 25824 26090
 lines 0 2 19 3 43 4 52 5
 temps
 code 060f011a0009150d0001141200060f0f01000d0614011a000915200001142a0006140f020017030f04010d000f0500000f06010d0610011a000915410001144e00000f050006100f07010d010a100d12
@@ -353802,10 +353878,10 @@ sym surfaceGone:
 sym unmap:
 end
 endclass
-class define WlShmRes WlResource 539 -
+class define WlShmRes WlResource 544 -
 method i
 cm 0 0 5 0 bound WlShmRes 0 5
-src at 25856 25928
+src at 26128 26200
 lines 0 1
 temps
 code 00040004010f02020d00040304040f02020d12
@@ -353819,7 +353895,7 @@ int 1
 end
 method i
 cm 1 2 7 0 createPool: WlShmRes 0 36
-src at 25931 26814
+src at 26203 27086
 lines 0 3 20 4 59 5 90 7 123 8 161 9 185 10 230 11
 temps m fd size
 code 050004000f010109010d050004020f010109020d050204031a040415390005010f05000d000400040605020f07000f08010f09021101143a00010d0502040a1a0b0315580005010f05000d000400040c0f09021101145900010d170d070e170f0f1002156a0001147a0005010f05000d00040004110f090211010d06000f120007130f14001a1505169d00000f16000f120007130f17001a1505149e000215b70005010f05000d071804190400041a0f1b03110114b800010d06000f1c0005021a1d0007130f1e001a0b0315e40005010f05000d071804190400041f0f1b03110114e500010d060007200600050004190f01010f2102050105020f22020f23010d12
@@ -353878,11 +353954,11 @@ sym fd:size:
 sym add:
 end
 endclass
-class define WlShmPoolRes WlResource 557 -
+class define WlShmPoolRes WlResource 562 -
 ivars fd size users gone
 method i
 cm 2 0 3 0 fd:size: WlShmPoolRes 0 1
-src at 27050 27133
+src at 27322 27405
 lines 0 1
 temps aDescriptor n
 code 05000a020d05010a030d04000a040d030a050d12
@@ -353890,21 +353966,21 @@ int 0
 end
 method i
 cm 0 0 3 -4 fd WlShmPoolRes 0 0
-src at 27136 27146
+src at 27408 27418
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -5 size WlShmPoolRes 0 0
-src at 27149 27163
+src at 27421 27435
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 5 10 0 createBuffer: WlShmPoolRes 0 29
-src at 27166 28001
+src at 27438 28273
 lines 0 3 50 4 102 5 174 6 241 7 291 8 301 9
 temps m offset w h stride format
 code 050004000f010109010d050004020f010109020d050004030f010109030d050004040f010109040d050004050f010109050d050504061a0706164600050504081a070614470002154e0001146500000406040905050f0a000f0b01040c0f0b010f0d0211010d050204061a0e03159b00050304061a0e03159700050104061a0f051593000504050204031a10081a0f051494000314980003149c000315a3000114ad0000040004110f0d0211010d050207120f13001a0e0316de00050307120f13001a0e0316da00050205031a100807120f14001a0e0314db000214df000215ef0000040004150f0d02110114f000010d0501050304081a160105041a10081a1700050204031a10081a170006031a0e0315210100040004180f0d021101142201010d060404081a17000a040d060007190600050004080f01010f1a0200050105020503050405050f1b060f1c010d12
@@ -353940,7 +354016,7 @@ sym add:
 end
 method i
 cm 1 0 6 0 resize: WlShmPoolRes 0 17
-src at 28004 28349
+src at 28276 28621
 lines 0 2 30 3 60 4 109 5
 temps m
 code 050004000f010106031a0202151c0000040304040f05021101141d00010d050004000f010104061a0703153a0000040304080f05021101143b00010d06000f090006031a0a01050004000f01011a0b00070c0f0d001a0703156b00070e04000403040f0f10031101146c00010d050004000f01010a030d12
@@ -353964,7 +354040,7 @@ sym object:code:text:
 end
 method i
 cm 0 0 4 0 release WlShmPoolRes 0 3
-src at 28352 28402
+src at 28624 28674
 lines 0 1
 temps
 code 060404001a01010a040d000f02000d12
@@ -353974,7 +354050,7 @@ sym closeIfUnused
 end
 method i
 cm 0 0 3 0 destroyed WlShmPoolRes 0 1
-src at 28405 28451
+src at 28677 28723
 lines 0 1
 temps
 code 020a050d000f00000d12
@@ -353982,7 +354058,7 @@ sym closeIfUnused
 end
 method i
 cm 0 0 4 0 closeIfUnused WlShmPoolRes 0 3
-src at 28454 28515
+src at 28726 28787
 lines 0 1
 temps
 code 0605150f00060404001a010414100003151b0006020f0200141c00010d12
@@ -353991,46 +354067,46 @@ sym <=
 sym close
 end
 endclass
-class define WlBufferRes WlResource 583 -
+class define WlBufferRes WlResource 588 -
 ivars pool offset width height stride format destroyedFlag
 method i
 cm 6 0 3 0 pool:offset:width:height:stride:format: WlBufferRes 0 0
-src at 28615 28781
+src at 28887 29053
 lines 0 1
 temps aPool o w h s f
 code 05000a020d05010a030d05020a040d05030a050d05040a060d05050a070d030a080d12
 end
 method i
 cm 0 0 3 -6 width WlBufferRes 0 0
-src at 28784 28800
+src at 29056 29072
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 0 0 3 -7 height WlBufferRes 0 0
-src at 28803 28821
+src at 29075 29093
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 3 -9 format WlBufferRes 0 0
-src at 28824 28842
+src at 29096 29114
 lines 0 1
 temps
 code 06071112
 end
 method i
 cm 0 0 3 -10 isDestroyed WlBufferRes 0 0
-src at 28845 28875
+src at 29117 29147
 lines 0 1
 temps
 code 06081112
 end
 method i
 cm 0 0 5 0 release WlBufferRes 0 3
-src at 28906 28973
+src at 29178 29245
 lines 0 1
 temps
 code 06081509000114110000040004010f02020d12
@@ -354040,7 +354116,7 @@ sym send:args:
 end
 method i
 cm 2 5 9 0 copy:into: WlBufferRes 0 29
-src at 29198 30012
+src at 29470 30284
 lines 0 3 59 4 72 5 92 6 100 7 113 8 131 9 133 10 143 11 176 12 191 13 211 14
 temps r aForm rowBytes maxRows y n data
 code 060305000f000004011a020106061a03081a040005000f050004061a03081a040006021c07001a0803153900000409040a0f0b021101143a00010d05000f0c0004061a030809020d040d060605020f0e011c0f0104010f0e0109030d05000f100009040d050405000f00001a110215e000050305000f000005041a02010f120109050d1713071417150f160209060d05061c0700050505021a03081a110215ae0000040904170f0b02110114af00010d000f1800041905061c07000f1a020d0005060505050205000f1b00050405010f1c060d050405051a040009040d146400010d12
@@ -354097,7 +354173,7 @@ sym put:rows:rowBytes:at:y:into:
 end
 method i
 cm 6 6 7 0 put:rows:rowBytes:at:y:into: WlBufferRes 0 11
-src at 30015 30440
+src at 30287 30712
 lines 0 3 21 4 85 5 115 6 135 7 159 8
 temps data n rowBytes x y aForm bits fs o d
 code 05050f000009060d05050f010004021a030809070d050304041a0506152900050205071a0506142a00031553000506050405071a030804061a0700050405011a070005071a0308050004060f08041101145400010d050405071a0308050304021a03081a070004061a070009080d040609090d0501090b0d0406090a0d050a050b1a090415c00005060508050805021a070004061a0a01050005090f08040d050805071a070009080d050905021a070009090d050a04061a0700090a0d147d00050b0d12
@@ -354115,17 +354191,17 @@ sym -
 end
 method i
 cm 0 0 3 0 destroyed WlBufferRes 0 1
-src at 30443 30517
+src at 30715 30789
 lines 0 1
 temps
 code 060815090001141200020a080d06020f00000d12
 sym release
 end
 endclass
-class define WlOutputRes WlResource 622 -
+class define WlOutputRes WlResource 627 -
 method i
 cm 0 1 8 0 bound WlOutputRes 0 33
-src at 30558 31010
+src at 30830 31282
 lines 0 3 10 4 105 5 164 6 189 7 257 8
 temps o
 code 000f00000f010009000d000402070304040f05010e040604070f08020d0e040904070f08020d0e040a05000f0b000f08020d0e040c05000f0d000f08020d0e040e04070f08020d0e040f04100f08020d0e041105000f12000f08020d0e040404070f08020d0f13020d0004140703040c0f05010e0406040a0f08020d0e040905000f15000f08020d0e040a05000f16000f08020d0e040c05000f17000f08020d0f13020d000f180004091a190515bb0000041a041b0f130214bc00010d000f1800040c1a190515ff0000041c070304060f05010e040605000f12000f08020d0f13020d00041d070304060f05010e040605000f1e000f08020d0f1302140001010d000f180004091a190515180100041f04200f1302141901010d12
@@ -354165,11 +354241,11 @@ str 646f6e65
 array 0
 end
 endclass
-class define WlView Object 635 -
+class define WlView Object 640 -
 ivars surface x y
 method c
 cm 3 0 6 0 surface:x:y: WlView 1 2
-src at 31149 31230
+src at 31421 31502
 lines 0 1
 temps aSurface ax ay
 code 000f00000500050105020f01031112
@@ -354178,7 +354254,7 @@ sym setSurface:x:y:
 end
 method i
 cm 3 0 4 0 setSurface:x:y: WlView 0 1
-src at 31233 31307
+src at 31505 31579
 lines 0 1
 temps s ax ay
 code 05000a000d05010a010d05020a020d0500000f00010d12
@@ -354186,14 +354262,14 @@ sym view:
 end
 method i
 cm 0 0 3 -2 surface WlView 0 0
-src at 31310 31330
+src at 31582 31602
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 0 client WlView 0 1
-src at 31333 31359
+src at 31605 31631
 lines 0 1
 temps
 code 06000f00001112
@@ -354201,28 +354277,28 @@ sym client
 end
 method i
 cm 0 0 3 -3 x WlView 0 0
-src at 31362 31370
+src at 31634 31642
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 y WlView 0 0
-src at 31373 31381
+src at 31645 31653
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 2 0 3 0 moveToX:y: WlView 0 0
-src at 31384 31422
+src at 31656 31694
 lines 0 1
 temps ax ay
 code 05000a010d05010a020d12
 end
 method i
 cm 0 0 7 0 clip WlView 0 5
-src at 31518 31586
+src at 31790 31858
 lines 0 1
 temps
 code 07000401040106000f020006000f03000f04041112
@@ -354234,7 +354310,7 @@ sym x:y:width:height:
 end
 method i
 cm 0 1 7 0 contentBounds WlView 0 5
-src at 31643 31730
+src at 31915 32002
 lines 0 1
 temps c
 code 000f000009000d07010601060205000f020005000f03000f04041112
@@ -354246,7 +354322,7 @@ sym x:y:width:height:
 end
 method i
 cm 0 0 3 0 bounds WlView 0 1
-src at 31801 31831
+src at 32073 32103
 lines 0 1
 temps
 code 000f00001112
@@ -354254,7 +354330,7 @@ sym contentBounds
 end
 method i
 cm 1 1 6 0 outputRectOf: WlView 0 6
-src at 31872 31967
+src at 32144 32239
 lines 0 1
 temps r c
 code 000f000009010d050005010f0101060105010f02001a0301060205010f04001a03010f05021112
@@ -354267,7 +354343,7 @@ sym translateX:y:
 end
 method i
 cm 2 0 5 0 acceptsInputAtX:y: WlView 0 2
-src at 31970 32032
+src at 32242 32304
 lines 0 1
 temps px py
 code 000f0000050005010f01021112
@@ -354276,14 +354352,14 @@ sym containsX:y:
 end
 method i
 cm 2 0 3 -1000000 framePartAtX:y: WlView 0 0
-src at 32115 32146
+src at 32387 32418
 lines 0 1
 temps px py
 code 011112
 end
 method i
 cm 3 2 9 0 draw:on:server: WlView 0 15
-src at 32246 32700
+src at 32518 32972
 lines 0 3 20 4 32 5 48 6 55 7 63 8 109 10
 temps r aForm aServer b c
 code 06000f0000011a0109151200001101141300010d000f020005000f030109030d05030f0400152e00001101142f00010d000f050009040d050204060f07010d050106000f0000050305040f080006011a090105040f0a0006021a09010f0b0205030f080005030f0a000f0c040d000600060105040f08001a0901060205040f0a001a090105030501040d0f0e060d12
@@ -354305,7 +354381,7 @@ sym draw:subsurfacesAtX:y:in:on:depth:
 end
 method i
 cm 6 0 4 0 draw:subsurfacesAtX:y:in:on:depth: WlView 0 6
-src at 32703 33226
+src at 32975 33498
 lines 0 2 33 3 38 8
 temps aSurface ox oy b aForm d
 code 05000f00000f0100161500050504021a030314160002151f00001101142000010d05000f000017040f05010d12
@@ -354344,7 +354420,7 @@ sym do:
 end
 method i
 cm 1 0 5 0 printOn: WlView 0 5
-src at 33229 33308
+src at 33501 33580
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06000f02010d04030f04010d12
@@ -354355,10 +354431,10 @@ char 41
 sym nextPut:
 end
 endclass
-class define WlSubcompositorRes WlResource 682 -
+class define WlSubcompositorRes WlResource 687 -
 method i
 cm 1 2 7 0 getSubsurface: WlSubcompositorRes 0 26
-src at 33525 34113
+src at 33797 34385
 lines 0 3 17 4 34 5 94 6 146 7 177 8 192 9 203 10
 temps m s p
 code 0600050004000f010107020f030209010d0600050004040f010107020f030209020d0501011a0509164b0005010f0600011a050915470005010f0700011a0509031a050914480002144c0002155c0000040804090f0a021101145d00010d0502011a0509167f00050205011a0509167b00050105020f0b01147c00021480000215900000040c040d0f0a021101149100010d05020f0e001c0f0004101a110515af0000040c04120f0a02110114b000010d05010713050105020f14020f15010d05020f0e0005010f16010d0600071706000500040c0f01010f180205010f19010f16010d12
@@ -354390,11 +354466,11 @@ sym client:id:
 sym surface:
 end
 endclass
-class define WlSubsurfaceRole Object 696 -
+class define WlSubsurfaceRole Object 701 -
 ivars surface parent x y
 method c
 cm 2 0 5 0 surface:parent: WlSubsurfaceRole 1 2
-src at 34206 34269
+src at 34478 34541
 lines 0 1
 temps s p
 code 000f0000050005010f01021112
@@ -354403,7 +354479,7 @@ sym setSurface:parent:
 end
 method i
 cm 2 0 3 0 setSurface:parent: WlSubsurfaceRole 0 1
-src at 34272 34341
+src at 34544 34613
 lines 0 1
 temps s p
 code 05000a000d05010a010d04000a020d04000a030d12
@@ -354411,28 +354487,28 @@ int 0
 end
 method i
 cm 0 0 3 -3 parent WlSubsurfaceRole 0 0
-src at 34344 34362
+src at 34616 34634
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 x WlSubsurfaceRole 0 0
-src at 34365 34373
+src at 34637 34645
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -5 y WlSubsurfaceRole 0 0
-src at 34376 34384
+src at 34648 34656
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 1 8 0 damageShown WlSubsurfaceRole 0 9
-src at 34446 34588
+src at 34718 34860
 lines 0 1
 temps o
 code 060007000401040106000f020006000f03000f04040f05010e011a0609162d0009000d06000f070005000f08010d12
@@ -354448,7 +354524,7 @@ sym damage:
 end
 method i
 cm 2 0 3 0 moveToX:y: WlSubsurfaceRole 0 1
-src at 34591 34665
+src at 34863 34937
 lines 0 1
 temps ax ay
 code 000f00000d05000a020d05010a030d000f00000d12
@@ -354456,7 +354532,7 @@ sym damageShown
 end
 method i
 cm 2 2 6 0 restackAbove:below: WlSubsurfaceRole 0 10
-src at 34668 35094
+src at 34940 35366
 lines 0 3 8 4 40 5 48 6 58 7 68 8 110 9 115 10
 temps aSurface aBool sibs i
 code 06010f000009020d050006011a0109161c00050205000f0201141d0002152400011427000311010d050206000f03010d050006011a0109154400050206000f0401146d00050205000f050109030d0501155f000502060005030f0602146d0005020600050304071a08000f06020d000f09000d021112
@@ -354473,14 +354549,14 @@ sym damageShown
 end
 method i
 cm 1 0 2 -1 committed: WlSubsurfaceRole 0 0
-src at 35097 35120
+src at 35369 35392
 lines
 temps aSurface
 code 12
 end
 method i
 cm 0 0 5 0 detach WlSubsurfaceRole 0 6
-src at 35185 35328
+src at 35457 35600
 lines 0 1
 temps
 code 0601011a0009150f00001101141000010d000f01000d06010f0200060017030f04020d010a010d0600010f05010d12
@@ -354499,7 +354575,7 @@ sym role:
 end
 method i
 cm 0 0 3 0 surfaceDestroyed WlSubsurfaceRole 0 1
-src at 35331 35363
+src at 35603 35635
 lines 0 1
 temps
 code 000f00000d12
@@ -354507,25 +354583,25 @@ sym detach
 end
 method i
 cm 0 0 3 0 parentGone WlSubsurfaceRole 0 1
-src at 35366 35392
+src at 35638 35664
 lines 0 1
 temps
 code 000f00000d12
 sym detach
 end
 endclass
-class define WlSubsurfaceRes WlResource 724 -
+class define WlSubsurfaceRes WlResource 729 -
 ivars surface
 method i
 cm 1 0 3 -1002 surface: WlSubsurfaceRes 0 0
-src at 35451 35478
+src at 35723 35750
 lines 0 1
 temps s
 code 05000a020d12
 end
 method i
 cm 0 0 4 0 role WlSubsurfaceRes 0 3
-src at 35481 35570
+src at 35753 35842
 lines 0 1
 temps
 code 06020f000007010f020115150006020f0000141600011112
@@ -354535,7 +354611,7 @@ sym isKindOf:
 end
 method i
 cm 1 1 6 0 setPosition: WlSubsurfaceRes 0 6
-src at 35573 35654
+src at 35845 35926
 lines 0 1
 temps m r
 code 000f00000e011a010916220009010d0501050004020f0301050004040f03010f05020d12
@@ -354548,7 +354624,7 @@ sym moveToX:y:
 end
 method i
 cm 1 0 5 0 placeAbove: WlSubsurfaceRes 0 1
-src at 35657 35701
+src at 35929 35973
 lines 0 1
 temps m
 code 000500030f00020d12
@@ -354556,7 +354632,7 @@ sym place:below:
 end
 method i
 cm 1 0 5 0 placeBelow: WlSubsurfaceRes 0 1
-src at 35704 35747
+src at 35976 36019
 lines 0 1
 temps m
 code 000500020f00020d12
@@ -354564,7 +354640,7 @@ sym place:below:
 end
 method i
 cm 2 1 5 0 place:below: WlSubsurfaceRes 0 11
-src at 35750 36032
+src at 36022 36304
 lines 0 3 17 4 70 5
 temps m aBool o
 code 0600050004000f010107020f030209020d000f0400011a05091633000502011a0509162f00050206021a0509143000021434000215440000040604070f08021101144500010d000f0400050205010f090215580001146200000406040a0f080211010d12
@@ -354582,21 +354658,21 @@ str 6e6f742061207369626c696e67
 end
 method i
 cm 1 0 2 -1 setSync: WlSubsurfaceRes 0 0
-src at 36035 36049
+src at 36307 36321
 lines
 temps m
 code 12
 end
 method i
 cm 1 0 2 -1 setDesync: WlSubsurfaceRes 0 0
-src at 36052 36068
+src at 36324 36340
 lines
 temps m
 code 12
 end
 method i
 cm 0 1 5 0 destroyed WlSubsurfaceRes 0 3
-src at 36071 36120
+src at 36343 36392
 lines 0 1
 temps r
 code 000f00000e011a010916140009000d05000f02000d12
@@ -359750,7 +359826,7 @@ end
 sym ensure:
 end
 endclass
-file 95-wlznested.st 20933 692289976
+file 95-wlznested.st 22690 821304712
 class define WlHostKeymap Object 20 -
 ivars syms
 method c
@@ -360850,15 +360926,17 @@ end
 sym do:
 end
 endclass
-class classExtend WlServer - 332 -
+class classExtend WlServer - 335 -
 method c
-cm 1 16 7 0 cliRun: WlServer 1 82
-src at 17270 20386
-lines 0 3 10 4 15 5 28 6 38 7 67 8 83 9 99 10 115 11 165 12 192 14 245 15 279 16 289 17 304 18 317 19 325 20 353 21 362 22 370 23 404 24 432 25 484 26 493 27 505 28 517 29 529 30 548 31 569 32 595 33 604 34 614 35 616 36 628 38 647 39 652 40 685 41 696 42 710 43 775 44 799 45 818 46 836 47
-temps args w h i host out path srv shown name headless xwayland xw desktop a v d
-code 040009010d040109020d040209030d050305001c03001a0404152e01050005031c0501090e0d050305001c03001a0602153f001707070817090f0a0214400001090f0d050e040b1a0c0615530002090d142001050e040d1a0c0615630002090b142001050e040e1a0c0615730002090a142001050e040f1a0c0615a100050305001c03001a0602159d00000500050304021a10001c05010f1101149e000314a2000315c0000500050304021a10001c050109090d050304021a10000903142001050e04121a0c0616d400050e04131a0c0614d5000215f100050f011a140916ed00050f041504160f170214ee000314f20003151701050e04181a0c06150601050f0901140a01050f09020d050304021a100009031420010719041a0f1b0111010d050304021a100009030d140f00010d050a021a1409153d0101146001071c0f1d0009040d0504011a1409155f0107190e041e0f1b010d0f1f001101146001010d0509011a140915720107200f210014910107220f23000f24000e011a140916910109100d051004250f260105090f260109060d0506011a140915ae0107190e04270f1b010d0f1f00110114af01010d0509011a140916c301072805060f290114c4010315e20107190e042a05060f2601042b0f26010f1b010d0f1f00110114e301010d0504011a140915f901072c050105020f2d02140202172e0708172f0f0a0209050d0720050605050f300209070d05070e07310f32000f33000f34010d0f35000d0504011a140915310201143802050505070f36010d07190e0437050604380f39010f3a000f26010f1b010d0f1f000d050b021a1409157202073b05070f3c01090c0d173d0708173e0f0a02147302010d050d021a1409158502173f0f4000148602010d044109080d05070f420015a9020504011a140916a50205050f430014a6020214aa0203150503074404020f45010f46000d05070f470007440f48000f49010d05070f4a001c030005081a4b0315000305070f4a00050804021a100005070f4a001c03000f4c02174d0f4e010d05070f4a001c03000908140103010d148c02010d0504011a140915140301141e0305050f4a00174f0f4e010d050c011a1409152c0301143103050c0f50000d05070f420015420305070f5000144303010d071904510f1b010d12
+cm 1 22 7 0 cliRun: WlServer 1 114
+src at 17599 22131
+lines 0 3 10 4 18 5 23 6 36 7 46 8 75 9 107 10 123 11 139 12 155 13 171 14 207 15 224 17 262 18 282 20 321 21 351 23 422 24 449 26 502 27 536 28 546 29 561 30 587 31 595 32 623 33 632 34 640 35 674 36 702 37 754 38 763 40 785 41 805 42 819 44 828 45 840 46 852 47 864 48 888 49 907 50 941 51 967 52 976 53 995 54 1054 55 1063 56 1073 57 1075 58 1087 60 1106 61 1111 62 1131 63 1142 64 1156 65 1221 66 1258 67 1277 68 1295 69 1301 70
+temps args w h i host out path srv shown name headless drm helperArgs logDir layout xwayland xw desktop a v s d screen
+code 040009010d040109020d07020f0300090c0d040409030d050305001c05001a0604152f02050005031c070109120d050305001c05001a08021547001709070a170b0f0c021448000109130d050305001c05001a08021567000500050304041a0d001c07011468000109140d0512040e1a0f06157b00020911142102051204101a0f06158b0002090f142102051204111a0f06159b0002090a142102051204121a0f0615ab0002090b142102051204131a0f0615cb000514011a140916c7000005140f150114c8000314cc000315e000051409090d050304041a0d000903142102051204161a0f06150201051404171a0f0616fe00051404181a0f0614ff000214030103151a0105140f1900090e0d050304041a0d0009031421020512041a1a0f06153d010513011a140916390105130404041b0f1c02143a0103143e0103155f01050c0e05120f1d010d05130f1e000f1d010d050304041a0d0009031421020512041f1a0f06167301051204201a0f061474010215a2010514011a1409169e0105141c050004211a0604159a01051404220f23010f2400149b0103149f010314a3010315c101050c0e05120f1d010d05140f1d010d050304041a0d000903142102051204251a0f0616d501051204261a0f0614d6010215f2010513011a140916ee010513042104270f1c0214ef010314f30103151802051204281a0f0615070205130901140b02051309020d050304041a0d0009031421020729042a0f2b0111010d050304041a0d0009030d141700010d050a021a1409164302050b021a140914440202154b0201146e02072c0f2d0009040d0504011a1409156d0207290e042e0f2b010d0f2f001101146e02010d0509011a140915800207300f3100149f0207320f33000f34000e011a1409169f0209150d051504350f360105090f360109060d0506011a140915bc0207290e04370f2b010d0f2f00110114bd02010d0509011a140916d102073805060f390114d2020315f00207290e043a05060f3601043b0f36010f2b010d0f2f00110114f102010d050b021a140915330307320f33000f34000e011a1409150e030d043c090d0d050c0e043d0f1d010d050d043e0f36010f1d010d173f070a17400f0c0209051453030504011a14091548030741050105020f42021451031743070a17440f0c0209050d0730050605050f450209070d050e011a1409156d030114770305070f4600050e0f47010d05070e07480f49000f4a000f4b010d0f4c000d0504011a1409159d03050b021a1409149e030215ab03050505070f4d0114ac03010d07290e044e0506044f0f50010f51000f36010f2b010d0f2f000d050b021a1409151c0405050f52000e011a140915e0030d045309160d07290e045405160f360104550f360105050f56000f1e000f360104570f360105050f58000f1e000f360104590f36010f2b010d0f2f00141d04010d050f021a1409153d04075a05070f5b0109100d175c070a175d0f0c02143e04010d0511021a1409155004175e0f5f00145104010d046009080d05070f610015670405050f62001468040315c304076304040f64010f65000d05070f660007630f67000f68010d05070f69001c050005081a6a0315be0405070f6900050804041a0d0005070f69001c05000f6b02176c0f6d010d05070f69001c0500090814bf04010d145704010d0504011a140915d704050b021a140914d8040215e80405050f6900176e0f6d0114e904010d0510011a140915f7040114fc0405100f6f000d05070f6100150d0505070f6f00140e05010d05050f70000d072904710f2b010d12
 int 1280
 int 800
+global OrderedCollection
+sym new
 int 1
 sym size
 sym <=
@@ -360867,7 +360945,7 @@ sym <
 block
 cm 0 0 5 0 . WlServer 1 4
 src -
-lines 0 7
+lines 0 8
 temps
 code 08010008010304001a01001c02010f030013
 int 1
@@ -360879,32 +360957,46 @@ global Error
 block
 cm 1 0 4 0 . WlServer 1 1
 src -
-lines 0 7
+lines 0 8
 temps e
 code 0500010f000113
 sym return:
 end
 sym on:do:
+sym +
 str 2d2d6465736b746f70
 sym =
 str 2d2d787761796c616e64
 str 2d2d686561646c657373
+str 2d2d64726d
 str 2d2d736f636b6574
-sym +
+sym ==
 sym isSocketName:
+str 2d2d6c61796f7574
+str 7573
+str 6672
+sym asSymbol
+str 2d2d74696d656f7574
+int 86400
+sym between:and:
+sym add:
+sym printString
+str 2d2d63617264
+str 2d2d636f6e6e6563746f72
+int 64
+str 2d
+sym startsWith:
+sym not
 str 2d2d7769647468
 str 2d2d686569676874
-sym ==
-int 64
 int 8192
-sym between:and:
 str 2d2d7769647468
 global Transcript
-str 75736167653a207374207761796c616e64205b2d2d776964746820575d205b2d2d68656967687420485d205b2d2d686561646c6573735d205b2d2d787761796c616e645d205b2d2d6465736b746f705d205b2d2d736f636b6574204e414d455d
+str 75736167653a207374207761796c616e64205b2d2d776964746820575d205b2d2d68656967687420485d205b2d2d686561646c657373207c202d2d64726d5d205b2d2d787761796c616e645d205b2d2d6465736b746f705d205b2d2d736f636b6574204e414d455d205b2d2d6c61796f75742075737c66725d205b2d2d74696d656f757420535d205b2d2d6361726420504154485d205b2d2d636f6e6e6563746f72204e414d455d
 sym showCr:
 global WlNestedOutput
 sym hostPath
-str 7374207761796c616e643a206e6f205761796c616e642073657373696f6e20285741594c414e445f444953504c415920616e64205844475f52554e54494d455f444952293b20747279202d2d686561646c657373
+str 7374207761796c616e643a206e6f205761796c616e642073657373696f6e20285741594c414e445f444953504c415920616e64205844475f52554e54494d455f444952293b20747279202d2d686561646c6573732c206f72202d2d64726d206f6e2061207465787420636f6e736f6c65
 sym flush
 global WlServer
 sym freeSocketPath
@@ -360918,12 +361010,37 @@ global Fs
 sym exists:
 str 7374207761796c616e643a20
 str 20657869737473
+str 2f746d70
+str 2d2d6c6f67
+str 2f73742d73657373696f6e2e6c6f67
+block
+cm 0 0 4 0 . WlServer 1 2
+src -
+lines 0 42
+temps
+code 070008010c0f010113
+global WlDrmOutput
+sym launch:
+end
+block
+cm 1 0 6 0 . WlServer 1 6
+src -
+lines 0 42
+temps e
+code 07000e040105000f02000f03010f04010d0f05001b130113
+global Transcript
+str 7374207761796c616e643a20
+sym messageText
+sym ,
+sym showCr:
+sym flush
+end
 global WlHeadlessOutput
 sym width:height:
 block
 cm 0 0 7 0 . WlServer 1 3
 src -
-lines 0 28
+lines 0 46
 temps
 code 070008010408010108010204010f020413
 global WlNestedOutput
@@ -360933,7 +361050,7 @@ end
 block
 cm 1 0 6 0 . WlServer 1 6
 src -
-lines 0 28
+lines 0 46
 temps e
 code 07000e040105000f02000f03010f04010d0f05001b130113
 global Transcript
@@ -360944,6 +361061,8 @@ sym showCr:
 sym flush
 end
 sym listenOn:output:
+sym seat
+sym layout:
 global WmFrameStyle
 sym default
 sym desk
@@ -360954,14 +361073,22 @@ str 7374207761796c616e643a206c697374656e696e673b2072756e20636c69656e747320776974
 char 47
 sym splitOn:
 sym last
+sym name
+str 73637265656e
+str 7374207761796c616e643a20
+str 20
+sym width
+str 78
+sym height
+str 3b204374726c2d416c742d4261636b737061636520656e6473207468652073657373696f6e
 global WlXwayland
 sym server:
 block
 cm 0 0 6 0 . WlServer 1 7
 src -
-lines 0 35
+lines 0 57
 temps
-code 08010c0f00000d07010e040208010c0f03000f04010f05010d0f060013
+code 0801100f00000d07010e04020801100f03000f04010f05010d0f060013
 sym start
 global Transcript
 str 7374207761796c616e643a205820636c69656e7473207769746820444953504c41593d
@@ -360973,9 +361100,9 @@ end
 block
 cm 1 0 6 0 . WlServer 1 7
 src -
-lines 0 36
+lines 0 58
 temps e
-code 07000e040105000f02000f03010f04010d0f05000d08010c0f06000d010c010c13
+code 07000e040105000f02000f03010f04010d0f05000d0801100f06000d010c011013
 global Transcript
 str 7374207761796c616e643a20
 sym messageText
@@ -360987,7 +361114,7 @@ end
 block
 cm 0 0 6 0 . WlServer 1 3
 src -
-lines 0 38
+lines 0 60
 temps
 code 07000801060801070f01000801070f020313
 global Desktop
@@ -361010,7 +361137,7 @@ sym copyFrom:to:
 block
 cm 1 0 6 0 . WlServer 1 5
 src -
-lines 0 43
+lines 0 65
 temps l
 code 07000e040105000f02010f03010d0f040013
 global Transcript
@@ -361023,7 +361150,7 @@ sym do:
 block
 cm 1 0 6 0 . WlServer 1 5
 src -
-lines 0 44
+lines 0 66
 temps l
 code 07000e040105000f02010f03010d0f040013
 global Transcript
@@ -361033,11 +361160,12 @@ sym showCr:
 sym flush
 end
 sym stop
+sym close
 str 7374207761796c616e643a2073746f70706564
 end
 method c
 cm 1 0 4 0 isSocketName: WlServer 1 6
-src at 20445 20601
+src at 22190 22346
 lines 0 1
 temps aString
 code 05000f000015230005001c010004021a0304151f00050017040f050114200003142400031112
@@ -363402,6 +363530,1855 @@ str 776c5f73656174
 int 7
 global WlSeatRes
 sym addGlobal:version:class:
+end
+endclass
+file 95-wlzsession.st 23878 285609308
+class define WlDrmOutput WlOutputDevice 25 -
+ivars socket job server memory name refresh mmW mmH active busy seq flips closed log version devices process keymapSource hostKeymap shift altGr capsLock pressed buttons x256 y256 axisRest arrow softwareCursor remoteChecksum
+method c
+cm 0 0 3 -1000003 version WlDrmOutput 1 1
+src at 2133 2147
+lines 0 1
+temps
+code 04001112
+int 1
+end
+method c
+cm 0 0 3 -1000003 maxRects WlDrmOutput 1 1
+src at 2258 2274
+lines 0 1
+temps
+code 04001112
+int 64
+end
+method c
+cm 0 0 3 -1000003 maxDevices WlDrmOutput 1 1
+src at 2298 2316
+lines 0 1
+temps
+code 04001112
+int 64
+end
+method c
+cm 0 0 3 -1000003 maxSide WlDrmOutput 1 1
+src at 2409 2426
+lines 0 1
+temps
+code 04001112
+int 8192
+end
+method c
+cm 1 0 4 0 on: WlDrmOutput 1 2
+src at 2549 2598
+lines 0 1
+temps aSocket
+code 000f000005000f01011112
+sym basicNew
+sym setSocket:
+end
+method c
+cm 1 7 6 0 launch: WlDrmOutput 1 28
+src at 2801 3867
+lines 0 3 11 4 37 5 59 6 81 7 91 11 93 12 99 13 108 14 126 15 155 16
+temps options helper dir path listener job sock deadline
+code 07000f01000f020009010d0501011a030915230007040f050004060f07011101142400010d07000f01000f08000e011a03091538000d040909020d0502040a0f0b01170c070d170e0f0f020f0b0109030d071005030f110109040d171217130f14010d0506011a030915990005050f1500157c0005050f1600147d00010d07040f050004170005050f18000f19010f0b010f07011101149a00010d171a0704171b0f0f021112
+global Platform
+sym current
+sym sessionHelperPath
+sym ==
+global WaylandError
+sym new
+str 73742d73657373696f6e206e6f7420666f756e643a206d616b65202d43206666692073742d73657373696f6e2c206f72207365742053545f53455353494f4e
+sym signal:
+sym waylandRuntimeDirectory
+str 2f746d70
+str 2f73742d73657373696f6e2d
+sym ,
+block
+cm 0 0 4 0 . WlDrmOutput 1 3
+src -
+lines 0 6
+temps
+code 070004010f020113
+global Crypto
+int 6
+sym randomHex:
+end
+global Error
+block
+cm 1 0 4 0 . WlDrmOutput 1 4
+src -
+lines 0 6
+temps e
+code 050007000f01000f02000f030113
+global Delay
+sym millisecondClock
+sym printString
+sym return:
+end
+sym on:do:
+global ServerSocket
+sym listenOnUnix:
+block
+cm 0 0 7 0 . WlDrmOutput 1 22
+src -
+lines 0 8 54 9 68 10 115 11
+temps
+code 0700070104020f03010e04040801010f05020d0e040604070f05020d0e04020801030f05020d0801000f08000f09010f0a010c01050d070b0f0c00040d1a0e000c01070d0801040f0f000c0106011a1009156f00070b0f0c000801071a1102156b000801050f1200146c000314700003158100070b04130f14010f15000d1444000113
+global Job
+global Array
+int 3
+sym basicNew:
+int 1
+sym basicAt:put:
+int 2
+str 2d2d736f636b6574
+sym asArray
+sym ,
+sym open:
+global Delay
+sym millisecondClock
+int 15000
+sym +
+sym acceptNow
+sym ==
+sym <
+sym isRunning
+int 20
+sym forMilliseconds:
+sym wait
+end
+block
+cm 0 0 3 0 . WlDrmOutput 1 1
+src -
+lines 0 12
+temps
+code 0801040f000013
+sym close
+end
+sym ensure:
+sym isRunning
+sym kill
+str 73742d73657373696f6e20646964206e6f7420636f6e6e6563743a20
+sym errorOutput
+sym tailOf:
+block
+cm 0 0 5 0 . WlDrmOutput 1 3
+src -
+lines 0 16
+temps
+code 000801060f00010e0801050f01010d0f020013
+sym on:
+sym job:
+sym yourself
+end
+block
+cm 1 0 4 0 . WlDrmOutput 1 4
+src -
+lines 0 16
+temps e
+code 07000f010005000f02000f03011b130113
+global WaylandError
+sym new
+sym messageText
+sym signal:
+end
+end
+method c
+cm 1 1 5 0 tailOf: WlDrmOutput 1 10
+src at 3957 4163
+lines 0 3 19 4 59 5
+temps aString s
+code 0500011a0009150e000401141000050009010d05011c020004031a0403153900050105011c020004051a060105011c02000f07020901143a00010d05010f08001548000409144a0005011112
+sym ==
+str 
+sym size
+int 400
+sym >
+int 399
+sym -
+sym copyFrom:to:
+sym isEmpty
+str 6e6f206f7574707574
+end
+method c
+cm 2 0 5 0 detachedWidth:height: WlDrmOutput 1 2
+src at 4282 4357
+lines 0 1
+temps w h
+code 000f0000050005010f01021112
+sym basicNew
+sym setDetachedWidth:height:
+end
+method i
+cm 0 0 5 0 initState WlDrmOutput 0 8
+src at 4360 4697
+lines 0 2 22 3 54 4 90 5
+temps
+code 030a0d0d020a090d030a0a0d04000a0b0d04000a0c0d07010f02000a0e0d07010f02000a100d07030f02000a170d07040f02000a180d04000a140d04000a150d030a160d0705040604000f07020a1b0d04000a190d04000a1a0d020a1d0d12
+int 0
+global OrderedCollection
+sym new
+global Dictionary
+global Set
+global Array
+int 2
+sym new:withAll:
+end
+method i
+cm 2 0 5 0 setDetachedWidth:height: WlDrmOutput 0 6
+src at 4700 4841
+lines 0 1
+temps w h
+code 000f00000d0701050005010f02020a000d04030a050d04040a060d04050a070d04050a080d12
+sym initState
+global Form
+sym width:height:
+str 44455441434845442d31
+int 60000
+int 0
+end
+method i
+cm 1 0 3 -1003 server: WlDrmOutput 0 0
+src at 4844 4881
+lines 0 1
+temps aServer
+code 05000a030d12
+end
+method i
+cm 0 0 3 -5 server WlDrmOutput 0 0
+src at 4884 4902
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -25 pressedKeys WlDrmOutput 0 0
+src at 4954 4978
+lines 0 1
+temps
+code 06171112
+end
+method i
+cm 1 0 5 0 setSocket: WlDrmOutput 0 5
+src at 4981 5367
+lines 0 2 5 3 10 8 12 9
+temps aSocket
+code 05000a010d000f00000d1701070217030f04020d12
+sym initState
+block
+cm 0 1 7 0 . WlDrmOutput 0 17
+src -
+lines 0 4 33 5 42 6 51 7 78 8
+temps m
+code 00070004010f02010e040304040f05020d0e040107060f07000f05020d0f08010d0600011a090915580000040a0f0b0109000d0500011a0909154c00070c0f0d00040e0f0f011b1301144d00010d0005000f10010d1421000113
+global Array
+int 2
+sym basicNew:
+int 1
+sym hello
+sym basicAt:put:
+global WlDrmOutput
+sym version
+sym send:
+sym ==
+int 15000
+sym nextMessageWithin:
+global WaylandError
+sym new
+str 73742d73657373696f6e20656e646564206265666f726520697473206f7574707574
+sym signal:
+sym handle:
+end
+global Error
+block
+cm 1 0 4 0 . WlDrmOutput 0 5
+src -
+lines 0 9
+temps e
+code 000f00000d07010f020005000f03000f04011b130113
+sym close
+global WaylandError
+sym new
+sym messageText
+sym signal:
+end
+sym on:do:
+end
+method i
+cm 1 0 3 -1002 job: WlDrmOutput 0 0
+src at 5370 5395
+lines 0 1
+temps aJob
+code 05000a020d12
+end
+method i
+cm 0 0 3 -4 job WlDrmOutput 0 0
+src at 5398 5410
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -7 name WlDrmOutput 0 0
+src at 5413 5427
+lines 0 1
+temps
+code 06051112
+end
+method i
+cm 0 0 3 -1000003 description WlDrmOutput 0 1
+src at 5430 5494
+lines 0 1
+temps
+code 04001112
+str 536d616c6c74616c6b20636f6d706f7369746f72206173207468652073657373696f6e202844524d2f4b4d5329
+end
+method i
+cm 0 0 3 -8 refresh WlDrmOutput 0 0
+src at 5497 5517
+lines 0 1
+temps
+code 06061112
+end
+method i
+cm 0 0 3 -9 physicalWidth WlDrmOutput 0 0
+src at 5520 5542
+lines 0 1
+temps
+code 06071112
+end
+method i
+cm 0 0 3 -10 physicalHeight WlDrmOutput 0 0
+src at 5545 5568
+lines 0 1
+temps
+code 06081112
+end
+method i
+cm 0 0 3 -17 helperVersion WlDrmOutput 0 0
+src at 5605 5631
+lines 0 1
+temps
+code 060f1112
+end
+method i
+cm 0 0 3 0 isOpen WlDrmOutput 0 1
+src at 5634 5656
+lines 0 1
+temps
+code 060d0f00001112
+sym not
+end
+method i
+cm 0 0 3 -11 isActive WlDrmOutput 0 0
+src at 5659 5679
+lines 0 1
+temps
+code 06091112
+end
+method i
+cm 0 0 3 0 isReady WlDrmOutput 0 1
+src at 5735 5788
+lines 0 1
+temps
+code 060d0f00001519000609151500060a0f000014160003141a00031112
+sym not
+end
+method i
+cm 0 0 3 -12 isBusy WlDrmOutput 0 0
+src at 5791 5807
+lines 0 1
+temps
+code 060a1112
+end
+method i
+cm 0 0 3 -14 flips WlDrmOutput 0 0
+src at 5810 5826
+lines 0 1
+temps
+code 060c1112
+end
+method i
+cm 0 0 3 -18 devices WlDrmOutput 0 0
+src at 5829 5849
+lines 0 1
+temps
+code 06101112
+end
+method i
+cm 0 0 3 -16 log WlDrmOutput 0 0
+src at 5852 5864
+lines 0 1
+temps
+code 060e1112
+end
+method i
+cm 1 0 4 0 note: WlDrmOutput 0 5
+src at 5867 5943
+lines 0 1
+temps aString
+code 060e05000f00010d060e1c010004021a0303151d00060e0f0400141e00010d12
+sym add:
+sym size
+int 100
+sym >
+sym removeFirst
+end
+method i
+cm 1 0 3 -1029 softwareCursor: WlDrmOutput 0 0
+src at 6049 6104
+lines 0 1
+temps aBoolean
+code 05000a1d0d12
+end
+method i
+cm 0 0 3 -32 remoteChecksum WlDrmOutput 0 0
+src at 6182 6216
+lines 0 1
+temps
+code 061e1112
+end
+method i
+cm 0 0 4 0 requestChecksum WlDrmOutput 0 2
+src at 6219 6285
+lines 0 1
+temps
+code 010a1e0d0004000f01010d12
+array 1
+sym checksum
+sym send:
+end
+method i
+cm 1 0 7 0 switchTo: WlDrmOutput 0 10
+src at 6353 6444
+lines 0 1
+temps n
+code 05000f00001514000500040104020f03021415000315380000070404050f06010e040104070f08020d0e040505000f08020d0f0901143900010d12
+sym isInteger
+int 1
+int 63
+sym between:and:
+global Array
+int 2
+sym basicNew:
+sym switch
+sym basicAt:put:
+sym send:
+end
+method i
+cm 1 0 6 0 send: WlDrmOutput 0 6
+src at 6464 6573
+lines 0 1
+temps anArray
+code 060d160e000601011a0009140f00021516000114270006010701070205000f03010f04010f05010d12
+sym ==
+global Framing
+global Wire
+sym encode:
+sym frame:
+sym send:
+end
+method i
+cm 0 1 5 0 nextMessage WlDrmOutput 0 7
+src at 6648 6928
+lines 0 3 12 4 29 5
+temps f
+code 1700070117020f030209000d0500011a0409151b00011101141c00010d1705070117060f03021112
+block
+cm 0 0 4 0 . WlDrmOutput 0 2
+src -
+lines 0 3
+temps
+code 070006010f010113
+global Framing
+sym receiveFrom:
+end
+global WireError
+block
+cm 1 0 5 0 . WlDrmOutput 0 6
+src -
+lines 0 3
+temps e
+code 07000f0100040205000f03000f04010f05011b130113
+global WaylandError
+sym new
+str 73742d73657373696f6e3a20
+sym messageText
+sym ,
+sym signal:
+end
+sym on:do:
+sym ==
+block
+cm 0 0 4 0 . WlDrmOutput 0 2
+src -
+lines 0 5
+temps
+code 07000801000f010113
+global Wire
+sym decode:
+end
+block
+cm 1 0 5 0 . WlDrmOutput 0 6
+src -
+lines 0 5
+temps e
+code 07000f0100040205000f03000f04010f050113
+global WaylandError
+sym new
+str 73742d73657373696f6e3a20
+sym messageText
+sym ,
+sym signal:
+end
+end
+method i
+cm 1 0 5 0 nextMessageWithin: WlDrmOutput 0 7
+src at 6931 7160
+lines 0 2 16 3 29 4
+temps ms
+code 0601170005000f010215100001141c0007020f030004040f050111010d000f06001112
+block
+cm 0 0 4 0 . WlDrmOutput 0 5
+src -
+lines 0 2
+temps
+code 060104000f01010d06010f020004001a0305161d0006010f0400141e000213
+int 4
+sym pull:
+sym buffered
+sym >=
+sym ended
+end
+sym waitUntil:timeoutMs:
+global WaylandError
+sym new
+str 73742d73657373696f6e3a206e6f20616e737765722066726f6d207468652068656c706572
+sym signal:
+sym nextMessage
+end
+method i
+cm 1 0 5 0 attach: WlDrmOutput 0 6
+src at 7186 7299
+lines 0 2 5 3
+temps aServer
+code 05000a030d170007010f020004031a04000f05010a110d12
+block
+cm 0 0 3 0 . WlDrmOutput 0 1
+src -
+lines 0 3
+temps
+code 000f000013
+sym eventLoop
+end
+global Processor
+sym activePriority
+int 1
+sym +
+sym forkAt:
+end
+method i
+cm 0 1 5 0 eventLoop WlDrmOutput 0 12
+src at 7302 7772
+lines 0 2 5 3 17 4 26 5 49 6 50 8 61 9
+temps m
+code 060d163b001700070117020f030209000d0500011a0409153100060d152300011429000004050f06010d000f07001437000017080f09010d140000010d0603011a0409154a0001145b0006030f0a00155a0006030f0b00145b00010d12
+block
+cm 0 0 3 0 . WlDrmOutput 0 1
+src -
+lines 0 3
+temps
+code 000f000013
+sym nextMessage
+end
+global Error
+block
+cm 1 0 5 0 . WlDrmOutput 0 5
+src -
+lines 0 3
+temps e
+code 00040005000f01000f02010f03010d0500010f040113
+str 68656c7065723a20
+sym messageText
+sym ,
+sym note:
+sym return:
+end
+sym on:do:
+sym ==
+str 7468652068656c70657220656e646564
+sym note:
+sym close
+block
+cm 0 0 5 0 . WlDrmOutput 0 4
+src -
+lines 0 7 2 8
+temps
+code 1700070117020f030213
+block
+cm 0 0 4 0 . WlDrmOutput 0 1
+src -
+lines 0 7
+temps
+code 000802000f000113
+sym handle:
+end
+global WaylandError
+block
+cm 1 0 4 0 . WlDrmOutput 0 4
+src -
+lines 0 8
+temps e
+code 0005000f00000f01010d000f02000d0500010f030113
+sym messageText
+sym note:
+sym close
+sym return:
+end
+sym on:do:
+end
+sym critical:
+sym isRunning
+sym stop
+end
+method i
+cm 1 1 4 0 critical: WlDrmOutput 0 5
+src at 7876 8127
+lines 0 3 5 4
+temps aBlock guarded
+code 170009010d0603011a010915160005010f020014200006030f030005010f04011112
+block
+cm 0 0 5 0 . WlDrmOutput 0 3
+src -
+lines 0 3
+temps
+code 080100070017010f020213
+global Error
+block
+cm 1 0 5 0 . WlDrmOutput 0 6
+src -
+lines 0 3
+temps e
+code 00040005000f01000f02000f03010f04010d0500010f050113
+str 636f6d706f7369746f72206572726f72206f6e20696e7075743a20
+sym messageText
+sym printString
+sym ,
+sym note:
+sym return:
+end
+sym on:do:
+end
+sym ==
+sym value
+sym lock
+sym critical:
+end
+method i
+cm 1 2 6 0 present: WlDrmOutput 0 27
+src at 8227 9041
+lines 0 3 38 4 46 5 54 6 64 7 80 8 120 9 130 10 138 11 146 12 156 13 160 14
+temps rects rs flat
+code 060d161a0006090f00001616000604011a010914170002141b0002152400001101142500010d07020f030009010d050017040f05010d000f060017070f05010d05010f0800154e00001101144f00010d05011c0900070a0f0b001a0c031576000702050105010f0d00170e0f0f020f10010901147700010d1711071217130f14020d07020f030009020d050117150f05010d060b04161a17000a0b0d020a0a0d17180719171a0f14020d12
+sym not
+sym ==
+global OrderedCollection
+sym new
+block
+cm 1 1 4 0 . WlDrmOutput 0 4
+src -
+lines 0 5
+temps r k
+code 050006000f00000f010109010d05010f02001519000114210008010105010f030113
+sym bounds
+sym intersect:
+sym isEmpty
+sym add:
+end
+sym do:
+sym cursorRects
+block
+cm 1 0 4 0 . WlDrmOutput 0 1
+src -
+lines 0 6
+temps r
+code 08010105000f000113
+sym add:
+end
+sym isEmpty
+sym size
+global WlDrmOutput
+sym maxRects
+sym >
+sym first
+block
+cm 2 0 4 0 . WlDrmOutput 0 1
+src -
+lines 0 8
+temps a r
+code 050005010f000113
+sym merge:
+end
+sym inject:into:
+sym with:
+block
+cm 0 0 4 0 . WlDrmOutput 0 2
+src -
+lines 0 9
+temps
+code 08010117000f010113
+block
+cm 1 0 4 0 . WlDrmOutput 0 1
+src -
+lines 0 9
+temps r
+code 0005000f000113
+sym write:
+end
+sym do:
+end
+global DescriptorError
+block
+cm 1 0 5 0 . WlDrmOutput 0 5
+src -
+lines 0 9
+temps e
+code 00040005000f01000f02010f03010d000f04001b130113
+str 6672616d65206d656d6f72793a20
+sym messageText
+sym ,
+sym note:
+sym close
+end
+sym on:do:
+block
+cm 1 0 5 0 . WlDrmOutput 0 5
+src -
+lines 0 11
+temps r
+code 0801020e05000f00000f01010d0e05000f02000f01010d0e05000f03000f01010d05000f04000f010113
+sym left
+sym add:
+sym top
+sym width
+sym height
+end
+int 1
+sym +
+block
+cm 0 0 7 0 . WlDrmOutput 0 9
+src -
+lines 0 14
+temps
+code 00070004010f02010e040304040f05020d0e0406060b0f05020d0e04010801020f07000f05020d0f080113
+global Array
+int 3
+sym basicNew:
+int 1
+sym frame
+sym basicAt:put:
+int 2
+sym asArray
+sym send:
+end
+global Error
+block
+cm 1 0 5 0 . WlDrmOutput 0 5
+src -
+lines 0 14
+temps e
+code 00040005000f01000f02010f03010d000f040013
+str 68656c7065723a20
+sym messageText
+sym ,
+sym note:
+sym close
+end
+end
+method i
+cm 1 8 9 0 write: WlDrmOutput 0 18
+src at 9135 9677
+lines 0 3 33 4 65 5 98 6 107 7 131 8 162 9 185 10 207 11 233 12
+temps r fs bits w bytes y - o row
+code 000f000004011a020809010d06000f030009020d05000f000004011a020809030d05000f040004051a0606153d0005000f0000000f00001a0606143e0003158100050205000f070005011a020804081a090005000f0a0005011a02080f0b0209040d00050405000f0c020d0604050405000f070005011a02080f0d021101148200010d05000f070009050d05000f0a0004081a0e0109060d050505061a0f04150001050505011a020805000f040004011a02081a090009070d0502050704081a0900050705031a09000f0b0209080d000508071005000f0400050505000f000004080f11040f0c020d0604050805070f0d020d050504081a090009050d149800010d12
+sym width
+int 4
+sym *
+sym bits
+sym left
+int 0
+sym =
+sym top
+int 1
+sym +
+sym bottom
+sym copyFrom:to:
+sym drawArrowOn:rect:
+sym write:at:
+sym -
+sym <=
+global Rect
+sym x:y:width:height:
+end
+method i
+cm 0 0 3 -30 arrow WlDrmOutput 0 0
+src at 9756 9772
+lines 0 1
+temps
+code 061c1112
+end
+method i
+cm 0 1 7 0 arrowWanted WlDrmOutput 0 11
+src at 9775 10055
+lines 0 3 61 4 69 5
+temps rows
+code 061d1531000603011a0009162d0006030f0100011a000916290006030f01000f0200011a0009142a0003142e00031432000315390001143c000111010d07030f040009000d070506030f01000f060006030f01000f070005000f08001c090005001c09000f0a041112
+sym ==
+sym seat
+sym cursor
+global WlNestedOutput
+sym arrow
+global Rect
+sym pointerX
+sym pointerY
+sym first
+sym size
+sym x:y:width:height:
+end
+method i
+cm 0 2 6 0 cursorRects WlDrmOutput 0 16
+src at 10154 10563
+lines 0 3 7 4 38 5 109 6 117 7 148 8 153 9
+temps want out
+code 000f000009000d0500011a0109151900061c011a0109141a000315240004021101142500010d0500011a0109166000061c011a0109165c0005000f0300061c0f03001a040615580005000f0500061c0f05001a040614590003145d000314610003156b0004061101146c00010d07070f080009010d0709040a0f0b010e040c061c0f0d020d0e040a05000f0d020d170e0f0f010d05000a1c0d05011112
+sym arrowWanted
+sym ==
+array 0
+sym left
+sym =
+sym top
+array 0
+global OrderedCollection
+sym new
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+block
+cm 1 1 4 0 . WlDrmOutput 0 5
+src -
+lines 0 7
+temps r k
+code 0500011a0009150d0001142e00050006000f01000f020109010d05010f030015260001142e0008010105010f040113
+sym ==
+sym bounds
+sym intersect:
+sym isEmpty
+sym add:
+end
+sym do:
+end
+method i
+cm 2 10 6 0 drawArrowOn:rect: WlDrmOutput 0 25
+src at 10566 11125
+lines 0 3 17 4 27 5 43 6 51 7 82 8 105 9 136 10 159 11 173 12 193 13 232 14
+temps bytes r k rows y - row x - ch i v
+code 061c011a0009150f00001101141000010d061c05010f010109020d05020f0200152900001101142a00010d07030f040009030d05020f050009040d05020f060004071a080109050d050405051a0904152f0105030504061c0f05001a080104071a0a001c0b0109060d05020f0c0009070d05020f0d0004071a080109080d050705081a090415200105060507061c0f0c001a080104071a0a001c0b0109090d0509040e1a0f0615ad0001141201050904101a0f0615bc00041114be000412090b0d050405010f05001a080105010f13001a1408050705010f0c001a08011a0a0004151a1408090a0d05000e050a04071a0a00050b0f16020d0e050a04171a0a00050b0f16020d050a04181a0a00050b0f16020d050704071a0a0009070d147e00010d050404071a0a0009040d144800010d12
+sym ==
+sym intersect:
+sym isEmpty
+global WlNestedOutput
+sym arrow
+sym top
+sym bottom
+int 1
+sym -
+sym <=
+sym +
+sym at:
+sym left
+sym right
+char 32
+sym =
+char 88
+int 0
+int 255
+sym width
+sym *
+int 4
+sym at:put:
+int 2
+int 3
+end
+method i
+cm 0 1 4 0 pointerMoved WlDrmOutput 0 3
+src at 11201 11357
+lines 0 3 7 4 28 5
+temps want
+code 000f000009000d061c011a010915140001141b000603061c0f02010d0500011a010915290001143000060305000f02010d12
+sym arrowWanted
+sym ==
+sym damage:
+end
+method i
+cm 1 0 5 0 fail: WlDrmOutput 0 5
+src at 11437 11505
+lines 0 1
+temps aString
+code 07000f0100040205000f03010f04011112
+global WaylandError
+sym new
+str 73742d73657373696f6e3a20
+sym ,
+sym signal:
+end
+method i
+cm 4 1 5 0 int:at:from:to: WlDrmOutput 0 12
+src at 11508 11775
+lines 0 3 34 4 44 5 102 6
+temps m i lo hi v
+code 05001c000005011a01021520000005000f020004030f04010f05011101142100010d050005011c060109040d05040f07001540000504050205030f080214410003154800011465000005000f020004090f040105010f0a000f0401040b0f04010f050111010d05041112
+sym size
+sym <
+sym first
+str 3a206d697373696e6720617267756d656e74
+sym ,
+sym fail:
+sym at:
+sym isInteger
+sym between:and:
+str 3a20617267756d656e7420
+sym printString
+str 206f7574206f662072616e6765
+end
+method i
+cm 2 1 5 0 bool:at: WlDrmOutput 0 9
+src at 11778 11986
+lines 0 3 34 4 44 5 87 6
+temps m i v
+code 05001c000005011a01021520000005000f020004030f04010f05011101142100010d050005011c060109020d0502021a0709163e000502031a0709143f0002154600011456000005000f020004080f04010f050111010d05021112
+sym size
+sym <
+sym first
+str 3a206d697373696e6720617267756d656e74
+sym ,
+sym fail:
+sym at:
+sym ==
+str 3a206e6f74206120626f6f6c65616e
+end
+method i
+cm 3 1 5 0 string:at:max: WlDrmOutput 0 13
+src at 11989 12258
+lines 0 3 34 4 44 5 113 6
+temps m i n v
+code 05001c000005011a01021520000005000f020004030f04010f05011101142100010d050005011c060109030d05030f070015500005030f08000f0900154c0005031c000005021a0a04144d000314510003155800011470000005000f0200040b0f040105020f0c000f04010f050111010d05031112
+sym size
+sym <
+sym first
+str 3a206d697373696e6720617267756d656e74
+sym ,
+sym fail:
+sym at:
+sym isString
+sym isSymbol
+sym not
+sym <=
+str 3a206e6f74206120737472696e67206f66206174206d6f737420
+sym printString
+end
+method i
+cm 1 1 10 0 handle: WlDrmOutput 0 57
+src at 12261 13889
+lines 0 3 68 4 102 5 110 6 143 7 166 8 197 9 230 10 259 11 292 12 319 13 369 14 419 15 464 16 509 17 566 18 589 20
+temps m k
+code 05000f000015330005000f0100152f0005000f02000f0300152b0005000f02001c040004051a0604142c00031430000314340003153b00011443000004070f080111010d05001c040004091a0a031564000005000f0200040b0f0c010f08011101146500010d05000f020009010d0501040d1a0e09158d00000500040f041004110f12040a0f0d001101148e00010d050104131a0e0915a4000005000f1401110114a500010d050104151a0e0915c30000000500040f04160f17030f0801110114c400010d050104181a0e0915e40000000500040f0419041a0f12040f1b01110114e500010d0501041c1a0e0915010100000500040f0f1d020f1e011101140201010d0501041f1a0e09152201000500040f041904200f12040a1e0d001101142301010d0600011a0e09153d0100042105010f0c010f22011101143e01010d050104231a0e09156f0100000500040f041904240f12040005000425041904100f120404101a26060f27021101147001010d050104281a0e0915a10100000500040f041904240f12040005000425041904100f120404101a26060f2902110114a201010d0501042a1a0e0915ce0100000500040f042b042c0f12040005000425042b042c0f12040f2d02110114cf01010d0501042e1a0e0915fb0100000500040f042b042c0f12040005000425042b042c0f12040f2f02110114fc01010d050104301a0e0915340200000500040f041904100f12040005000425043104320f12040005000433041904340f12040f35031101143502010d050104361a0e09154b020005000f37011101144c02010d00043805010f0c010f22010d12
+sym isArray
+sym notEmpty
+sym first
+sym isSymbol
+sym size
+int 32
+sym <=
+str 61206d6573736167652074686174206973206e6f74207b236e616d6520e280a67d
+sym fail:
+int 8
+sym >
+str 3a20746f6f206d616e7920617267756d656e7473
+sym ,
+sym hello
+sym ==
+int 2
+int 1
+int 1000000
+sym int:at:from:to:
+sym output
+sym output:
+sym error
+int 1024
+sym string:at:max:
+sym flipped
+int 0
+int 1152921504606846976
+sym flipped:
+sym active
+sym bool:at:
+sym active:
+sym checksum
+int 4294967295
+str 6265666f726520746865206f75747075743a20
+sym note:
+sym key
+int 767
+int 3
+sym =
+sym key:pressed:
+sym button
+sym button:pressed:
+sym motion
+int -1073741824
+int 1073741824
+sym motionX:y:
+sym motionAbsolute
+sym pointerToX:y:
+sym axis
+int -100000000000
+int 100000000000
+int 4
+int 16
+sym axis:value:source:
+sym device
+sym device:
+str 756e6b6e6f776e206d65737361676520
+end
+method i
+cm 1 3 10 0 output: WlDrmOutput 0 36
+src at 13892 14572
+lines 0 3 13 4 31 5 49 6 62 7 101 8 105 9 120 10 135 11 150 12 155 13 167 14 187 15
+temps m w h n
+code 000500040004010f020309030d0005000403040407050f06000f070409010d0005000408040407050f06000f070409020d0600011a0909153e00011468000501000f0a001a0b061556000502000f0c001a0b0614570003155e000114640000040d0f0e010d0011010d000500040f041004110f07040a060d0005000412041304140f07040a070d0005000415041304140f07040a080d05030a050d0716050105020f17020a000d0718050105021a190804081a19080f1a010a040d0601071b071c071d04080f1e010e0404041f0f20020d0e040005010f20020d0e040305020f20020d0e0408050104081a19080f20020d0f21010f2201071d04040f1e010e040406040f20020d0f23020d12
+int 2
+int 64
+sym string:at:max:
+int 3
+int 1
+global WlDrmOutput
+sym maxSide
+sym int:at:from:to:
+int 4
+sym ==
+sym width
+sym =
+sym height
+str 6f757470757420726573697a6564206279207468652068656c7065723a2069676e6f726564
+sym note:
+int 5
+int 1000
+int 1000000
+int 6
+int 0
+int 100000
+int 7
+global Form
+sym width:height:
+global Descriptor
+sym *
+sym sharedMemory:
+global Framing
+global Wire
+global Array
+sym basicNew:
+sym buffer
+sym basicAt:put:
+sym encode:
+sym frame:
+sym send:fds:
+end
+method i
+cm 1 0 5 0 flipped: WlDrmOutput 0 9
+src at 14575 14786
+lines 0 2 31 3 44 4 48 5 58 6
+temps n
+code 0500060b1a0006150e0001141e0000040105000f02000f03010f040111010d060a15280001142b000011010d030a0a0d060c04051a06000a0c0d0603011a070915470001144c0006030f08000d12
+sym =
+str 666c69707065642061206672616d65206e6f742073656e743a20
+sym printString
+sym ,
+sym note:
+int 1
+sym +
+sym ==
+sym schedule
+end
+method i
+cm 1 0 4 0 active: WlDrmOutput 0 7
+src at 14837 15095
+lines 0 2 18 3 23 4 27 5 32 6 60 7
+temps aBoolean
+code 050006091a0006151000001101141100010d05000a090d030a0a0d0609153c000004010f02010d0603011a03091534000114390006030f04001447000004050f02010d000f06000d12
+sym =
+str 5654206261636b
+sym note:
+sym ==
+sym damageAll
+str 56542073776974636865642061776179
+sym releaseAll
+end
+method i
+cm 0 0 4 0 releaseAll WlDrmOutput 0 6
+src at 15177 15358
+lines 0 2 14 3 25 4
+temps
+code 06170f00000f010017020f03010d06180f010017040f03010d04050a140d04050a150d12
+sym keys
+sym asArray
+block
+cm 1 0 5 0 . WlDrmOutput 0 1
+src -
+lines 0 2
+temps code
+code 000500030f000213
+sym key:pressed:
+end
+sym do:
+block
+cm 1 0 5 0 . WlDrmOutput 0 1
+src -
+lines 0 3
+temps code
+code 000500030f000213
+sym button:pressed:
+end
+int 0
+end
+method i
+cm 0 0 4 0 hostKeymap WlDrmOutput 0 6
+src at 15453 15699
+lines 0 2 33 3 53 4 64 5 77 6
+temps
+code 0603011a000916150006030f0100011a000914160002151f00011101142000010d061206030f01000f02001a000915350001144c0006030f01000f02000a120d070306120f04000f05010a130d06131112
+sym ==
+sym seat
+sym keymap
+global WlHostKeymap
+sym text
+sym fromText:
+end
+method i
+cm 2 5 7 0 key:pressed: WlDrmOutput 0 26
+src at 15784 16824
+lines 0 3 7 4 24 5 29 7 47 8 65 9 82 10 92 11 116 12 140 13 162 14 208 15 225 16 237 18 249 19 259 20 288 21 317 22 346 23
+temps code down km base sym bit cp
+code 000f000009020d0502011a0109151600001101141700010d050115ed00061705000f0201152d00001101142e00010d0502050004031a04000303030f050409030d0503011a0109155000001101145100010d070605030f070109050d050504081a0906157200061404081a04000a14147300010d0505040a1a0906158a00061504081a04000a15148b00010d0503040b1a090615a00006160f0c000a1614a100010d0505040d1a0e0315b100050314cd000502050004031a04000614040d1a0e030615040d1a0e0306160f050409040d0504011a010915df0000110114e000010d0617050005041c0f02143c010617050017100f110209040d070605040f070109050d050504081a0906151e01061404081a1201040d0f13010a14141f01010d0505040a1a0906153b01061504081a1201040d0f13010a15143c01010d05041c140004081a090615550105040f15000f1600145701041709060d06030f18000504050605010f19030d12
+sym hostKeymap
+sym ==
+sym includesKey:
+int 8
+sym +
+sym keysymOf:shift:altGr:lock:
+global WlKeymap
+sym modifierOf:
+int 1
+sym =
+int 128
+str 436170735f4c6f636b
+sym not
+int 0
+sym >
+sym at:put:
+block
+cm 0 0 3 0 . WlDrmOutput 0 0
+src -
+lines 0 18
+temps
+code 001b130113
+end
+sym removeKey:ifAbsent:
+sym -
+sym max:
+sym size
+sym first
+sym value
+int -1
+sym seat
+sym keyName:codepoint:pressed:
+end
+method i
+cm 2 1 5 0 button:pressed: WlDrmOutput 0 13
+src at 16893 17293
+lines 0 3 51 4 56 5 84 6 110 7
+temps code down b
+code 050004001a0106150f000402143000050004031a0106151e000404143000050004051a0106152d00040614300000110109020d0501155400061805000f0701154800001101144900010d061805000f0801146d00061805000f0701156200011465000011010d061805000f09010d0603011a0a09157b000114870006030f0b00050205010f0c020d12
+int 272
+sym =
+int 1
+int 273
+int 3
+int 274
+int 2
+sym includes:
+sym add:
+sym remove:
+sym ==
+sym seat
+sym button:pressed:
+end
+method i
+cm 2 2 5 0 motionX:y: WlDrmOutput 0 11
+src at 17331 17530
+lines 0 3 32 4 64 5 74 6
+temps dx dy nx ny
+code 061905001a000004010f0201000f030004041a050104061a07080f080109020d061a05011a000004010f0201000f090004041a050104061a07080f080109030d05020a190d05030a1a0d000f0a000d12
+sym +
+int 0
+sym max:
+sym width
+int 1
+sym -
+int 256
+sym *
+sym min:
+sym height
+sym movePointer
+end
+method i
+cm 2 0 5 0 pointerToX:y: WlDrmOutput 0 10
+src at 17533 17683
+lines 0 2 27 3 54 4
+temps x y
+code 050004000f0101000f020004031a04010f050104061a07080a190d050104000f0101000f080004031a04010f050104061a07080a1a0d000f09000d12
+int 0
+sym max:
+sym width
+int 1
+sym -
+sym min:
+int 256
+sym *
+sym height
+sym movePointer
+end
+method i
+cm 0 0 4 0 pointerX WlDrmOutput 0 2
+src at 17686 17711
+lines 0 1
+temps
+code 061904001c01011112
+int 256
+sym //
+end
+method i
+cm 0 0 4 0 pointerY WlDrmOutput 0 2
+src at 17714 17739
+lines 0 1
+temps
+code 061a04001c01011112
+int 256
+sym //
+end
+method i
+cm 0 1 5 0 movePointer WlDrmOutput 0 7
+src at 17742 17994
+lines 0 3 17 4 25 5 67 6 81 7
+temps seat
+code 0603011a0009150f00001101141000010d06030f010009000d05000f0200000f02001a030615370005000f0400000f04001a030614380003154100001101144200010d0500000f0200000f04000f05020d000f06000d12
+sym ==
+sym seat
+sym pointerX
+sym =
+sym pointerY
+sym pointerX:y:
+sym pointerMoved
+end
+method i
+cm 3 3 7 0 axis:value:source: WlDrmOutput 0 15
+src at 18094 18487
+lines 0 3 34 4 54 5 64 6 89 7 120 8
+temps a v s unit rest notches
+code 050204001a0106161400050204021a010614150002151d000403141f00040409030d061b050004001a05001c060105011a050009040d050405030f070109050d061b050004001a05000504050505031a08081a09011c0a020d0505040b1a0106166c000603011a0c09146d0002157600001101147700010d0500040b1a010615910006030f0d00040b05050f0e02149d0006030f0d000505040b0f0e020d12
+int 1
+sym =
+int 4
+int 1500
+int 1000
+sym +
+sym at:
+sym quo:
+sym *
+sym -
+sym at:put:
+int 0
+sym ==
+sym seat
+sym axisX:y:
+end
+method i
+cm 1 3 7 0 device: WlDrmOutput 0 33
+src at 18490 19142
+lines 0 3 26 4 36 5 73 6 86 7 96 8 148 9 158 10 211 11 221 12
+temps m kind n kinds
+code 05001c000004011a02021518000004030f04011101141900010d050004051c060109010d050104071a0809163800050104091a0809143900021540000114480000040a0f040111010d000500040b040c0f0d0309020d050004011c060109030d05030f0e0015830005031c0000040f1a1004157f00050317110f12011480000314840003158b00011493000004130f040111010d050104071a080915d30006101c000007140f15001a020215cf000610071604050f17010e041805020f19020d0e040505030f19020d0f1a0114d0000114dc000610171b0f1c010a100d00041d05010f1e01041f0f1e0105020f1e010f20010d12
+sym size
+int 4
+sym <
+str 6465766963653a206d697373696e6720617267756d656e74
+sym fail:
+int 2
+sym at:
+sym added
+sym ==
+sym removed
+str 6465766963653a206e656974686572206164646564206e6f722072656d6f766564
+int 3
+int 256
+sym string:at:max:
+sym isArray
+int 8
+sym <=
+block
+cm 1 0 4 0 . WlDrmOutput 0 4
+src -
+lines 0 8
+temps x
+code 05000f000015150005001c010004021a03041416000313
+sym isSymbol
+sym size
+int 32
+sym <=
+end
+sym allSatisfy:
+str 6465766963653a20626164206b696e6473
+global WlDrmOutput
+sym maxDevices
+global Array
+sym basicNew:
+int 1
+sym basicAt:put:
+sym add:
+block
+cm 1 0 4 0 . WlDrmOutput 0 2
+src -
+lines 0 11
+temps d
+code 05000f00000801021a010613
+sym first
+sym =
+end
+sym reject:
+str 64657669636520
+sym ,
+str 3a20
+sym note:
+end
+method i
+cm 0 0 5 0 close WlDrmOutput 0 11
+src at 19145 19600
+lines 0 2 13 3 17 4 27 5 37 6 60 8
+temps
+code 060d150b00001101140c00010d020a0d0d1700070117020f03020d1704070117050f03020d0604011a060915320001143b001707070117080f03020d0602011a060915490001144e0017090f0a000d12
+block
+cm 0 0 6 0 . WlDrmOutput 0 6
+src -
+lines 0 4
+temps
+code 06010700070104020f03010f04010f050113
+global Framing
+global Wire
+array 1
+sym quit
+sym encode:
+sym frame:
+sym send:
+end
+global Error
+block
+cm 1 0 4 0 . WlDrmOutput 0 1
+src -
+lines 0 4
+temps e
+code 0500010f000113
+sym return:
+end
+sym on:do:
+block
+cm 0 0 3 0 . WlDrmOutput 0 1
+src -
+lines 0 5
+temps
+code 06010f000013
+sym close
+end
+block
+cm 1 0 4 0 . WlDrmOutput 0 1
+src -
+lines 0 5
+temps e
+code 0500010f000113
+sym return:
+end
+sym ==
+block
+cm 0 0 3 0 . WlDrmOutput 0 1
+src -
+lines 0 6
+temps
+code 06040f000013
+sym close
+end
+block
+cm 1 0 4 0 . WlDrmOutput 0 1
+src -
+lines 0 6
+temps e
+code 0500010f000113
+sym return:
+end
+block
+cm 0 0 4 0 . WlDrmOutput 0 6
+src -
+lines 0 8
+temps
+code 070004010f02010f03000d06020f0400151b0006020f0500141c000113
+global Delay
+int 3
+sym forSeconds:
+sym wait
+sym isRunning
+sym kill
+end
+sym fork
+end
+endclass
+class define SessionSimulator Object 401 -
+ivars listener socket screen memory stride width height manual pendingSeq frames received process opening
+method c
+cm 3 0 6 0 listenOn:width:height: SessionSimulator 1 2
+src at 20065 20152
+lines 0 1
+temps aPath w h
+code 000f00000500050105020f01031112
+sym basicNew
+sym setPath:width:height:
+end
+method c
+cm 2 0 6 0 listenOn:opening: SessionSimulator 1 4
+src at 20279 20389
+lines 0 1
+temps aPath messages
+code 000f00000e05010f01010d0500040204020f03031112
+sym basicNew
+sym setOpening:
+int 16
+sym setPath:width:height:
+end
+method i
+cm 1 0 3 -1012 setOpening: SessionSimulator 0 0
+src at 20392 20436
+lines 0 1
+temps messages
+code 05000a0c0d12
+end
+method i
+cm 3 0 5 0 setPath:width:height: SessionSimulator 0 9
+src at 20439 20694
+lines 0 2 31 3 39 4 49 5
+temps aPath w h
+code 05010a050d05020a060d0700050105020f01020a020d030a070d04020a090d07030f04000a0a0d070505000f06010a000d17070f08000a0b0d12
+global Form
+sym width:height:
+int 0
+global OrderedCollection
+sym new
+global ServerSocket
+sym listenOnUnix:
+block
+cm 0 0 3 0 . SessionSimulator 0 1
+src -
+lines 0 5
+temps
+code 000f000013
+sym serve
+end
+sym fork
+end
+method i
+cm 0 0 3 -4 screen SessionSimulator 0 0
+src at 20697 20715
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -11 frames SessionSimulator 0 0
+src at 20718 20736
+lines 0 1
+temps
+code 06091112
+end
+method i
+cm 0 0 3 -12 received SessionSimulator 0 0
+src at 20780 20802
+lines 0 1
+temps
+code 060a1112
+end
+method i
+cm 0 0 3 -5 memory SessionSimulator 0 0
+src at 20805 20823
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 0 beManual SessionSimulator 0 0
+src at 20868 20895
+lines 0 1
+temps
+code 020a070d12
+end
+method i
+cm 0 0 3 -10 pendingSeq SessionSimulator 0 0
+src at 20898 20924
+lines 0 1
+temps
+code 06081112
+end
+method i
+cm 0 1 7 0 flip SessionSimulator 0 10
+src at 20927 21034
+lines 0 1
+temps s
+code 0608011a0009150d0001143c00060809000d010a080d00070104020f03010e040404050f06020d0e040705000f06020d0e040204080f06020d0f09010d12
+sym ==
+global Array
+int 3
+sym basicNew:
+int 1
+sym flipped
+sym basicAt:put:
+int 2
+int 0
+sym send:
+end
+method i
+cm 0 0 4 0 isConnected SessionSimulator 0 1
+src at 21037 21067
+lines 0 1
+temps
+code 0601011a0009031a00091112
+sym ==
+end
+method i
+cm 0 1 7 0 serve SessionSimulator 0 25
+src at 21070 21567
+lines 0 2 8 3 14 4 31 5 40 7 47 8 122 9 131 10 139 11
+temps m
+code 06000f00000a010d06000f01000d0601011a0209151d00001101141e00010d060c011a02091583000004030f04010d00070504060f07010e040804090f0a020d0e040b040c0f0a020d0e040d06050f0a020d0e040e06060f0a020d0e040f04100f0a020d0e041104120f0a020d0e040604130f0a020d0f04010d0004140f0401148a00060c17150f16010d000f170009000d0500011a020916a4000005000f180114a500010d0500011a0209031a0209168b00010d12
+sym accept
+sym close
+sym ==
+array 3
+sym hello
+int 1
+str 73742d73657373696f6e2073696d756c61746f72
+sym send:
+global Array
+int 7
+sym basicNew:
+int 1
+sym output
+sym basicAt:put:
+int 2
+str 53494d2d31
+int 3
+int 4
+int 5
+int 60000
+int 6
+int 300
+int 190
+array 2
+sym active
+true
+block
+cm 1 0 4 0 . SessionSimulator 0 5
+src -
+lines 0 10
+temps m
+code 05000f000015130005000f01000f0200141400031520000005000f03011426000005000f040113
+sym isString
+sym isSymbol
+sym not
+sym sendRaw:
+sym send:
+end
+sym do:
+sym next
+sym handle:
+end
+method i
+cm 0 1 5 0 next SessionSimulator 0 7
+src at 21570 21750
+lines 0 3 12 4 29 5
+temps f
+code 1700070117020f030209000d0500011a0409151b00011101141c00010d1705070117060f03021112
+block
+cm 0 0 4 0 . SessionSimulator 0 2
+src -
+lines 0 3
+temps
+code 070006010f010113
+global Framing
+sym receiveFrom:
+end
+global Error
+block
+cm 1 0 4 0 . SessionSimulator 0 1
+src -
+lines 0 3
+temps e
+code 0500010f000113
+sym return:
+end
+sym on:do:
+sym ==
+block
+cm 0 0 4 0 . SessionSimulator 0 2
+src -
+lines 0 5
+temps
+code 07000801000f010113
+global Wire
+sym decode:
+end
+block
+cm 1 0 4 0 . SessionSimulator 0 1
+src -
+lines 0 5
+temps e
+code 0500010f000113
+sym return:
+end
+end
+method i
+cm 1 0 8 0 handle: SessionSimulator 0 23
+src at 21753 22167
+lines 0 2 28 3 39 4 78 5 91 6 103 7 113 8 174 9 182 10
+temps m
+code 05000f000015100005000f01001411000315180001141b000011010d060a05000f02000f03010d05000f020004041a0509154c0006010f06000a030d050004071c08010a040d001101144d00010d05000f020004091a050915b400000500040a1c08010f0b010d0609040c1a0d000a090d06071582000500040e1c08010a0814ad0000070f040a0f10010e040c04110f12020d0e040e0500040e1c08010f12020d0e040a04130f12020d0f14010d00110114b500010d05000f020004151a050915cc00000f1600110114cd00010d12
+sym isArray
+sym notEmpty
+sym first
+sym add:
+sym buffer
+sym ==
+sym nextFd
+int 4
+sym at:
+sym frame
+int 3
+sym copy:
+int 1
+sym +
+int 2
+global Array
+sym basicNew:
+sym flipped
+sym basicAt:put:
+int 0
+sym send:
+sym quit
+sym close
+end
+method i
+cm 1 10 8 0 copy: SessionSimulator 0 15
+src at 22222 22698
+lines 0 2 22 3 45 4 100 5 136 6 149 7
+temps flat i - x y w h data bits r
+code 0603011a0009150f00001101141000010d040109010d05001c020004031a040109020d050105021a0504152301050005011c060109030d0500050104011a07001c060109040d0500050104081a07001c060109050d0500050104031a07001c060109060d06030506050504091a0a08050406041a0a08050304091a0a081a070006040f0b0409070d06020f0c0009080d040d09090d050604011a0401090a0d0509050a1a05041514010508050405091a070006051a0a0804091a0a08050304091a0a081a070004011a0700050405091a070006051a0a0804091a0a08050304091a0a081a0700050504091a0a081a07000507050905051a0a0804091a0a0804011a07000f0e040d050904011a070009090d149f00010d050104091a070009010d142300010d12
+sym ==
+int 1
+sym size
+int 3
+sym -
+sym <=
+sym at:
+sym +
+int 2
+int 4
+sym *
+sym readRows:of:at:stride:
+sym bits
+int 0
+sym primReplaceFrom:to:with:startingAt:
+end
+method i
+cm 0 0 4 0 checksum SessionSimulator 0 2
+src at 22701 22750
+lines 0 1
+temps
+code 070006020f01011112
+global DisplaySimulator
+sym checksumOf:
+end
+method i
+cm 1 0 6 0 send: SessionSimulator 0 5
+src at 22783 22853
+lines 0 1
+temps anArray
+code 06010700070105000f02010f03010f04010d12
+global Framing
+global Wire
+sym encode:
+sym frame:
+sym send:
+end
+method i
+cm 1 0 4 0 sendRaw: SessionSimulator 0 1
+src at 22895 22936
+lines 0 1
+temps aString
+code 060105000f00010d12
+sym send:
+end
+method i
+cm 2 0 7 0 key:pressed: SessionSimulator 0 9
+src at 22939 23021
+lines 0 1
+temps code down
+code 00070004010f02010e040304040f05020d0e040605000f05020d0e04010501152700040314290004070f05020d0f08010d12
+global Array
+int 3
+sym basicNew:
+int 1
+sym key
+sym basicAt:put:
+int 2
+int 0
+sym send:
+end
+method i
+cm 2 0 7 0 button:pressed: SessionSimulator 0 9
+src at 23024 23112
+lines 0 1
+temps code down
+code 00070004010f02010e040304040f05020d0e040605000f05020d0e04010501152700040314290004070f05020d0f08010d12
+global Array
+int 3
+sym basicNew:
+int 1
+sym button
+sym basicAt:put:
+int 2
+int 0
+sym send:
+end
+method i
+cm 2 0 8 0 motionX:y: SessionSimulator 0 10
+src at 23115 23177
+lines 0 1
+temps dx dy
+code 00070004010f02010e040304040f05020d0e0406050004071a08080f05020d0e0401050104071a08080f05020d0f09010d12
+global Array
+int 3
+sym basicNew:
+int 1
+sym motion
+sym basicAt:put:
+int 2
+int 256
+sym *
+sym send:
+end
+method i
+cm 2 0 7 0 pointerToX:y: SessionSimulator 0 8
+src at 23180 23237
+lines 0 1
+temps x y
+code 00070004010f02010e040304040f05020d0e040605000f05020d0e040105010f05020d0f07010d12
+global Array
+int 3
+sym basicNew:
+int 1
+sym motionAbsolute
+sym basicAt:put:
+int 2
+sym send:
+end
+method i
+cm 2 0 7 0 axis:value: SessionSimulator 0 9
+src at 23240 23288
+lines 0 1
+temps a v
+code 00070004010f02010e040304040f05020d0e040605000f05020d0e040705010f05020d0e040104030f05020d0f08010d12
+global Array
+int 4
+sym basicNew:
+int 1
+sym axis
+sym basicAt:put:
+int 2
+int 3
+sym send:
+end
+method i
+cm 1 0 7 0 active: SessionSimulator 0 7
+src at 23291 23342
+lines 0 1
+temps aBoolean
+code 00070004010f02010e040304040f05020d0e040105000f05020d0f06010d12
+global Array
+int 2
+sym basicNew:
+int 1
+sym active
+sym basicAt:put:
+sym send:
+end
+method i
+cm 0 0 5 0 close SessionSimulator 0 8
+src at 23345 23533
+lines 0 2 23 3 29 4
+temps
+code 0601011a0009150d00011416001701070217030f04020d06000f05000d0603011a0009152a00011433001706070217070f04020d12
+sym ==
+block
+cm 0 0 3 0 . SessionSimulator 0 1
+src -
+lines 0 2
+temps
+code 06010f000013
+sym close
+end
+global Error
+block
+cm 1 0 4 0 . SessionSimulator 0 1
+src -
+lines 0 2
+temps e
+code 0500010f000113
+sym return:
+end
+sym on:do:
+sym close
+block
+cm 0 0 3 0 . SessionSimulator 0 1
+src -
+lines 0 4
+temps
+code 06030f000013
+sym close
+end
+block
+cm 1 0 4 0 . SessionSimulator 0 1
+src -
+lines 0 4
+temps e
+code 0500010f000113
+sym return:
+end
 end
 endclass
 file 95-wm.st 43204 601832361

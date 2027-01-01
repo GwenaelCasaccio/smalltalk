@@ -2431,6 +2431,111 @@ Eval [
     budget: 2_000_000_000,
 };
 
+const WLSESSION: Target = Target {
+    name: "wlsession",
+    // the compositor's side of the session helper (issue #672, st/kernel/95-wlzsession.st): an input
+    // is a stream of messages from a hostile st-session (helper messages of every kind with arguments
+    // of any type, size and range, and raw Wire bytes), handled by a WlDrmOutput on a compositor with
+    // frames composed in between. Only WaylandError may be raised; afterwards the pointer is on the
+    // output (here and in the seat), the keys held are bounded, the devices are bounded, and no
+    // compositor error was noted. The compositor is made once per VM; a finding makes it again
+    driver: r#"
+Object subclass: FzWlSession [
+  | r out srv |
+  World := nil.
+  FzWlSession class >> check: in [
+    | v |
+    World isNil ifTrue: [ | o s |
+      o := WlDrmOutput detachedWidth: 160 height: 100.
+      s := WlServer listenOn: '/tmp/fzwls' output: o.
+      s beManual; background: 16r101010; start.
+      o server: s.
+      World := {s. o}].
+    v := [self new check: in world: World] on: Error do: [:e | 'error ' , e class name , ': ' , (e messageText ifNil: [''])].
+    v isNil ifFalse: [self reset].
+    ^v
+  ]
+  FzWlSession class >> reset [
+    World isNil ifTrue: [^self].
+    [World first stop] on: Error do: [:e | e return: nil].
+    World := nil
+  ]
+  byte [ ^r atEnd ifTrue: [0] ifFalse: [r next value] ]
+  value [
+    | b |
+    b := self byte.
+    b < 200 ifTrue: [^b - 20].
+    ^#(0 1 -1 767 768 16r110 16r111 16r112 1073741824 1073741825 -1073741825 100000000000 100000000001 8192 8193
+       1500 -1500 750 4294967295 4294967296 1152921504606846976 30 42 16 66 100 159 160 1000 1000000) at: b - 200 \\ 30 + 1
+  ]
+  kinds [ ^#(#hello #output #error #flipped #active #checksum #key #button #motion #motionAbsolute #axis #device #later) ]
+  argument [
+    | b |
+    b := self byte \\ 8.
+    b = 0 ifTrue: [^self byte \\ 2 = 0].
+    b = 1 ifTrue: [^String new: (self byte \\ 4 = 0 ifTrue: [300] ifFalse: [self byte \\ 16]) withAll: $d].
+    b = 2 ifTrue: [^#(#added #removed #keyboard #x) at: self byte \\ 4 + 1].
+    b = 3 ifTrue: [^self byte \\ 2 = 0 ifTrue: [#(#keyboard #pointer)] ifFalse: [#(1 'x')]].
+    ^self value
+  ]
+  message [
+    | op n a |
+    op := self byte.
+    op >= 240 ifTrue: [
+      n := self byte \\ 32.
+      a := String new: n.
+      1 to: n do: [:i | a at: i put: (Character value: self byte)].
+      ^[Wire decode: a] on: WireError do: [:e | e return: #(#garbage)]].
+    a := OrderedCollection with: (self kinds at: op \\ self kinds size + 1).
+    n := self byte \\ 6.
+    n timesRepeat: [a add: self argument].
+    ^a asArray
+  ]
+  check: in world: aWorld [
+    | ops |
+    srv := aWorld first. out := aWorld at: 2.
+    r := ReadStream on: in.
+    ops := 0.
+    [r atEnd or: [ops >= 64]] whileFalse: [ | m |
+      ops := ops + 1.
+      m := self message.
+      srv lock critical: [[out handle: m] on: WaylandError do: [:e | e return: nil]].
+      self byte \\ 4 = 0 ifTrue: [srv lock critical: [srv composeFrame]]].
+    ^self verdict
+  ]
+  verdict [
+    ^srv lock critical: [ | bad |
+      bad := srv log detect: [:l | l startsWith: 'compositor error'] ifNone: [nil].
+      bad notNil ifTrue: [^'note: ' , bad].
+      bad := out log detect: [:l | l startsWith: 'compositor error'] ifNone: [nil].
+      bad notNil ifTrue: [^'note: ' , bad].
+      ((out pointerX between: 0 and: 159) and: [out pointerY between: 0 and: 99]) ifFalse: [^'the pointer left the output'].
+      ((srv seat pointerX between: 0 and: 159) and: [srv seat pointerY between: 0 and: 99]) ifFalse: [^'the seat pointer left the output'].
+      out pressedKeys size > 768 ifTrue: [^'too many keys held'].
+      out devices size > 64 ifTrue: [^'too many devices'].
+      nil]
+  ]
+]
+Eval [
+  | seeds |
+  seeds := {
+    #(6 2 4 30 4 1 6 2 4 30 4 0 0).
+    #(9 2 4 210 4 25 8 2 4 30 4 205 0 10 3 4 0 4 215 4 1 0).
+    #(4 1 0 0 4 1 0 1 0 11 3 2 0 1 5 3 0).
+    #(240 6 6 2 5 3 107 101 121 3 0)} collect: [:a | String fromCodePoints: a].
+  FzWlSession check: seeds first.
+  Fuzz seeds: seeds.
+  Fuzz run: [:in | FzWlSession check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"\x00", b"\x01", b"\x04", b"\x06", b"\x07", b"\x08", b"\x0a", b"\x0b", b"\xc8", b"\xd2", b"\xf0",
+    ],
+    max_len: 256,
+    budget: 1_000_000_000,
+};
+
 const WAYLAND: Target = Target {
     name: "wayland",
     // Wayland wire protocol (st/kernel/88-wayland.st, epic #616 step 2): an input is read as protocol
@@ -2958,8 +3063,9 @@ fn target_named(n: &str) -> &'static Target {
         "netip" => &NETIP,
         "wayland" => &WAYLAND,
         "wlcompositor" => &WLCOMPOSITOR,
+        "wlsession" => &WLSESSION,
         _ => panic!(
-            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places shell font reflector knownhosts image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm netip wayland wlcompositor trashinfo mimedata desktopentry archive)"
+            "cible inconnue : {n} (wire dbcodec dblog dbindex parser compiler outline grammar sheet deck recipe packages json typedecode calendar ics places shell font reflector knownhosts image imageheap imageverify changelog migrate snapshot proxy ir irlink lir x11 wm netip wayland wlcompositor wlsession trashinfo mimedata desktopentry archive)"
         ),
     }
 }
@@ -3194,6 +3300,14 @@ fn netip_smoke() {
 fn wayland_smoke() {
     let (e, found) = campaign(&WAYLAND, 1, 300, 600);
     let r = report(&WAYLAND, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn wlsession_smoke() {
+    let (e, found) = campaign(&WLSESSION, 1, 40, 600);
+    let r = report(&WLSESSION, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

@@ -173,9 +173,12 @@ TestCase subclass: InventoryTest [
    hostPath asks the platform for WAYLAND_DISPLAY, WlServer class >> cliRun: prints its log as it
    waits (Transcript, Delay); 933 -> 936 (Wayland step 10, Xwayland): WlXwayland>>listen opens
    the private socket of Xwayland (ServerSocket) and forks its accept loop (Processor),
-   WlXwayland>>start launches Xwayland (Job)"
+   WlXwayland>>start launches Xwayland (Job); 936 -> 938 on its branch, 983 -> 985 on master (issue #672, the session on a text console):
+   WlDrmOutput class >> launch: starts the helper st-session (Job, Platform for its path and the
+   runtime directory), WlDrmOutput>>attach: forks the helper's event process (Processor), and
+   NativePlatform>>sessionHelperPath looks for the helper (Fs, Smalltalk) as displayTransport: does"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 983) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 985) #(#stateMethods 18)
        #(#writtenClassVariables 210) #(#stateClassVariables 26) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
