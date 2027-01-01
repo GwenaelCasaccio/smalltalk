@@ -9,6 +9,8 @@ Object subclass: TcP [
   tcSecond: x with: y [ ^x ]
   tcThird [ ^'a' ]
 ]
+TcP subclass: TcPxClass [
+]
 Eval [
   | d s ws br typeTab |
   s := Screen width: 100 height: 26.
@@ -28,7 +30,9 @@ Eval [
   typeTab value: ws editor value: 'TcP ne'.
   "noms visibles (début d'instruction, argument)"
   typeTab value: ws editor value: '| tcLocal | tcLocal := 3. tcLo'.
-  typeTab value: ws editor value: 'TcPx := 1. Tc'.
+  "Prefix TcP, not Tc: kernel classes such as TcpConnection also start with Tc (88-nettcp.st); the
+   test is about a local (TcPx) and a class (TcPxClass) being listed and their common prefix inserted"
+  typeTab value: ws editor value: 'TcPx := 1. TcP'.
   "receveur any : aucune complétion"
   typeTab value: ws editor value: 'zzUnknownVar fo'.
   "pas de nom commencé : Tab indente"
