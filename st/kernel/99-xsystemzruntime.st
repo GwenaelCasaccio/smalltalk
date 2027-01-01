@@ -101,8 +101,8 @@ Object subclass: SysRuntime [
    fonctions qui emploient sa valeur pliée (<invariant:>), directement ou par inlining. Vérifié par
    SysRuntimeTest>>testInvariantDependentsAreDeclared, qui donne la liste à écrire"
   SysRuntime class >> invariantDependents [
-    ^#(#('inv-no-profiler' #('SysRtInterp>>activateInline:argc:closure:' 'SysRtInterp>>sendFast:s:ctx:code:' 'activate!' 'prof-counting?' 'run-fast!' 'run-prim9!' 'send!' 'send-method!' 'special-fast!' 'special-inline!' 'stjit-activate!' 'stjit-send!' 'stjit-special!'))
-       #('inv-no-stepping' #('SysRtInterp>>activateInline:argc:closure:' 'SysRtInterp>>returnFast:ctx:' 'SysRtInterp>>sendFast:s:ctx:code:' 'activate!' 'ctx-cache!' 'do-return!' 'run-fast!' 'send!' 'send-method!' 'special-fast!' 'special-inline!' 'step-prim!' 'stepping?' 'stjit-special!')))
+    ^#(#('inv-no-profiler' #('SysRtInterp>>activateInline:argc:closure:' 'SysRtInterp>>sendFast:s:ctx:code:' 'SysRtJit>>stjitSendFast:pc:sp:ic:ej:' 'activate!' 'prof-counting?' 'run-fast!' 'run-prim9!' 'send!' 'send-method!' 'special-fast!' 'special-inline!' 'stjit-activate!' 'stjit-send!' 'stjit-special!'))
+       #('inv-no-stepping' #('SysRtInterp>>activateInline:argc:closure:' 'SysRtInterp>>returnFast:ctx:' 'SysRtInterp>>sendFast:s:ctx:code:' 'SysRtJit>>stjitSendFast:pc:sp:ic:ej:' 'activate!' 'ctx-cache!' 'do-return!' 'run-fast!' 'send!' 'send-method!' 'special-fast!' 'special-inline!' 'step-prim!' 'stepping?' 'stjit-return!' 'stjit-send!' 'stjit-special!')))
   ]
   SysRuntime class >> invariantDependentsOf: aGlobal [
     self invariantDependents do: [:p | p first = aGlobal ifTrue: [^p last]].
@@ -8594,18 +8594,21 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> returnFast: v ctx: ctx [
     "(#694) the common return (RETURN_TOP, RETURN_SELF, BLOCK_RETURN) run on the registers of
-     run-fast!: do-return! for a young sender that is neither the bottom of a run, nor translated or a
-     dead version, with no stepping. Answers the new stack top of the sender, with ip-ctx, ip-code, ip-lits and
-     ip-pc set to the sender; 0 when do-return! must run, nothing changed then"
+     run-fast!: do-return! for a sender that is neither the bottom of a run nor a dead version, with no
+     stepping, and young or the old context ctx-cache! last remembered (ctx-touched, #713: its writes
+     without barrier are already covered, so do-return! would not do more). Answers the new stack top of the sender, with ip-ctx, ip-code, ip-lits and
+     ip-pc set to the sender (ip-code the JIT trap and ip-jit its translation for a translated sender,
+     as stjit-enter! does, #713); 0 when do-return! must run, nothing changed then. Also the return of
+     translated code (stjit-return!)"
     <inline>
     <barrier>
     | sender m j meta fr sp r |
     r := 0.
     sender := Memory at: ctx + (8 * (self cSender + 3)).
-    ((sender ~= ((Lisp at: ''st-nil'') as: ''Word'') and: [sender >= (Lisp at: ''nur-lo'')]) and: [self stepping = 0]) ifTrue: [
+    ((sender ~= ((Lisp at: ''st-nil'') as: ''Word'') and: [sender >= (Lisp at: ''nur-lo'') or: [sender = (Lisp at: ''ctx-touched'')]]) and: [self stepping = 0]) ifTrue: [
       m := Memory at: sender + (8 * (self cMethod + 3)).
       j := Memory at: m + (8 * (self mJit + 3)).
-      j >= 0 ifTrue: [
+      (j >= 0 or: [j < -1]) ifTrue: [
         meta := Memory at: ctx + 16.
         (self ctxRecyclable: ctx meta: meta)
           ifTrue: [fr := (Lisp at: ''ctx-free'') + ((meta >> 8) * 8). Memory at: ctx + (8 * (self cSender + 3)) put: (Memory at: fr). Memory at: fr put: ctx]
@@ -8613,11 +8616,25 @@ Object subclass: SysRuntime [
         sp := (Memory at: sender + (8 * (self cSp + 3))) >> 1.
         Memory at: sender + (8 * (sp + 3)) put: v.
         Lisp at: ''ip-ctx'' put: sender.
-        Lisp at: ''ip-code'' put: (Memory at: m + (8 * (self mCode + 3))) + 24.
+        j < -1
+          ifTrue: [Lisp at: ''ip-jit'' put: -2 - (j >> 1). Lisp at: ''ip-code'' put: (Lisp at: ''stjit-trap'')]
+          ifFalse: [Lisp at: ''ip-code'' put: (Memory at: m + (8 * (self mCode + 3))) + 24].
         Lisp at: ''ip-lits'' put: (Memory at: m + (8 * (self mLits + 3))).
         Lisp at: ''ip-pc'' put: (Memory at: sender + (8 * (self cPc + 3))) >> 1.
         r := sender + (8 * (sp + 4))]].
     ^r
+  ]
+  "(#713) the return of translated code (the value v, from the active context): returnFast:ctx:, with
+   ip-sp set as do-return! sets it, else do-return! itself. Answers what do-return! answers"
+  SysRtInterp class >> stjitReturn: v [
+    <lisp: ''stjit-return!''>
+    <barrier>
+    <arg: #v type: ''Oop''>
+    | ctx r |
+    ctx := (Lisp at: ''ip-ctx'') as: ''Word''.
+    r := self returnFast: (v as: ''Word'') ctx: ctx.
+    r ifTrue: [Lisp at: ''ip-sp'' put: ((r - ((Lisp at: ''ip-ctx'') as: ''Word'')) >> 3) - 3. ^0].
+    ^self doReturn: v
   ]
   SysRtInterp class >> doReturn: v [
     <lisp: ''do-return!''>
@@ -10202,7 +10219,7 @@ Object subclass: SysRuntime [
     self le: 1 d: RU a: v.
     A1 := self lr: RU.
     t := self lreg.
-    self lcall: (Lisp addressOf: ''do-return!'') n: 1 d: t.
+    self lcall: (Lisp addressOf: ''stjit-return!'') n: 1 d: t.
     ok := self llab.
     self le: 11 d: -1 a: (self lr: t) b: (self ll: ok).
     self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''run-result'')) b: (self lr: RU).
@@ -10289,23 +10306,139 @@ Object subclass: SysRuntime [
     (g > 0 and: [((Lisp at: ''fwd-live'') not) and: [(Lisp at: ''vmw-sealed'') not]]) ifTrue: [fn := Memory at: (Lisp at: ''prim-groups'') + (g * 8). ^fn value: p value: argc].
     ^Lisp call: ''do-prim!'' with: p with: argc
   ]
+  "(#713) the end of a send of translated code from the context c at pc, gc-moves being moves before
+   it: when the send activated a translated method (its sender is c), its translation is called
+   directly, nested (up to stjitMaxNest); then 1 when the translated caller must leave to the
+   interpreter (run done, another context or pc, a collection moved objects, the caller no longer
+   translated), else 0"
+  SysRtJit class >> stjitAfter: c pc: pc moves: moves [
+    <inline>
+    | fn |
+    ((Lisp at: ''ip-ctx'') ~= c and: [((Lisp at: ''ip-code'') = (Lisp at: ''stjit-trap'')) and: [((Lisp at: ''run-done'') not) and: [((Lisp at: ''stjit-nest'') < self stjitMaxNest) and: [(Memory at: (Lisp at: ''ip-ctx'') + (8 * (self cSender + 3))) = c]]]]) ifTrue: [
+      Lisp at: ''stjit-nest'' put: (Lisp at: ''stjit-nest'') + 1.
+      fn := Lisp at: ''ip-jit''.
+      fn value.
+      Lisp at: ''stjit-nest'' put: (Lisp at: ''stjit-nest'') - 1].
+    ^((Lisp at: ''run-done'') or: [((Lisp at: ''ip-ctx'') ~= c) or: [((Lisp at: ''ip-pc'') ~= pc) or: [((Lisp at: ''gc-moves'') ~= moves) or: [(Lisp at: ''ip-code'') ~= (Lisp at: ''stjit-trap'')]]]]) ifTrue: [1] ifFalse: [0]
+  ]
+  "(#713) the common send of translated code, as sendFast:s:ctx:code: does for the interpreter: a hit
+   in the inline cache of the site with no collection due (gc-check! would do nothing), no profiler or
+   stepping, and either a method without primitive whose context size has one on the free list and
+   whose JIT state is a translation (activated, then its translation called directly, nested)
+   or a countdown (activated, then the interpreter runs it), a quick method (^self, a getter, a
+   constant, a setter of a receiver neither frozen nor watched: answered in place), or a primitive (run as stjit-send! runs it). The callee''s pc and sp fields are left as
+   sendFast:s:ctx:code: leaves them: they are written when the context is saved. Answers 1 + the
+   answer of stjit-send! (0: the translated caller goes on, 1: it leaves to the interpreter) when the
+   send is done; otherwise, with nothing changed, minus the method when the cache hit but the method
+   cannot run here (a setter of a frozen or watched receiver, a context size without a free one, a JIT state that is
+   neither: the generic path goes on without a second probe), 0 when stjit-send! must run its generic
+   path from the start"
+  SysRtJit class >> stjitSendFast: argc pc: pc sp: sp ic: ic ej: ej [
+    <inline>
+    <barrier>
+    | ctx b rcv cls m pr j nt n fr c r moves fn |
+    r := 0.
+    ((ic ~= 0 and: [(Lisp at: ''om-free'') <= (Lisp at: ''om-mark'')]) and: [(self profCounting bitOr: self stepping) = 0]) ifTrue: [
+      ctx := (Lisp at: ''ip-ctx'') as: ''Word''.
+      b := sp - (argc + 1).
+      rcv := Memory at: ctx + (8 * (b + 3)).
+      cls := (rcv bitAnd: 3) = 0 ifTrue: [Memory at: rcv] ifFalse: [(rcv bitAnd: 1) = 1 ifTrue: [(Lisp at: ''cls-smallint'') as: ''Word''] ifFalse: [(Lisp at: ''cls-smallfloat'') as: ''Word'']].
+      ((Memory at: ic) = cls and: [((Memory at: ic + 8) = ej) and: [(Memory at: ic + 24) = (Lisp at: ''mc-epoch'')]]) ifTrue: [
+        m := Memory at: ic + 16.
+        r := 0 - m.
+        pr := Memory at: m + (8 * (self mPrim + 3)).
+        moves := Lisp at: ''gc-moves''.
+        pr = 1
+          ifTrue: [
+            j := Memory at: m + (8 * (self mJit + 3)).
+            (j < -1 or: [(j bitAnd: 1) and: [j > 3]]) ifTrue: [
+              nt := ((Memory at: m + (8 * (self mNargs + 3))) >> 1) + ((Memory at: m + (8 * (self mNtemps + 3))) >> 1).
+              n := (self cFixed + nt) + ((Memory at: m + (8 * (self mStack + 3))) >> 1).
+              n < (Lisp at: ''ctx-free-max'') ifTrue: [
+                fr := (Lisp at: ''ctx-free'') + (n * 8).
+                c := Memory at: fr.
+                c > 1 ifTrue: [
+                  Memory at: fr put: (Memory at: c + (8 * (self cSender + 3))).
+                  Memory fill: c + (8 * (3 + self cFixed)) words: n - self cFixed with: (Lisp at: ''st-nil'').
+                  Memory at: ctx + (8 * (self cPc + 3)) put: (pc << 1) + 1.
+                  Memory at: ctx + (8 * (self cSp + 3)) put: (b << 1) + 1.
+                  Memory at: c + (8 * (self cSender + 3)) put: ctx.
+                  Memory at: c + (8 * (self cMethod + 3)) put: m.
+                  Memory at: c + (8 * (self cRcv + 3)) put: rcv.
+                  Memory at: c + (8 * (self cOuter + 3)) put: (Lisp at: ''st-nil'').
+                  argc ifTrue: [Memory copyTo: c + (8 * (3 + self cFixed)) from: ctx + (8 * (3 + (sp - argc))) count: 8 * argc].
+                  Lisp at: ''ip-ctx'' put: c.
+                  Lisp at: ''ip-pc'' put: 0.
+                  Lisp at: ''ip-sp'' put: self cFixed + nt.
+                  Lisp at: ''ip-lits'' put: (Memory at: m + (8 * (self mLits + 3))).
+                  j < -1
+                    ifTrue: [
+                      (Lisp at: ''opt-threshold'') ifTrue: [
+                        "the count of opt-sample!, which runs only when it reaches one of its two thresholds"
+                        fr := (Lisp at: ''opt-hits'') + ((j << 2) bitAnd: 524280).
+                        n := Memory at: fr.
+                        (n + 1 = (Lisp at: ''opt-countdown'') or: [n + 1 = (8 * (Lisp at: ''opt-countdown''))])
+                          ifTrue: [Lisp call: ''opt-sample!'' with: (m as: ''Oop'') with: (j as: ''Oop'')]
+                          ifFalse: [Memory at: fr put: n + 1]].
+                      Lisp at: ''ip-jit'' put: -2 - (j >> 1).
+                      Lisp at: ''ip-code'' put: (Lisp at: ''stjit-trap'').
+                      r := 2.
+                      (Lisp at: ''stjit-nest'') < self stjitMaxNest ifTrue: [
+                        Lisp at: ''stjit-nest'' put: (Lisp at: ''stjit-nest'') + 1.
+                        fn := Lisp at: ''ip-jit''.
+                        fn value.
+                        Lisp at: ''stjit-nest'' put: (Lisp at: ''stjit-nest'') - 1.
+                        ((Lisp at: ''run-done'') or: [((Lisp at: ''ip-ctx'') ~= ctx) or: [((Lisp at: ''ip-pc'') ~= pc) or: [((Lisp at: ''gc-moves'') ~= moves) or: [(Lisp at: ''ip-code'') ~= (Lisp at: ''stjit-trap'')]]]]) ifFalse: [r := 1]]]
+                    ifFalse: [
+                      Memory at: m + (8 * (self mJit + 3)) put: j - 2.
+                      Lisp at: ''ip-code'' put: (Memory at: m + (8 * (self mCode + 3))) + 24.
+                      r := 2]]]]]
+          ifFalse: [
+            pr := pr >> 1.
+            pr > 0
+              ifTrue: [
+                Lisp at: ''ip-pc'' put: pc.
+                Lisp at: ''ip-sp'' put: sp.
+                Lisp at: ''prim-method'' put: (m as: ''Oop'').
+                (self stjitPrim: pr argc: argc) ifFalse: [Lisp call: ''prim-failed!'' with: argc].
+                r := 1 + (self stjitAfter: ctx pc: pc moves: moves)]
+              ifFalse: [
+                "quick!: ^self, a getter, a constant, or a setter of a receiver neither frozen nor watched"
+                pr > self quickSetter
+                  ifTrue: [pr < self quickSelf ifTrue: [rcv := Memory at: rcv + (8 * ((self quickGetter - pr) + 3))]. r := 1]
+                  ifFalse: [
+                    pr <= self quickConst
+                      ifTrue: [
+                        n := self quickConst - pr.
+                        rcv := n = 0 ifTrue: [(Lisp at: ''st-nil'') as: ''Word''] ifFalse: [n = 1 ifTrue: [(Lisp at: ''st-true'') as: ''Word''] ifFalse: [n = 2 ifTrue: [(Lisp at: ''st-false'') as: ''Word''] ifFalse: [Memory at: (Memory at: m + (8 * (self mLits + 3))) + (8 * n)]]].
+                        r := 1]
+                      ifFalse: [
+                        ((Memory at: rcv + 16) bitAnd: 72) ifFalse: [
+                          fr := rcv + (24 + (8 * (self quickSetter - pr))).
+                          c := Memory at: ctx + (8 * (sp + 2)).
+                          Memory at: fr put: c.
+                          Lisp call: ''wb-at!'' with: (rcv as: ''Oop'') with: fr with: (c as: ''Oop'').
+                          r := 1]]].
+                r = 1 ifTrue: [Memory at: ctx + (8 * (b + 3)) put: rcv. Lisp at: ''ip-pc'' put: pc. Lisp at: ''ip-sp'' put: b + 1]]]]].
+    ^r
+  ]
   SysRtJit class >> stjitSend: lit argc: argc super: super2 pc: pc sp: sp ic: ic ej: ej [
     <lisp: ''stjit-send!''>
     <barrier>
     "(barrière : le cache en ligne du site est en mémoire Lisp, hors du tas ; un jeune écrit le note
      dans mc-young, que la collecte mineure vide)"
     <var: #m type: ''Oop''>
-    | c moves rcv m cls p fn |
+    | c moves rcv m cls p r |
+    r := self stjitSendFast: argc pc: pc sp: sp ic: ic ej: ej.
+    r > 0 ifTrue: [^r - 1].
     Lisp at: ''ip-pc'' put: pc.
     Lisp at: ''ip-sp'' put: sp.
     Lisp call: ''gc-check!''.
     "le contexte n''est gardé que pour une comparaison, valable tant que gc-moves n''a pas changé"
     c := (Lisp at: ''ip-ctx'') as: ''Word''.
     moves := (Lisp at: ''gc-moves'').
-    ic ifTrue: [rcv := self oopAt: (c as: ''Oop'') i: sp - (argc + 1). m := 0 as: ''Oop''. cls := self oopClass: rcv. ((Memory at: ic) = cls and: [((Memory at: ic + 8) = ej) and: [(Memory at: ic + 24) = (Lisp at: ''mc-epoch'')]]) ifTrue: [m := (Memory at: ic + 16) as: ''Oop''] ifFalse: [m := (Lisp call: ''lookup'' with: cls with: (self oopAt: (Lisp at: ''ip-lits'') i: lit)) as: ''Oop''. self stjitProfNote: ej ic: ic cls: cls. m > 0 ifTrue: [((self isYoung: cls) or: [self isYoung: m]) ifTrue: [Lisp at: ''mc-young'' put: 1]. Memory at: ic put: cls. Memory at: ic + 8 put: ej. Memory at: ic + 16 put: m. Memory at: ic + 24 put: (Lisp at: ''mc-epoch'')]]. m = 0 ifTrue: [Lisp call: ''send-dnu!'' with: (self oopAt: (Lisp at: ''ip-lits'') i: lit) with: argc with: rcv] ifFalse: [m = -1 ifTrue: [Lisp call: ''fwd-fix-stack!'' with: argc + 1. Lisp call: ''send!'' with: (self oopAt: (Lisp at: ''ip-lits'') i: lit) with: argc with: 0] ifFalse: [p := self methPrim: m. p = 0 ifTrue: [self stjitActivate: m argc: argc] ifFalse: [p < 0 ifTrue: [self profCounting ifTrue: [Lisp call: ''prof-call!'' with: m]. Lisp call: ''quick!'' with: p with: argc with: rcv with: m] ifFalse: [Lisp at: ''prim-method'' put: m. (self profCounting ifTrue: [Lisp call: ''prof-prim!'' with: m with: p with: argc] ifFalse: [self stjitPrim: p argc: argc]) ifTrue: [0] ifFalse: [Lisp call: ''prim-failed!'' with: argc]]]]]] ifFalse: [Lisp call: ''send!'' with: (self oopAt: (Lisp at: ''ip-lits'') i: lit) with: argc with: super2].
-    (Lisp at: ''ip-ctx'') = c ifTrue: [^(Lisp at: ''run-done'') or: [((Lisp at: ''ip-pc'') ~= pc) or: [((Lisp at: ''gc-moves'') ~= moves) or: [(Lisp at: ''ip-code'') ~= (Lisp at: ''stjit-trap'')]]]].
-    ((Lisp at: ''ip-code'') = (Lisp at: ''stjit-trap'') and: [((Lisp at: ''run-done'') not) and: [((Lisp at: ''stjit-nest'') < self stjitMaxNest) and: [(self oopAt: (Lisp at: ''ip-ctx'') i: self cSender) = c]]]) ifTrue: [Lisp at: ''stjit-nest'' put: (Lisp at: ''stjit-nest'') + 1. fn := (Lisp at: ''ip-jit''). fn value. Lisp at: ''stjit-nest'' put: (Lisp at: ''stjit-nest'') - 1].
-    ^(Lisp at: ''run-done'') or: [((Lisp at: ''ip-ctx'') ~= c) or: [((Lisp at: ''ip-pc'') ~= pc) or: [((Lisp at: ''gc-moves'') ~= moves) or: [(Lisp at: ''ip-code'') ~= (Lisp at: ''stjit-trap'')]]]]
+    ic ifTrue: [rcv := self oopAt: (c as: ''Oop'') i: sp - (argc + 1). m := 0 as: ''Oop''. r < 0 ifTrue: [m := (0 - r) as: ''Oop''] ifFalse: [cls := self oopClass: rcv. ((Memory at: ic) = cls and: [((Memory at: ic + 8) = ej) and: [(Memory at: ic + 24) = (Lisp at: ''mc-epoch'')]]) ifTrue: [m := (Memory at: ic + 16) as: ''Oop''] ifFalse: [m := (Lisp call: ''lookup'' with: cls with: (self oopAt: (Lisp at: ''ip-lits'') i: lit)) as: ''Oop''. self stjitProfNote: ej ic: ic cls: cls. m > 0 ifTrue: [((self isYoung: cls) or: [self isYoung: m]) ifTrue: [Lisp at: ''mc-young'' put: 1]. Memory at: ic put: cls. Memory at: ic + 8 put: ej. Memory at: ic + 16 put: m. Memory at: ic + 24 put: (Lisp at: ''mc-epoch'')]]]. m = 0 ifTrue: [Lisp call: ''send-dnu!'' with: (self oopAt: (Lisp at: ''ip-lits'') i: lit) with: argc with: rcv] ifFalse: [m = -1 ifTrue: [Lisp call: ''fwd-fix-stack!'' with: argc + 1. Lisp call: ''send!'' with: (self oopAt: (Lisp at: ''ip-lits'') i: lit) with: argc with: 0] ifFalse: [p := self methPrim: m. p = 0 ifTrue: [self stjitActivate: m argc: argc] ifFalse: [p < 0 ifTrue: [self profCounting ifTrue: [Lisp call: ''prof-call!'' with: m]. Lisp call: ''quick!'' with: p with: argc with: rcv with: m] ifFalse: [Lisp at: ''prim-method'' put: m. (self profCounting ifTrue: [Lisp call: ''prof-prim!'' with: m with: p with: argc] ifFalse: [self stjitPrim: p argc: argc]) ifTrue: [0] ifFalse: [Lisp call: ''prim-failed!'' with: argc]]]]]] ifFalse: [Lisp call: ''send!'' with: (self oopAt: (Lisp at: ''ip-lits'') i: lit) with: argc with: super2].
+    ^self stjitAfter: c pc: pc moves: moves
   ]
   "prof-counting? (57-profile) : 0 tant que tient l''invariant inv-no-profiler (17-invariants), comme dans
    SysRtInterp ; RuntimeInvariant>>break: renvoie ses dépendants vers leur version désoptimisée"
@@ -11644,6 +11777,7 @@ Object subclass: SysRuntime [
   SysRtJit class >> kByte [ <constant> ^1 ]
   SysRtJit class >> cSp [ <constant> ^2 ]
   SysRtJit class >> quickSetter [ <constant> ^-1000 ]
+  SysRtJit class >> quickConst [ <constant> ^-1000000 ]
   SysRtJit class >> opJump [ <constant> ^20 ]
   SysRtJit class >> metaFrozen [ <constant> ^8 ]
   SysRtJit class >> opStoreOuter [ <constant> ^12 ]
@@ -16733,6 +16867,7 @@ Object subclass: SysRuntime [
     self fn: ''stjit-zone'' at: (Lisp addressOf: ''stjit-zone'') args: 1 gc: 0.
     self fn: ''finish-return!'' at: (Lisp addressOf: ''finish-return!'') args: 1 gc: 1.
     self fn: ''do-return!'' at: (Lisp addressOf: ''do-return!'') args: 1 gc: 0.
+    self fn: ''stjit-return!'' at: (Lisp addressOf: ''stjit-return!'') args: 1 gc: 0.
     self fn: ''attempt-to-assign!'' at: (Lisp addressOf: ''attempt-to-assign!'') args: 2 gc: 1.
     self fn: ''gc-check!'' at: (Lisp addressOf: ''gc-check!'') args: 0 gc: 1.
     self fn: ''oop-alloc'' at: (Lisp addressOf: ''oop-alloc'') args: 3 gc: 0.

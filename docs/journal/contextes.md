@@ -401,3 +401,71 @@ above, across the interpreter, the JIT, the optimizer and the GC, with the Small
 unchanged. The work stops here, before any frame code, and the decision goes back to the user:
 build frames (steps 3 to 7, several PRs' worth, for at most -18 to -20 % per interpreted send and
 return and about -5 to -9 % on call-heavy programs), or first take the cheaper wins above.
+
+## Step 3b (#713): the send of translated code as cheap as the interpreter's
+
+The user chose the cheaper wins of step 3 over frames ("to be on par with the interpreter"). Three
+items, one commit each, each measured before and after it. Send+return costs are VM instructions per
+send and return with the loop subtracted (`--profile-evals`, 100 000 sends of a one-statement method,
+`full`; `quick` a `^self`; `two` a send of two arguments), in the interpreter (`--st-jit 0 --st-opt 0`),
+with the method JIT at threshold 1 (`--st-jit 1 --st-opt 0`, "jit1") and in the default configuration.
+
+### Item 1: sends and returns of translated code
+
+**What.** `stjit-send!` now starts with `stjitSendFast:pc:sp:ic:ej:` (inlined), step 1's treatment for
+translated code: a hit in the site's inline cache with no collection due (`om-free <= om-mark`, so
+`gc-check!` would do nothing), no profiler and no stepping (folded invariants, so the function is a
+dependent of `inv-no-profiler` and `inv-no-stepping`), then
+- a method without primitive, a context of its size on the free list, and a JIT state that is a
+  translation or a countdown: the context is filled in place (no `ctx-save!`, no `ctx-touch!`, no
+  `oopAt:`), the caller's pc and sp written, the callee's left as `sendFast:s:ctx:code:` leaves them,
+  the `opt-hits` count of the optimizer inlined (`opt-sample!` runs only when a threshold is reached),
+  and a translated callee called directly, nested, as before;
+- a quick method (`^self`, getter, constant, setter of a receiver neither frozen nor watched) answered
+  in place, a primitive run as the generic path runs it (`stjit-prim!`).
+Anything else goes to the generic path, with the method when the cache hit (no second probe).
+Returns of translated code call `stjit-return!` instead of `do-return!`: `returnFast:ctx:` (the
+interpreter's, #694), which now also returns to a translated sender (it sets `ip-jit` and the trap
+as `stjit-enter!` did) and to the old context `ctx-cache!` last remembered (`ctx-touched`: its
+writes without barrier are covered already), with `ip-sp` set as `do-return!` sets it.
+
+**Measurements** (base eaefa00f → item 1):
+
+| configuration | full | quick | two |
+|---|---:|---:|---:|
+| interpreter | 515 → 519 | 164 → 164 | 700 → 704 |
+| jit1 | 701 → 613 | 238 → 231 | 692 → 620 |
+| default | 720 → 638 | 230 → 224 | 730 → 663 |
+
+The raw count per iteration of the translated loop of `70-fast-jit-sends` (`sends:`, loop included)
+goes from 741 to 686. `bench/run.sh` per unit (default configuration): fib 1631 → 1639, accessors
+1792 → 1796, blocks 2078 → 2086, collection 2373 → 2371, strings 4735 → 4840 (+2.2 %), the others
+within ±1 %. AWFY ratchet (second iteration, against the same run of the base binary): st-jit1
+bounce -3.9 %, list -4.7 %, permute -6.4 %, queens -6.9 %, storage -3.8 %, towers -3.5 %, nbody
+-1.5 %, richards -6.9 %, deltablue -3.6 %, cd -5.6 %, json +1.5 %, sieve and mandelbrot unchanged.
+st-interp within ±0.5 % except cd -2.3 % and deltablue +5.0 %: the interpreter's code is unchanged
+there (only `returnFast:ctx:`'s sender test), and a profile of deltablue interpreted shows the same
+totals, so this is the image layout: the global method cache is indexed by class and selector
+addresses, and a collision between two hot pairs moves such counts by several per cent from one
+kernel object to the next (richards st-interp read +3.2 % in one intermediate build, with 46 000
+more `send!`/`lookup` calls per iteration, and +0.2 % in the next).
+
+The first version answered only activations and `^self`/getters in the fast path; in `bench/strings`
+(+7.5 %) and AWFY json and nbody (+7 to +8 %) most sends of translated code are primitives and
+setters, which then paid the fast path's checks and a second cache probe before the generic path.
+Passing the method on, and answering primitives, constants and setters in the fast path, removed that.
+
+Where a jit1 send and return still goes (about 613 in all): `stjit-send!` about 320 with 28 for
+zeroed inlined temporaries (item 2), `stjit-return!` about 180 with 12 of them, the translated code
+about 170.
+
+**Tests.** New program `tests/stl/70-fast-jit-sends.st`: the probes of `70-fast-sends` run translated
+(quick methods, getters, setters, constants, arguments, primitives, `thisContext` and sender chains, a
+recursion deeper than the nesting limit, non-local return, `ensure:`, a preemption in a recursion
+without a loop) and the cost of a send and return of translated code under 720 (741 before: it fails
+on the base binary). Run: suites sysruntime, runtimeinvariants, deoptimization, sendprofile,
+runtimeupdate, lispprobes, sealedmethods, mustbeboolean; programs 12-, 30-, 40-, 41-, 43-stjit, 57-,
+59-, 70-, 71-, 80-thiscontext, 82-debugger; under `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` and
+`ST_GC_STEP=200 ST_GC_YOUNG=65536` the programs 70-, 43-stjit, 80-thiscontext and the deoptimization
+suite; under `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` also sendprofile, runtimeupdate, 41-, 59-,
+82-debugger; `boot_object_is_a_fixed_point`, `tests/jit.rs` `the_smalltalk_runtime_compiles_for_aarch64`.

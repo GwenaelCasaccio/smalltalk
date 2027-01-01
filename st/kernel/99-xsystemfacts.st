@@ -27,7 +27,7 @@ Object subclass: SysLispFacts [
       'st-cli-main!' 'st-eval!' 'st-eval-by-smalltalk!' 'st-float' 'st-gui!' 'st-kernel-loaded!' 'st-load!'
       'st-load-by-smalltalk!' 'st-load-kernel!' 'st-load-kernel-items!' 'st-load-kernel-source!' 'st-load-noted-kernel!'
       'st-on-irq' 'st-repl!' 'st-replay-changes!' 'st-run-method' 'st-send' 'st-send0' 'st-send1' 'st-send2'
-      'st-sys-capture!' 'st-sys-prim!' 'step-stop!' 'stjit-int-slow!' 'stjit-nonbool!' 'stjit-prim!' 'stjit-send!'
+      'st-sys-capture!' 'st-sys-prim!' 'step-stop!' 'stjit-int-slow!' 'stjit-nonbool!' 'stjit-prim!' 'stjit-return!' 'stjit-send!'
       'stjit-special!' 'vat-deny-log-prim!' 'vmw-eval!' 'vmw-eval-by-smalltalk!' 'vmw-eval-in!' 'vmw-eval-object!'
       'vmw-fresh-main!' 'vmw-load!' 'vmw-serve-raw!' 'vmw-snapshot-op!' 'vmw-spawn!' 'vsym-prim!' 'wire-prim!') ]
   "fonctions qui rendent un objet"
@@ -414,6 +414,7 @@ Object subclass: SysLispFacts [
      #('stjit-fail!' 1)
      #('stjit-prof-note!' 3)
      #('stjit-profile-of' 1)
+     #('stjit-return!' 1)
      #('str-or-nil?' 1)
      #('strcmp' 2)
      #('sym-insert!' 1)
