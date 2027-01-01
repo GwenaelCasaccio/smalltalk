@@ -1,0 +1,10 @@
+backend: TcpSockets
+connection: TcpConnection
+ECHO THROUGH SOCKET
+tls: TlsStream over TcpConnection, fingerprint of 64 digits
+HELLO OVER TLS
+port 47399: connect: connection refused
+listener: TcpSocketListener
+from the machine (Socket)
+ready
+received abcdef (TcpConnection)

@@ -77,7 +77,6 @@ Object subclass: StCache [
 
   "--- codage (données simples de Wire)"
   StCache class >> encodeItem: it [
-    it first == #parseError ifTrue: [^it].
     it first == #doit ifTrue: [^{#doit. self encodeRecord: (it at: 2)}].
     ^{#class. it at: 2. it at: 3. it at: 4. it at: 5. (it at: 6) asArray.
       ((it at: 7) collect: [:e | {e at: 1. e at: 2. self encodeRecord: (e at: 3)}]) asArray.

@@ -1742,10 +1742,23 @@ impl Vm {
                 }
                 continue;
             }
+            // a wait for real devices (the network, interrupt lines, jobs: `fs_busy`) ended early
+            // by an event: the virtual clock also moves by the real time waited, else it would
+            // crawl at the pace of the instructions run between events, and a machine woken often
+            // (a network card) would leave its timers (retransmissions, a driver's polls) far
+            // behind. The test harnesses (`MemFs`, never busy) are not concerned.
+            let real_world = self.virtual_clock && fs_busy;
+            let waited_from = Instant::now();
             match &mut self.io {
                 Some(io) if watch_input => match io.wait_event(timeout) {
-                    term::Wake::Input => return Some(1),
-                    term::Wake::Signal => signal::drain(),
+                    term::Wake::Input => {
+                        self.credit_real_wait(real_world, waited_from, remaining);
+                        return Some(1);
+                    }
+                    term::Wake::Signal => {
+                        signal::drain();
+                        self.credit_real_wait(real_world, waited_from, remaining);
+                    }
                     term::Wake::Timeout => {
                         if self.virtual_clock {
                             self.vclock += remaining.unwrap_or(0);
@@ -1768,9 +1781,20 @@ impl Vm {
                     if !woken && self.virtual_clock {
                         // attente réelle (un vrai programme tourne) : le temps virtuel avance d'autant
                         self.vclock += remaining.unwrap_or(0);
+                    } else if woken {
+                        self.credit_real_wait(real_world, waited_from, remaining);
                     }
                 }
             }
+        }
+    }
+
+    /// The virtual clock moved by the real time waited since `from` (at most `remaining`, the time
+    /// left to the next deadline), when `real_world`: a wait for real events that ended early.
+    fn credit_real_wait(&mut self, real_world: bool, from: Instant, remaining: Option<u64>) {
+        if real_world {
+            let waited = from.elapsed().as_micros() as u64;
+            self.vclock += remaining.map_or(waited, |r| waited.min(r));
         }
     }
 

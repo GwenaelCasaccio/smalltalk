@@ -9,6 +9,12 @@ Error subclass: NetError [ ]
 
 Object subclass: Socket [
   | id sem buf pos closed ids wkey |
+  "another network stack for the connections and listeners it handles (TcpSockets, #628: the
+   stack in Smalltalk on a bare-metal machine); nil: the VM's sockets for all"
+  Backend := nil.
+  Socket class >> sharedVariables [ ^#(#Backend) ]
+  Socket class >> backend [ ^Backend ]
+  Socket class >> backend: aBackendOrNil [ Backend := aBackendOrNil ]
   "connexion (asynchrone : waitConnected) ; options : 'tls', 'tls pin=EMPREINTE'"
   "opérations des sockets (46-52) : directement la primitive (pas de traitement des chemins de
    Fs class>>sys:a:b:, qui comptait pour une bonne part d'une diffusion à des centaines de
@@ -20,6 +26,11 @@ Object subclass: Socket [
   Socket class >> connectToUnix: aPath [ ^self connectAddress: 'unix:' , aPath options: '' ]
   "adresse 'hôte:port' ou 'unix:chemin' (rendu absolu)"
   Socket class >> connectAddress: anAddress options: opts [
+    (Backend notNil and: [Backend handles: anAddress]) ifTrue: [^Backend connect: anAddress options: opts].
+    ^self vmConnectAddress: anAddress options: opts
+  ]
+  "the same through the VM's sockets, whatever the backend"
+  Socket class >> vmConnectAddress: anAddress options: opts [
     | st |
     st := self sys: 47 a: (Socket absoluteAddress: anAddress) b: opts.
     (st = -95 and: [opts substrings includes: 'tls']) ifTrue: [^self tlsOver: anAddress options: opts].
@@ -183,6 +194,13 @@ Object subclass: ServerSocket [
   ServerSocket class >> listenOn: port host: host options: opts [ ^self listenAddress: host , ':' , port printString options: opts ]
   "adresse 'hôte:port' ou 'unix:chemin' (rendu absolu)"
   ServerSocket class >> listenAddress: anAddress options: opts [
+    | b |
+    b := Socket backend.
+    (b notNil and: [b handles: anAddress]) ifTrue: [^b listen: anAddress options: opts].
+    ^self vmListenAddress: anAddress options: opts
+  ]
+  "the same through the VM's sockets, whatever the backend"
+  ServerSocket class >> vmListenAddress: anAddress options: opts [
     | st |
     st := Socket sys: 45 a: (Socket absoluteAddress: anAddress) b: opts.
     (st = -95 and: [opts substrings includes: 'tls']) ifTrue: [^self tlsOver: anAddress options: opts].

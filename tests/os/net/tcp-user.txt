@@ -1,0 +1,10 @@
+bound: true
+connected to 10.0.2.2:47316
+ECHO HELLO FROM SMALLTALK TCP
+sent 256 KiB, the host read: true
+received 256 KiB, the same: true
+closed: true
+port 47399: connect: connection refused
+ready
+received abcdef
+malformed: 0, runner failures: 0
