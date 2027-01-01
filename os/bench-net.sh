@@ -2,9 +2,11 @@
 # Measures the network path (#624) in QEMU with KVM, without the virtual clock: os/bench-net.st
 # against a server of the host on QEMU's user network (port 47320): round trips of a short line,
 # then bulk transfers both ways. Prints the script's lines and the kernel's network and latency
-# reports. --append rustdrv=e1000 measures the kernel's Rust driver; --no-native runs without
-# the shipped native code (the first passes then interpreted); --smalltalk runs os/bench-tcp.st,
-# the same measures through TCP in Smalltalk (#627) instead of the kernel's stack.
+# reports. The sockets go through the TCP/IP stack in Smalltalk (the default since 2026-12-31);
+# --append net=rust measures the kernel's smoltcp, --append rustdrv=e1000 the kernel's Rust driver
+# (and smoltcp); --no-native runs without the shipped native code (the first passes then
+# interpreted); --smalltalk runs os/bench-tcp.st, the same measures on a TcpConnection of a stack
+# it starts itself (#627), without Socket.
 # Usage: os/bench-net.sh [--append "WORDS"] [--no-native] [--smalltalk] [-- QEMU ARGS]
 cd "$(dirname "$0")/.."
 append=

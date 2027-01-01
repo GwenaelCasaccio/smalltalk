@@ -256,9 +256,14 @@ host_line() {
 }
 
 case net/ in "$only"*)
+  # the stack in Smalltalk by default (2026-12-31), then the kernel's smoltcp (net=rust)
   host_server
   run_script tests/os/net/client.st --net user
   check net/client tests/os/net/client $?
+  kill $server 2>/dev/null
+  host_server
+  OS_APPEND="${OS_APPEND:-} net=rust" run_script tests/os/net/client.st --net user
+  check net/client-rust tests/os/net/client $?
   kill $server 2>/dev/null
   # TLS in the image over the card (epic #587, step 6): a TLS 1.3 server of the host, then a
   # second connection whose wrong pin the machine refuses
@@ -345,7 +350,7 @@ PY
   wait $qemu
   check net/tcp-user tests/os/net/tcp-user $?
   kill $tcp_server 2>/dev/null
-  # sockets over TCP in Smalltalk (#628, net=smalltalk): the same server, a TLS server of the
+  # sockets over TCP in Smalltalk (#628, the default): the same server, a TLS server of the
   # host on 47318 (a certificate made here by openssl; skipped without it), the machine's
   # ServerSocket reached from the machine and from the host (47319 to port 7)
   if command -v openssl >/dev/null; then
@@ -368,7 +373,7 @@ PY
     tls_server=$!
     sleep 0.5
     rm -f "$tmp/out"
-    OS_TIMEOUT=200 run_script tests/os/net/sockets-user.st --net user,hostfwd=tcp:127.0.0.1:47319-:7 --append net=smalltalk &
+    OS_TIMEOUT=200 run_script tests/os/net/sockets-user.st --net user,hostfwd=tcp:127.0.0.1:47319-:7 &
     qemu=$!
     host_line 47319
     wait $qemu
@@ -377,13 +382,17 @@ PY
   else
     echo "skip net/sockets-user (no openssl)"
   fi
-  # the pairs; wire and node again with both machines' sockets over TCP in Smalltalk (#628)
-  for pair in wire node ip tcp wire+st node+st; do
+  # the pairs, over the stack in Smalltalk by default (2026-12-31); wire and node again with both
+  # machines on the kernel's smoltcp (net=rust); ip and tcp test the stack in Smalltalk on B (it
+  # takes the card itself) against the kernel's smoltcp on A
+  for pair in wire node services ip tcp wire+rust node+rust; do
     words=
-    case $pair in *+st) words=" net=smalltalk"; pair=${pair%+st} ;; esac
+    case $pair in *+rust) words=" net=rust"; pair=${pair%+rust} ;; esac
+    words_a=$words
+    case $pair in ip | tcp) words_a=" net=rust" ;; esac
     rm -f "$tmp/out"
     ( OS_TIMEOUT=120 run_script "tests/os/net/$pair-a.st" --net socket,listen=127.0.0.1:47313 \
-        --mac 52:54:00:00:00:01 --append "ip=10.0.0.1/24$words" ) &
+        --mac 52:54:00:00:00:01 --append "ip=10.0.0.1/24$words_a" ) &
     qemu=$!
     if waitline "$tmp/out" '^ready'; then
       tmp_a=$tmp
@@ -471,11 +480,11 @@ case drivers/ in "$only"*)
     check drivers/9-pci tests/os/drivers/9-pci $?
     # the network card driven from Smalltalk (#624), edu on its line, a restart; on 4 processors
     host_server 4
-    run_script tests/os/drivers/11-e1000.st --net user -- -serial null -device edu,dma_mask=0xffffffff
+    OS_APPEND="${OS_APPEND:-} net=rust" run_script tests/os/drivers/11-e1000.st --net user -- -serial null -device edu,dma_mask=0xffffffff
     check drivers/11-e1000 tests/os/drivers/11-e1000 $?
     kill $server 2>/dev/null
     host_server 4
-    run_script tests/os/drivers/11-e1000.st --net user -- -serial null -device edu,dma_mask=0xffffffff -smp 4
+    OS_APPEND="${OS_APPEND:-} net=rust" run_script tests/os/drivers/11-e1000.st --net user -- -serial null -device edu,dma_mask=0xffffffff -smp 4
     check drivers/11-e1000-ioapic tests/os/drivers/11-e1000 $?
     kill $server 2>/dev/null
   else

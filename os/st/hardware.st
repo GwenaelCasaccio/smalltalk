@@ -1449,15 +1449,21 @@ Object subclass: E1000Driver [
     regs longAt: 0 put: ((regs longAt: 0) bitOr: (1 bitShift: 26)).
     1 to: 1000 do: [:i | ((regs longAt: 0) bitAnd: (1 bitShift: 26)) = 0 ifTrue: [^self]]
   ]
-  "the loop: woken by the card's line or by frames to send (or every 100 ms)"
+  "the loop: woken by the card's line or by frames to send (or every 100 ms); while the transmit
+   ring is full, by the line only (a descriptor written back), else frames that wait for a
+   descriptor would wake it at once, again and again: a busy loop as long as the wire holds the
+   card back (a peer that does not read)"
   run [
-    | events |
+    | events lineOnly |
     events := InterruptSet withAll: {line. packets}.
+    lineOnly := InterruptSet withAll: {line}.
     packets wakes: events.
     [true] whileTrue: [
-      events waitTimeoutMs: 100.
+      (self txFull ifTrue: [lineOnly] ifFalse: [events]) waitTimeoutMs: 100.
       self poll]
   ]
+  "no free transmit descriptor (one always stays free) as of the last pass"
+  txFull [ ^(txNext - txDone + ringSize \\ ringSize) >= (ringSize - 1) ]
   "one pass: the cause read (the card lowers its line), the line acknowledged, frames moved"
   poll [
     | t |

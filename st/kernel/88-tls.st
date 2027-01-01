@@ -418,6 +418,17 @@ Object subclass: TlsStream [
   ]
   "TLS on aByteStream (the handshake starts at once; waitConnected waits for its end)"
   TlsStream class >> on: aByteStream config: aTlsConfig [ ^self basicNew setStream: aByteStream config: aTlsConfig ]
+  "SHA-256 of the certificate of a server configuration, as its sessions give it (a session made
+   and closed at once; a bad certificate or key raises its TlsError)"
+  TlsStream class >> fingerprintOf: aServerConfig [
+    | st ids fp |
+    st := TlsStream sys: 97 a: aServerConfig optionsText b: ''.
+    st < 0 ifTrue: [^TlsError signal: (TlsStream errorText: st)].
+    ids := st printString.
+    fp := (TlsStream sys: 103 a: ids b: 'fingerprint') < 0 ifTrue: [nil] ifFalse: [TlsStream fetch].
+    TlsStream sys: 104 a: ids b: ''.
+    ^fp
+  ]
   "a client over a new TCP connection"
   TlsStream class >> connectTo: host port: port pin: aStringOrNil [
     ^self connectTo: host port: port config: (TlsConfig client: host pin: aStringOrNil)

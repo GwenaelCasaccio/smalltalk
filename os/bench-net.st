@@ -1,6 +1,7 @@
 "The network path measured (#624, os/bench-net.sh): from the script to the host's server and
- back through the card's driver (Smalltalk's, or the kernel's with rustdrv=e1000) and the
- kernel's stack. Round trips of a short line, then 4 MiB sent and 4 MiB received, three times
+ back through Socket, the TCP/IP stack (Smalltalk's by default, the kernel's smoltcp with
+ net=rust or rustdrv=e1000) and the card's driver (Smalltalk's, or the kernel's with
+ rustdrv=e1000). Round trips of a short line, then 4 MiB sent and 4 MiB received, three times
  each (the first pass warms the code). Each line also gives the VM instructions it took (the
  script's and the driver's, in millions): unlike times, they hardly depend on the host's load."
 Eval [

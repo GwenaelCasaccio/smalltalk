@@ -836,10 +836,30 @@ Object subclass: TcpConnection [
   receiveAvailable [ | r | r := lock critical: [rx take: rx size]. r isEmpty ifFalse: [self taken]. ^r ]
   "at most n bytes of what came"
   receiveAtMost: n [ | r | r := lock critical: [rx take: (n min: rx size)]. r isEmpty ifFalse: [self taken]. ^r ]
+  "Socket's buffered reading (DbWebServer, X11): the stack fills the ring, nothing to pull; take:
+   answers at most n bytes of what came"
+  pull [ ]
+  pull: n [ ]
+  take: n [ ^self receiveAtMost: n ]
   "waits for data; '' at the end"
   receive [ self waitUntil: [self buffered > 0 or: [self ended]]. ^self receiveAvailable ]
-  "exactly n bytes (fewer at the end)"
-  receive: n [ self waitUntil: [self buffered >= (n min: rx capacity) or: [self ended]]. ^self receiveAtMost: n ]
+  "exactly n bytes (fewer at the end), also more than the ring holds (a Wire frame of 256 KiB)"
+  receive: n [
+    | w got part |
+    self waitUntil: [self buffered >= (n min: rx capacity) or: [self ended]].
+    part := self receiveAtMost: n.
+    part size = n ifTrue: [^part].
+    w := WriteStream on: (String new: n).
+    w nextPutAll: part.
+    got := part size.
+    [got < n] whileTrue: [
+      self waitUntil: [self buffered >= (n - got min: rx capacity) or: [self ended]].
+      part := self receiveAtMost: n - got.
+      (part isEmpty and: [self ended]) ifTrue: [^w contents].
+      w nextPutAll: part.
+      got := got + part size].
+    ^w contents
+  ]
   "the next line (without its line feed or carriage return), nil at the end"
   nextLine [
     | i l |
@@ -942,34 +962,50 @@ Object subclass: TcpSockets [
     (words includes: 'tls') ifFalse: [^c].
     ^TlsStream on: c config: (TlsConfig client: (hp at: 1) pin: (self option: 'pin' in: words))
   ]
-  "a listener on the card and on the VM's sockets (the same port; 0: the VM's choice)"
+  "a listener on the card and on the VM's sockets (the same port; 0: the VM's choice); with TLS,
+   each connection from the card is wrapped in a server TlsStream. When the VM's sockets refuse
+   TLS (a bare-metal kernel without it), the VM's listener is in clear and its connections are
+   wrapped the same way"
   listen: anAddress options: opts [
-    | local words tls |
-    local := ServerSocket vmListenAddress: anAddress options: opts.
+    | local words tls wrapLocal |
     words := opts substrings.
     tls := (words includes: 'tls')
       ifTrue: [TlsConfig serverCert: (self option: 'cert' in: words) key: (self option: 'key' in: words)]
       ifFalse: [nil].
-    ^TcpSocketListener local: local stack: (runner sync: [:st | st tcpListen: local port backlog: 32]) tls: tls
+    wrapLocal := false.
+    local := [ServerSocket vmListenAddress: anAddress options: opts] on: NetError do: [:e |
+      tls isNil ifTrue: [e pass].
+      wrapLocal := true.
+      ServerSocket vmListenAddress: anAddress options: ((words reject: [:w | w = 'tls' or: [(w startsWith: 'cert=') or: [w startsWith: 'key=']]]) inject: '' into: [:a :w | a , ' ' , w])].
+    ^(TcpSocketListener local: local stack: (runner sync: [:st | st tcpListen: local port backlog: 32]) tls: tls) wrapLocal: wrapLocal
   ]
 ]
 
 "A ServerSocket's protocol over two listeners: the VM's (connections from the machine itself)
  and the stack's (from the card; with TLS, a TlsStream on each connection taken)"
 Object subclass: TcpSocketListener [
-  | local stack tls sem |
+  | local stack tls sem fingerprint wrapLocal |
   TcpSocketListener class >> local: aServerSocket stack: aTcpListener tls: aTlsConfigOrNil [ ^self new setLocal: aServerSocket stack: aTcpListener tls: aTlsConfigOrNil ]
-  setLocal: l stack: t tls: c [ local := l. stack := t. tls := c. sem := Semaphore new. stack watcher: self ]
+  setLocal: l stack: t tls: c [
+    local := l. stack := t. tls := c. sem := Semaphore new. wrapLocal := false. stack watcher: self.
+    "the certificate and its key read once here: a bad one fails the listen, not each accept"
+    tls isNil ifFalse: [fingerprint := [TlsStream fingerprintOf: tls] ifCurtailed: [local close. stack close]]
+  ]
+  "the VM's listener is in clear although the listener is TLS: its connections are wrapped too"
+  wrapLocal: aBoolean [ wrapLocal := aBoolean ]
   wake [ sem signal ]
   port [ ^local port ]
   localAddress [ ^local localAddress ]
-  fingerprint [ ^local fingerprint ]
+  "with TLS, SHA-256 of our certificate"
+  fingerprint [ ^tls isNil ifTrue: [local fingerprint] ifFalse: [fingerprint] ]
   isClosed [ ^local isClosed ]
   hasPending [ ^local hasPending or: [stack queued > 0] ]
   acceptNow [
     | c |
-    (c := local acceptNow) notNil ifTrue: [^c].
-    c := stack acceptNow.
+    c := local acceptNow.
+    c isNil
+      ifTrue: [c := stack acceptNow]
+      ifFalse: [wrapLocal ifFalse: [^c]].
     (c isNil or: [tls isNil]) ifTrue: [^c].
     ^TlsStream on: c config: tls
   ]
@@ -984,4 +1020,4 @@ Object subclass: TcpSocketListener [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Character Delay Dictionary IpStack Ipv4Packet Job NetBytes NetError NetFormatError Object OrderedCollection Semaphore ServerSocket SharedQueue Socket String TlsConfig TlsStream"
+"requires: Array Character Delay Dictionary IpStack Ipv4Packet Job NetBytes NetError NetFormatError Object OrderedCollection Semaphore ServerSocket SharedQueue Socket String TlsConfig TlsStream WriteStream"

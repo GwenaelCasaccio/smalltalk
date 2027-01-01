@@ -412,12 +412,17 @@ TestCase subclass: NetTcpTest [
       (self expect: (backend handles: 'unix:/tmp/x')) to beFalse.
       "a connection to B"
       l := rb sync: [:st | st tcpListen: 80].
-      [c := l accept. c sendLine: c nextLine reverse. c close] fork.
+      [c := l accept. c sendLine: c nextLine reverse. c sendLine: c nextLine reverse. c close] fork.
       s := Socket connectTo: '10.0.0.1' port: 80.
       (self expect: s class) to equal: TcpConnection.
       s waitConnected.
       s sendLine: 'hello'.
       (self expect: s nextLine) to equal: 'olleh'.
+      "Socket's buffered reading, as DbWebServer reads a request"
+      s sendLine: 'abc'.
+      (self expect: (s waitUntil: [s pull: 4. s buffered >= 4] timeoutMs: 5000)) to beTrue.
+      (self expect: (s take: 2)) to equal: 'cb'.
+      (self expect: (s take: 2)) to equal: 'a' , (String with: (Character value: 10)).
       s close.
       "refused, as a NetError"
       s := Socket connectTo: '10.0.0.1' port: 81.
@@ -431,6 +436,9 @@ TestCase subclass: NetTcpTest [
       (self expect: got class) to equal: TcpConnection.
       c sendLine: 'from B'.
       (self expect: got nextLine) to equal: 'from B'.
+      "receive: more than the receive ring holds, whole (a Wire frame of 256 KiB)"
+      [c send: (String new: 200000 withAll: $x)] fork.
+      (self expect: (got receive: 200000) size) to equal: 200000.
       got close. c close.
       local := Socket connectTo: '127.0.0.1' port: srv port.
       (self expect: local class) to equal: Socket.
@@ -472,6 +480,19 @@ TestCase subclass: NetTcpTest [
       client sendLine: 'through ServerSocket'.
       (self expect: client nextLine) to equal: 'THROUGH SERVERSOCKET'.
       done wait.
-      client close. srv close]
+      client close.
+      "the listener's certificate; the machine's own connections are served with TLS too (the
+       VM's listener in clear, each connection wrapped)"
+      (self expect: srv fingerprint) to equal: fp.
+      [got := srv accept. got sendLine: got nextLine reverse. done signal] fork.
+      client := (Socket tlsTo: '127.0.0.1' port: 4443 pin: fp) waitConnected; yourself.
+      client sendLine: 'from the machine'.
+      (self expect: client nextLine) to equal: 'enihcam eht morf'.
+      done wait.
+      client close. srv close.
+      "a key that is not one: the listen fails, its port free again"
+      (self expect: [ServerSocket tlsOn: 4443 host: '0.0.0.0' cert: '/tcp-tls/cert.pem' key: '/tcp-tls/cert.pem']) to raise: NetError.
+      srv := ServerSocket listenOn: 4443.
+      srv close]
   ]
 ]
