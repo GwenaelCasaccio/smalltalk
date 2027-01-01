@@ -1188,7 +1188,8 @@ impl FdOps for Net {
             Ok(x) => x,
             Err(r) => return r,
         };
-        if ev & libc::POLLERR != 0 {
+        // no reader left: Linux says POLLERR; macOS says POLLHUP, and then never POLLOUT
+        if ev & (libc::POLLERR | libc::POLLHUP) != 0 {
             return err(EPIPE);
         }
         if ev & libc::POLLOUT == 0 {
