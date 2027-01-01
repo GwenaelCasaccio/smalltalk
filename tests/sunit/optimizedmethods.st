@@ -103,6 +103,9 @@ TestCase subclass: OptimizedMethodsTest [
     (self expect: k new value) to equal: 1
   ]
   testLinkSurvivesCollections [
+    "two full collections of the whole heap (about 1.7 s of virtual time each with the current kernel):
+     more than the default 5 s under ST_GC_STEP=200 ST_GC_YOUNG=65536"
+    <timeout: 30000>
     | m |
     m := self link: 'answer [ | t | t := 2. ^t ]' for: #answer deps: #().
     Smalltalk gcAtOnce. Smalltalk gcAtOnce.
