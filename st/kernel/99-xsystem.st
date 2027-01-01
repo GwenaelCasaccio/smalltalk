@@ -28,11 +28,14 @@ Object subclass: SysFunction [
     "<invariant: 'inv-…'> : la valeur pliée d'un invariant du runtime (17-invariants.lisp) tant qu'il
      tient ; ses dépendants (SysCompiler>>invariantsOf:) reprennent leur Lisp d'origine à la rupture"
     aMethodNode pragmas do: [:p | p selector == #invariant: ifTrue: [invariant := p arguments first]].
-    typePragmas := (aMethodNode pragmas select: [:p | p arguments notEmpty and: [p selector ~~ #lisp: and: [p selector ~~ #invariant:]]]) asArray.
+    typePragmas := (aMethodNode pragmas select: [:p | p arguments notEmpty and: [p selector ~~ #lisp: and: [p selector ~~ #invariant: and: [p selector ~~ #op:]]]]) asArray.
     temporaryNames := #()
   ]
   lispName [ ^lispName ]
   invariant [ ^invariant ]
+  "(#704) <op: k>: the bytecodes this function handles, a case of its own in the dispatch function of
+   its module (<opDispatch>, SysCompiler>>caseOf:value:)"
+  opcodes [ ^((node pragmas select: [:p | p selector == #op:]) collect: [:p | p arguments first]) asArray ]
   typePragmas [ ^typePragmas ]
   "types (SysType) : des arguments dans l'ordre, du résultat, des temporaires déclarés ; Word par défaut"
   argumentTypes [ ^argumentTypes ]
@@ -242,7 +245,7 @@ Object subclass: SysAnalyzer [
   SysAnalyzer class >> analyze: aString including: aProgram [ ^self new analyze: aString including: aProgram ]
   "pragmas permis sur une fonction"
   SysAnalyzer class >> functionPragmas [
-    ^#(#inline #noinline #expand #constant #safepoint #noCollect #oopResult #barrier #staleOk #indirectSafe)
+    ^#(#inline #noinline #expand #constant #safepoint #noCollect #oopResult #barrier #staleOk #indirectSafe #opDispatch)
   ]
   "opérations de la VM nommées par leurs messages : receveur -> sélecteurs"
   SysAnalyzer class >> builtins [
@@ -334,7 +337,7 @@ Object subclass: SysAnalyzer [
     i classSide ifFalse: [^self refuseNode: i because: 'une fonction est une méthode de classe (' , m name , ' class >> …)'].
     i primitive = 0 ifFalse: [^self refuseNode: i because: 'pas de primitive dans le dialecte'].
     i pragmas do: [:p |
-      (((self class functionPragmas includes: p selector) and: [p arguments isEmpty]) or: [self isTypePragma: p])
+      (((self class functionPragmas includes: p selector) and: [p arguments isEmpty]) or: [(self isTypePragma: p) or: [p selector == #op: and: [p arguments first isInteger]]])
         ifFalse: [^self refuseNode: p because: 'pragma inconnu : <' , p selector , '>']].
     (m defines: i selector) ifTrue: [^self refuseNode: i because: m name , ' ' , i selector , ' est défini deux fois'].
     f := SysFunction module: m node: i.

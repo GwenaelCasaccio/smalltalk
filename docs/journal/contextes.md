@@ -237,3 +237,62 @@ permute -5.8 %, queens -7.7 %, sieve -4.0 %, storage -5.5 %, towers -5.8 %, mand
 -6.9 %, richards -9.0 %, deltablue -7.7 %, json -5.3 %, cd -9.0 %.
 
 Tests: the step 1 suites and programs again, plus `73-delay`, `74-terminate` and the loop programs.
+
+## Step 1b (#704), done at the user's request: generated dispatch
+
+The user kept the mechanism despite the small measured gain (section above). What was built:
+
+- **Pragmas.** `<op: k>` (one or more) marks a handler of bytecode `k`; `<opDispatch>` marks a
+  dispatch function. In the `caseOf:otherwise:` of such a function, `SysCompiler` gives each bytecode
+  that has a handler and no written case a case of its own (`opHandlersFor:keyed:`, sorted by
+  bytecode). That case is the `otherwise` block, with its table dispatch
+  (`fn := Memory at: table + (index * 8). fn value`) replaced by the index expression, run for its
+  effect, and a direct `Call` of the handler. So the dispatch is a jump of the `JumpTable` and a `Call`
+  instead of a `CallIndirect` through `op-table`.
+- **Calls, not inlined bodies.** The handler is called, never inlined. Profiles and backtraces name it
+  by itself, without per-arm debug ranges. A live update of it (its entry becomes a jump) is followed
+  without recompiling `run-fast!`. Inlining the eleven bodies would have saved two VM instructions
+  per dispatch (call and return) and made `run-fast!` much larger.
+- **In `run-fast!`.** The eleven bytecodes that had no inline arm get a generated case: 11, 12, 16, 23,
+  24, 25, 27, 29, 30, 31 and 32. The compiler's fingerprint of a dispatch function includes its
+  module's handlers, and the callees of a dispatch function include them (tools, runtime updates).
+- **`op-table` stays.** It is the table of the hooked mode (`run-hooked!`, profiler, stepping), which
+  `run!` chooses whenever `op-hooked` or `prof-on` is set. The slow fallbacks inside the written arms
+  (`SLOW`) still go through it.
+- **The hand-written SEND and return arms stay.** They run on the registers of `run-fast!` without
+  writing `ip-pc`/`ip-sp`, and that is where step 1's gain comes from. A handler is a function that
+  reads and writes the globals, so turning those arms into marked handlers would give that gain back.
+
+Measured (interpreter, VM instructions): send, return and loop unchanged, because none of those
+bytecodes goes through the table any more. `bench/run.sh`, step 2 → 1b: blocks 2079 → 2072 (-0.3 %,
+`PUSH_BLOCK`, `STORE_OUTER`), collection 2361 → 2359, others within ±0.1 %. Each generated dispatch
+saves about 5 VM instructions (the `op-table` load and `CallIndirect` become a `Call`); the native gain
+is of the same order. The AWFY st-interp ratchet (each build run against its own boot objects):
+step 2 → 1b within ±0.3 % per benchmark, in both directions. For example, bounce goes from -6.5 % to
+-6.3 % against master, list from -11.3 % to -11.7 %, json from -5.3 % to -5.0 % and cd from -9.0 % to
+-9.5 %. That is the noise of heap layout and collection timing, not a cost of the change. Running both
+boot objects on one binary (`ST_BOOT_DIR`) spreads the numbers even more, ±3 % either way.
+
+VM JIT (Cranelift) compile time of `run-fast!`: 2684 → 3311 VM instructions. The function grows by
+627 instructions, because each generated case repeats the tail of the `otherwise` block (`run-break`
+test, `Sti; Cli`, reload of the registers). It still compiles as 14 regions, 25 913 → 26 274
+instructions compiled (+1.4 %), at about 80 to 110 ms per region on this loaded machine (load average
+about 14). That is about 1.1 to 1.5 s for the whole function in both versions; the per-run spread
+(1.1 to 2.5 s) is larger than the difference. It is paid once, then served from the native code cache.
+
+**Live updates of inlined functions.** `runtimeupdate`'s `testRecyclingEscapedContextsIsRefused`
+failed since step 1. It mutates the recycle test of `do-return!`, but most returns now take the
+inlined `returnFast:ctx:` in `run-fast!`, so the mutation no longer changed the replayed run. Fixed
+in general:
+- the test is one `<inline>` function, `ctx-recyclable?`, inlined by `do-return!` and (through
+  `returnFast:ctx:`) by `run-fast!`;
+- a `SysRuntimePatch` of a function now also recompiles and forwards every function of its module,
+  with a Lisp name, that inlines it (`SysCompiler>>inlinersOf:in:program:`). Before, a patched
+  `<inline>` function left its inlined copies on the old body.
+
+The mutation now targets `ctx-recyclable?`.
+
+Tests: `syscompile` (new `testOpDispatchCallsHandlersDirectly`, which fails without the generated
+cases), `sysdialect`, `systypes`, `runtimeupdate`, the step 1 and 2 suites and programs, both fixed
+points; the three variants (GC verify, GC step, JIT and optimizer at threshold 1) on the
+context, process, interrupt, debugger and GC programs and the `deoptimization` suite.

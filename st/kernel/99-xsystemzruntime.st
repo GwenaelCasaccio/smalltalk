@@ -8571,6 +8571,15 @@ Object subclass: SysRuntime [
             ifFalse: [(pr < self quickSelf and: [pr > self quickSetter]) ifTrue: [Memory at: s - (8 * (k + 1)) put: (Memory at: rcv + (8 * ((self quickGetter - pr) + 3))). r := s - (8 * k)]]]].
     ^r
   ]
+  "(#678, #704) the returning context ctx, of header meta, goes back to the free list: a young
+   Context whose meta is exactly size << 8 (no escaped, frozen, marked or watched bit), of a listed
+   size. Inlined by do-return! and, through returnFast:ctx:, by run-fast!: a live update of it
+   recompiles both (SysRuntimePatch)"
+  SysRtInterp class >> ctxRecyclable: ctx meta: meta [
+    <lisp: ''ctx-recyclable?''>
+    <inline>
+    ^(meta bitAnd: 255) = 0 and: [((Memory at: ctx) = (Lisp at: ''cls-context'')) and: [(ctx >= (Lisp at: ''nur-lo'')) and: [(ctx < (Lisp at: ''nur-hi'')) and: [meta < (self ctxFreeMax << 8)]]]]
+  ]
   SysRtInterp class >> returnFast: v ctx: ctx [
     "(#694) the common return (RETURN_TOP, RETURN_SELF, BLOCK_RETURN) run on the registers of
      run-fast!: do-return! for a young sender that is neither the bottom of a run, nor translated or a
@@ -8586,7 +8595,7 @@ Object subclass: SysRuntime [
       j := Memory at: m + (8 * (self mJit + 3)).
       j >= 0 ifTrue: [
         meta := Memory at: ctx + 16.
-        ((meta bitAnd: 255) = 0 and: [((Memory at: ctx) = (Lisp at: ''cls-context'')) and: [(ctx >= (Lisp at: ''nur-lo'')) and: [(ctx < (Lisp at: ''nur-hi'')) and: [meta < (self ctxFreeMax << 8)]]]])
+        (self ctxRecyclable: ctx meta: meta)
           ifTrue: [fr := (Lisp at: ''ctx-free'') + ((meta >> 8) * 8). Memory at: ctx + (8 * (self cSender + 3)) put: (Memory at: fr). Memory at: fr put: ctx]
           ifFalse: [Lisp call: ''probe-context-refused!'' with: (ctx as: ''Oop'') with: meta. Memory at: ctx + (8 * (self cSender + 3)) put: (Lisp at: ''st-nil'')].
         sp := (Memory at: sender + (8 * (self cSp + 3))) >> 1.
@@ -8610,7 +8619,7 @@ Object subclass: SysRuntime [
     sender := self oopAt: old i: self cSender.
     sender = (Lisp at: ''st-nil'') ifTrue: [Lisp call: ''probe-context-refused!'' with: old with: (Memory at: old + 16). (Lisp call: ''proc-main?'') ifTrue: [^1]. Lisp call: ''proc-finish-current!''. ^0].
     meta := Memory at: old + 16.
-    ((meta bitAnd: 255) = 0 and: [(self stepping not) and: [((Memory at: old) = (Lisp at: ''cls-context'')) and: [(old >= (Lisp at: ''nur-lo'')) and: [(old < (Lisp at: ''nur-hi'')) and: [meta < (self ctxFreeMax << 8)]]]]]) ifTrue: [n := meta >> 8. h := Memory at: (Lisp at: ''ctx-free'') + (n * 8). self ctxAtPut: old i: self cSender v: (h as: ''Oop''). Memory at: (Lisp at: ''ctx-free'') + (n * 8) put: old] ifFalse: [Lisp call: ''probe-context-refused!'' with: old with: meta. self ctxAtPut: old i: self cSender v: (Lisp at: ''st-nil'')].
+    ((self stepping not) and: [self ctxRecyclable: (old as: ''Word'') meta: meta]) ifTrue: [n := meta >> 8. h := Memory at: (Lisp at: ''ctx-free'') + (n * 8). self ctxAtPut: old i: self cSender v: (h as: ''Oop''). Memory at: (Lisp at: ''ctx-free'') + (n * 8) put: old] ifFalse: [Lisp call: ''probe-context-refused!'' with: old with: meta. self ctxAtPut: old i: self cSender v: (Lisp at: ''st-nil'')].
     Lisp at: ''ip-ctx'' put: sender.
     Lisp at: ''ip-pc'' put: (self intVal: (self oopAt: sender i: self cPc)).
     sp := self intVal: (self oopAt: sender i: self cSp).
@@ -8778,6 +8787,7 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> opHStoreGlobal [
     <lisp: ''op-h-store-global''>
+    <op: 11>
     "(#337 : l''association d''une globale gelée au scellé refuse l''écriture, comme STORE_IVAR)"
     <var: #a type: ''Oop''>
     | a |
@@ -8787,6 +8797,7 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> opHStoreOuter [
     <lisp: ''op-h-store-outer''>
+    <op: 12>
     <var: #o type: ''Oop''>
     | d o |
     d := self fetch.
@@ -8811,6 +8822,7 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> opHSuperSend [
     <lisp: ''op-h-super-send''>
+    <op: 16>
     | w |
     Lisp call: ''gc-check!''.
     w := self fetch16.
@@ -8860,6 +8872,7 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> opHPushBlock [
     <lisp: ''op-h-push-block''>
+    <op: 23>
     | c |
     Lisp call: ''gc-check!''.
     ((Memory at: (Lisp at: ''ip-ctx'') + 16) bitAnd: self metaEscaped) = 0 ifTrue: [self ctxSave].
@@ -8872,10 +8885,12 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> opHIrqReturn [
     <lisp: ''op-h-irq-return''>
+    <op: 24>
     ^Lisp call: ''st-irq-return!''
   ]
   SysRtInterp class >> opHDiscardReturn [
     <lisp: ''op-h-discard-return''>
+    <op: 25>
     | sender |
     sender := self oopAt: (Lisp at: ''ip-ctx'') i: self cSender.
     self ctxAtPut: (Lisp at: ''ip-ctx'') i: self cSender v: (Lisp at: ''st-nil'').
@@ -8895,6 +8910,7 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> opHReturnHome [
     <lisp: ''op-h-return-home''>
+    <op: 27>
     | home c slow v |
     Lisp call: ''gc-check!''.
     home := (Lisp at: ''ip-ctx'').
@@ -9052,22 +9068,26 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> opHTestClass [
     <lisp: ''op-h-test-class''>
+    <op: 29>
     ^self push: (self stBool: (self oopClass: (self top)) = (self curLit: (self fetch)))
   ]
   SysRtInterp class >> opHPushIvarOf [
     <lisp: ''op-h-push-ivar-of''>
+    <op: 30>
     | t |
     t := self fetch.
     ^self push: (self optIvarAt: (self oopAt: (Lisp at: ''ip-ctx'') i: self cFixed + t) i: (self fetch))
   ]
   SysRtInterp class >> opHStoreIvarOf [
     <lisp: ''op-h-store-ivar-of''>
+    <op: 31>
     | t |
     t := self fetch.
     ^self optIvarAtPut: (self oopAt: (Lisp at: ''ip-ctx'') i: self cFixed + t) i: (self fetch) v: (self top)
   ]
   SysRtInterp class >> opHPushContext [
     <lisp: ''op-h-push-context''>
+    <op: 32>
     self ctxSave.
     self ctxEscapeChain: (Lisp at: ''ip-ctx'').
     ^self push: (Lisp at: ''ip-ctx'')
@@ -9149,7 +9169,12 @@ Object subclass: SysRuntime [
      here on the registers; ip-ctx, ip-code and ip-lits stay current, ip-pc and ip-sp are written only
      before a call. After each of them Sys interruptWanted (IrqWanted) says whether an interrupt window
      would deliver something: only then are the registers written back for Sti; Cli and read again"
+    "(#704) <opDispatch>: the bytecodes without a written case but with a handler (<op: k>) get a case of
+     their own that calls it directly, a jump of the table and a Call instead of the otherwise block and
+     its CallIndirect through op-table (SysCompiler>>opHandlersFor:keyed:); op-table stays the table of
+     the hooked mode (run-hooked!)"
     <barrier>
+    <opDispatch>
     | p s ctx code a b k r fn fn2 fn3 fn4 fn5 fn6 |
     p := ((Lisp at: ''ip-code'') as: ''Word'') + (Lisp at: ''ip-pc'').
     s := ((Lisp at: ''ip-ctx'') as: ''Word'') + (8 * ((Lisp at: ''ip-sp'') + 3)).
