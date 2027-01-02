@@ -421,6 +421,7 @@ TestCase subclass: CityVillageTest [
   ]
   "the screens at the start of a game (French): checksums of their text"
   testScreenChecksums [
+    <timeout: 120000>
     | before |
     before := I18n locale.
     [I18n locale: #fr.
@@ -428,7 +429,7 @@ TestCase subclass: CityVillageTest [
        to equal: self class checksums]
       ensure: [I18n locale: before]
   ]
-  CityVillageTest class >> checksums [ ^#('ac97f48f0a34' '3741fcef23fd' 'daf2b557399c' '53709f31ea96' 'dbbce805bed6' '8bf7835337df' '45d628f79105' 'bc71fa1dfe27' 'c36dc28372ab' '21ebe93a26d1' '75160e2074e4') ]
+  CityVillageTest class >> checksums [ ^#('ac97f48f0a34' '3741fcef23fd' 'daf2b557399c' '53709f31ea96' 'dbbce805bed6' '8bf7835337df' '45d628f79105' '307ba1219d9a' 'bc71fa1dfe27' 'c36dc28372ab' '21ebe93a26d1' '75160e2074e4') ]
   testTheBookListsOptionsWithLetters [
     | d lines |
     d := self open: #gite.

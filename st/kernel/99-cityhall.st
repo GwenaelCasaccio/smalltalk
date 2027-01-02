@@ -245,10 +245,20 @@ CityObject subclass: CountryModel [
 
 "settings of a game (the plan's open questions, as data)"
 CityObject subclass: CityOptions [
-  | realism terms startTier darkTimes |
+  | realism terms startTier darkTimes mods |
   CityOptions class >> default [ ^self new setDefault ]
   setDefault [ realism := #faithful. terms := 2. startTier := #village. darkTimes := false ]
-  dataLoaded [ self check: ((#(#faithful #simplified) includes: realism) and: [terms isInteger and: [terms between: 1 and: 6]]) ]
+  dataLoaded [
+    self check: ((#(#faithful #simplified) includes: realism) and: [terms isInteger and: [terms between: 1 and: 6]]).
+    self check: (mods isNil or: [mods isArray and: [mods size <= 8 and: [mods allSatisfy: [:m | m isString]]]])
+  ]
+  "the JSON texts of the game's mods (step 11): part of the options, so saves and replays carry them"
+  mods [ ^mods ifNil: [#()] ]
+  addMod: aString [
+    CityMod fromJson: aString.
+    self mods size >= 8 ifTrue: [^CityModError signal: 'mod: at most eight mods'].
+    mods := self mods , {aString}
+  ]
   realism [ ^realism ]
   "#faithful (real procedures and delays) or #simplified (delays halved)"
   realism: aSymbol [
@@ -279,7 +289,7 @@ CityObject subclass: Decision [
       #(#lobby #sym) #(#association #sym) #(#mergerPartner #int) #(#mergerSeats #int) #(#mergerCompetence #sym) #(#mergerTax #int) #(#mergerSign)
       #(#consult #int) #(#director #sym #sym) #(#tram #sym) #(#reconvert #sym)
       #(#directive #sym #sym) #(#centreShare #int) #(#rentControl #sym) #(#metroStrategy #sym) #(#baronDeal #int) #(#crisisCell)
-      #(#stance #sym) #(#refugees #int) #(#shelters) #(#rebuild #sym) #(#justice #sym) #(#oldDebts #sym))
+      #(#stance #sym) #(#advice #str #str) #(#refugees #int) #(#shelters) #(#rebuild #sym) #(#justice #sym) #(#oldDebts #sym))
   ]
   "attention slots a decision takes (step 2); setting a rate or a spending line is part of the budget work"
   Decision class >> costs [
@@ -341,6 +351,8 @@ CityObject subclass: CityNote [
 "player-facing text: keys of the I18n catalog (registered by 99-cityhallui.st)"
 Object subclass: CityText [
   CityText class >> at: aKey [ ^I18n text: aKey ]
+  "texts from data: {key. english. french} triples"
+  CityText class >> register: triples [ triples do: [:t | I18n registerMessage: (t at: 1) english: (t at: 2) french: (t at: 3)] ]
   CityText class >> at: aKey with: associations [
     ^[I18n text: aKey arguments: associations] on: TranslationError do: [:e | '[' , aKey , ']']
   ]
@@ -444,7 +456,7 @@ CityObject subclass: City [
 
 "the engine: a week in a fixed order of phases; the only inputs are Decisions"
 Object subclass: CitySim [
-  | city catalog |
+  | city catalog mods |
   CitySim class >> on: aCity [ ^self new setCity: aCity ]
   CitySim class >> phases [
     ^#(#decisionsPhase #nationPhase #organizationPhase #economyPhase #demographyPhase #financesPhase
@@ -471,7 +483,14 @@ Object subclass: CitySim [
   setCity: aCity [ city := aCity ]
   city [ ^city ]
   "events of the tier (the catalog is content, not state)"
-  catalog [ ^catalog ifNil: [catalog := CityEventCatalog all] ]
+  catalog [
+    catalog isNil ifTrue: [
+      catalog := CityEventCatalog all.
+      self mods do: [:m | m registerTexts. catalog addExtra: m events]].
+    ^catalog
+  ]
+  "the game's mods, read from its options"
+  mods [ ^mods ifNil: [mods := city options mods collect: [:t | CityMod fromJson: t]] ]
   "--- inputs: a decision is applied when given, and at the same point of a replay"
   submit: aDecision [
     city isRunning ifFalse: [^CityError signal: 'city: the game is over'].
@@ -555,5 +574,5 @@ Object subclass: CitySave [
   ]
 ]
 
-"requires: Array CityEconomy CityEventCatalog CityInfo CityNation CityTownPlan CityUnion CityMetro CityScenario CityWorld Dictionary Error Fraction Fs I18n ObjectDB Object
+"requires: Array CityEconomy CityEventCatalog CityInfo CityNation CityTownPlan CityUnion CityMetro CityMod CityModError CityScenario CityWorld Dictionary Error Fraction Fs I18n ObjectDB Object
   OrderedCollection Sha256 TranslationError Wire"

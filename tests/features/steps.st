@@ -83,6 +83,12 @@ StepDefinitions subclass: CityHallSteps [
       ifTrue: [(self expect: (sim city opinionOn: #integrity)) to beLessThan: result]
       ifFalse: [(self expect: (sim city opinionOn: #integrity)) to beGreaterThan: result]
   ]
+  modEffect: aString [
+    <given: 'a mod whose event has the effect {}'>
+    result := [CityMod fromJson: '{"name":"m","events":[{"key":"e","topic":"school","title":{"fr":"a","en":"a"},"brief":{"fr":"a","en":"a"},"options":[{"key":"a","label":{"fr":"a","en":"a"},"fx":[' , aString , ']}]}]}'. #accepted]
+      on: CityModError do: [:e | #refused]
+  ]
+  modState: aWord [ <then: 'the mod is {word}'> (self expect: result) to equal: aWord asSymbol ]
   firstRound [ <when: 'the first round is held'> [sim city campaign isNil or: [sim city campaign round = 0]] whileTrue: [sim step] ]
   merge [ <when: 'the mayor merges with the citizens'' list'> result := sim submit: #merge args: {(sim city campaign listKeyed: #citizens) id} ]
   noMerge [ <when: 'the mayor does not merge with the citizens'' list'> result := #none ]

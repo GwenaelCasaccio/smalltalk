@@ -452,3 +452,61 @@ replace defaults:
   democracy.
 - Tests: `tests/sunit/cityhallwar.st` (19), Gherkin outline "the transition re-reads the mayor's
   stance under the regime".
+
+## Step 8 (#725): drawings and system tools
+
+- What: `99-cityhalldraw.st` (package *Hôtel de Ville-outils*, which now requires *Vectoriel*,
+  *Agenda*, *Plans-outils* and *Tableur-outils*): `CityDrawing` builds `VecScene`s for the map
+  (districts as polygons on a grid, one layer at a time, hatched where the information is uncertain
+  or old, the truth in the replay), the council chamber (a hemicycle) and an indicator's readings with
+  their uncertainty band (and the true curve in the replay). A new **Map** screen shows them in
+  Braille cells with the districts' values; Enter opens the drawing in a window (`VecView`: pixels
+  natively, Braille at the terminal). `CityExport`: the budget to a `Sheet` (opened in the
+  spreadsheet), the programme to an `Outline` (opened in the outline tool), the agenda to an
+  `EventCalendar` written as iCalendar, the map as SVG. Menu *Outils*.
+- Design: scene sizes are floats (400.0 × 240.0). With integer sizes the scale to a Braille or
+  pixel size is a fraction, every coordinate becomes a fraction and rasterising is several times
+  slower. Hatching is one zig-zag polyline per district, not a line per stripe (each shape is
+  rasterised on its own bounding box).
+- Checksums: the screens' text checksums now include the Map screen (console, and the native GUI
+  draws the same cells); the drawings' checksum is the SHA-256 of their SVG, from which the native
+  raster is drawn, and the native view is checked to record only valid bounded image tiles.
+- Render time, measured with the profiler (target set in this step): the Map screen costs 0.74 to
+  0.85 G VM instructions the first time (about 0.8 s) and 0.26 G when its scenes are cached; a
+  400 × 240 native raster of the map costs about 2.4 G (3 s), an 800 × 480 one 5 s. Target: the Map
+  screen under 1 G instructions uncached. The native raster is far from a comfortable target: the
+  profile shows per-pixel `Color mix:with:alpha:` on the edges and `Magnitude>>max:` at about 1 500
+  VM instructions a call (the same in a bare loop, outside City Hall), so it is a follow-up for the
+  shared raster and the kernel rather than for the game.
+- Tests: `tests/sunit/cityhalldraw.st` (14); the village's screen checksums gain the Map screen.
+- Not done: the programme as a live outline tied to the promises (it is a copy), the agenda inside
+  the planner (it is a file), portraits.
+
+## Step 11 (#728): events as data, mods and the adviser's dialogue
+
+- What: `99-cityhallmod.st` (core package, which now also requires *Types* for `Json`):
+  `CityMod` reads a mod from JSON with a bound on every size and count (64 KB, 30 events, 30 adviser
+  lines, 10 drawings of at most 200 shapes, 500 points and three levels of groups) and raises only
+  `CityModError` (JSON errors included). Mod events are `CityModEventDef`s: perceived conditions
+  (`seenBelow`/`seenAbove` on the latest reading, `after`, the mod's own flags) and a closed fx
+  vocabulary with bounded amounts; keys, flags and chains are prefixed with the mod's name. The
+  catalog takes a sim's mod events as extras, drawn in every tier. Mods are JSON texts in
+  `CityOptions mods`, so saves and replays carry them. `CityAdviser`: scripted lines as data, the
+  game's and the mods', under perceived conditions, and `factsOf:` (the perceived readings only).
+  `99-cityhalladviser.st` (tool package, which now requires *Llm*): `CityHallSettings` (the preference
+  `cityhall-settings`, language model off by default) and `CityAdviserDialogue`, which asks the
+  local Claude CLI through `LlmClient` only when the setting is on and falls back to the scripted
+  line on any `LlmError`. Menu *Outils*: ask the adviser, toggle the model, install a mod in a new
+  game. Mod drawings are turned into `VecScene`s (`CityDrawing sceneOf:`) on the Map screen.
+- Why: the issue's acceptance test is a third-party event that runs without reading the truth or
+  writing outside fx; the user decided the advisers are scripted with an optional local-CLI model,
+  and the rule shared with Apprendre is that the CLI is called only when the player enables it.
+- Design: a mod is data, not code, so it needs no light vat: nothing of it executes, its conditions
+  are evaluated by the game on perceived values, and its effects go through the same effect
+  interpreter as the game's events after a stricter check. The issue's "scripted advisers in a light
+  vat" became advisers as data for the same reason. A model's answer is recorded in the
+  journal as an `#advice` decision (cleaned, at most 1 000 bytes, no cost, no effect but a chronicle
+  line): replays and other players read it there and never call the command.
+- Tests: `tests/sunit/cityhallmods.st` (27, with 13 refused mods and a 150-case mutation fuzz that
+  must raise only `CityModError`; the model through `LlmReplay` and a missing command, never a real
+  model), Gherkin outline "a mod proposes effects only from the fx vocabulary".

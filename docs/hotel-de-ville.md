@@ -19,6 +19,7 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Budget | operating section (revenue and expense lines), gross and net savings, golden rule, debt, years to repay, cash, works in progress, tax rates, past accounts | change a tax rate (in %) or a spending line (euros a year) |
 | Council | the 15 members: role, majority or opposition, hamlet, relation to you, pet topic; forecast of the budget vote | — |
 | Indicators | what you know of population, pupils, cash, approval and roads: value, range, source, week measured and received; your sources and what you caught them at; what is said at the café (in a small town: the general manager's monthly notes) | order an audit of the indicator |
+| Map | the districts drawn as a map coloured by a layer (approval, roads, housing prices, vacancy, neighbourhood councils), hatched where what you know is uncertain or older than eight weeks; each district with its value (`?` when uncertain); the council chamber as a hemicycle; the approval readings with their uncertainty band. After the game the map and the chart show the truth | on the title: next layer; on the drawing: open it in a window (pixels in the native GUI, Braille at the terminal); on a district: its homes, prices and vacancy |
 | Town | tier and population, zoning plan, social housing and the quota, the local paper's line and headlines | revise the zoning plan, order social housing |
 | Economy | metropolis: the council (member towns, barons, support, paralysis), directives, agencies, the centre's share, rent control, strategy, a crisis; mid-size town: the credit rating and its margin, debt capacity and the finance alert, jobs and unemployment, the six sectors, housing by district (homes, price index, vacancy), the staff level and absenteeism, delegated services, the next visit of the audit chamber; large city: the satellites (director, reported quality, subsidy, debt) and the consolidated debt, the neighbourhood councils' mood, the tram | set the staff level, appoint a satellite's director, consult a council, steer the tram |
 | Country and world | the government and whether it is your party, national opinion and the next elections, the economic cycle, growth, inflation, unemployment, the policy rate and the rate of new loans, energy, the version of the country's rules, the mayors' association, bills and laws with their stage, the forced grouping (deal, competences, neighbours and what each thinks of it); the world: climate, sanctions, commodity prices, the town's resources (state, jobs, price, the announced end of a mine) and the reconversion | lobby on a bill, join or leave the association, add or remove a partner, change seats or competences, choose a reconversion |
@@ -38,6 +39,14 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Partie → Mine : nouvelle partie | start in Cuivreville, a mine town of 22 000 inhabitants whose copper price falls the second year |
 | Partie → Présidence de métropole : nouvelle partie | preside over the metropolis of Val-d'Orne: 690 000 inhabitants, 48 member towns, four barons |
 | Partie → Arrière : nouvelle partie (guerre, option explicite)… | the home-front town of Bréval-sur-Loue in a country at war; asks you to type *oui* first, since it plays war and an authoritarian regime in full |
+| Outils → Plan de la ville (dessin) | the map in its own window |
+| Outils → Budget dans le tableur | this year's operating section in a new spreadsheet |
+| Outils → Cahier du programme (plan) | your promises as an outline |
+| Outils → Agenda (iCalendar)… | deadlines, the budget vote and the election written as an `.ics` file |
+| Outils → Exporter le plan en SVG… | the map as an SVG file |
+| Outils → Demander au directeur de cabinet… | ask the adviser a question: a scripted line, or the language model's answer when it is enabled |
+| Outils → Modèle de langue des conseillers (activer ou non) | off by default; on, questions go to the local Claude CLI (saved in the preference `cityhall-settings`) |
+| Outils → Installer une extension (nouvelle partie)… | read a mod (JSON) and start a new game of the same scenario and seed with it |
 | Mairie → Voter le budget | put this year's budget to the council |
 | Mairie → Emprunter… | borrow: amount and years (the council votes) |
 | Mairie → Recruter… | fill a vacant post: contract (at once, 15 % dearer) or titular (after a competition) |
@@ -298,6 +307,57 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
   (seed 3): without a strategy, 14 % unemployment and a red finance alert; the industrial zone, 4 %
   once its firms settle; tourism, 11 %; keeping the mine, 7 % and the largest population, as long as
   the price comes back.
+
+## Drawings and tools (step 8)
+
+- Drawings are vector scenes (the shared `Vectoriel` package): one drawing, three outputs. The Map
+  screen shows them in Braille cells; the drawing window shows the same scene in pixels in the
+  native GUI; the SVG export writes it as a file. Rasters are cached by the scene's fingerprint and
+  size: a drawing that did not change is not drawn again.
+- The map lays the districts out on a grid; their outlines are drawn from the district ids, so a town
+  keeps its map. Layers show what you perceive: the latest reading of approval or roads (hatched
+  when it is older than eight weeks or wider than 20 points), housing prices and vacancy by district
+  from the mid-size town, the neighbourhood councils' mood in a large city. After the game they show
+  the truth. Nothing is built with the mouse.
+- The budget goes to the spreadsheet, the programme to an outline, the agenda to an iCalendar file.
+
+## Mods and the adviser (step 11)
+
+A mod is a JSON file, never code: nothing of it runs, so it cannot read the truth of the town or act
+outside what it is allowed to propose. It is installed in a new game and becomes part of the game's
+options (saved and replayed with it).
+
+```json
+{"name": "fete",
+ "events": [{"key": "bal", "weight": 100, "cooldown": 52, "deadline": 4, "topic": "living",
+   "title": {"fr": "Le bal du 14 juillet", "en": "The Bastille Day ball"},
+   "brief": {"fr": "Le comité des fêtes demande 5 000 euros.", "en": "The festival committee asks for 5,000 euros."},
+   "when": [["after", 1], ["seenAbove", "approval", 0]],
+   "options": [{"key": "pay", "label": {"fr": "Payer", "en": "Pay"},
+                "fx": [["cash", -5000], ["opinion", "living", 5], ["flag", "ball"], ["chain", "bill", 4]]},
+               {"key": "refuse", "label": {"fr": "Refuser", "en": "Refuse"}, "fx": [["opinion", "living", -3]]}]}],
+ "advisers": [{"topic": "living", "when": [["flag", "ball"]], "line": {"fr": "Le bal a plu.", "en": "People liked the ball."}}],
+ "drawings": [{"width": 100, "height": 60, "shapes": [["rect", 10, 10, 80, 40, 0, 16777215], ["text", 20, 55, "Bal", 8]]}]}
+```
+
+- **Conditions** read only what the mayor perceives: `seenBelow`/`seenAbove` an indicator
+  (population, pupils, cash, approval, roads: its latest reading, not the truth), `after` a number
+  of weeks, and the mod's own `flag`/`noFlag`.
+- **Effects (fx)**: `cash` (±1 M€), `opinion` on a topic (±20), `relation` with the council, the
+  opposition or everyone (±20), `service` (±20), the mod's own `flag`/`unflag`, `chain` to another
+  event of the same mod (1 to 52 weeks), `risk` (0 to 50). Keys and flags are prefixed with the
+  mod's name: a mod cannot replace an event of the game nor touch its flags.
+- **Drawings**: lines, polylines, polygons, circles, rectangles, texts and groups; at most 200
+  shapes, 500 points, three levels of groups, 1 000 × 1 000 units. They appear on the Map screen.
+- Bounds: 64 KB of text, 30 events, 30 adviser lines, 10 drawings, four options of six effects.
+  Anything else is refused with `CityModError`.
+- **The adviser** answers with scripted lines (the game's and the mods'). If you enable the
+  language model, your question goes to the local Claude CLI with what you perceive (the latest
+  readings with their range), never the truth; if the command fails, the scripted line comes back.
+  The answer is dialogue only: it costs nothing and has no effect. It is recorded in the game's
+  journal and chronicle, so a replay, a save or the other players read it there and never call the
+  command. A line `command=mytool --flag` in the preference `cityhall-settings` replaces the Claude
+  CLI with another local command that reads the prompt and prints text.
 
 ## The metropolis (step 12)
 

@@ -115,3 +115,14 @@ Feature: City Hall village finances
       | stance       | direction |
       | collaborate  | fallen    |
       | resistInside | risen     |
+
+  Scenario Outline: A mod proposes effects only from the fx vocabulary
+    Given a mod whose event has the effect <effect>
+    Then the mod is <state>
+
+    Examples:
+      | effect                 | state    |
+      | ["cash",-5000]         | accepted |
+      | ["service","roads",5]  | accepted |
+      | ["affair","bribe",9]   | refused  |
+      | ["popAbove",10]        | refused  |

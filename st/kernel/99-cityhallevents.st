@@ -55,7 +55,7 @@ CityObject subclass: CityEventDef [
 ]
 
 Object subclass: CityEventCatalog [
-  | events byTier |
+  | events byTier extra |
   "every event of every tier (dossiers are looked up here whatever the tier)"
   CityEventCatalog class >> all [ ^self new setEvents: ((self villageData , self townData , self politicsData , self midData , self nationData , self largeData , self warData) collect: [:a | CityEventDef fromLiteral: a]) ]
   CityEventCatalog class >> village [ ^self all ]
@@ -82,14 +82,25 @@ Object subclass: CityEventCatalog [
     (events collect: [:e | e key]) asSet size = events size ifFalse: [^CityError signal: 'city: duplicate event key']
   ]
   events [ ^events ]
+  "a mod's events (step 11, 99-cityhallmod.st): drawn in every tier, after the game's own"
+  addExtra: someDefs [
+    extra isNil ifTrue: [extra := OrderedCollection new].
+    someDefs do: [:d |
+      ((events anySatisfy: [:e | e key == d key]) or: [extra anySatisfy: [:e | e key == d key]]) ifTrue: [^CityError signal: 'city: duplicate event key'].
+      extra add: d].
+    byTier := nil
+  ]
   "the events of a tier, in catalog order, selected once per catalog"
   eventsFor: aTier [
     byTier isNil ifTrue: [byTier := IdentityDictionary new].
     ^byTier at: aTier ifAbsent: [| keys |
       keys := (self class keysFor: aTier) asSet.
-      byTier at: aTier put: (events select: [:e | keys includes: e key])]
+      byTier at: aTier put: (events select: [:e | keys includes: e key]) , (extra ifNil: [#()]) asArray]
   ]
-  at: aKey [ ^events detect: [:e | e key == aKey] ifNone: [CityError signal: 'city: no event ' , aKey printString] ]
+  at: aKey [
+    ^events detect: [:e | e key == aKey] ifNone: [
+      (extra ifNil: [#()]) detect: [:e | e key == aKey] ifNone: [CityError signal: 'city: no event ' , aKey printString]]
+  ]
   size [ ^events size ]
   CityEventCatalog class >> villageData [
     ^#(

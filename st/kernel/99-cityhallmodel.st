@@ -523,6 +523,7 @@ City extend [
     k == #borrow ifTrue: [r := self borrow: (aDecision arg: 1) years: (aDecision arg: 2)].
     k == #hire ifTrue: [r := self hire: (aDecision arg: 1) as: (aDecision arg: 2)].
     k == #note ifTrue: [self note: #'city.note.player' args: {#text. aDecision arg: 1}. r := #ok].
+    k == #advice ifTrue: [self note: #'city.note.advice' args: {#question. aDecision arg: 1. #text. aDecision arg: 2}. r := #ok].
     ^self spent: aDecision result: r
   ]
   "what a decision costs in attention is spent unless it was refused"

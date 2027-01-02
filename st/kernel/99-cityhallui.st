@@ -59,8 +59,8 @@ Object subclass: CityFormat [
 ]
 
 Object subclass: CityScreens [
-  | city lines |
-  CityScreens class >> names [ ^#(#desk #book #budget #council #dashboard #org #town #economy #nation #politics #replay) ]
+  | city lines layer |
+  CityScreens class >> names [ ^#(#desk #book #budget #council #dashboard #org #town #map #economy #nation #politics #replay) ]
   CityScreens class >> of: aCity [ ^self new setCity: aCity ]
   CityScreens class >> lines: aScreen of: aCity [ ^(self of: aCity) render: aScreen ]
   "SHA-256 of the text of a screen"
@@ -72,6 +72,9 @@ Object subclass: CityScreens [
     ^s contents
   ]
   setCity: aCity [ city := aCity ]
+  "the map's layer (step 8)"
+  layer [ ^layer ifNil: [#approval] ]
+  layer: aSymbol [ layer := aSymbol ]
   t: aKey [ ^CityText at: aKey ]
   t: aKey with: assocs [ ^CityText at: aKey with: assocs ]
   add: aString [ lines add: (CityLine text: aString) ]
@@ -278,6 +281,32 @@ Object subclass: CityScreens [
         self add: '  ' , (CityFormat pad: (self t: #'city.ui.weekShort' with: {#week -> ((h at: 1) \\ 52 + 1)}) to: 9)
           , (self t: ((h at: 3) == #good ifTrue: [#'city.ui.headlineGood'] ifFalse: [#'city.ui.headlineBad'])
             with: {#topic -> (self t: ('city.topic.' , (h at: 2)) asSymbol)})]]
+  ]
+  "--- drawings (step 8): the map by layer, the council chamber, the approval readings; in Braille
+   cells here, in pixels in the drawing window; after the game, the map and the chart show the truth"
+  mapScreen [
+    | truth |
+    self header.
+    truth := city isOver.
+    self add: (self t: (truth ifTrue: [#'city.ui.mapTruth'] ifFalse: [#'city.ui.map']) with: {#layer -> (self t: ('city.layer.' , self layer) asSymbol)})
+      action: #(#layer).
+    ((CityDrawing map: city layer: self layer truth: truth) brailleColumns: 48 rows: 12) do: [:l | self add: l action: #(#drawing)].
+    city districts do: [:d | | v |
+      v := CityDrawing value: self layer district: d city: city truth: truth.
+      self add: '  ' , (self t: #'city.ui.district' with: {#name -> d name. #kind -> (self t: ('city.districtKind.' , d kind) asSymbol).
+        #value -> (v first printString , ((v at: 2) ifTrue: [' ?'] ifFalse: ['']))})
+        action: {#district. d id}].
+    self add: ''.
+    self add: (self t: #'city.ui.chamber').
+    ((CityDrawing chamber: city) brailleColumns: 32 rows: 5) do: [:l | self add: l].
+    self add: ''.
+    self add: (self t: #'city.ui.chart').
+    ((CityDrawing chart: city indicator: #approval truth: truth) brailleColumns: 48 rows: 5) do: [:l | self add: l].
+    "the drawings of the game's mods"
+    (city options mods collect: [:t | CityMod fromJson: t]) do: [:m |
+      self add: ''.
+      self add: (self t: #'city.ui.mods' with: {#names -> m name}).
+      m drawings do: [:d | ((CityDrawing sceneOf: d) brailleColumns: 32 rows: 6) do: [:l | self add: l]]]
   ]
   "--- politics: council and prices, campaign, promises, groups, affairs, the climate, opinions"
   "--- the local economy of a mid-size town: rating, jobs, housing, staff, services"
@@ -531,7 +560,7 @@ Object subclass: CityScreens [
 ]
 
 Application subclass: CityHallTool [
-  | sim screens view status screen |
+  | sim screens view status screen layer |
   CityHallTool class >> appName [ ^'Hôtel de Ville' ]
   CityHallTool class >> appInitial [ ^$H ]
   CityHallTool class >> appDescription [ ^'gestion politique d''une commune : budget, conseil, dossiers, élections' ]
@@ -570,6 +599,14 @@ Application subclass: CityHallTool [
     act value: #metroStrategy value: 'Attractivité ou quartiers…' value: 'Mairie' value: [:t | t askMetroStrategy].
     act value: #baronDeal value: 'Barons : accord avec un maire…' value: 'Mairie' value: [:t | t askBaron].
     act value: #crisisCell value: 'Gérer la crise (cellule de crise)' value: 'Mairie' value: [:t | t submit: #crisisCell args: #()].
+    act value: #openMap value: 'Plan de la ville (dessin)' value: 'Outils' value: [:t | t openMap].
+    act value: #exportBudget value: 'Budget dans le tableur' value: 'Outils' value: [:t | t exportBudget].
+    act value: #exportProgramme value: 'Cahier du programme (plan)' value: 'Outils' value: [:t | t exportProgramme].
+    act value: #exportAgenda value: 'Agenda (iCalendar)…' value: 'Outils' value: [:t | t askAgenda].
+    act value: #exportSvg value: 'Exporter le plan en SVG…' value: 'Outils' value: [:t | t askSvg].
+    act value: #askAdviser value: 'Demander au directeur de cabinet…' value: 'Outils' value: [:t | t askAdviser].
+    act value: #toggleLlm value: 'Modèle de langue des conseillers (activer ou non)' value: 'Outils' value: [:t | t toggleLlm].
+    act value: #installMod value: 'Installer une extension (nouvelle partie)…' value: 'Outils' value: [:t | t askMod].
     act value: #newHomeFront value: 'Arrière : nouvelle partie (guerre, option explicite)…' value: 'Partie' value: [:t | t askHomeFront].
     act value: #stance value: 'Opposition, exil ou collaboration : votre position…' value: 'Pays' value: [:t | t askStance].
     act value: #refugees value: 'Guerre : accueillir des réfugiés…' value: 'Pays' value: [:t | t askRefugees].
@@ -632,11 +669,77 @@ Application subclass: CityHallTool [
   ]
   show: aScreen [
     screen := aScreen.
-    view items: (CityScreens lines: aScreen of: self city).
+    view items: ((CityScreens of: self city) layer: self layer; render: aScreen).
     view selection = 0 ifTrue: [view selectSilently: 1].
     status left: (CityText at: #'city.ui.status' with: {#city -> self city name. #week -> self city weekOfYear. #year -> self city year})
   ]
   refresh [ self show: screen ]
+  "--- drawings and exports (step 8)"
+  layer [ ^layer ifNil: [#approval] ]
+  nextLayer [
+    | ls |
+    ls := CityDrawing layersOf: self city.
+    layer := ls at: (ls indexOf: self layer) \\ ls size + 1.
+    self refresh
+  ]
+  mapScene [ ^CityDrawing map: self city layer: self layer truth: self city isOver ]
+  "the drawing in pixels (native), in Braille at the terminal"
+  openMap [ self open: (VecView on: self mapScene) title: self city name ]
+  showDistrict: anId [
+    | d h |
+    d := self city districts detect: [:x | x id = anId] ifNone: [^self].
+    h := self city economy isNil ifTrue: [nil] ifFalse: [self city economy housing detect: [:x | x district = anId] ifNone: [nil]].
+    status left: d name , (h isNil ifTrue: [''] ifFalse: [' — ' , (CityText at: #'city.ui.districtHousing' with: {#homes -> h stock. #price -> h price. #vacancy -> h vacancy})])
+  ]
+  "--- the adviser (step 11): scripted lines; the language model only when enabled"
+  settings [ ^CityHallSettings load ]
+  toggleLlm [
+    | s |
+    s := self settings.
+    s llm: s llm not.
+    s save.
+    status left: (CityText at: (s llm ifTrue: [#'city.ui.llmOn'] ifFalse: [#'city.ui.llmOff']))
+  ]
+  askAdviser [
+    desktop prompt: (CityText at: #'city.ui.askAdviser') initial: '' then: [:q | | d a asked |
+      d := CityAdviserDialogue on: self city mods: sim mods settings: self settings.
+      d usesModel
+        ifTrue: [
+          "the command may take long: the tool stays usable meanwhile"
+          status left: (CityText at: #'city.ui.adviserAsked').
+          asked := sim.
+          [a := d ask: q. self post: [self adviserSaid: a to: q in: asked]] fork]
+        ifFalse: [self adviserSaid: (d ask: q) to: q in: sim]]
+  ]
+  "a model's answer goes into the journal of the game it was asked in, a scripted line does not"
+  adviserSaid: answer to: aQuestion in: aSim [
+    aSim == sim ifFalse: [^self].
+    (answer at: 2) == #model ifTrue: [CityAdviserDialogue record: answer first to: aQuestion in: sim. self refresh].
+    status left: (CityText at: ((answer at: 2) == #model ifTrue: [#'city.ui.adviserModel'] ifFalse: [#'city.ui.adviserScripted']) with: {#text -> answer first})
+  ]
+  "a mod changes the game from its start: it is installed in a new game of the same scenario and seed"
+  askMod [
+    desktop prompt: (CityText at: #'city.ui.askMod') initial: '/tmp/mod.json' then: [:p |
+      [| o |
+        o := CityOptions fromData: self city options asData.
+        o addMod: (self fs read: p).
+        self setSim: (CitySim scenario: self city scenario seed: self city seed options: o)]
+        on: Error do: [:e | status left: e messageText]]
+  ]
+  "the files the tool writes and reads (exports, mods), named in one place"
+  fs [ ^Fs ]
+  exportBudget [ SheetTool openIn: desktop on: (CityExport budget: self city) ]
+  exportProgramme [ OutlineTool openIn: desktop outline: (CityExport programme: self city) ]
+  askAgenda [
+    desktop prompt: (CityText at: #'city.ui.askAgenda') initial: '/tmp/cityhall.ics' then: [:p |
+      [self fs write: p with: (CityExport agenda: self city) asICalendar. status left: (CityText at: #'city.ui.saved' with: {#path -> p})]
+        on: Error do: [:e | status left: e messageText]]
+  ]
+  askSvg [
+    desktop prompt: (CityText at: #'city.ui.askSvg') initial: '/tmp/cityhall.svg' then: [:p |
+      [self fs write: p with: self mapScene svg. status left: (CityText at: #'city.ui.saved' with: {#path -> p})]
+        on: Error do: [:e | status left: e messageText]]
+  ]
   showScreen: aScreen [ screens selectSilently: (CityScreens names indexOf: aScreen). self show: aScreen ]
   "--- playing"
   play: n [
@@ -657,6 +760,9 @@ Application subclass: CityHallTool [
     | a |
     a := aLine action.
     a isNil ifTrue: [^self].
+    a first == #layer ifTrue: [^self nextLayer].
+    a first == #drawing ifTrue: [^self openMap].
+    a first == #district ifTrue: [^self showDistrict: (a at: 2)].
     a first == #dossier ifTrue: [^self askOption: (a at: 2)].
     a first == #rate ifTrue: [^self askRate: (a at: 2)].
     a first == #spending ifTrue: [^self askSpending: (a at: 2)].
@@ -939,6 +1045,7 @@ Object subclass: CityTexts [
       #(#'city.screen.book' 'Signature book' 'Parapheur')
       #(#'city.screen.budget' 'Budget' 'Budget')
       #(#'city.screen.council' 'Council' 'Conseil')
+      #(#'city.screen.map' 'Map' 'Plan')
       #(#'city.screen.dashboard' 'Indicators' 'Indicateurs')
       #(#'city.screen.org' 'Org chart' 'Organigramme')
       #(#'city.screen.replay' 'Replay' 'Rejeu')
@@ -1219,6 +1326,7 @@ Object subclass: CityTexts [
       #(#'city.result.refused' 'Refused.' 'Refusé.')
       #(#'city.result.rejected' 'The council said no.' 'Le conseil a dit non.')
       #(#'city.note.player' 'Note: {text}' 'Note : {text}')
+      #(#'city.note.advice' 'You asked: {question} Chief of staff: {text}' 'Vous avez demandé : {question} Directeur de cabinet : {text}')
       #(#'city.note.refused' 'Not possible now ({what}).' 'Impossible pour l''instant ({what}).')
       #(#'city.note.decided' '{title}: {choice}.' '{title} : {choice}.')
       #(#'city.note.ratesVoted' 'Rates are voted with the budget: next year.' 'Les taux se votent avec le budget : l''an prochain.')
@@ -1343,6 +1451,9 @@ Object subclass: CityTexts [
     City metroTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
     City warTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
     City worldTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
+    CityExport texts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
+    CityAdviserDialogue texts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
+    CityAdviser registerTexts.
     I18n register: #'app.cityhall' english: 'City Hall' french: 'Hôtel de Ville'.
     I18n register: #'app.category.games' english: 'Games' french: 'Jeux'.
     I18n register: #'city.menu.game' english: 'Game' french: 'Partie'.
@@ -1368,6 +1479,12 @@ Object subclass: CityTexts [
       #(#centreShare 'Investment: the central city''s share…' 'Investissements : part de la ville-centre…')
       #(#rentControl 'Planning: control rents (or not)' 'Urbanisme : encadrer les loyers (ou non)') #(#metroStrategy 'Attractiveness or neighbourhoods…' 'Attractivité ou quartiers…')
       #(#baronDeal 'Barons: a deal with a mayor…' 'Barons : accord avec un maire…') #(#crisisCell 'Manage the crisis (crisis cell)' 'Gérer la crise (cellule de crise)')
+      #(#openMap 'Town map (drawing)' 'Plan de la ville (dessin)') #(#exportBudget 'Budget in the spreadsheet' 'Budget dans le tableur')
+      #(#exportProgramme 'Programme book (outline)' 'Cahier du programme (plan)') #(#exportAgenda 'Agenda (iCalendar)…' 'Agenda (iCalendar)…')
+      #(#exportSvg 'Export the map as SVG…' 'Exporter le plan en SVG…')
+      #(#askAdviser 'Ask the chief of staff…' 'Demander au directeur de cabinet…')
+      #(#toggleLlm 'Language model for the advisers (on or off)' 'Modèle de langue des conseillers (activer ou non)')
+      #(#installMod 'Install a mod (new game)…' 'Installer une extension (nouvelle partie)…')
       #(#newHomeFront 'Home front: new game (war, explicit option)…' 'Arrière : nouvelle partie (guerre, option explicite)…')
       #(#stance 'Opposition, exile or collaboration: your stance…' 'Opposition, exil ou collaboration : votre position…')
       #(#refugees 'War: take in refugees…' 'Guerre : accueillir des réfugiés…') #(#shelters 'Maintain the shelters (300 k€ a year)' 'Entretenir les abris (300 k€ par an)')
@@ -1389,6 +1506,6 @@ Eval [
   Application register: CityHallTool
 ]
 
-"requires: Application Array City CityError CityEventCatalog CityInfo CityMerger CityMetro CityOptions CityReplay CityWorld CitySave CitySim CityText Command
+"requires: Application Array City CityAdviser CityAdviserDialogue CityDrawing CityError CityEventCatalog CityExport CityHallSettings CityInfo CityMerger CityMetro CityMod CityOptions CityReplay CityWorld CitySave CitySim CityText Command
   Constraint Decision Delay Desktop Error Horizontal I18n ListView Object OrderedCollection RunError Sha256
-  Smalltalk StatusBar String Utf8 Vertical WriteStream"
+  Fs OutlineTool SheetTool Smalltalk StatusBar String Utf8 VecView Vertical WriteStream"
