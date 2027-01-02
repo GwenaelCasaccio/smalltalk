@@ -132,6 +132,12 @@
   #('Tableur-outils' 'outils du bureau : tableur'
     #('Bureau' 'Système' 'Tableur')
     #('99-sheetchart' '99-sheettool'))
+  #('Hôtel de Ville' 'jeu de gestion politique d''une commune : moteur déterministe, modèle, événements'
+    #('Noyau' 'Types')
+    #('99-cityhall' '99-cityhallevents' '99-cityhallinfo' '99-cityhallmod' '99-cityhallmodel' '99-cityhallnation' '99-cityhallorg' '99-cityhallpolitics' '99-cityhalltown' '99-cityhalltowntable' '99-cityhalltowneconomy' '99-cityhalltownlarge' '99-cityhalltownmetro' '99-cityhalltownwar' '99-cityhalltownworld' '99-cityhalltownzgen'))
+  #('Hôtel de Ville-outils' 'outils du bureau : Hôtel de Ville'
+    #('Agenda' 'Bureau' 'Conteneurs' 'Distribution' 'Hôtel de Ville' 'Llm' 'Plans-outils' 'Réseau' 'Répliques' 'Répliques-outils' 'Tableur-outils' 'Types' 'Vats' 'Vectoriel')
+    #('99-cityhalladviser' '99-cityhallart' '99-cityhalldraw' '99-cityhallui' '99-cityhallview' '99-cityhallzbalance' '99-cityhallzonline'))
   #('Llm' 'language model behind a local command (the Claude CLI): requests, cache, journal'
     #('Base objet' 'Noyau' 'Système' 'Types')
     #('89-llm'))

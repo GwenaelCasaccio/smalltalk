@@ -49,6 +49,7 @@ This file holds the rules. History, plans and measurements are in [`docs/journal
 | Wayland compositor (descriptor passing and shared memory `Sys` op `FD`, wire protocol from the XML, simulated peers and transcripts, core compositor, xdg-shell, seat, decorations, nested output, real clients `tests/wayland/run.sh`, Xwayland, hostile clients, clipboard, the desktop as a Wayland client, the session on a text console) | `src/fs.rs` (`FD`), `src/net.rs`, `src/net_real.rs`, `st/kernel/88-net.st` (`Descriptor`), `88-wayland.st`, `88-waylandprotocols.st` (generated), `88-waylandsim.st`, `95-wlserver.st`, `95-wlshell.st`, `95-wlzseat.st`, `95-wlznested.st` (`st wayland`), `95-wlzclipboard.st`, `95-wlzdisplay.st` (`WlDisplay`, `Desktop openWayland`), `95-wlzsession.st` (`WlDrmOutput`, `SessionSimulator`), `ffi/st-session.c`, `95-xwayland.st` (`WlXwm`), `95-wmpolicy.st` (shared with the X11 manager), `tests/wayland/` | [wayland](docs/journal/wayland.md), `docs/wayland.md` |
 | Desktop and applications | `st/kernel/93-desktop*.st`, `92-widgets.st`, `92-w*.st` | [bureau](docs/journal/bureau.md), `docs/bureau.md`, `docs/applications.md` |
 | Spreadsheet, slides, calendar | `st/kernel/99-sheet*.st`, `99-deck*.st`, `86-datetime.st`, `99-calendar*.st`, `99-planner*.st` | [tableur](docs/journal/tableur.md), [presentation](docs/journal/presentation.md), [agenda](docs/journal/agenda.md) and guides |
+| City Hall game (deterministic engine, village, screens) | `st/kernel/99-cityhall*.st` | [hotel-de-ville](docs/journal/hotel-de-ville.md), `docs/hotel-de-ville.md` |
 | Language model behind a local command (Claude CLI): `LlmClient`, cache, journal, package `Llm` | `st/kernel/89-llm.st` | [llm](docs/journal/llm.md) |
 | Shared vector engine (`VecScene`, SVG, raster, Braille, `VecView`), geometry figures with constraints (`GeoFigure`), package `Vectoriel` | `st/kernel/93-vector.st`, `93-vectorfigure.st` | [ihm-native](docs/journal/ihm-native.md) |
 | Web page | `web/`, `wasm/` | [wasm](docs/journal/wasm.md), `docs/web.md` |
@@ -325,7 +326,7 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
 ## Kernel Smalltalk (`st/kernel/*.st`)
 - **Files and syntax**:
   - loaded in alphabetical order after the runtime; GNU class syntax (`Object subclass: Foo [ | a | m [ ] Foo class >> n [ ] Var := expr. ]`, `Foo extend [ ]`, `Eval [ ]`);
-  - methods are looked up at run time: a file may use classes loaded after it, but an `Eval` or a class-variable initializer may not;
+  - methods are looked up at run time: a file may use classes loaded after it, but an `Eval`, a class-variable initializer or a subclass definition (its superclass, an `extend`) may not. The harnesses reload changed files over the booted kernel and hide this: only `st/boot/regen.sh` fails;
   - a new kernel file gets its category from `SystemOrganizer class >> kernelUnits` (`82-categories.st`).
 - **Free names**: every kernel file ends with `"requires: …"`, its exact free names. `tests/sunit/kernelunits.st` checks it and its message gives the list to write.
   - Brace arrays `{…}` need `Array`.

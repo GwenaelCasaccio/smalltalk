@@ -38,6 +38,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [plans.md](plans.md) | Plans (outline), agenda, sécurité des plans, bases de plans |
 | [odb.md](odb.md) | Base objet transactionnelle |
 | [discussion.md](discussion.md) | Réseau et discussion |
+| [hotel-de-ville.md](hotel-de-ville.md) | City Hall, a political city-management game (epic #734): deterministic engine, village, decisions |
 | [llm.md](llm.md) | Language model client behind a local command (the Claude CLI): `LlmClient`, cache, offline mode, journal |
 | [tls.md](tls.md) | TLS everywhere (epic #587): one sans-I/O engine, providers, session ops, `TlsStream` |
 | [fuzz.md](fuzz.md) | Fuzz : notre fuzzer (couverture du Lisp et des bytecodes) et cargo-fuzz |

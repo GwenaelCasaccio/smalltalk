@@ -19,6 +19,8 @@ Forum (serveur de discussion) — ok
 Galerie des composants — ok
     prim 148 ×1  SystemDictionary>>primAllClasses
 Historique des évaluations — ok
+Hôtel de Ville — ok
+Hôtel de Ville à plusieurs — ok
 Isolation des applications — ok
 Jobs (files) — ok
 Joindre une session partagée — ok

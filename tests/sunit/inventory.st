@@ -177,6 +177,9 @@ TestCase subclass: InventoryTest [
    WlDrmOutput class >> launch: starts the helper st-session (Job, Platform for its path and the
    runtime directory), WlDrmOutput>>attach: forks the helper's event process (Processor), and
    NativePlatform>>sessionHelperPath looks for the helper (Fs, Smalltalk) as displayTransport: does;
+   989 -> 992 (City Hall steps 8 and 11, #725, #728): CityHallTool >> fs (the exports and the mods the
+   player reads, one method), CityHallSettings class >> platform (the preference of the language model)
+   and CityText class >> register: (the texts of mods, I18n);
    985 -> 989, writtenClassVariables 210 -> 211 (bare-metal drivers steps 10-11, #656; the numbers below
    are those of its branch):
    888 -> 889 (bare-metal TCP, epic #631, step 10): the waits with a deadline of a TCP connection
@@ -187,7 +190,7 @@ TestCase subclass: InventoryTest [
    for the VM's listener); #writtenClassVariables 210 -> 211 (same step): Socket Backend (declared
    shared), the stack that takes the connections to other machines, one per VM"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 989) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 992) #(#stateMethods 18)
        #(#writtenClassVariables 211) #(#stateClassVariables 26) #(#undeclaredClassVariables 174) #(#primitiveMethods 327))
   ]
   testCeilings [
