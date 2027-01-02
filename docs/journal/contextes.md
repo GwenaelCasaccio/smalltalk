@@ -1,0 +1,403 @@
+# Cheaper sends: frames on stack pages and contexts created on demand (epic #702)
+
+Epic #702, steps #693 to #701. Earlier work on the same question:
+[stack-frames.md](stack-frames.md) (the frame prototype of #675/#677, about 3 %, and #678/#684, cheaper
+activation and return without frames, -15 %). Benchmarks: [benchmarks.md](benchmarks.md).
+
+## Step 0 (#693): design
+
+### Baseline, measured again on master a0aa5c15 (after #684)
+
+Micro benchmarks (100 000 iterations of `1 to: n do: [:i | o me]`, `me [ self ]` for a full activation,
+`q [ ^self ]` for a quick method, minus the same loop around `o` alone), `st --profile-evals`, VM
+instructions per send and return; wall time per send from 3 000 000 iterations (`Delay clock`,
+loaded machine, three runs):
+
+| | interpreter (`--st-jit 0 --st-opt 0`) | default (method JIT and optimizer) |
+|---|---:|---:|
+| full send and return | 632 instr, 260-320 ns | 725 instr, 270-390 ns |
+| quick send (`^self`) | 232 instr, 70-150 ns | 238 instr, 32-58 ns |
+| empty loop iteration | 446 instr | 88 instr |
+| `bench/fib.st` per call | 1880 instr | |
+
+The method JIT does not make a send cheaper: translated code sends through the same runtime functions
+(`stjit-send!`, the same context machinery, then a re-check of the interpreter state).
+
+Where the 632 instructions of an interpreted full send and return go (`--profile-callgrind`, per send):
+
+| part | instr | what |
+|---|---:|---|
+| `run-fast!` around the two slow handlers | ≈ 172 | the `SEND` and `RETURN_SELF` bytecodes are not inline: each writes `ip-pc`/`ip-sp`, loads the handler from `op-table`, calls it, tests `run-break`, opens `Sti; Cli`, and reloads `ctx`, `code`, `p`, `s` from the globals; plus the callee's inline `PUSH_SELF`, `POP` |
+| `op-h-send` | 39 | `gc-check!`, `fetch16!` through the globals, selector literal |
+| `send!` without the activation | 70 | receiver and class through `ip-ctx`/`ip-sp`, method cache probe, primitive test |
+| activation (inlined in `send!`) | ≈ 200 | JIT countdown, sizes, free-list pop and nil fill, caller pc/sp, four fixed fields, globals `ip-ctx`, `ip-pc`, `ip-sp`, `ip-code`, `ip-lits` |
+| `do-return!` | 139 | recycling test 54, reloading the sender (pc, sp, code, literals, JIT state) 35, the rest |
+| `op-h-return-self` | 12 | |
+
+So about 40 % is the interpreter's own traffic through memory globals between the dispatch loop and
+its handlers, about 45 % is the context protocol (fields, free list, recycling, sender reload), and
+the rest is services (`gc-check!`, `Sti`/`Cli`, JIT counters).
+
+### The plan, and why in this order
+
+The frame prototype of #675 kept the `Context` layout and replaced only the allocation: the free list
+is already a LIFO stack allocator, so it saved 15 instructions. Frames only pay if they remove
+initialisation, copies and state round trips. Two of those three do not need frames at all:
+
+1. **Step 1 (#694): state out of memory globals.** The common `SEND` (method cache hit, method without
+   primitive, context on the free list, JIT counting down; or a quick `^self` or getter) and the
+   common returns (`RETURN_TOP`, `RETURN_SELF`, `BLOCK_RETURN` to a young sender that is neither
+   translated nor stepped) run inside `run-fast!`, on its registers `p`, `s`, `ctx`, `code`: no
+   `op-table` call, no `fetch16!`, no `ip-pc`/`ip-sp` write or reload, one `gc-check!` test. Anything
+   else falls back, before changing anything, to the handler exactly as before. The interrupt window
+   after a send or return becomes `Sys interruptWanted` (the `IrqWanted` instruction, deterministic, two
+   VM instructions) and only when it answers true are the registers written back for `Sti; Cli`.
+   Target: at least 20 % of a send and return. Go/no-go: less than 10 % on the micro benchmark and
+   fib, stop.
+2. **Step 2 (#695): services off the send path.** `Sti`/`Cli` and `IrqWanted` under the Cranelift VM
+   JIT (Rust calls), `stjit-loop!` at every back jump (29 instructions even with `--st-jit 0`), the JIT
+   countdown. Measured per item; each one stays only if it pays.
+3. **Steps 3 to 7: frames.** Only if what is left after steps 1 and 2 is mostly the context protocol,
+   and the measured ceiling (below) is worth the size of the change. The decision goes back to the user
+   with the numbers of steps 1 and 2.
+
+### Frame design (steps 3 to 7)
+
+**Layout.** Cog's StackInterpreter, adapted to a VM whose runtime addresses an activation by one
+register:
+
+- Stack pages live outside the heap, in runtime `xmalloc` memory: a pool of `N` pages (say 16 pages of
+  64 KB), not one per process. A process owns a page while it runs; a page is taken from the least
+  recently used process by spilling that process's frames to Contexts (Cog's page stealing). Thousands
+  of processes and vats cost nothing until they run.
+- A frame is `[receiver][arg 1..n][temp 1..m][saved caller frame][saved caller pc][method][flags][context or 0][stack...]`:
+  the receiver and the arguments are those the caller pushed, left in place (no copy); the temps
+  follow them (so temp `i` is at `fp + 8 (1 + i)` for arguments and temps alike, one addressing mode);
+  the four header words follow the temps (their offset is `nargs + ntemps`, a constant of the method);
+  the operand stack follows. No object header, no nil fill of the stack area, no `outer` word for a
+  method (`flags` says whether a closure is in the receiver slot's shadow).
+- pc and sp are untagged in frames; the saved pc is a byte index into the method's bytecodes.
+
+**Married and widowed contexts.** A `Context` is created only when something needs an object:
+`thisContext` (`PUSH_CONTEXT`), a block that captures its outer context (`PUSH_BLOCK`), the
+debugger, exceptions (they start from `thisContext`), `Process>>ctx` read from Smalltalk, a process
+switch when its page is stolen, image save and snapshots, world cloning. The Context created for a
+live frame is *married*: its `sender`, `pc`, `sp`, temps and stack are read from the frame by the
+primitives that read a Context (`Context>>at:`, `tempAt:`, `pc`, `sender`, `stackp`, and the runtime's
+`oopAt:` on a context goes through `ctx-field`); a write from Smalltalk (the debugger changing a temp or
+pc) goes to the frame. When the frame returns, the Context is *widowed*: its fields are written from
+the frame once and it becomes a plain heap Context (Cog's "divorce"). When a page must be freed, all
+its frames are divorced into Contexts, bottom up. The interpreter only ever runs frames: returning into
+a Context (a widowed one, a Context from an image, one made by the debugger) first copies it into a new
+frame on the current page (Cog's "return to a context").
+
+**What Smalltalk code observes does not change:** the `Context` layout
+`[sender][pc][sp][method][receiver][outer][temps][stack]`, `sender` chains, `thisContext` identity
+(one Context per frame, kept in the frame's `context` word), the debugger, non-local return
+(`RETURN_HOME` walks frames, then Contexts) and `ensure:`/`ifCurtailed:` unwinding (they find the
+unwind marks through `thisContext sender`, which materializes).
+
+**Impact list** (why this is a large change):
+
+- every reader of `ip-ctx + 8 (k + 3)`: the inline bytecodes of `run-fast!`, every `op-h-*` handler,
+  the primitives' `arg:i:`/`primReturn:v:`/`push:` (they address the active context's stack), the
+  method JIT's translated code (`SysRtJit` keeps the context in a register and reads its fields), the
+  optimizer's lowered versions and `DeoptMap`/`Context>>deoptimizeUncommon`, `st-backtrace`, the
+  profiler's sampling, `step-prim!`;
+- GC roots: stack pages are roots, scanned precisely up to each frame's stack top; young objects in
+  frames are updated by the minor collection; frames need no write barrier, married Contexts still do;
+  `become:`/`fwd-live` cover frames; `heap-verify` and `ST_GC_VERIFY=1` check them;
+- processes: `Process>>ctx` is a field read at a fixed place by the runtime and by Smalltalk, so a
+  suspended process keeps a married Context there (created at the switch only if its page is stolen);
+- images, snapshots, world cloning and child VMs: everything is divorced first, so saved images keep
+  plain Contexts and the contract does not change unless roots change;
+- live runtime updates (`RuntimeUpdate`): the state transfer must handle frames of old code;
+- wasm32 (no threads, `memory.grow`): pages come from `xmalloc` like the rest;
+- a vat or child VM running out of pages spills to Contexts (it never fails), and a deep recursion is
+  bounded by the heap as now (heap full trap, never a crash).
+
+**Ceiling for frames,** to be measured again after steps 1 and 2: what a frame removes from today's
+send and return is the free-list pop and nil fill (about 35), the recycling test (54), the argument
+copy (6 to 10), and the `sender`/`outer` stores (about 10); what it adds is the frame header (four
+stores, four loads at return), page-limit checks, and a `context` test wherever a frame may be married.
+So about 100 of the 632 instructions, 15 % before step 1; after step 1 the same 100 instructions
+would be a larger share. Against that, the change touches every reader above, the method JIT, the
+optimizer and deoptimization, the GC and images.
+
+### Go / no-go per step
+
+| step | condition to go on |
+|---|---|
+| 1 | at least 10 % fewer VM instructions per send and return, fib and AWFY interpreter not worse |
+| 2 | each item kept only if it removes its measured cost (wall time for the Rust-side items) |
+| 3 to 7 | decided by the user with the numbers of steps 1 and 2 and the ceiling above |
+| 8 | always: measurements, docs, follow-ups |
+
+## Step 1 (#694): interpreter state out of memory globals on the send path
+
+**What.** `run-fast!` runs the common sends and returns itself, on its registers `p`, `s`, `ctx`,
+`code`, instead of writing `ip-pc`/`ip-sp`, calling the `op-table` handler (`op-h-send`, `fetch16!`,
+`send!`, `do-return!`) and reloading everything:
+
+- `SysRtInterp>>sendFast:s:ctx:code:` (inlined in the `SEND` arm and in the `SEND_SPECIAL` arm when
+  its sealed fast path misses): a hit in the global method cache with no collection due, no profiler
+  or stepping; a method without primitive whose JIT state counts down and whose context size has one on
+  the free list is activated exactly as `activateInline:argc:closure:` does (caller pc/sp saved, free
+  list pop and nil fill, fixed fields, arguments copied); a quick `^self` or getter is answered in
+  place. Anything else answers minus the method, and `send-method!` (new, the end of `send!` once the
+  method is known) finishes the send without a second cache probe; a miss falls back to the handler as
+  before. Nothing is changed before the fallback.
+- `SysRtInterp>>returnFast:ctx:` (the `RETURN_TOP`, `RETURN_SELF` and `BLOCK_RETURN` arm): `do-return!`
+  for a young sender that is neither the bottom of a run nor translated or a dead optimized version, and
+  no stepping; the same recycling test and `probe-context-refused!`.
+- `ip-ctx`, `ip-code` and `ip-lits` stay current (traps, backtraces and the inline bytecodes read
+  them); `ip-pc` and `ip-sp` are written only before a call, as the inline bytecodes already did.
+- The interrupt window after a send or a return is `Sys interruptWanted` (new in the dialect: the
+  `IrqWanted` instruction, deterministic, one instruction): only when it answers true are the registers
+  written back, `Sti; Cli` opened, the registers read again and `run-break` tested. A recursion made
+  of sends and returns only stays preemptible (`tests/stl/70-fast-sends.st`).
+- `run-fast!`, `send-method!` and the two inline functions are declared in
+  `SysRuntime invariantDependents` (`inv-no-profiler`, `inv-no-stepping`).
+
+**Measurements** (same binary for before and after, VM instructions, `st --profile-evals`):
+
+| | before | after | change |
+|---|---:|---:|---:|
+| full send and return, interpreter | 632 | 511 | -19.1 % |
+| quick send, interpreter | 232 | 164 | -29.3 % |
+| full send and return, default (method JIT) | 725 | 714 | -1.5 % |
+| `bench/fib.st` interpreter, per call | 1880 | 1622 | -13.7 % |
+
+`bench/run.sh` (default configuration, per unit): fib 1880 → 1622 (-13.7 %), accessors 2005 → 1850
+(-7.7 %), blocks 2197 → 2121 (-3.5 %), collection 2421 → 2410 (-0.5 %), dictionary 11369 → 11215
+(-1.4 %), numbers 38694 → 36823 (-4.8 %), strings 5053 → 4829 (-4.4 %). A first version that fell back
+to the handler for every primitive found in the cache made blocks and collection 3 to 4 % worse (the
+cache was probed twice): hence `send-method!`.
+
+AWFY (`bench/compare.py --ratchet`, VM instructions per iteration, against `bench/awfy-baseline.txt`):
+st-interp bounce -5.5 %, list -9.2 %, permute -5.3 %, queens -6.3 %, sieve 0.0 %, storage -4.6 %, towers
+-5.8 %, mandelbrot 0.0 %, nbody -6.4 %, richards -7.8 %, deltablue -6.7 %, json -5.0 %, cd -9.1 %;
+st-jit1 unchanged (translated code sends through `stjit-send!`) but cd -2.2 %.
+
+Go/no-go: passed (more than 10 % per send and return, nothing worse).
+
+Tests: `tests/stl/70-fast-sends.st` (quick methods, getters, arguments, primitives found in the cache,
+`thisContext` and `sender`, non-local return, `ensure:`, a send-only recursion preempted by the timer),
+the `sysruntime`, `runtimeinvariants`, `deoptimization`, `sendprofile`, `lispprobes`, `mustbeboolean`
+and `sealedmethods` suites, the programs on contexts, exceptions, stepping, interrupts, the debugger,
+the profiler, processes, non-local return, unwinding and blocks, one sixth of all programs, the fixed
+points, and the GC and JIT variants (`ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_GC_STEP=200
+ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`) on the context, exception, process,
+interrupt, debugger and GC programs and the deoptimization suite.
+
+## Step 1b (#704): dispatch function generated from marked handlers — measured, not done
+
+The idea: handlers marked by a pragma, `SysCompiler` generating the dispatch function (one
+`caseOf:` of the inlined handler bodies), so that an `op-table` dispatch becomes an indirect jump
+instead of a call. Measured after step 1, before building it: what it would remove is the overhead of
+an `op-table` dispatch (writing `ip-pc`/`ip-sp`, the call, `run-break`, `Sti; Cli`, the reload, about 25
+to 30 VM instructions) for the handlers still behind the table. Step 1 already inlined the handlers
+that carry the traffic, so what is left is small (interpreter, `--profile-evals`): AWFY json
+`op-h-send-arith` on non-integers, about 137 000 dispatches, about 1.5 %; towers `op-h-push-block`,
+about 0.8 %; richards `op-h-send` misses, under 0.1 %; `bench/blocks.st` `op-h-push-block` and
+`op-h-store-outer`, about 2 %; collection, dictionary, strings under 1 %. Against that: a compiler
+feature, per-arm debug ranges, `RuntimeUpdate` recompiling the generated function, and a `run-fast!`
+already about 13 000 VM instructions long (Cranelift compile time, register pressure). Not worth it;
+the decision went back to the user. The same profiles point at a better target: block activation
+through the value primitive (`send-method!` → `do-prim!` → `activate!`, about 212 instructions per
+block activation; richards makes 754 000 `send-method!` calls and 66 000 `activate!`).
+
+## Step 2 (#695): services off the send path
+
+Measured per item, kept only what paid:
+
+- **`stjit-loop!` at every back jump: done.** The `JUMP` arm of `run-fast!` counts the JIT state of the
+  method down itself (one load of the method, one of its `mJit`, a test, a store) and opens the
+  interrupt window only when `Sys interruptWanted` says so; the call to `stjit-loop!`, the write-back
+  and reload of the registers and `Sti; Cli` happen only when the count reaches its end (translation or
+  optimizer sampling). An empty interpreted loop iteration: 446 → 404 VM instructions (-9.4 %); with the
+  method JIT 88 → 84.
+- **JIT counters in the activation:** already one load, one test and one store in `sendFast` (step 1);
+  nothing left to take.
+- **`IrqWanted` inlined in the Cranelift VM JIT: measured, dropped.** Native code reading
+  `irq_key`, `pending` and `handled` from the VM instead of calling `jit_irq_wanted`: on 5 000 000 full
+  sends (`perf stat`, user instructions, pinned to one core, two runs each) 27.4 G → 27.6-27.9 G native
+  instructions and no fewer cycles or branch misses: the call was cheap, and the extra blocks in the
+  region cost more. `Sti`/`Cli` pairs are already gone from sends and returns (step 1) and from counting
+  back jumps (above), which is what mattered there.
+- **`gc-check!`** keeps its semantics: `sendFast` tests `om-free <= om-mark` and falls back to the
+  handler, which collects, when it fails.
+
+`bench/run.sh` after step 2 (default configuration, per unit; step 1 in parentheses): fib 1622 (1622),
+accessors 1808 (1850), blocks 2079 (2121), collection 2361 (2410), loop 310 (331), dictionary 11133
+(11215), identity 9876 (9887), numbers 36415 (36823), strings 4787 (4829), ocollection 1391 (1396).
+
+AWFY st-interp against `bench/awfy-baseline.txt` (master before the epic): bounce -6.5 %, list -11.3 %,
+permute -5.8 %, queens -7.7 %, sieve -4.0 %, storage -5.5 %, towers -5.8 %, mandelbrot -1.4 %, nbody
+-6.9 %, richards -9.0 %, deltablue -7.7 %, json -5.3 %, cd -9.0 %.
+
+Tests: the step 1 suites and programs again, plus `73-delay`, `74-terminate` and the loop programs.
+
+## Step 1b (#704), done at the user's request: generated dispatch
+
+The user kept the mechanism despite the small measured gain (section above). What was built:
+
+- **Pragmas.** `<op: k>` (one or more) marks a handler of bytecode `k`; `<opDispatch>` marks a
+  dispatch function. In the `caseOf:otherwise:` of such a function, `SysCompiler` gives each bytecode
+  that has a handler and no written case a case of its own (`opHandlersFor:keyed:`, sorted by
+  bytecode). That case is the `otherwise` block, with its table dispatch
+  (`fn := Memory at: table + (index * 8). fn value`) replaced by the index expression, run for its
+  effect, and a direct `Call` of the handler. So the dispatch is a jump of the `JumpTable` and a `Call`
+  instead of a `CallIndirect` through `op-table`.
+- **Calls, not inlined bodies.** The handler is called, never inlined. Profiles and backtraces name it
+  by itself, without per-arm debug ranges. A live update of it (its entry becomes a jump) is followed
+  without recompiling `run-fast!`. Inlining the eleven bodies would have saved two VM instructions
+  per dispatch (call and return) and made `run-fast!` much larger.
+- **In `run-fast!`.** The eleven bytecodes that had no inline arm get a generated case: 11, 12, 16, 23,
+  24, 25, 27, 29, 30, 31 and 32. The compiler's fingerprint of a dispatch function includes its
+  module's handlers, and the callees of a dispatch function include them (tools, runtime updates).
+- **`op-table` stays.** It is the table of the hooked mode (`run-hooked!`, profiler, stepping), which
+  `run!` chooses whenever `op-hooked` or `prof-on` is set. The slow fallbacks inside the written arms
+  (`SLOW`) still go through it.
+- **The hand-written SEND and return arms stay.** They run on the registers of `run-fast!` without
+  writing `ip-pc`/`ip-sp`, and that is where step 1's gain comes from. A handler is a function that
+  reads and writes the globals, so turning those arms into marked handlers would give that gain back.
+
+Measured (interpreter, VM instructions): send, return and loop unchanged, because none of those
+bytecodes goes through the table any more. `bench/run.sh`, step 2 → 1b: blocks 2079 → 2072 (-0.3 %,
+`PUSH_BLOCK`, `STORE_OUTER`), collection 2361 → 2359, others within ±0.1 %. Each generated dispatch
+saves about 5 VM instructions (the `op-table` load and `CallIndirect` become a `Call`); the native gain
+is of the same order. The AWFY st-interp ratchet (each build run against its own boot objects):
+step 2 → 1b within ±0.3 % per benchmark, in both directions. For example, bounce goes from -6.5 % to
+-6.3 % against master, list from -11.3 % to -11.7 %, json from -5.3 % to -5.0 % and cd from -9.0 % to
+-9.5 %. That is the noise of heap layout and collection timing, not a cost of the change. Running both
+boot objects on one binary (`ST_BOOT_DIR`) spreads the numbers even more, ±3 % either way.
+
+VM JIT (Cranelift) compile time of `run-fast!`: 2684 → 3311 VM instructions. The function grows by
+627 instructions, because each generated case repeats the tail of the `otherwise` block (`run-break`
+test, `Sti; Cli`, reload of the registers). It still compiles as 14 regions, 25 913 → 26 274
+instructions compiled (+1.4 %), at about 80 to 110 ms per region on this loaded machine (load average
+about 14). That is about 1.1 to 1.5 s for the whole function in both versions; the per-run spread
+(1.1 to 2.5 s) is larger than the difference. It is paid once, then served from the native code cache.
+
+**Live updates of inlined functions.** `runtimeupdate`'s `testRecyclingEscapedContextsIsRefused`
+failed since step 1. It mutates the recycle test of `do-return!`, but most returns now take the
+inlined `returnFast:ctx:` in `run-fast!`, so the mutation no longer changed the replayed run. Fixed
+in general:
+- the test is one `<inline>` function, `ctx-recyclable?`, inlined by `do-return!` and (through
+  `returnFast:ctx:`) by `run-fast!`;
+- a `SysRuntimePatch` of a function now also recompiles and forwards every function of its module,
+  with a Lisp name, that inlines it (`SysCompiler>>inlinersOf:in:program:`). Before, a patched
+  `<inline>` function left its inlined copies on the old body.
+
+The mutation now targets `ctx-recyclable?`.
+
+Tests: `syscompile` (new `testOpDispatchCallsHandlersDirectly`, which fails without the generated
+cases), `sysdialect`, `systypes`, `runtimeupdate`, the step 1 and 2 suites and programs, both fixed
+points; the three variants (GC verify, GC step, JIT and optimizer at threshold 1) on the
+context, process, interrupt, debugger and GC programs and the `deoptimization` suite.
+
+## CI follow-up: a straight method lost in a full optimizer queue
+
+`OptimizerSsaTest>>testStraightMethodTooBigForTheJitGoesThroughIr` timed out in the threshold-1
+variant (`ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`, part `#0/3`). The cause is in the runtime, and it
+depends on rhythm.
+
+- **The single offer.** A straight method (no loop) too big for the method JIT is offered to the
+  optimizer once, when its first translation is refused (`opt-enqueue!`). Then `stjit-fail!` sets its
+  JIT state to 0 for good.
+- **How it gets lost.** At threshold 1, every hot translation also waits in the runtime queue, which
+  holds 64 methods (`opt-queue-max`). When the queue was full at that moment, the offer was dropped
+  silently and the method stayed interpreted forever. The test then ran its 20 000 calls in about
+  105 virtual seconds, too close to its 120 s timeout.
+- **Measured.** I measured the queue length right after the first call in instrumented copies of the
+  suite part: 53 on master and 37 with #710; both then succeed. Another instrumented run failed on
+  master too, with the method never optimized after 20 000 calls. So the outcome depends only on how
+  many translations get queued between `dropOptimizerQueue` and the first call.
+- **Not a change of semantics.** #710 changes how much work fits in a time slice. It does not change
+  when methods are queued or translated: the inline back-jump and activation countdowns take the same
+  branch as `stjit-loop!` and `activate!`.
+- **Fix.** When the queue is full at that moment, the straight path does not drop the method. It gives
+  it a new JIT countdown, `stjitStraightRetry` (64 activations), so the method is offered again later.
+  The generic fix for sampled translations (`opt-sample!`/`opt-enqueue!`, on another branch) cannot
+  reach this path: `stjit-fail!` overwrites the JIT state right after `opt-enqueue!`. The two fixes
+  are independent and compatible.
+
+## Step 3 (#696): the ceiling of frames, measured before building — stopped, decision to the user
+
+Before writing any frame code, the gain frames can bring was measured on the branch after steps 0 to 2
+(`contexts-frames`, 4e65b807), as step 0 asked.
+
+**Where a send and return stands** (`st --profile-evals`, 100 000 iterations of `o me`, minus the
+loop alone; wall time unreliable on this machine, load average 23 to 26, so instruction counts only):
+
+| | interpreter (`--st-jit 0 --st-opt 0`) | default (method JIT and optimizer) |
+|---|---:|---:|
+| full send and return (`me [ self ]`) | 515 | 720 |
+| quick send (`^self`) | 164 | 230 |
+| send of two arguments, two temps stored | 681 | 728 |
+| empty loop iteration | 404 | 83 |
+| `bench/fib.st`, per call | 1631 | |
+
+**The ceiling, measured.** `bench/frames/ceiling.st` compiles, with the same `SysCompiler`, the part of
+an activation and its return that depends on the record, and counts it in VM instructions (Sys op
+74): the context work of `sendFast:s:ctx:code:` and `returnFast:ctx:` as they are (free-list pop, nil
+fill, caller pc and sp, four fixed fields, argument copy; recycling test, free-list push, sender sp,
+result store, sender pc), against the frame of the step 0 design (receiver and arguments left in
+place, temps, a five-word header, a page-limit test at activation, a married-context test at return),
+and against a record with the `Context` layout bump-allocated on a page (the #675 prototype without
+its top cell). Everything else of a send (cache probe, `ip-*` writes, JIT countdown, dispatch) is the
+same in all three and is left out. Per activation and return:
+
+| record | no argument | two arguments |
+|---|---:|---:|
+| context (today) | 209 | 221 |
+| frame (Cog layout, step 0 design) | 118 | 118 |
+| `Context` layout on a page (#675) | 151 | 163 |
+
+So frames remove at most **91 to 103 VM instructions** of a send and return: 18 to 20 % of today's
+515 interpreted, about 13 % of the 720 with the method JIT (its record work is the same, in
+`stjit-activate!` and `do-return!`). That is the step 0 estimate ("about 100"). Of it, about 58 is the
+allocation and recycling (free list and recycling test), which a `Context`-layout record on a page
+also removes; the rest, 33 to 45, is the layout: arguments not copied, no caller sp, no `outer`,
+untagged pc. The #675 prototype got 15 of the 58 in practice: its top cell, four `fr?` tests on the
+hot path and whole-stack flushes at `PUSH_BLOCK` took the rest back.
+
+What the ceiling means for programs (upper bounds, before what frames add back: materialization at
+`thisContext`, at blocks that capture their outer context, at process switches and for the debugger,
+the married-context test on paths that read a context): `bench/fib.st` 1631 → about 1540 per call
+(-5.6 %); AWFY richards interpreted, 666 307 returns per iteration of about 685 M instructions, at
+most -9 %. Block-heavy code (list, towers) gains less, or loses where frames are materialized.
+
+**What it would cost.** Every reader of the active context changes, because with arguments left in
+place no frame can look like a `Context` (the `outer` word sits between the receiver and the temps):
+in the runtime, 218 uses of `ip-ctx`, 163 of `ctxAtPut`, 69 of `cFixed`, 42 of `cSender` (the inline
+bytecodes of `run-fast!`, every handler, the primitives' `arg!`/`push!`/`primReturn`, `st-backtrace`,
+the profiler, stepping); the method JIT (`SysRtJit`: `stjit-send!`, `stjit-activate!` and the
+translated code that keeps the context in a register) and the LIR; the optimizer's versions and
+deoptimization (`DeoptMap`, `Context>>deoptimizeUncommon`); the GC (pages as roots, minor and major
+collection, compaction, `become:`, `heap-verify`); processes, images, snapshots, world cloning. And
+what Smalltalk observes must not change: a `Context`'s fields are read by quick getters and
+`PUSH_IVAR` without any check, so a married `Context` whose fields live in a frame needs either a
+check on those paths (a cost on every instance-variable read) or a divorce whenever Smalltalk can
+reach the object (which is what made #675 lose on blocks).
+
+**Cheaper wins found on the way, without frames** (from the compiled `run-fast!` in
+`st/boot/runtime.sysobj`):
+- **Zeroed inlined temporaries: 26 VM instructions per send and return (5 %).** `SysCompiler`
+  resets to 0 each temporary of an inlined function unless its first statement assigns it
+  (`assignsFirst:in:`). In `sendFast:s:ctx:code:` seven temporaries are first assigned inside a
+  conditional (14 instructions), in `returnFast:ctx:` six (12). A definite-assignment test (no read
+  on any path before an assignment) would drop them; `run-fast!` has 76 such pairs in all.
+- **The recycling test materializes a boolean** since it became the inlined function
+  `ctx-recyclable?` (#704): each `and:` pushes 0 and jumps, then the result is tested again.
+- **The send of translated code costs 200 more than the interpreter's** (720 against 515):
+  `stjit-send!` and `stjit-activate!` never got step 1's treatment (`gc-check!` and `ctx-save!`
+  called, fields read through `oopAt:`, `ctx-touch!`, the state re-check after the call). That is
+  twice the ceiling of frames for the JIT, without frames.
+
+**Go / no-go.** The measured ceiling is the estimate of step 0; the cost is the rewrite described
+above, across the interpreter, the JIT, the optimizer and the GC, with the Smalltalk view of contexts
+unchanged. The work stops here, before any frame code, and the decision goes back to the user:
+build frames (steps 3 to 7, several PRs' worth, for at most -18 to -20 % per interpreted send and
+return and about -5 to -9 % on call-heavy programs), or first take the cheaper wins above.

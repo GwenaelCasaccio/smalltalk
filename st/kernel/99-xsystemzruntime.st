@@ -101,8 +101,8 @@ Object subclass: SysRuntime [
    fonctions qui emploient sa valeur pliée (<invariant:>), directement ou par inlining. Vérifié par
    SysRuntimeTest>>testInvariantDependentsAreDeclared, qui donne la liste à écrire"
   SysRuntime class >> invariantDependents [
-    ^#(#('inv-no-profiler' #('SysRtInterp>>activateInline:argc:closure:' 'activate!' 'prof-counting?' 'run-prim9!' 'send!' 'special-fast!' 'special-inline!' 'stjit-activate!' 'stjit-send!' 'stjit-special!'))
-       #('inv-no-stepping' #('SysRtInterp>>activateInline:argc:closure:' 'activate!' 'ctx-cache!' 'do-return!' 'send!' 'special-fast!' 'special-inline!' 'step-prim!' 'stepping?' 'stjit-special!')))
+    ^#(#('inv-no-profiler' #('SysRtInterp>>activateInline:argc:closure:' 'SysRtInterp>>sendFast:s:ctx:code:' 'activate!' 'prof-counting?' 'run-fast!' 'run-prim9!' 'send!' 'send-method!' 'special-fast!' 'special-inline!' 'stjit-activate!' 'stjit-send!' 'stjit-special!'))
+       #('inv-no-stepping' #('SysRtInterp>>activateInline:argc:closure:' 'SysRtInterp>>returnFast:ctx:' 'SysRtInterp>>sendFast:s:ctx:code:' 'activate!' 'ctx-cache!' 'do-return!' 'run-fast!' 'send!' 'send-method!' 'special-fast!' 'special-inline!' 'step-prim!' 'stepping?' 'stjit-special!')))
   ]
   SysRuntime class >> invariantDependentsOf: aGlobal [
     self invariantDependents do: [:p | p first = aGlobal ifTrue: [^p last]].
@@ -8514,6 +8514,111 @@ Object subclass: SysRuntime [
     <arg: #j type: ''Oop''>
     ^j < -1 ifTrue: [Lisp call: ''stjit-enter!'' with: m] ifFalse: [self optDeadEnter: m]
   ]
+  SysRtInterp class >> sendMethod: m argc: argc [
+    <lisp: ''send-method!''>
+    "(#694) the end of send! once the method is known: run-fast! found it in the method cache
+     (sendFast:s:ctx:code:) but could not run it on its registers; ip-pc and ip-sp are written"
+    <var: #rcv type: ''Oop''>
+    <arg: #m type: ''Oop''>
+    | p rcv |
+    p := self methPrim: m.
+    p = 0 ifTrue: [^self activateInline: m argc: argc closure: ((0) as: ''Oop'')].
+    p < 0 ifTrue: [rcv := self oopAt: (Lisp at: ''ip-ctx'') i: (Lisp at: ''ip-sp'') - (argc + 1). self profCounting ifTrue: [Lisp call: ''prof-call!'' with: m]. ^self quick: p argc: argc rcv: rcv m: m].
+    Lisp at: ''prim-method'' put: m.
+    (self profCounting ifTrue: [Lisp call: ''prof-prim!'' with: m with: p with: argc] ifFalse: [self doPrim: p argc: argc]) ifTrue: [^0].
+    ^Lisp call: ''prim-failed!'' with: argc
+  ]
+  SysRtInterp class >> sendFast: p s: s ctx: ctx code: code [
+    "(#694) the common SEND run on the registers of run-fast!, without the op table, fetch16!, or
+     ip-pc/ip-sp written and read back: a hit in the global method cache, no collection due
+     (gc-check! would do nothing), no profiler or stepping, and either a method without primitive
+     whose JIT state is counting down and whose context size has one on the free list (the
+     activation of activateInline:argc:closure: for a method), or a quick ^self or getter. Answers the
+     new stack top, with ip-ctx, ip-code and ip-lits set to the callee when a context was activated
+     (ip-ctx unchanged for a quick method); minus the method when it was found but cannot run here
+     (a primitive, another quick method, a context size without a free one, a JIT state that is not a
+     countdown: send-method! ends the send without a second cache probe); 0 when the generic handler
+     must run. Nothing is changed when the answer is not positive"
+    <inline>
+    <barrier>
+    | k rcv cls sel e m pr j nt n fr c r |
+    r := 0.
+    k := Memory u8At: p + 2.
+    rcv := Memory at: s - (8 * (k + 1)).
+    sel := Memory at: (Lisp at: ''ip-lits'') + (8 * ((Memory u8At: p + 1) + 3)).
+    cls := (rcv bitAnd: 3) = 0 ifTrue: [Memory at: rcv] ifFalse: [(rcv bitAnd: 1) = 1 ifTrue: [(Lisp at: ''cls-smallint'') as: ''Word''] ifFalse: [(Lisp at: ''cls-smallfloat'') as: ''Word'']].
+    e := (Lisp at: ''mc-data'') + ((((cls bitXor: sel) >> 4) bitAnd: (self mcSize - 1)) << 5).
+    m := ((Memory at: e) = cls and: [((Memory at: e + 8) = sel) and: [((Memory at: e + 24) = (Lisp at: ''mc-epoch'')) and: [(Lisp at: ''om-free'') <= (Lisp at: ''om-mark'')]]]) ifTrue: [Memory at: e + 16] ifFalse: [0].
+    (m > 0 and: [(self profCounting bitOr: self stepping) = 0]) ifTrue: [
+      r := 0 - m.
+      pr := Memory at: m + (8 * (7 + 3)).
+      pr = 1
+        ifTrue: [
+          j := Memory at: m + (8 * (self mJit + 3)).
+          ((j bitAnd: 1) and: [j > 3]) ifTrue: [
+            nt := ((Memory at: m + 24) >> 1) + ((Memory at: m + 32) >> 1).
+            n := (self cFixed + nt) + ((Memory at: m + 40) >> 1).
+            n < self ctxFreeMax ifTrue: [
+              fr := (Lisp at: ''ctx-free'') + (n * 8).
+              c := Memory at: fr.
+              c > 1 ifTrue: [
+                Memory at: fr put: (Memory at: c + (8 * (self cSender + 3))).
+                Memory fill: c + (8 * (3 + self cFixed)) words: n - self cFixed with: (Lisp at: ''st-nil'').
+                Memory at: m + (8 * (self mJit + 3)) put: j - 2.
+                Memory at: ctx + (8 * (self cPc + 3)) put: (((p + 3) - code) << 1) + 1.
+                Memory at: ctx + (8 * (self cSp + 3)) put: (((((s - ctx) >> 3) - 4) - k) << 1) + 1.
+                Memory at: c + (8 * (self cSender + 3)) put: ctx.
+                Memory at: c + (8 * (self cMethod + 3)) put: m.
+                Memory at: c + (8 * (self cRcv + 3)) put: rcv.
+                Memory at: c + (8 * (self cOuter + 3)) put: (Lisp at: ''st-nil'').
+                k ifTrue: [Memory copyTo: c + (8 * (3 + self cFixed)) from: s - (8 * k) count: 8 * k].
+                Lisp at: ''ip-ctx'' put: c.
+                Lisp at: ''ip-code'' put: (Memory at: m + (8 * (self mCode + 3))) + 24.
+                Lisp at: ''ip-lits'' put: (Memory at: m + (8 * (self mLits + 3))).
+                r := c + (8 * ((3 + self cFixed) + nt))]]]]
+        ifFalse: [
+          pr := pr >> 1.
+          pr = self quickSelf
+            ifTrue: [Memory at: s - (8 * (k + 1)) put: rcv. r := s - (8 * k)]
+            ifFalse: [(pr < self quickSelf and: [pr > self quickSetter]) ifTrue: [Memory at: s - (8 * (k + 1)) put: (Memory at: rcv + (8 * ((self quickGetter - pr) + 3))). r := s - (8 * k)]]]].
+    ^r
+  ]
+  "(#678, #704) the returning context ctx, of header meta, goes back to the free list: a young
+   Context whose meta is exactly size << 8 (no escaped, frozen, marked or watched bit), of a listed
+   size. Inlined by do-return! and, through returnFast:ctx:, by run-fast!: a live update of it
+   recompiles both (SysRuntimePatch)"
+  SysRtInterp class >> ctxRecyclable: ctx meta: meta [
+    <lisp: ''ctx-recyclable?''>
+    <inline>
+    ^(meta bitAnd: 255) = 0 and: [((Memory at: ctx) = (Lisp at: ''cls-context'')) and: [(ctx >= (Lisp at: ''nur-lo'')) and: [(ctx < (Lisp at: ''nur-hi'')) and: [meta < (self ctxFreeMax << 8)]]]]
+  ]
+  SysRtInterp class >> returnFast: v ctx: ctx [
+    "(#694) the common return (RETURN_TOP, RETURN_SELF, BLOCK_RETURN) run on the registers of
+     run-fast!: do-return! for a young sender that is neither the bottom of a run, nor translated or a
+     dead version, with no stepping. Answers the new stack top of the sender, with ip-ctx, ip-code, ip-lits and
+     ip-pc set to the sender; 0 when do-return! must run, nothing changed then"
+    <inline>
+    <barrier>
+    | sender m j meta fr sp r |
+    r := 0.
+    sender := Memory at: ctx + (8 * (self cSender + 3)).
+    ((sender ~= ((Lisp at: ''st-nil'') as: ''Word'') and: [sender >= (Lisp at: ''nur-lo'')]) and: [self stepping = 0]) ifTrue: [
+      m := Memory at: sender + (8 * (self cMethod + 3)).
+      j := Memory at: m + (8 * (self mJit + 3)).
+      j >= 0 ifTrue: [
+        meta := Memory at: ctx + 16.
+        (self ctxRecyclable: ctx meta: meta)
+          ifTrue: [fr := (Lisp at: ''ctx-free'') + ((meta >> 8) * 8). Memory at: ctx + (8 * (self cSender + 3)) put: (Memory at: fr). Memory at: fr put: ctx]
+          ifFalse: [Lisp call: ''probe-context-refused!'' with: (ctx as: ''Oop'') with: meta. Memory at: ctx + (8 * (self cSender + 3)) put: (Lisp at: ''st-nil'')].
+        sp := (Memory at: sender + (8 * (self cSp + 3))) >> 1.
+        Memory at: sender + (8 * (sp + 3)) put: v.
+        Lisp at: ''ip-ctx'' put: sender.
+        Lisp at: ''ip-code'' put: (Memory at: m + (8 * (self mCode + 3))) + 24.
+        Lisp at: ''ip-lits'' put: (Memory at: m + (8 * (self mLits + 3))).
+        Lisp at: ''ip-pc'' put: (Memory at: sender + (8 * (self cPc + 3))) >> 1.
+        r := sender + (8 * (sp + 4))]].
+    ^r
+  ]
   SysRtInterp class >> doReturn: v [
     <lisp: ''do-return!''>
     "contexte rendu à la liste des contextes libres (hors du tas) ; expéditeur écrit sans barrière, comme ctx-at-put!
@@ -8526,7 +8631,7 @@ Object subclass: SysRuntime [
     sender := self oopAt: old i: self cSender.
     sender = (Lisp at: ''st-nil'') ifTrue: [Lisp call: ''probe-context-refused!'' with: old with: (Memory at: old + 16). (Lisp call: ''proc-main?'') ifTrue: [^1]. Lisp call: ''proc-finish-current!''. ^0].
     meta := Memory at: old + 16.
-    ((meta bitAnd: 255) = 0 and: [(self stepping not) and: [((Memory at: old) = (Lisp at: ''cls-context'')) and: [(old >= (Lisp at: ''nur-lo'')) and: [(old < (Lisp at: ''nur-hi'')) and: [meta < (self ctxFreeMax << 8)]]]]]) ifTrue: [n := meta >> 8. h := Memory at: (Lisp at: ''ctx-free'') + (n * 8). self ctxAtPut: old i: self cSender v: (h as: ''Oop''). Memory at: (Lisp at: ''ctx-free'') + (n * 8) put: old] ifFalse: [Lisp call: ''probe-context-refused!'' with: old with: meta. self ctxAtPut: old i: self cSender v: (Lisp at: ''st-nil'')].
+    ((self stepping not) and: [self ctxRecyclable: (old as: ''Word'') meta: meta]) ifTrue: [n := meta >> 8. h := Memory at: (Lisp at: ''ctx-free'') + (n * 8). self ctxAtPut: old i: self cSender v: (h as: ''Oop''). Memory at: (Lisp at: ''ctx-free'') + (n * 8) put: old] ifFalse: [Lisp call: ''probe-context-refused!'' with: old with: meta. self ctxAtPut: old i: self cSender v: (Lisp at: ''st-nil'')].
     Lisp at: ''ip-ctx'' put: sender.
     Lisp at: ''ip-pc'' put: (self intVal: (self oopAt: sender i: self cPc)).
     sp := self intVal: (self oopAt: sender i: self cSp).
@@ -8694,6 +8799,7 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> opHStoreGlobal [
     <lisp: ''op-h-store-global''>
+    <op: 11>
     "(#337 : l''association d''une globale gelée au scellé refuse l''écriture, comme STORE_IVAR)"
     <var: #a type: ''Oop''>
     | a |
@@ -8703,6 +8809,7 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> opHStoreOuter [
     <lisp: ''op-h-store-outer''>
+    <op: 12>
     <var: #o type: ''Oop''>
     | d o |
     d := self fetch.
@@ -8727,6 +8834,7 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> opHSuperSend [
     <lisp: ''op-h-super-send''>
+    <op: 16>
     | w |
     Lisp call: ''gc-check!''.
     w := self fetch16.
@@ -8776,6 +8884,7 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> opHPushBlock [
     <lisp: ''op-h-push-block''>
+    <op: 23>
     | c |
     Lisp call: ''gc-check!''.
     ((Memory at: (Lisp at: ''ip-ctx'') + 16) bitAnd: self metaEscaped) = 0 ifTrue: [self ctxSave].
@@ -8788,10 +8897,12 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> opHIrqReturn [
     <lisp: ''op-h-irq-return''>
+    <op: 24>
     ^Lisp call: ''st-irq-return!''
   ]
   SysRtInterp class >> opHDiscardReturn [
     <lisp: ''op-h-discard-return''>
+    <op: 25>
     | sender |
     sender := self oopAt: (Lisp at: ''ip-ctx'') i: self cSender.
     self ctxAtPut: (Lisp at: ''ip-ctx'') i: self cSender v: (Lisp at: ''st-nil'').
@@ -8811,6 +8922,7 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> opHReturnHome [
     <lisp: ''op-h-return-home''>
+    <op: 27>
     | home c slow v |
     Lisp call: ''gc-check!''.
     home := (Lisp at: ''ip-ctx'').
@@ -8968,22 +9080,26 @@ Object subclass: SysRuntime [
   ]
   SysRtInterp class >> opHTestClass [
     <lisp: ''op-h-test-class''>
+    <op: 29>
     ^self push: (self stBool: (self oopClass: (self top)) = (self curLit: (self fetch)))
   ]
   SysRtInterp class >> opHPushIvarOf [
     <lisp: ''op-h-push-ivar-of''>
+    <op: 30>
     | t |
     t := self fetch.
     ^self push: (self optIvarAt: (self oopAt: (Lisp at: ''ip-ctx'') i: self cFixed + t) i: (self fetch))
   ]
   SysRtInterp class >> opHStoreIvarOf [
     <lisp: ''op-h-store-ivar-of''>
+    <op: 31>
     | t |
     t := self fetch.
     ^self optIvarAtPut: (self oopAt: (Lisp at: ''ip-ctx'') i: self cFixed + t) i: (self fetch) v: (self top)
   ]
   SysRtInterp class >> opHPushContext [
     <lisp: ''op-h-push-context''>
+    <op: 32>
     self ctxSave.
     self ctxEscapeChain: (Lisp at: ''ip-ctx'').
     ^self push: (Lisp at: ''ip-ctx'')
@@ -9061,8 +9177,17 @@ Object subclass: SysRuntime [
     "pile du contexte actif, écrite sans barrière comme ctx-at-put! (un contexte ancien actif reste mémorisé)"
     "registres en mots : p (bytecode), s (sommet de la pile), code, et ctx, relu après chaque gestionnaire
      (run-slow) : comme le Lisp, rien n''y est gardé à travers un point sûr"
+    "(#694, #695) SEND, SEND_SPECIAL misses, the returns and the back jump counting down its JIT state run
+     here on the registers; ip-ctx, ip-code and ip-lits stay current, ip-pc and ip-sp are written only
+     before a call. After each of them Sys interruptWanted (IrqWanted) says whether an interrupt window
+     would deliver something: only then are the registers written back for Sti; Cli and read again"
+    "(#704) <opDispatch>: the bytecodes without a written case but with a handler (<op: k>) get a case of
+     their own that calls it directly, a jump of the table and a Call instead of the otherwise block and
+     its CallIndirect through op-table (SysCompiler>>opHandlersFor:keyed:); op-table stays the table of
+     the hooked mode (run-hooked!)"
     <barrier>
-    | p s ctx code a b k r fn fn2 fn3 fn4 |
+    <opDispatch>
+    | p s ctx code a b k r fn fn2 fn3 fn4 fn5 fn6 |
     p := ((Lisp at: ''ip-code'') as: ''Word'') + (Lisp at: ''ip-pc'').
     s := ((Lisp at: ''ip-ctx'') as: ''Word'') + (8 * ((Lisp at: ''ip-sp'') + 3)).
     ctx := (Lisp at: ''ip-ctx'') as: ''Word''.
@@ -9071,7 +9196,7 @@ Object subclass: SysRuntime [
     b := 0.
     k := 0.
     r := 0.
-    [1] whileTrue: [(Memory u8At: p) caseOf: {[0] -> [Memory at: s put: (Memory at: ctx + (8 * (self cRcv + 3))). s := s + 8. p := p + 1]. [1] -> [Memory at: s put: (Lisp at: ''st-nil''). s := s + 8. p := p + 1]. [2] -> [Memory at: s put: (Lisp at: ''st-true''). s := s + 8. p := p + 1]. [3] -> [Memory at: s put: (Lisp at: ''st-false''). s := s + 8. p := p + 1]. [4] -> [Memory at: s put: (Memory at: (Lisp at: ''ip-lits'') + (8 * ((Memory u8At: p + 1) + 3))). s := s + 8. p := p + 2]. [5] -> [Memory at: s put: (Memory at: ctx + (8 * ((Memory u8At: p + 1) + (self cFixed + 3)))). s := s + 8. p := p + 2]. [6] -> [Memory at: s put: (Memory at: (Memory at: ctx + (8 * (self cRcv + 3))) + (8 * ((Memory u8At: p + 1) + 3))). s := s + 8. p := p + 2]. [7] -> [Memory at: s put: (Memory at: (Memory at: (Lisp at: ''ip-lits'') + (8 * ((Memory u8At: p + 1) + 3))) + 32). s := s + 8. p := p + 2]. [8] -> [a := ctx. k := Memory u8At: p + 1. [k] whileTrue: [a := (Memory at: a + (8 * (self cOuter + 3))). k := k - 1]. Memory at: s put: (Memory at: a + (8 * ((Memory u8At: p + 2) + (self cFixed + 3)))). s := s + 8. p := p + 3]. [9] -> [Memory at: ctx + (8 * ((Memory u8At: p + 1) + (self cFixed + 3))) put: (Memory at: s - 8). p := p + 2]. [10] -> [a := (Memory at: ctx + (8 * (self cRcv + 3))). ((Memory at: a + 16) bitAnd: 72) ifTrue: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. fn := Memory at: (Lisp at: ''op-table'') + ((self fetch) * 8). fn value. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))] ifFalse: [self oopAtPut: (a as: ''Oop'') i: (Memory u8At: p + 1) v: ((Memory at: s - 8) as: ''Oop''). p := p + 2]]. [13] -> [s := s - 8. p := p + 1]. [14] -> [Memory at: s put: (Memory at: s - 8). s := s + 8. p := p + 1]. [20] -> [a := code + (Memory u16At: p + 1). a < (p + 3) ifTrue: [p := a. Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. Lisp call: ''stjit-loop!''. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))] ifFalse: [p := a]]. [21] -> [s := s - 8. a := (Memory at: s). a = (Lisp at: ''st-false'') ifTrue: [b := code + (Memory u16At: p + 1). b < (p + 3) ifTrue: [p := b. Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. 0. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))] ifFalse: [p := b]] ifFalse: [a = (Lisp at: ''st-true'') ifTrue: [p := p + 3] ifFalse: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. self mustBeBoolean: (a as: ''Oop'') pc: p - code. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))]]]. [22] -> [s := s - 8. a := (Memory at: s). a = (Lisp at: ''st-true'') ifTrue: [b := code + (Memory u16At: p + 1). b < (p + 3) ifTrue: [p := b. Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. 0. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))] ifFalse: [p := b]] ifFalse: [a = (Lisp at: ''st-false'') ifTrue: [p := p + 3] ifFalse: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. self mustBeBoolean: (a as: ''Oop'') pc: p - code. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))]]]. [#(26 33)] -> [a := (Memory at: s - 16). b := (Memory at: s - 8). k := Memory u8At: p + 2. r := 0. ((a bitAnd: b) bitAnd: 1) ifFalse: [(a bitAnd: 7) = 2 ifTrue: [r := (self arithFloat: (a as: ''Oop'') with: (b as: ''Oop'') k: k) as: ''Word'']] ifTrue: [k caseOf: {[0] -> [r := (self intVal: (a as: ''Oop'')) + (self intVal: (b as: ''Oop'')). r := (self isFitsInt: r) ifTrue: [(self stInt: r) as: ''Word''] ifFalse: [0]]. [1] -> [r := (self intVal: (a as: ''Oop'')) - (self intVal: (b as: ''Oop'')). r := (self isFitsInt: r) ifTrue: [(self stInt: r) as: ''Word''] ifFalse: [0]]. [2] -> [r := a < b ifTrue: [(Lisp at: ''st-true'') as: ''Word''] ifFalse: [(Lisp at: ''st-false'') as: ''Word'']]. [3] -> [r := a > b ifTrue: [(Lisp at: ''st-true'') as: ''Word''] ifFalse: [(Lisp at: ''st-false'') as: ''Word'']]. [4] -> [r := a <= b ifTrue: [(Lisp at: ''st-true'') as: ''Word''] ifFalse: [(Lisp at: ''st-false'') as: ''Word'']]. [5] -> [r := a >= b ifTrue: [(Lisp at: ''st-true'') as: ''Word''] ifFalse: [(Lisp at: ''st-false'') as: ''Word'']]. [6] -> [r := a = b ifTrue: [(Lisp at: ''st-true'') as: ''Word''] ifFalse: [(Lisp at: ''st-false'') as: ''Word'']]. [7] -> [r := a ~= b ifTrue: [(Lisp at: ''st-true'') as: ''Word''] ifFalse: [(Lisp at: ''st-false'') as: ''Word'']]. [8] -> [r := (Lisp call: ''int-mul'' with: (self intVal: (a as: ''Oop'')) with: (self intVal: (b as: ''Oop'')))]}]. k = 9 ifTrue: [a = b ifTrue: [r := (Lisp at: ''st-true'') as: ''Word''] ifFalse: [(Lisp at: ''fwd-live'') not ifTrue: [r := (Lisp at: ''st-false'') as: ''Word'']]]. r ifTrue: [s := s - 8. Memory at: s - 8 put: r. p := p + 3] ifFalse: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. fn2 := Memory at: (Lisp at: ''op-table'') + ((self fetch) * 8). fn2 value. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))]]. [28] -> [r := (self specialInline: s p: p ctx: ctx code: code). r > 0 ifTrue: [s := r. p := p + 3] ifFalse: [r = 0 ifTrue: [b := Memory u8At: p + 1. k := Memory u8At: p + 2. p := p + 3. Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. Lisp call: ''gc-check!''. self send: (self curLit: b) argc: k super: 0. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))] ifFalse: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. fn3 := Memory at: (Lisp at: ''op-table'') + ((self fetch) * 8). fn3 value. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))]]]} otherwise: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. fn4 := Memory at: (Lisp at: ''op-table'') + ((self fetch) * 8). fn4 value. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))]]
+    [1] whileTrue: [(Memory u8At: p) caseOf: {[0] -> [Memory at: s put: (Memory at: ctx + (8 * (self cRcv + 3))). s := s + 8. p := p + 1]. [1] -> [Memory at: s put: (Lisp at: ''st-nil''). s := s + 8. p := p + 1]. [2] -> [Memory at: s put: (Lisp at: ''st-true''). s := s + 8. p := p + 1]. [3] -> [Memory at: s put: (Lisp at: ''st-false''). s := s + 8. p := p + 1]. [4] -> [Memory at: s put: (Memory at: (Lisp at: ''ip-lits'') + (8 * ((Memory u8At: p + 1) + 3))). s := s + 8. p := p + 2]. [5] -> [Memory at: s put: (Memory at: ctx + (8 * ((Memory u8At: p + 1) + (self cFixed + 3)))). s := s + 8. p := p + 2]. [6] -> [Memory at: s put: (Memory at: (Memory at: ctx + (8 * (self cRcv + 3))) + (8 * ((Memory u8At: p + 1) + 3))). s := s + 8. p := p + 2]. [7] -> [Memory at: s put: (Memory at: (Memory at: (Lisp at: ''ip-lits'') + (8 * ((Memory u8At: p + 1) + 3))) + 32). s := s + 8. p := p + 2]. [8] -> [a := ctx. k := Memory u8At: p + 1. [k] whileTrue: [a := (Memory at: a + (8 * (self cOuter + 3))). k := k - 1]. Memory at: s put: (Memory at: a + (8 * ((Memory u8At: p + 2) + (self cFixed + 3)))). s := s + 8. p := p + 3]. [9] -> [Memory at: ctx + (8 * ((Memory u8At: p + 1) + (self cFixed + 3))) put: (Memory at: s - 8). p := p + 2]. [10] -> [a := (Memory at: ctx + (8 * (self cRcv + 3))). ((Memory at: a + 16) bitAnd: 72) ifTrue: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. fn := Memory at: (Lisp at: ''op-table'') + ((self fetch) * 8). fn value. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))] ifFalse: [self oopAtPut: (a as: ''Oop'') i: (Memory u8At: p + 1) v: ((Memory at: s - 8) as: ''Oop''). p := p + 2]]. [13] -> [s := s - 8. p := p + 1]. [14] -> [Memory at: s put: (Memory at: s - 8). s := s + 8. p := p + 1]. [15] -> [r := self sendFast: p s: s ctx: ctx code: code. r > 0 ifTrue: [s := r. ctx = ((Lisp at: ''ip-ctx'') as: ''Word'') ifTrue: [p := p + 3] ifFalse: [ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code]. Sys interruptWanted ifTrue: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3)). (Lisp at: ''run-break'') ifTrue: [^0]]] ifFalse: [r < -1 ifTrue: [Lisp at: ''ip-pc'' put: (p + 3) - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. self sendMethod: ((0 - r) as: ''Oop'') argc: (Memory u8At: p + 2). (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))] ifFalse: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. fn5 := Memory at: (Lisp at: ''op-table'') + ((self fetch) * 8). fn5 value. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))]]]. [#(17 18 19)] -> [r := self returnFast: ((Memory u8At: p) = 18 ifTrue: [Memory at: ctx + (8 * (self cRcv + 3))] ifFalse: [Memory at: s - 8]) ctx: ctx. r ifTrue: [s := r. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). Sys interruptWanted ifTrue: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3)). (Lisp at: ''run-break'') ifTrue: [^0]]] ifFalse: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. fn6 := Memory at: (Lisp at: ''op-table'') + ((self fetch) * 8). fn6 value. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))]]. [20] -> [a := code + (Memory u16At: p + 1). a < (p + 3) ifTrue: [p := a. a := Memory at: ctx + (8 * (self cMethod + 3)). b := Memory at: a + (8 * (self mJit + 3)). ((b bitAnd: 1) and: [b > 3]) ifTrue: [Memory at: a + (8 * (self mJit + 3)) put: b - 2. Sys interruptWanted ifTrue: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3)). (Lisp at: ''run-break'') ifTrue: [^0]]] ifFalse: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. Lisp call: ''stjit-loop!''. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))]] ifFalse: [p := a]]. [21] -> [s := s - 8. a := (Memory at: s). a = (Lisp at: ''st-false'') ifTrue: [b := code + (Memory u16At: p + 1). b < (p + 3) ifTrue: [p := b. Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. 0. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))] ifFalse: [p := b]] ifFalse: [a = (Lisp at: ''st-true'') ifTrue: [p := p + 3] ifFalse: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. self mustBeBoolean: (a as: ''Oop'') pc: p - code. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))]]]. [22] -> [s := s - 8. a := (Memory at: s). a = (Lisp at: ''st-true'') ifTrue: [b := code + (Memory u16At: p + 1). b < (p + 3) ifTrue: [p := b. Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. 0. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))] ifFalse: [p := b]] ifFalse: [a = (Lisp at: ''st-false'') ifTrue: [p := p + 3] ifFalse: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. self mustBeBoolean: (a as: ''Oop'') pc: p - code. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))]]]. [#(26 33)] -> [a := (Memory at: s - 16). b := (Memory at: s - 8). k := Memory u8At: p + 2. r := 0. ((a bitAnd: b) bitAnd: 1) ifFalse: [(a bitAnd: 7) = 2 ifTrue: [r := (self arithFloat: (a as: ''Oop'') with: (b as: ''Oop'') k: k) as: ''Word'']] ifTrue: [k caseOf: {[0] -> [r := (self intVal: (a as: ''Oop'')) + (self intVal: (b as: ''Oop'')). r := (self isFitsInt: r) ifTrue: [(self stInt: r) as: ''Word''] ifFalse: [0]]. [1] -> [r := (self intVal: (a as: ''Oop'')) - (self intVal: (b as: ''Oop'')). r := (self isFitsInt: r) ifTrue: [(self stInt: r) as: ''Word''] ifFalse: [0]]. [2] -> [r := a < b ifTrue: [(Lisp at: ''st-true'') as: ''Word''] ifFalse: [(Lisp at: ''st-false'') as: ''Word'']]. [3] -> [r := a > b ifTrue: [(Lisp at: ''st-true'') as: ''Word''] ifFalse: [(Lisp at: ''st-false'') as: ''Word'']]. [4] -> [r := a <= b ifTrue: [(Lisp at: ''st-true'') as: ''Word''] ifFalse: [(Lisp at: ''st-false'') as: ''Word'']]. [5] -> [r := a >= b ifTrue: [(Lisp at: ''st-true'') as: ''Word''] ifFalse: [(Lisp at: ''st-false'') as: ''Word'']]. [6] -> [r := a = b ifTrue: [(Lisp at: ''st-true'') as: ''Word''] ifFalse: [(Lisp at: ''st-false'') as: ''Word'']]. [7] -> [r := a ~= b ifTrue: [(Lisp at: ''st-true'') as: ''Word''] ifFalse: [(Lisp at: ''st-false'') as: ''Word'']]. [8] -> [r := (Lisp call: ''int-mul'' with: (self intVal: (a as: ''Oop'')) with: (self intVal: (b as: ''Oop'')))]}]. k = 9 ifTrue: [a = b ifTrue: [r := (Lisp at: ''st-true'') as: ''Word''] ifFalse: [(Lisp at: ''fwd-live'') not ifTrue: [r := (Lisp at: ''st-false'') as: ''Word'']]]. r ifTrue: [s := s - 8. Memory at: s - 8 put: r. p := p + 3] ifFalse: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. fn2 := Memory at: (Lisp at: ''op-table'') + ((self fetch) * 8). fn2 value. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))]]. [28] -> [r := (self specialInline: s p: p ctx: ctx code: code). r > 0 ifTrue: [s := r. p := p + 3] ifFalse: [r = 0 ifTrue: [r := self sendFast: p s: s ctx: ctx code: code]. r > 0 ifTrue: [s := r. ctx = ((Lisp at: ''ip-ctx'') as: ''Word'') ifTrue: [p := p + 3] ifFalse: [ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code]. Sys interruptWanted ifTrue: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3)). (Lisp at: ''run-break'') ifTrue: [^0]]] ifFalse: [r < -1 ifTrue: [Lisp at: ''ip-pc'' put: (p + 3) - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. self sendMethod: ((0 - r) as: ''Oop'') argc: (Memory u8At: p + 2). (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))] ifFalse: [r = 0 ifTrue: [b := Memory u8At: p + 1. k := Memory u8At: p + 2. p := p + 3. Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. Lisp call: ''gc-check!''. self send: (self curLit: b) argc: k super: 0. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))] ifFalse: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. fn3 := Memory at: (Lisp at: ''op-table'') + ((self fetch) * 8). fn3 value. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))]]]]]} otherwise: [Lisp at: ''ip-pc'' put: p - code. Lisp at: ''ip-sp'' put: ((s - ctx) >> 3) - 3. fn4 := Memory at: (Lisp at: ''op-table'') + ((self fetch) * 8). fn4 value. (Lisp at: ''run-break'') ifTrue: [^0]. Sys enableInterrupts. Sys disableInterrupts. ctx := (Lisp at: ''ip-ctx'') as: ''Word''. code := (Lisp at: ''ip-code'') as: ''Word''. p := code + (Lisp at: ''ip-pc''). s := ctx + (8 * ((Lisp at: ''ip-sp'') + 3))]]
   ]
   SysRtInterp class >> runHooked [
     <lisp: ''run-hooked!''>
@@ -10040,6 +10165,9 @@ Object subclass: SysRuntime [
     Lisp at: ''ip-jit'' put: -2 - (self intVal: (self oopAt: m i: self mJit)).
     Lisp at: ''ip-code'' put: (Lisp at: ''stjit-trap'')
   ]
+  "(#710) activations before a straight method too big for this JIT, refused while the optimizer
+   queue was full, is offered to the optimizer again"
+  SysRtJit class >> stjitStraightRetry [ <constant> ^64 ]
   SysRtJit class >> stjitStart [
     <lisp: ''stjit-start''>
     (Lisp at: ''stjit-threshold'') = 0 ifTrue: [^1 << 60].
@@ -11240,7 +11368,15 @@ Object subclass: SysRuntime [
     (len > self stjitMaxStraight and: [(self sjHasLoop: len) not]) ifTrue: [
       "(épique #437, étape 2c : confiée à l''optimiseur s''il tourne, une seule fois ; il la traduit par
        l''IR, dont le code tient moins de place)"
-      ((Lisp at: ''opt-queue'') ~= 0 and: [(Lisp at: ''opt-sem'') ~= 0]) ifTrue: [Lisp call: ''opt-enqueue!'' with: m].
+      "(#710) the optimizer queue can be full when this happens (at threshold 1 every hot translation
+       waits there): the method is then not dropped but tried again stjitStraightRetry activations
+       later, instead of staying interpreted for good"
+      ((Lisp at: ''opt-queue'') ~= 0 and: [(Lisp at: ''opt-sem'') ~= 0]) ifTrue: [
+        (Lisp at: ''opt-qn'') < (Lisp at: ''opt-queue-max'') ifFalse: [
+          self stjitFail: m.
+          self oopAtPut: m i: self mJit v: (self stInt: self stjitStraightRetry).
+          ^0].
+        Lisp call: ''opt-enqueue!'' with: m].
       ^self stjitFail: m].
     Lisp at: ''stjit-base'' put: self cFixed + ((self methNargs: m) + (self methNtemps: m)).
     Lisp at: ''stjit-lits'' put: (self oopAt: m i: self mLits).

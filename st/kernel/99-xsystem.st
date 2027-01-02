@@ -28,11 +28,14 @@ Object subclass: SysFunction [
     "<invariant: 'inv-…'> : la valeur pliée d'un invariant du runtime (17-invariants.lisp) tant qu'il
      tient ; ses dépendants (SysCompiler>>invariantsOf:) reprennent leur Lisp d'origine à la rupture"
     aMethodNode pragmas do: [:p | p selector == #invariant: ifTrue: [invariant := p arguments first]].
-    typePragmas := (aMethodNode pragmas select: [:p | p arguments notEmpty and: [p selector ~~ #lisp: and: [p selector ~~ #invariant:]]]) asArray.
+    typePragmas := (aMethodNode pragmas select: [:p | p arguments notEmpty and: [p selector ~~ #lisp: and: [p selector ~~ #invariant: and: [p selector ~~ #op:]]]]) asArray.
     temporaryNames := #()
   ]
   lispName [ ^lispName ]
   invariant [ ^invariant ]
+  "(#704) <op: k>: the bytecodes this function handles, a case of its own in the dispatch function of
+   its module (<opDispatch>, SysCompiler>>caseOf:value:)"
+  opcodes [ ^((node pragmas select: [:p | p selector == #op:]) collect: [:p | p arguments first]) asArray ]
   typePragmas [ ^typePragmas ]
   "types (SysType) : des arguments dans l'ordre, du résultat, des temporaires déclarés ; Word par défaut"
   argumentTypes [ ^argumentTypes ]
@@ -242,7 +245,7 @@ Object subclass: SysAnalyzer [
   SysAnalyzer class >> analyze: aString including: aProgram [ ^self new analyze: aString including: aProgram ]
   "pragmas permis sur une fonction"
   SysAnalyzer class >> functionPragmas [
-    ^#(#inline #noinline #expand #constant #safepoint #noCollect #oopResult #barrier #staleOk #indirectSafe)
+    ^#(#inline #noinline #expand #constant #safepoint #noCollect #oopResult #barrier #staleOk #indirectSafe #opDispatch)
   ]
   "opérations de la VM nommées par leurs messages : receveur -> sélecteurs"
   SysAnalyzer class >> builtins [
@@ -256,7 +259,8 @@ Object subclass: SysAnalyzer [
       #at:compareAndSwap:with: #at:atomicSwap: #at:atomicAdd: #at:atomicAnd: #at:atomicOr: #at:atomicXor: #heapBase #heapEnd #spareBase #spareEnd #framePointer) do: [:s | mem add: s].
     d at: #Memory put: mem.
     d at: #Sys put: (Set withAll: #(#op:p1:l1:p2:l2: #trap: #clock #idle: #idleQuiet: #inputReady #enableInterrupts
-      #disableInterrupts #raise: #handler:at: #interruptKey: #quantum: #print: #putChar: #readKey #flush #terminalSize)).
+      #disableInterrupts #raise: #handler:at: #interruptKey: #quantum: #print: #putChar: #readKey #flush #terminalSize
+      #interruptWanted)).
     d at: #Float put: (Set withAll: #(#add:to: #subtract:from: #multiply:by: #divide:by: #negated: #less:than:
       #lessOrEqual:than: #equal:to: #fromInteger: #truncated: #math:of: #binary:of:and: #print:into: #read:count:)).
     d at: #Lisp put: (Set withAll: #(#call: #call:with: #call:with:with: #call:with:with:with: #call:with:with:with:with:
@@ -333,7 +337,7 @@ Object subclass: SysAnalyzer [
     i classSide ifFalse: [^self refuseNode: i because: 'une fonction est une méthode de classe (' , m name , ' class >> …)'].
     i primitive = 0 ifFalse: [^self refuseNode: i because: 'pas de primitive dans le dialecte'].
     i pragmas do: [:p |
-      (((self class functionPragmas includes: p selector) and: [p arguments isEmpty]) or: [self isTypePragma: p])
+      (((self class functionPragmas includes: p selector) and: [p arguments isEmpty]) or: [(self isTypePragma: p) or: [p selector == #op: and: [p arguments first isInteger]]])
         ifFalse: [^self refuseNode: p because: 'pragma inconnu : <' , p selector , '>']].
     (m defines: i selector) ifTrue: [^self refuseNode: i because: m name , ' ' , i selector , ' est défini deux fois'].
     f := SysFunction module: m node: i.

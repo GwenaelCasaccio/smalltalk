@@ -11,6 +11,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [performance.md](performance.md) | Performance : profileur, bancs, optimiseur, interpréteur Smalltalk |
 | [benchmarks.md](benchmarks.md) | Benchmarks against other configurations and languages (Are We Fast Yet, epic #654): decisions, tables, optimization leads |
 | [stack-frames.md](stack-frames.md) | Stack frames instead of heap contexts (Cog StackInterpreter style, #675): design, prototype, measurements; cheaper activation and return without frames (#678) |
+| [contextes.md](contextes.md) | Cheaper sends: frames on stack pages and contexts created on demand (epic #702): design, measurements per step |
 | [gc.md](gc.md) | Ramasse-miettes, become rapide, changement de forme |
 | [profileur.md](profileur.md) | Profileur du code Smalltalk (callgrind) |
 | [jit.md](jit.md) | JIT : instructions de la VM et méthodes Smalltalk (étapes 1 à 6) |
