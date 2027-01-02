@@ -70,6 +70,8 @@ City extend [
     k == #revoke ifTrue: [^self revoke: (aDecision arg: 1)].
     k == #dismiss ifTrue: [^self dismiss: (aDecision arg: 1)].
     k == #negotiate ifTrue: [^self negotiate: (aDecision arg: 1)].
+    k == #zoning ifTrue: [^self zoning: (aDecision arg: 1)].
+    k == #socialHousing ifTrue: [^self socialHousing: (aDecision arg: 1)].
     ^nil
   ]
   "--- hiring: a titular after a competition (always a professional), a contract agent at once and

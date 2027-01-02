@@ -60,7 +60,7 @@ Object subclass: CityFormat [
 
 Object subclass: CityScreens [
   | city lines |
-  CityScreens class >> names [ ^#(#desk #book #budget #council #dashboard #org #replay) ]
+  CityScreens class >> names [ ^#(#desk #book #budget #council #dashboard #org #town #replay) ]
   CityScreens class >> of: aCity [ ^self new setCity: aCity ]
   CityScreens class >> lines: aScreen of: aCity [ ^(self of: aCity) render: aScreen ]
   "SHA-256 of the text of a screen"
@@ -94,6 +94,8 @@ Object subclass: CityScreens [
     self header.
     self add: (self t: #'city.ui.attention' with: {#left -> city attentionLeft. #capacity -> city info capacity}).
     #(#population #pupils #cash #approval) do: [:i | self add: (self perceivedLine: i)].
+    "a small town: the manager's last note stands on the desk"
+    (city tierObject infoStyle == #notes and: [city info notes notEmpty]) ifTrue: [self add: ''. self noteLines: city info notes last. self add: ''].
     open := city openDossiers.
     next := open inject: nil into: [:m :d | (m isNil or: [d deadline < m]) ifTrue: [d deadline] ifFalse: [m]].
     self add: (open isEmpty
@@ -108,7 +110,7 @@ Object subclass: CityScreens [
     h := city currentHint.
     (h notNil and: [city isOver not]) ifTrue: [self add: ''. self add: (self t: #'city.ui.hint' with: {#text -> h text})].
     self add: ''.
-    self add: (self t: #'city.ui.news').
+    self add: (self t: (city tier == #village ifTrue: [#'city.ui.news'] ifFalse: [#'city.ui.newsTown'])).
     (city chronicle size > 8 ifTrue: [city chronicle copyFrom: city chronicle size - 7 to: city chronicle size] ifFalse: [city chronicle]) reverse do: [:n |
       self add: '  ' , (CityFormat pad: (self t: #'city.ui.weekShort' with: {#week -> (n week \\ 52 + 1)}) to: 9) , n text]
   ]
@@ -229,10 +231,53 @@ Object subclass: CityScreens [
           ifFalse: [b = 0 ifTrue: [self t: #'city.ui.reliable'] ifFalse: [self t: (b > 0 ifTrue: [#'city.ui.optimistic'] ifFalse: [#'city.ui.pessimistic'])
             with: {#gap -> (self format: b abs of: src indicator)}]])]].
     self add: ''.
+    city tierObject infoStyle == #notes ifTrue: [^self managerNotes].
     self add: (self t: #'city.ui.hearsay').
     (city info rumours size > 5 ifTrue: [city info rumours copyFrom: city info rumours size - 4 to: city info rumours size] ifFalse: [city info rumours]) reverse do: [:r |
       self add: '  ' , (CityFormat pad: (self t: #'city.ui.weekShort' with: {#week -> (r week \\ 52 + 1)}) to: 9)
         , (self t: #'city.note.hearsay' with: {#topic -> (self t: ('city.topic.' , r topic) asSymbol)})]
+  ]
+  "--- the manager's notes (small town)"
+  managerNotes [
+    self add: (self t: #'city.ui.notes').
+    city info notes isEmpty ifTrue: [^self add: '  ' , (self t: #'city.ui.noNotes')].
+    (city info notes size > 3 ifTrue: [city info notes copyFrom: city info notes size - 2 to: city info notes size] ifFalse: [city info notes]) reverse
+      do: [:n | self noteLines: n]
+  ]
+  "a note: {week. lines}, each line {key. raw arguments}"
+  noteLines: aNote [
+    (aNote at: 2) do: [:l | | args |
+      args := OrderedCollection new.
+      1 to: (l at: 2) size by: 2 do: [:i | | k v |
+        k := (l at: 2) at: i. v := (l at: 2) at: i + 1.
+        k == #month ifTrue: [v := self t: ('city.month.' , v printString) asSymbol].
+        k == #indicator ifTrue: [args add: #value -> (self format: (self valueIn: l) of: v). v := self t: ('city.indicator.' , v) asSymbol].
+        (k == #value and: [(l at: 1) == #'city.mnote.indicator']) ifFalse: [args add: k -> v]].
+      self add: '  ' , (self t: (l at: 1) with: args asArray)]
+  ]
+  valueIn: aLine [ | a | a := aLine at: 2. ^a at: (a indexOf: #value) + 1 ]
+  "--- the town: tier, zoning, social housing, media"
+  townScreen [
+    | plan |
+    self header.
+    plan := city townPlan.
+    self add: (self t: #'city.ui.tier' with: {#tier -> (self t: ('city.tier.' , city tier) asSymbol). #population -> city population}).
+    city tierObject upAt ifNotNil: [:n | self add: '  ' , (self t: #'city.ui.nextTier' with: {#count -> n})].
+    self add: ''.
+    self add: (self t: #'city.ui.zoning' with: {#state -> (self t: ('city.zoning.' , plan zoning) asSymbol)}) action: #(#zoning).
+    self add: (self t: #'city.ui.social' with: {#units -> plan socialUnits. #households -> city households}) action: #(#socialHousing).
+    city population >= city country socialHousingFrom
+      ifTrue: [self add: '  ' , (self t: #'city.ui.socialMissing' with: {#missing -> city socialMissing.
+        #amount -> (CityFormat money: city socialMissing * city country socialPenalty)})]
+      ifFalse: [self add: '  ' , (self t: #'city.ui.socialLater' with: {#count -> city country socialHousingFrom})].
+    self add: ''.
+    city media isEmpty ifTrue: [^self add: (self t: #'city.ui.noMedia')].
+    city media do: [:m |
+      self add: (self t: #'city.ui.medium' with: {#name -> (self t: ('city.medium.' , m key) asSymbol). #line -> (CityFormat signed: m line)}).
+      (m headlines size > 4 ifTrue: [m headlines copyFrom: m headlines size - 3 to: m headlines size] ifFalse: [m headlines]) reverse do: [:h |
+        self add: '  ' , (CityFormat pad: (self t: #'city.ui.weekShort' with: {#week -> ((h at: 1) \\ 52 + 1)}) to: 9)
+          , (self t: ((h at: 3) == #good ifTrue: [#'city.ui.headlineGood'] ifFalse: [#'city.ui.headlineBad'])
+            with: {#topic -> (self t: ('city.topic.' , (h at: 2)) asSymbol)})]]
   ]
   "--- the org chart"
   orgScreen [
@@ -304,12 +349,15 @@ Application subclass: CityHallTool [
     act value: #newGame value: 'Nouvelle partie' value: 'Partie' value: [:t | t newGame: t class defaultSeed].
     act value: #saveGame value: 'Enregistrer…' value: 'Partie' value: [:t | t askSave].
     act value: #loadGame value: 'Ouvrir…' value: 'Partie' value: [:t | t askLoad].
+    act value: #newTown value: 'Bourg : nouvelle partie' value: 'Partie' value: [:t | t newGame: t class defaultSeed scenario: #commuterTown].
     act value: #submitBudget value: 'Voter le budget' value: 'Mairie' value: [:t | t submit: #submitBudget args: #()].
     act value: #borrow value: 'Emprunter…' value: 'Mairie' value: [:t | t askBorrow].
     act value: #hire value: 'Recruter…' value: 'Mairie' value: [:t | t askHire].
     act value: #delegate value: 'Déléguer…' value: 'Mairie' value: [:t | t askDelegate].
     act value: #dismiss value: 'Licencier…' value: 'Mairie' value: [:t | t askDismiss].
     act value: #negotiate value: 'Négocier avec le syndicat…' value: 'Mairie' value: [:t | t askNegotiate].
+    act value: #zoning value: 'Plan d''urbanisme…' value: 'Mairie' value: [:t | t askZoning].
+    act value: #socialHousing value: 'Commander des logements sociaux…' value: 'Mairie' value: [:t | t askSocialHousing].
     act value: #meet value: 'Rencontrer un groupe…' value: 'Terrain' value: [:t | t askMeet].
     act value: #visit value: 'Visiter un hameau…' value: 'Terrain' value: [:t | t askVisit].
     act value: #audit value: 'Commander un audit…' value: 'Terrain' value: [:t | t askAudit]
@@ -370,7 +418,8 @@ Application subclass: CityHallTool [
     status left: (CityText at: ('city.result.' , r) asSymbol).
     ^r
   ]
-  newGame: aSeed [ self setSim: (CitySim scenario: #dyingVillage seed: aSeed) ]
+  newGame: aSeed [ self newGame: aSeed scenario: #dyingVillage ]
+  newGame: aSeed scenario: aKey [ self setSim: (CitySim scenario: aKey seed: aSeed) ]
   "Enter on a line of the screen"
   act: aLine [
     | a |
@@ -381,6 +430,8 @@ Application subclass: CityHallTool [
     a first == #spending ifTrue: [^self askSpending: (a at: 2)].
     a first == #audit ifTrue: [^self submit: #audit args: {a at: 2}].
     a first == #negotiate ifTrue: [^self askNegotiate].
+    a first == #zoning ifTrue: [^self askZoning].
+    a first == #socialHousing ifTrue: [^self askSocialHousing].
     a first == #cabinet ifTrue: [^self askRecruit: #cabinet].
     a first == #post ifTrue: [^((self city post: (a at: 2)) ifNil: [true] ifNotNil: [:p | p isVacant])
       ifTrue: [self askRecruit: (a at: 2)] ifFalse: [self askDelegateTo: (a at: 2)]]
@@ -424,6 +475,15 @@ Application subclass: CityHallTool [
     desktop prompt: (CityText at: #'city.ui.askRaise') initial: (CityFormat percent: (self city union demand ifNil: [0])) then: [:s | | bp |
       bp := CityFormat parsePercent: s.
       bp isNil ifTrue: [status left: (CityText at: #'city.result.refused')] ifFalse: [self submit: #negotiate args: {bp}]]
+  ]
+  askZoning [
+    self choose: (CityText at: #'city.ui.askZoning') among: #(#densify #protect) label: [:z | CityText at: ('city.zoning.' , z) asSymbol]
+      then: [:z | self submit: #zoning args: {z}]
+  ]
+  askSocialHousing [
+    desktop prompt: (CityText at: #'city.ui.askUnits') initial: '40' then: [:s | | n |
+      n := (s notEmpty and: [s allSatisfy: [:c | c isDigit]]) ifTrue: [s asNumber] ifFalse: [nil].
+      n isNil ifTrue: [status left: (CityText at: #'city.result.refused')] ifFalse: [self submit: #socialHousing args: {n}]]
   ]
   askMeet [
     self choose: (CityText at: #'city.ui.askGroup') among: City segments label: [:g | CityText at: ('city.segment.' , g) asSymbol]
@@ -500,6 +560,49 @@ Object subclass: CityTexts [
       #(#'city.screen.dashboard' 'Indicators' 'Indicateurs')
       #(#'city.screen.org' 'Org chart' 'Organigramme')
       #(#'city.screen.replay' 'Replay' 'Rejeu')
+      #(#'city.screen.town' 'Town' 'Commune')
+      #(#'city.tier.village' 'village' 'village')
+      #(#'city.tier.smallTown' 'small town' 'bourg')
+      #(#'city.note.tierUp' 'The town has {population} inhabitants: it is now a {tier}.' 'La commune compte {population} habitants : c''est désormais un {tier}.')
+      #(#'city.note.tierDown' 'Down to {population} inhabitants, the town is a {tier} again.' 'Retombée à {population} habitants, la commune redevient un {tier}.')
+      #(#'city.note.zoning' 'The zoning plan is being revised: {choice}.' 'Le plan d''urbanisme est en révision : {choice}.')
+      #(#'city.note.zoningDone' 'The new zoning plan is in force: {choice}.' 'Le nouveau plan d''urbanisme est en vigueur : {choice}.')
+      #(#'city.note.socialOrdered' '{count} social homes are ordered.' '{count} logements sociaux sont commandés.')
+      #(#'city.note.socialDone' '{count} social homes are delivered.' '{count} logements sociaux sont livrés.')
+      #(#'city.note.socialPenalty' 'Social-housing quota: {missing} homes missing, a penalty of {amount}.' 'Quota de logements sociaux : {missing} logements manquent, pénalité de {amount}.')
+      #(#'city.mnote.header' 'Note from {name}, general manager ({month}):' 'Note de {name}, directeur général des services ({month}) :')
+      #(#'city.mnote.indicator' '- {indicator}: {value}' '- {indicator} : {value}')
+      #(#'city.mnote.dossiers' '- dossiers waiting for you: {count}.' '- dossiers en attente : {count}.')
+      #(#'city.mnote.union' '- the staff''s mood: {mood}/100.' '- le moral du personnel : {mood}/100.')
+      #(#'city.mnote.social' '- social housing: {missing} homes short of the quota.' '- logements sociaux : {missing} logements sous le quota.')
+      #(#'city.mnote.zoning' '- the zoning plan revision is under way.' '- la révision du plan d''urbanisme suit son cours.')
+      #(#'city.ui.notes' 'The manager''s notes' 'Notes du directeur général')
+      #(#'city.ui.noNotes' 'no note yet' 'pas encore de note')
+      #(#'city.ui.tier' 'A {tier} of {population} inhabitants' 'Un {tier} de {population} habitants')
+      #(#'city.ui.nextTier' 'at {count} inhabitants the town changes category' 'à {count} habitants la commune change de catégorie')
+      #(#'city.ui.zoning' 'Zoning plan: {state}' 'Plan d''urbanisme : {state}')
+      #(#'city.ui.social' 'Social housing: {units} homes for {households} households' 'Logements sociaux : {units} logements pour {households} ménages')
+      #(#'city.ui.socialMissing' '{missing} homes short of the quota: {amount} of penalty a year' '{missing} logements sous le quota : {amount} de pénalité par an')
+      #(#'city.ui.socialLater' 'the quota applies from {count} inhabitants' 'le quota s''applique à partir de {count} habitants')
+      #(#'city.ui.noMedia' 'No local paper yet.' 'Pas encore de journal local.')
+      #(#'city.ui.medium' '{name} (line toward the mayor: {line})' '{name} (ligne envers le maire : {line})')
+      #(#'city.ui.headlineGood' 'a kind article on {topic}' 'un article bienveillant sur {topic}')
+      #(#'city.ui.headlineBad' 'a harsh article on {topic}' 'un article sévère sur {topic}')
+      #(#'city.ui.askZoning' 'Zoning plan:' 'Plan d''urbanisme :')
+      #(#'city.ui.askUnits' 'Social homes to order (10 to 300, 1 500 € each):' 'Logements sociaux à commander (10 à 300, 1 500 € chacun) :')
+      #(#'city.medium.paper' 'L''Écho du canton' 'L''Écho du canton')
+      #(#'city.zoning.none' 'the old plan' 'l''ancien plan')
+      #(#'city.zoning.revising' 'under revision' 'en révision')
+      #(#'city.zoning.dense' 'land open for building' 'terrains ouverts à la construction')
+      #(#'city.zoning.green' 'land protected' 'terres protégées')
+      #(#'city.zoning.densify' 'open land for building' 'ouvrir des terrains à bâtir')
+      #(#'city.zoning.protect' 'protect the land' 'protéger les terres')
+      #(#'city.topic.zoning' 'the zoning plan' 'le plan d''urbanisme')
+      #(#'city.topic.socialHousing' 'social housing' 'les logements sociaux')
+      #(#'city.role.manager' 'general manager' 'directeur général des services')
+      #(#'city.role.adminHead' 'head of administration' 'responsable du pôle administration')
+      #(#'city.role.worksHead' 'head of technical services' 'responsable du pôle technique')
+      #(#'city.role.childhoodHead' 'head of childhood and local life' 'responsable du pôle enfance et vie locale')
       #(#'city.ui.attention' 'Attention: {left} of {capacity} slots left this week' 'Attention : {left} créneaux sur {capacity} cette semaine')
       #(#'city.ui.perceived' '{indicator}: {value} ({range}; {source}, measured week {measured}, received week {received})' '{indicator} : {value} ({range} ; {source}, mesuré semaine {measured}, reçu semaine {received})')
       #(#'city.ui.unknown' 'no information yet' 'pas encore d''information')
@@ -612,6 +715,7 @@ Object subclass: CityTexts [
       #(#'city.ui.councilForecast' 'Council: {yes} of {seats} would vote with you' 'Conseil : {yes} sur {seats} voteraient avec vous')
       #(#'city.ui.hint' 'Tip from the town clerk: {text}' 'Astuce de la secrétaire : {text}')
       #(#'city.ui.news' 'What people are saying' 'Ce qu''on dit au village')
+      #(#'city.ui.newsTown' 'The week in town' 'La semaine dans la commune')
       #(#'city.ui.weekShort' 'wk {week}' 'sem. {week}')
       #(#'city.ui.deadline' 'Deadline: week {week} (otherwise: {default})' 'Échéance : semaine {week} (sinon : {default})')
       #(#'city.ui.operating' 'Operating section (this year, at the current state)' 'Section de fonctionnement (année en cours, à l''état actuel)')
@@ -706,6 +810,14 @@ Object subclass: CityTexts [
       #(#'city.project.bakery' 'bakery premises' 'murs de la boulangerie')
       #(#'city.project.churchRoof' 'church roof' 'toit de l''église')
       #(#'city.project.roadsProgram' 'road programme' 'programme de voirie')
+      #(#'city.project.healthCentre' 'health centre' 'maison de santé')
+      #(#'city.project.pitch' 'football pitch' 'terrain de foot')
+      #(#'city.project.nursery' 'nursery' 'crèche')
+      #(#'city.project.parking' 'station car park' 'parking de la gare')
+      #(#'city.project.bikeLanes' 'cycle lanes' 'pistes cyclables')
+      #(#'city.project.sportsHall' 'sports hall roof' 'toit du gymnase')
+      #(#'city.project.mill' 'old mill' 'vieux moulin')
+      #(#'city.project.stadium' 'stadium renovation' 'rénovation du stade')
       #(#'city.project.housingRehab' 'housing restoration' 'réhabilitation des logements')
       #(#'city.project.cemetery' 'cemetery extension' 'extension du cimetière')
       #(#'city.project.shop' 'village shop' 'commerce multiservice')
@@ -748,7 +860,10 @@ Object subclass: CityTexts [
        #(#baker 'baker' 'boulanger') #(#cafe 'café owner' 'patron du café') #(#newcomers 'newcomers'' spokesman' 'porte-parole des nouveaux')
        #(#parents 'parents'' association' 'association des parents') #(#retirees 'senior club' 'club des aînés')
        #(#correspondent 'newspaper correspondent' 'correspondant du journal') #(#subprefect 'sub-prefect' 'sous-préfet')
-       #(#banker 'banker' 'banquier') #(#developer 'developer' 'promoteur'))
+       #(#banker 'banker' 'banquier') #(#developer 'developer' 'promoteur')
+       #(#shopkeeper 'shopkeepers'' union' 'union des commerçants') #(#clubPresident 'football club president' 'président du club de foot')
+       #(#residents 'residents'' association' 'association des riverains') #(#landlord 'social landlord' 'bailleur social')
+       #(#editor 'editor of the local paper' 'rédacteur en chef du journal'))
   ]
   CityTexts class >> install [
     self entries do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
@@ -763,6 +878,8 @@ Object subclass: CityTexts [
       #(#saveGame 'Save…' 'Enregistrer…') #(#loadGame 'Open…' 'Ouvrir…') #(#submitBudget 'Vote the budget' 'Voter le budget')
       #(#borrow 'Borrow…' 'Emprunter…') #(#hire 'Hire…' 'Recruter…') #(#delegate 'Delegate…' 'Déléguer…')
       #(#dismiss 'Dismiss…' 'Licencier…') #(#negotiate 'Negotiate with the union…' 'Négocier avec le syndicat…')
+      #(#newTown 'Small town: new game' 'Bourg : nouvelle partie') #(#zoning 'Zoning plan…' 'Plan d''urbanisme…')
+      #(#socialHousing 'Order social housing…' 'Commander des logements sociaux…')
       #(#meet 'Meet a group…' 'Rencontrer un groupe…') #(#visit 'Visit a hamlet…' 'Visiter un hameau…') #(#audit 'Order an audit…' 'Commander un audit…'))
       do: [:e | (I18n sources includesKey: (e at: 3)) ifFalse: [
         I18n register: ('city.action.' , (e at: 1)) asSymbol english: (e at: 2) french: (e at: 3)]]

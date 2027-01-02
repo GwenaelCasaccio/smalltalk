@@ -578,7 +578,9 @@ City extend [
       (s at: 2) == #hire ifTrue: [| p | p := self post: (s at: 3). (p notNil and: [p isVacant]) ifTrue: [self fill: p status: #titular]].
       (s at: 2) == #delegate ifTrue: [self startDelegation: (s at: 3) to: (s at: 4) instruction: (s at: 5)].
       (s at: 2) == #dismissal ifTrue: [self endDismissal: (s at: 3)].
-      (s at: 2) == #reveal ifTrue: [self reveal: (s at: 3) how: #audit]]
+      (s at: 2) == #reveal ifTrue: [self reveal: (s at: 3) how: #audit].
+      (s at: 2) == #zoningDone ifTrue: [self endZoning: (s at: 3)].
+      (s at: 2) == #socialDone ifTrue: [townPlan addSocialUnits: (s at: 3). self note: #'city.note.socialDone' args: {#count. s at: 3}]]
   ]
   nationPhase: aSim [
     "the national layer comes with step 7: here only the yearly revaluation of the tax bases"
@@ -592,7 +594,8 @@ City extend [
         ifTrue: [self note: #'city.note.noClerk']
         ifFalse: [self submitBudgetBy: #clerk]].
     self projectsWeek.
-    self staffWeek: aSim
+    self staffWeek: aSim.
+    self tierWeek: aSim
   ]
   projectsWeek [
     projects do: [:p |
@@ -726,8 +729,8 @@ City extend [
   ]
   mediaPhase: aSim [
     | worst r |
-    self isMonthStart ifFalse: [^self].
     r := self random: #media.
+    self isMonthStart ifFalse: [^self mediaWeek: r].
     "at the village, news is what people say at the café"
     worst := City topics first.
     City topics do: [:t | (self opinionOn: t) < (self opinionOn: worst) ifTrue: [worst := t]].
@@ -736,7 +739,8 @@ City extend [
     (scandalRisk > 0 and: [r chance: scandalRisk // 3]) ifTrue: [
       self opinion: #integrity by: -20 for: #all.
       scandalRisk := scandalRisk // 2.
-      self note: #'city.note.favouritism']
+      self note: #'city.note.favouritism'].
+    self mediaWeek: r
   ]
   informationPhase: aSim [ self informationWeek ]
   eventsPhase: aSim [
@@ -749,7 +753,7 @@ City extend [
         CityEffects apply: ((def option: d default) at: 2) to: self sim: aSim]].
     r := self random: #events.
     (self openDossiers size < 6 and: [r chance: 300]) ifFalse: [^self].
-    defs := aSim catalog events select: [:e | e isEligibleIn: self].
+    defs := (aSim catalog eventsFor: tier) select: [:e | e isEligibleIn: self].
     weights := defs collect: [:e | e weight].
     i := r pickIndex: weights.
     i = 0 ifFalse: [self openDossier: (defs at: i) sim: aSim]
@@ -891,7 +895,8 @@ Object subclass: CityEffects [
     ^#(#(#cash #int) #(#project #sym #int #int #int #sym #int) #(#yearly #sym #sym #int #int)
        #(#opinion #sym #int #segs) #(#relation #sym #int) #(#service #sym #int) #(#migrate #sym #int)
        #(#chain #sym #int) #(#flag #sym) #(#unflag #sym) #(#vacancy #sym) #(#risk #int) #(#council)
-       #(#skill #sym #int) #(#rate #sym #int) #(#spending #sym #int) #(#exodus #int))
+       #(#skill #sym #int) #(#rate #sym #int) #(#spending #sym #int) #(#exodus #int)
+       #(#manager #sym) #(#zoning #sym) #(#social #int))
   ]
   CityEffects class >> check: anEffect [ ^self check: anEffect against: self kinds ]
   "anArray has a known kind and arguments of the declared classes (bounded integers)"
@@ -929,7 +934,10 @@ Object subclass: CityEffects [
     k == #skill ifTrue: [(city holderOf: (e at: 2)) ifNotNil: [:p | p competence: p competence + (e at: 3)]].
     k == #rate ifTrue: [city budget rate: (e at: 2) put: (((city budget rateOf: (e at: 2)) + (e at: 3) max: 0) min: (city country maxRate: (e at: 2)))].
     k == #spending ifTrue: [city budget spending: (e at: 2) put: ((city budget spendingOf: (e at: 2)) + (e at: 3) max: 0)].
-    k == #exodus ifTrue: [city flags at: #exodus put: (e at: 2)]
+    k == #exodus ifTrue: [city flags at: #exodus put: (e at: 2)].
+    k == #manager ifTrue: [city appointManager: (e at: 2)].
+    k == #zoning ifTrue: [city startZoning: (e at: 2)].
+    k == #social ifTrue: [city orderSocialUnits: (e at: 2)]
   ]
   "cost of effects in euros over a term (for bots and the signature book)"
   CityEffects class >> costOf: effects [
@@ -973,9 +981,10 @@ Object subclass: CityNames [
 
 "a scenario sets up a new city"
 Object subclass: CityScenario [
-  CityScenario class >> names [ ^#(#dyingVillage) ]
+  CityScenario class >> names [ ^#(#dyingVillage #commuterTown) ]
   CityScenario class >> named: aSymbol [
     aSymbol == #dyingVillage ifTrue: [^DyingVillage new].
+    aSymbol == #commuterTown ifTrue: [^CommuterTown new].
     ^CityError signal: 'city: unknown scenario ' , aSymbol printString
   ]
   setUp: aCity [ self subclassResponsibility ]
@@ -988,15 +997,19 @@ CityScenario subclass: DyingVillage [
   bandShares [
     ^#(#(40 8 30 22 0) #(36 6 34 24 0) #(0 70 30 0 0) #(0 100 0 0 0) #(10 10 40 40 0) #(0 0 0 30 70) #(0 0 0 30 70) #(22 20 24 24 10))
   ]
+  cityName [ ^'Saint-Aubrac' ]
+  key [ ^#dyingVillage ]
+  "{id. name. kind. inhabitants}: 640 inhabitants, 420 in the village, 130 and 90 in the hamlets"
+  districtsSpec [ ^#(#(1 'Le bourg' #centre 420) #(2 'Les Combes' #hamlet 130) #(3 'La Fage' #hamlet 90)) ]
+  exodus [ ^-1 ]
+  servicesSpec [ ^#(#(#school 45) #(#roads 45) #(#buildings 40) #(#health 25) #(#commerce 40) #(#leisure 35) #(#cleanliness 55)) ]
   setUp: c [
     | r d pop rest |
-    c name: 'Saint-Aubrac'.
-    c scenario: #dyingVillage.
+    c name: self cityName.
+    c scenario: self key.
     r := c random: #setup.
-    c districts add: (CityDistrict id: 1 name: 'Le bourg' kind: #centre); add: (CityDistrict id: 2 name: 'Les Combes' kind: #hamlet);
-      add: (CityDistrict id: 3 name: 'La Fage' kind: #hamlet).
-    "640 inhabitants: 420 in the village, 130 and 90 in the hamlets"
-    #(#(1 420) #(2 130) #(3 90)) do: [:dp |
+    self districtsSpec do: [:ds | c districts add: (CityDistrict id: (ds at: 1) name: (ds at: 2) kind: (ds at: 3))].
+    (self districtsSpec collect: [:ds | {ds at: 1. ds at: 4}]) do: [:dp |
       d := dp first. pop := dp at: 2.
       City segments doWithIndex: [:s :si | | segPop |
         segPop := pop * (self segmentShares at: si) // 100.
@@ -1007,21 +1020,27 @@ CityScenario subclass: DyingVillage [
       rest size: rest size + pop - (c populationIn: d)].
     "a mild discontent to start with"
     c cohorts do: [:k | 1 to: 10 do: [:i | k opinion at: i put: (r between: -10 and: 10)]].
-    c flags at: #exodus put: -1.
-    #(#(#school 45) #(#roads 45) #(#buildings 40) #(#health 25) #(#commerce 40) #(#leisure 35) #(#cleanliness 55))
-      do: [:p | c service: p first put: (p at: 2)].
+    c flags at: #exodus put: self exodus.
+    self servicesSpec do: [:p | c service: p first put: (p at: 2)].
     self setUpBudget: c.
     self setUpPeople: c.
     c info setUpVillage.
+    self setUpStory: c.
+    c note: #'city.note.welcome' args: {#city. c name. #population. c population}
+  ]
+  setUpStory: c [
     c hints add: (CityHint key: #signBook condition: #(#decided)); add: (CityHint key: #budget condition: #(#budgetVoted));
       add: (CityHint key: #school condition: #(#pupilsAtLeast 26)); add: (CityHint key: #project condition: #(#projectDone)).
     "the school threat arrives in the sixth week"
-    c scheduled add: #(5 #event #schoolThreat).
-    c note: #'city.note.welcome' args: {#city. c name. #population. c population}
+    c scheduled add: #(5 #event #schoolThreat)
   ]
   setUpBudget: c [
     | b |
     b := CityBudget new.
+    self fillBudget: b city: c.
+    c budget: b
+  ]
+  fillBudget: b city: c [
     b rate: #property put: 2200; rate: #secondHomes put: 1200; rate: #business put: 2000.
     "bases per inhabitant, so that they follow the population"
     b base: #property perInhabitant: 1500; base: #secondHomes perInhabitant: 280; base: #business perInhabitant: 95.
@@ -1029,7 +1048,6 @@ CityScenario subclass: DyingVillage [
     b spending: #maintenance put: 50000; spending: #general put: 125000; spending: #subsidies put: 12000; spending: #intercommunal put: 40000.
     b recurring add: #(#revenue #rents 6000 2099).
     b cash: 90000.
-    c budget: b.
     c loans add: (CityLoan id: c newId principal: 350000 remaining: 262500 rateBp: 400 years: 20)
   ]
   setUpPeople: c [
@@ -1045,10 +1063,10 @@ CityScenario subclass: DyingVillage [
       p relation: (spec at: 4); majority: (spec at: 5).
       council add: p id].
     member value: {#mayor. #majority. 1. 100. true}.
-    1 to: 3 do: [:i | member value: {#deputy. #majority. 1. 40. true}].
-    #(1 1 2 2 3 1 2) do: [:dist | member value: {#councillor. #majority. dist. 20. true}].
-    #(1 1 3 2) do: [:dist | member value: {#councillor. #opposition. dist. -30. false}].
-    c council: (CityCouncil new members: council asArray; seats: 15; yourself).
+    1 to: self deputies do: [:i | member value: {#deputy. #majority. 1. 40. true}].
+    self majorityDistricts do: [:dist | member value: {#councillor. #majority. dist. 20. true}].
+    self oppositionDistricts do: [:dist | member value: {#councillor. #opposition. dist. -30. false}].
+    c council: (CityCouncil new members: council asArray; seats: council size; yourself).
     "role, salary, the post above, competence, loyalty"
     roles := #(#(#clerk 38000 #mayor 75 30) #(#technician 32000 #clerk 55 10) #(#roadworker 18000 #technician 50 20)
       #(#schoolAssistant 28000 #clerk 60 25) #(#cook 26000 #clerk 55 15)).
@@ -1058,9 +1076,12 @@ CityScenario subclass: DyingVillage [
       post := CityPost id: c newId role: (rs at: 1) holder: p id salary: (rs at: 2).
       post reportsTo: (rs at: 3); impression: (rs at: 4).
       c posts add: post].
-    #(#teacher #farmer #hunters #baker #cafe #newcomers #parents #retirees #correspondent #subprefect #banker #developer)
-      do: [:role | add value: role value: #figure value: 1]
+    self figures do: [:role | add value: role value: #figure value: 1]
   ]
+  deputies [ ^3 ]
+  majorityDistricts [ ^#(1 1 2 2 3 1 2) ]
+  oppositionDistricts [ ^#(1 1 3 2) ]
+  figures [ ^#(#teacher #farmer #hunters #baker #cafe #newcomers #parents #retirees #correspondent #subprefect #banker #developer) ]
 ]
 
 "bots: simple strategies that play through Decisions, like a player"
@@ -1146,5 +1167,5 @@ CityBot subclass: ClientelistBot [
   ]
 ]
 
-"requires: Array City CityError CityObject CityText Decision Dictionary IdentityDictionary Object
+"requires: Array City CityError CityObject CityText CommuterTown Decision Dictionary IdentityDictionary Object
   OrderedCollection"

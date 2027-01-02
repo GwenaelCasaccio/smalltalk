@@ -9,7 +9,7 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 
 - Desktop: menu **Applications → Jeux → Hôtel de Ville** (English UI: *Games → City Hall*), or the
   shell command `cityhall`.
-- The window lists four screens on the left; the right side shows the chosen screen. Enter on a
+- The window lists the screens on the left; the right side shows the chosen screen. Enter on a
   line acts on it.
 
 | Screen | Content | Enter does |
@@ -18,7 +18,8 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Signature book | open dossiers: title, brief, options `a)`, `b)`…, deadline and default | choose an option by its letter |
 | Budget | operating section (revenue and expense lines), gross and net savings, golden rule, debt, years to repay, cash, works in progress, tax rates, past accounts | change a tax rate (in %) or a spending line (euros a year) |
 | Council | the 15 members: role, majority or opposition, hamlet, relation to you, pet topic; forecast of the budget vote | — |
-| Indicators | what you know of population, pupils, cash, approval and roads: value, range, source, week measured and received; your sources and what you caught them at; what is said at the café | order an audit of the indicator |
+| Indicators | what you know of population, pupils, cash, approval and roads: value, range, source, week measured and received; your sources and what you caught them at; what is said at the café (in a small town: the general manager's monthly notes) | order an audit of the indicator |
+| Town | tier and population, zoning plan, social housing and the quota, the local paper's line and headlines | revise the zoning plan, order social housing |
 | Org chart | the posts under the mayor, as a tree: holder, status, load, competence as you judge it, delegations; the union section; the legal number of cabinet collaborators | recruit on a vacant post, delegate on a held one, negotiate, appoint a collaborator |
 | Replay | after the game: readings that were notably wrong, false rumours, what was hidden and how you learnt it | — |
 
@@ -28,12 +29,15 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Ctrl-M (Partie → Quatre semaines) | play four weeks |
 | Ctrl-S (Partie → Enregistrer…) | save the game in a directory (one ObjectDB) |
 | Partie → Ouvrir… / Nouvelle partie | open a saved game / start again |
+| Partie → Bourg : nouvelle partie | start in Val-de-Serre, a commuter town of 1 950 inhabitants |
 | Mairie → Voter le budget | put this year's budget to the council |
 | Mairie → Emprunter… | borrow: amount and years (the council votes) |
 | Mairie → Recruter… | fill a vacant post: contract (at once, 15 % dearer) or titular (after a competition) |
 | Mairie → Déléguer… | give a post the dossiers of a topic (or all), with an instruction |
 | Mairie → Licencier… | dismiss: a contract agent (three months' pay) or a collaborator at once; a titular only for a known fault, after a 26-week procedure |
 | Mairie → Négocier avec le syndicat… | answer the union's yearly demand with a pay rise (percent) |
+| Mairie → Plan d'urbanisme… | small town: open land for building or protect it (council vote, 3 years, 2 slots) |
+| Mairie → Commander des logements sociaux… | small town: 10 to 300 homes at 1 500 € each, delivered in two years (council vote) |
 | Terrain → Rencontrer un groupe… | hear one population group (2 slots) |
 | Terrain → Visiter un hameau… | see the roads for yourself (3 slots) |
 | Terrain → Commander un audit… | the truth on an indicator in 6 weeks, for 3 000 € (1 slot) |
@@ -114,6 +118,28 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
   the demand, or it is an insult). Ignored, the staff grows bitter, then strikes for two weeks:
   canteen closed, streets not cleaned.
 
+## The small town (step 4)
+
+- **Tiers** are strategy objects (`CityTier`): a village up to 2 000 inhabitants, a small town
+  (*bourg*) above. The population is checked each month; the town goes back to a village under
+  1 800, so it does not flip back and forth.
+- **Crossing 2 000** opens a dossier: hire a professional general manager (DGS), promote the town
+  clerk, appoint someone you trust, or wait. The town hall gets three departments (administration,
+  technical services, childhood and local life), each with a head; the staff moves under them.
+- **The manager's notes** replace the café: once a month he sums up what he knows, the dossiers
+  waiting and the staff's mood. A disloyal manager leaves out the bad figures and the angry staff.
+  Attention grows to 10 slots a week.
+- **Zoning plan**: open land for building (more young households, property base +5 %, the
+  wealthy retirees grumble) or protect it (quality of life, fewer newcomers); three years of
+  procedure.
+- **Social housing**: from 3 500 inhabitants, 20 % of the households must have a social home, or
+  the town pays 400 € a year per missing home. Homes ordered now are delivered in two years.
+- **The local paper** (*L'Écho du canton*) writes every week on one of the three topics that go
+  worst; its readers think a little better or worse of it depending on its tone.
+- **50 events**: 30 of the small town's own (municipal police, a supermarket extension, a housing
+  estate on farmland, the nursery, the station car park, the manager and the first deputy at odds…)
+  and 20 shared with the village.
+
 ## Tutorial: The dying village
 
 Saint-Aubrac, 640 inhabitants, a slow exodus, a one-class school that the inspectorate threatens in
@@ -127,6 +153,7 @@ first project.
 
 | Setting | Values | Default |
 |---|---|---|
+| `socialHousingFrom:` (on `CountryModel`) | population from which the social-housing quota applies | 3 500 |
 | `realism:` | `#faithful` (real procedures and delays), `#simplified` (delays halved) | `#faithful` |
 | `terms:` | 1 to 6 | 2 (12 years) |
 | `darkTimes:` | regime change and war in full (later steps) | off |
@@ -180,6 +207,8 @@ can change):
 - Information and attention: `st/kernel/99-cityhallinfo.st` (`CityInfo`, `CitySource`, `CityReading`,
   `CityRumour`, `CityReplay`); org chart, hidden facts and union: `99-cityhallorg.st` (`CityFact`,
   `CityUnion`). Screens read only `city info`; the truth is for the engine, tests and the replay.
+- Small town: `st/kernel/99-cityhalltown.st` (`CityTier`, `VillageTier`, `SmallTownTier`,
+  `CityTownPlan`, `CityMedia`, the `CommuterTown` scenario and its events).
 - Village systems: `st/kernel/99-cityhallmodel.st`; events: `99-cityhallevents.st` (literal data
   checked against the closed vocabularies of `CityCondition` and `CityEffects`); screens and
   application: `99-cityhallui.st` (`CityScreens`, `CityHallTool`, texts in `CityTexts`).

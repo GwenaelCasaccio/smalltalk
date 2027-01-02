@@ -70,7 +70,7 @@ CityObject subclass: CityRumour [
 "what the mayor knows: sources, readings on their way, the latest of each indicator, the history,
  rumours, and the attention of the week"
 CityObject subclass: CityInfo [
-  | sources pending latest history rumours attention capacity |
+  | sources pending latest history rumours attention capacity notes |
   CityInfo class >> indicators [ ^#(#population #pupils #cash #approval #roads) ]
   "an error this large is worth showing in the replay (unit of the indicator)"
   CityInfo class >> notableGapOf: anIndicator [
@@ -94,7 +94,7 @@ CityObject subclass: CityInfo [
   ]
   setUp [
     sources := OrderedCollection new. pending := OrderedCollection new. latest := Dictionary new. history := Dictionary new.
-    rumours := OrderedCollection new. attention := 0. capacity := 6
+    rumours := OrderedCollection new. attention := 0. capacity := 6. notes := OrderedCollection new
   ]
   setUpVillage [ self class villageSources do: [:a | sources add: (CitySource fromLiteral: a)] ]
   sources [ ^sources ]
@@ -138,6 +138,9 @@ CityObject subclass: CityInfo [
     ^(self history: anIndicator) inject: nil into: [:m :r |
       (r source == aSourceKey and: [r measured <= aWeek]) ifTrue: [r] ifFalse: [m]]
   ]
+  "the general manager's monthly notes (small town and above): each an Array of {key. args}"
+  notes [ ^notes ]
+  addNote: anArray [ notes add: anArray. notes size > 24 ifTrue: [notes removeFirst] ]
   hear: aRumour [ rumours add: aRumour. rumours size > self class maxRumours ifTrue: [rumours removeFirst] ]
   dataLoaded [
     self check: ((sources isKindOf: OrderedCollection) and: [(pending isKindOf: OrderedCollection) and: [latest isKindOf: Dictionary]]).
@@ -151,8 +154,8 @@ City extend [
   facts [ ^facts ]
   attentionLeft [ ^info left ]
   canAfford: n [ ^n <= info left ]
-  "slots a week: the scenario's, plus what a cabinet collaborator prepares (step 3)"
-  attentionCapacity [ ^6 + self cabinetBonus ]
+  "slots a week: the tier's, plus what a cabinet collaborator prepares (step 3)"
+  attentionCapacity [ ^self tierObject attention + self cabinetBonus ]
   "the true value of an indicator (engine, tests and replay only)"
   truthOf: anIndicator [
     anIndicator == #population ifTrue: [^self population].
@@ -172,7 +175,8 @@ City extend [
     self isMonthStart ifTrue: [| cafe |
       cafe := info source: #cafe.
       cafe isNil ifFalse: [cafe bias: (City clamp: cafe bias + (r between: -3 and: 3) low: -10 high: 10)].
-      self hearsay: r].
+      "the village hears the café; a small town reads its manager's notes instead"
+      self tierObject infoStyle == #conversations ifTrue: [self hearsay: r]].
     info deliverAt: week
   ]
   "a source measures now; its reading arrives after its delay"

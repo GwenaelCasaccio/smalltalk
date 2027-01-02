@@ -19,6 +19,9 @@ StepDefinitions subclass: CityHallSteps [
   | sim result |
   village: seed [ <given: 'the village of Saint-Aubrac with seed {int}'> sim := CitySim scenario: #dyingVillage seed: seed ]
   noClerk [ <given: 'the post of town clerk is vacant'> sim city vacate: #clerk ]
+  town: seed [ <given: 'the commuter town of Val-de-Serre with seed {int}'> sim := CitySim scenario: #commuterTown seed: seed ]
+  arrive: n [ <given: '{int} young workers move in'> sim city migrate: #youngWorkers count: n ]
+  tier: aName [ <then: 'the town is a {word}'> (self expect: sim city tier) to equal: aName asSymbol ]
   borrow: amount years: y [ <when: 'the mayor borrows {int} euros over {int} years'> result := sim submit: #borrow args: {amount. y} ]
   general: amount [
     <when: 'the general charges are set to {int} euros'>

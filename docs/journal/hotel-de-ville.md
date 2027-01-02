@@ -157,3 +157,36 @@ replace defaults:
 - **The union** (`CityUnion`): a demand in week 40 (1-2 %, +1 % when the mood is low), an answer
   by week 44; ignored, the mood drops by 20 and under 35 the staff strikes for two weeks. Bots
   answer: the austere offers half, the spender and the clientelist all of it.
+
+## Step 4 (#721): the small town
+
+- **Tiers as strategies** (`CityTier` in `99-cityhalltown.st`): attention (6, then 10), how
+  information reaches the mayor (`#conversations` or `#notes`), thresholds up and down (2 000 and
+  1 800, a margin against flapping), and `enter:sim:` for what a tier builds. The city keeps only
+  the tier's key (plain data); `City>>tierObject` answers the strategy.
+- **The transition** builds the manager's post and three department heads (titular professionals),
+  moves the staff under them and opens the `townThreshold` dossier (hire, promote the clerk,
+  appoint a friend, wait). Village games never reach it, so the step-1 to 3 checksums did not move.
+- **The manager's notes** are stored in `CityInfo>>notes` with raw arguments (month number,
+  indicator key), translated only by the screen. A note takes the latest readings, so it carries
+  their delays and biases; a disloyal manager drops readings under the bad thresholds and the
+  union line while the mood is low. The café's hearsay stops in a small town (no draw on the
+  information stream then, so village games keep their streams).
+- **Zoning** (decision `#zoning`, council vote, 156 weeks; dense: exodus +2 ‰ a month, property
+  base +5 %) and **social housing** (decision `#socialHousing`, 1 500 € a home, 104 weeks; quota
+  from `CountryModel>>socialHousingFrom`, 20 % of the households, 400 € per missing home a year).
+- **Media**: `CityMedia` (key, line −50 to 50, audience per segment, the last 20 headlines); the
+  paper publishes weekly on one of the three worst topics and nudges its readers' opinion (±1).
+  Step 5 moves its line.
+- **Events**: the catalog holds every tier's events (`CityEventCatalog all`: dossiers are looked up
+  by key whatever the tier); `eventsFor:` gives those drawn in a tier: the village's 41, or the
+  small town's 30 plus 20 shared. Project texts of every `#project` effect are now checked by a
+  test (the town's projects had none at first).
+- **Scenario**: `CommuterTown` (Val-de-Serre, 1 950 inhabitants, a station, newcomers:
+  +2 ‰ a month), a subclass of `DyingVillage` whose setup was split into overridable parts
+  (districts, services, budget, council size, figures, story). With seed 3 it crosses 2 000 in
+  week 45.
+- Tests: `CityTownTest` (done when: `testCrossingTwoThousandChangesTheInterface`; the transition,
+  promotion, no café in town, the disloyal manager's note, falling back, zoning, social housing,
+  the quota penalty, the paper, 50 events, bad decisions, replay) and a Gherkin outline.
+

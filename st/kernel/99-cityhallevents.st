@@ -56,7 +56,18 @@ CityObject subclass: CityEventDef [
 
 Object subclass: CityEventCatalog [
   | events |
-  CityEventCatalog class >> village [ ^self new setEvents: (self villageData collect: [:a | CityEventDef fromLiteral: a]) ]
+  "every event of every tier (dossiers are looked up here whatever the tier)"
+  CityEventCatalog class >> all [ ^self new setEvents: ((self villageData , self townData) collect: [:a | CityEventDef fromLiteral: a]) ]
+  CityEventCatalog class >> village [ ^self all ]
+  "keys of the events drawn at random in a tier: the small town has its own and some of the village's"
+  CityEventCatalog class >> keysFor: aTier [
+    aTier == #smallTown ifTrue: [^(self townData collect: [:a | a first]) , self sharedKeys].
+    ^self villageData collect: [:a | a first]
+  ]
+  CityEventCatalog class >> sharedKeys [
+    ^#(#churchRoof #landSale #stormBelltower #elderDies #potholes #floodRisk #postOffice #fibre #festival #clerkLeaves
+       #technicianInjured #dumping #youthClub #housingRehab #cemeteryFull #heatwave #snowstorm #bankerOffer #nephewJob #waterTaste)
+  ]
   CityEventCatalog class >> fromLiterals: anArray [
     (anArray isArray and: [anArray size <= 2000]) ifFalse: [^CityError signal: 'city: bad catalog'].
     ^self new setEvents: (anArray collect: [:a | CityEventDef fromLiteral: a])
@@ -66,6 +77,7 @@ Object subclass: CityEventCatalog [
     (events collect: [:e | e key]) asSet size = events size ifFalse: [^CityError signal: 'city: duplicate event key']
   ]
   events [ ^events ]
+  eventsFor: aTier [ | keys | keys := self class keysFor: aTier. ^events select: [:e | keys includes: e key] ]
   at: aKey [ ^events detect: [:e | e key == aKey] ifNone: [CityError signal: 'city: no event ' , aKey printString] ]
   size [ ^events size ]
   CityEventCatalog class >> villageData [
@@ -351,7 +363,7 @@ Object subclass: CityEventCatalog [
   CityEventCatalog class >> textEntries [
     | r |
     r := OrderedCollection new.
-    self villageTexts do: [:t | | k |
+    (self villageTexts , self townTexts) do: [:t | | k |
       k := 'city.ev.' , (t at: 1).
       r add: {(k , '.title') asSymbol. t at: 3. t at: 2}; add: {(k , '.brief') asSymbol. t at: 5. t at: 4}.
       6 to: t size do: [:i | | o | o := t at: i. r add: {(k , '.' , o first) asSymbol. o at: 3. o at: 2}]].

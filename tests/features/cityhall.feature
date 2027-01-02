@@ -24,3 +24,14 @@ Feature: City Hall village finances
       | 1    | 17    | 1 |
       | 2    | 17    | 1 |
       | 3    | 10    | 0 |
+
+  Scenario Outline: A commuter town changes category past 2000 inhabitants
+    Given the commuter town of Val-de-Serre with seed <seed>
+    And <n> young workers move in
+    When 4 weeks pass
+    Then the town is a <tier>
+
+    Examples:
+      | seed | n   | tier      |
+      | 1    | 120 | smallTown |
+      | 2    | 0   | village   |
