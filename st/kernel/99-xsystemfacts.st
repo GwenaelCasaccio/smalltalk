@@ -28,6 +28,7 @@ Object subclass: SysLispFacts [
       'st-load-by-smalltalk!' 'st-load-kernel!' 'st-load-kernel-items!' 'st-load-kernel-source!' 'st-load-noted-kernel!'
       'st-on-irq' 'st-repl!' 'st-replay-changes!' 'st-run-method' 'st-send' 'st-send0' 'st-send1' 'st-send2'
       'st-sys-capture!' 'st-sys-prim!' 'step-stop!' 'stjit-int-slow!' 'stjit-nonbool!' 'stjit-prim!' 'stjit-return!' 'stjit-send!'
+      'stjit-send-hit!'
       'stjit-special!' 'vat-deny-log-prim!' 'vmw-eval!' 'vmw-eval-by-smalltalk!' 'vmw-eval-in!' 'vmw-eval-object!'
       'vmw-fresh-main!' 'vmw-load!' 'vmw-serve-raw!' 'vmw-snapshot-op!' 'vmw-spawn!' 'vsym-prim!' 'wire-prim!') ]
   "fonctions qui rendent un objet"
