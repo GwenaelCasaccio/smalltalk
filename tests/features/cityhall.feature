@@ -1,0 +1,26 @@
+Feature: City Hall village finances
+  The tutorial village of Saint-Aubrac (640 inhabitants), a deterministic game per seed.
+
+  Scenario: A large loan strains the budget
+    Given the village of Saint-Aubrac with seed 1
+    When the mayor borrows 400000 euros over 15 years
+    Then the council adopts it
+    And the debt is 662500 euros
+    And repaying the debt takes more than 8 years of gross savings
+
+  Scenario: The budget must keep the golden rule
+    Given the village of Saint-Aubrac with seed 1
+    When the general charges are set to 600000 euros
+    Then the budget is sent back
+
+  Scenario Outline: Without a town clerk the State settles the budget
+    Given the village of Saint-Aubrac with seed <seed>
+    And the post of town clerk is vacant
+    When <weeks> weeks pass
+    Then the State has settled <n> budget
+
+    Examples:
+      | seed | weeks | n |
+      | 1    | 17    | 1 |
+      | 2    | 17    | 1 |
+      | 3    | 10    | 0 |

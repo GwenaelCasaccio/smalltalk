@@ -132,6 +132,12 @@
   #('Tableur-outils' 'outils du bureau : tableur'
     #('Bureau' 'Système' 'Tableur')
     #('99-sheetchart' '99-sheettool'))
+  #('Hôtel de Ville' 'jeu de gestion politique d''une commune : moteur déterministe, modèle, événements'
+    #('Noyau')
+    #('99-cityhall' '99-cityhallevents' '99-cityhallmodel'))
+  #('Hôtel de Ville-outils' 'outils du bureau : Hôtel de Ville'
+    #('Bureau' 'Hôtel de Ville')
+    #('99-cityhallui'))
   #('Présentations-outils' 'outils du bureau : présentations'
     #('Bureau' 'Plans' 'Plans-outils' 'Présentations' 'Répliques-outils' 'Système' 'Tableur' 'Tableur-outils')
     #('99-deckshared' '99-decktool' '99-deckview' '99-slideobjects'))

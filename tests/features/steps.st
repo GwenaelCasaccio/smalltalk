@@ -13,3 +13,25 @@ StepDefinitions subclass: DateSteps [
       (self expect: (d isNil ifTrue: ['none'] ifFalse: [d isoString])) to equal: (row at: 'date')]
   ]
 ]
+
+"City Hall (tests/features/cityhall.feature)"
+StepDefinitions subclass: CityHallSteps [
+  | sim result |
+  village: seed [ <given: 'the village of Saint-Aubrac with seed {int}'> sim := CitySim scenario: #dyingVillage seed: seed ]
+  noClerk [ <given: 'the post of town clerk is vacant'> sim city vacate: #clerk ]
+  borrow: amount years: y [ <when: 'the mayor borrows {int} euros over {int} years'> result := sim submit: #borrow args: {amount. y} ]
+  general: amount [
+    <when: 'the general charges are set to {int} euros'>
+    sim submit: #setSpending args: {#general. amount}.
+    result := sim submit: #submitBudget args: #()
+  ]
+  pass: n [ <when: '{int} weeks pass'> sim run: n ]
+  adopted [ <then: 'the council adopts it'> (self expect: result) to equal: #ok ]
+  sentBack [ <then: 'the budget is sent back'> (self expect: result) to equal: #rejected. (self expect: sim city budget isVoted) to beFalse ]
+  debt: n [ <then: 'the debt is {int} euros'> (self expect: sim city debt) to equal: n ]
+  debtYears: n [
+    <then: 'repaying the debt takes more than {int} years of gross savings'>
+    (self expect: sim city debtYears) to beGreaterThan: n * 10
+  ]
+  stateBudgets: n [ <then: 'the State has settled {int} budget(s)'> (self expect: sim city budget stateBudgets) to equal: n ]
+]

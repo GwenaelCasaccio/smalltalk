@@ -1,0 +1,497 @@
+"City Hall (epic #734), step 0: the deterministic engine of a political city-management game.
+ - CityRandom: xorshift128 on 32-bit words; a City derives one named stream per subsystem from its
+   seed (city random: #events), so a change in one module does not shift the draws of the others.
+ - CityObject: base of every model object. Its state is plain data (integers, strings, symbols,
+   arrays, ordered collections, dictionaries, other CityObjects): references between model objects
+   are ids, never shared pointers, so the state is a tree. CityData turns that tree into literal
+   data and back (fields matched by name: a field added later reads as nil, a removed one is
+   skipped); reading is bounded and raises only CityError (saves are untrusted bytes).
+ - CountryModel: the law in force, as data (term length, council size, thresholds, delays);
+   CityOptions: the settings of a game (realism, length, tier, dark times).
+ - Decision: the only way a player changes the state; dated in weeks, kept in the city's journal.
+   A game is a scenario, a seed, options and its journal: CitySim replay: rebuilds it.
+ - City: the state (with the village systems of 99-cityhallmodel.st); fingerprint = SHA-256 of
+   the Wire bytes of its data. CitySim>>step advances one week, phases in a fixed order.
+ - CitySave: one ObjectDB per game holding the state and its fingerprint."
+
+Error subclass: CityError [ ]
+
+Object subclass: CityRandom [
+  | a b c d |
+  CityRandom class >> seed: anInteger [ ^self new seed: anInteger ]
+  "the stream named aSymbol of a game seeded with anInteger (name folded character by character:
+   independent of identity hashes and of the order in which streams are first used)"
+  CityRandom class >> seed: anInteger stream: aSymbol [
+    | h |
+    h := anInteger abs \\ 2147483647.
+    aSymbol asString do: [:ch | h := (h * 31 + ch value) \\ 2147483647].
+    ^self seed: h
+  ]
+  seed: anInteger [
+    | x next |
+    x := anInteger abs \\ 4294967296.
+    next := [x := (x * 1103515245 + 12345) \\ 2147483648. x * 2 + (x bitShift: -30) bitAnd: 4294967295].
+    a := next value. b := next value. c := next value. d := next value.
+    (a bitOr: (b bitOr: (c bitOr: d))) = 0 ifTrue: [a := 1].
+    1 to: 8 do: [:i | self nextWord]
+  ]
+  "32 bits"
+  nextWord [
+    | t |
+    t := a bitXor: ((a bitShift: 11) bitAnd: 4294967295).
+    a := b. b := c. c := d.
+    d := (d bitXor: (d bitShift: -19)) bitXor: (t bitXor: (t bitShift: -8)).
+    ^d
+  ]
+  "integer in [0, n - 1]"
+  below: n [ n <= 1 ifTrue: [^0]. ^self nextWord \\ n ]
+  "integer in [low, high]"
+  between: low and: high [ ^low + (self below: high - low + 1) ]
+  "true with a probability of permille / 1000"
+  chance: permille [ ^(self below: 1000) < permille ]
+  "n / den rounded up or down at random, so that the mean is exact (integers only)"
+  round: n over: den [
+    | q r |
+    q := n // den. r := n \\ den.
+    ^(self below: den) < r ifTrue: [q + 1] ifFalse: [q]
+  ]
+  pick: aCollection [ ^aCollection isEmpty ifTrue: [nil] ifFalse: [aCollection at: (self below: aCollection size) + 1] ]
+  "index chosen in proportion to the (non-negative integer) weights, 0 when they are all zero"
+  pickIndex: weights [
+    | total r |
+    total := weights inject: 0 into: [:s :w | s + (w max: 0)].
+    total = 0 ifTrue: [^0].
+    r := self below: total.
+    1 to: weights size do: [:i |
+      r := r - ((weights at: i) max: 0).
+      r < 0 ifTrue: [^i]].
+    ^weights size
+  ]
+  "--- data: the four words"
+  dataDepth: n [ ^{#r. a. b. c. d} ]
+  setWords: anArray [ a := anArray at: 1. b := anArray at: 2. c := anArray at: 3. d := anArray at: 4 ]
+]
+
+"data of the model: a tree of literals, the same bytes on every machine"
+Object subclass: CityData [
+  | items classes |
+  CityData class >> maxDepth [ ^48 ]
+  CityData class >> maxItems [ ^400000 ]
+  CityData class >> encode: anObject [ ^self encode: anObject depth: 0 ]
+  CityData class >> encode: x depth: n [
+    | r |
+    n > self maxDepth ifTrue: [^CityError signal: 'city: data too deep'].
+    (x isNil or: [x == true or: [x == false or: [x isInteger]]]) ifTrue: [^x].
+    x isSymbol ifTrue: [^x].
+    x isString ifTrue: [^x copy].
+    (x isKindOf: Fraction) ifTrue: [^{#f. x numerator. x denominator}].
+    x isArray ifTrue: [^(Array with: #a) , (x collect: [:e | self encode: e depth: n + 1])].
+    (x isKindOf: OrderedCollection) ifTrue: [^(Array with: #l) , (x asArray collect: [:e | self encode: e depth: n + 1])].
+    (x isKindOf: Dictionary) ifTrue: [
+      r := OrderedCollection with: #d.
+      (x keys asArray sort: [:p :q | p printString <= q printString]) do: [:k |
+        r add: (self encode: k depth: n + 1); add: (self encode: (x at: k) depth: n + 1)].
+      ^r asArray].
+    ((x isKindOf: CityObject) or: [x isKindOf: CityRandom]) ifTrue: [^x dataDepth: n].
+    ^CityError signal: 'city: not model data: ' , x class name
+  ]
+  "--- reading (untrusted): a fresh reader per call counts the items"
+  CityData class >> decode: anObject [ ^self new decode: anObject depth: 0 ]
+  decode: x depth: n [
+    | tag |
+    items := (items ifNil: [0]) + 1.
+    items > self class maxItems ifTrue: [^CityError signal: 'city: too much data'].
+    n > self class maxDepth ifTrue: [^CityError signal: 'city: data too deep'].
+    (x isNil or: [x == true or: [x == false or: [x isInteger]]]) ifTrue: [^x].
+    x isSymbol ifTrue: [^x].
+    x isString ifTrue: [^x copy].
+    (x isArray and: [x notEmpty]) ifFalse: [^CityError signal: 'city: bad data'].
+    tag := x first.
+    tag == #a ifTrue: [^(2 to: x size) asArray collect: [:i | self decode: (x at: i) depth: n + 1]].
+    tag == #l ifTrue: [| r | r := OrderedCollection new. 2 to: x size do: [:i | r add: (self decode: (x at: i) depth: n + 1)]. ^r].
+    tag == #d ifTrue: [| r |
+      x size odd ifFalse: [^CityError signal: 'city: bad dictionary data'].
+      r := Dictionary new.
+      2 to: x size by: 2 do: [:i | r at: (self decode: (x at: i) depth: n + 1) put: (self decode: (x at: i + 1) depth: n + 1)].
+      ^r].
+    tag == #f ifTrue: [
+      (x size = 3 and: [(x at: 2) isInteger and: [(x at: 3) isInteger and: [(x at: 3) > 0]]]) ifFalse: [^CityError signal: 'city: bad fraction'].
+      ^(x at: 2) / (x at: 3)].
+    tag == #r ifTrue: [
+      (x size = 5 and: [(2 to: 5) allSatisfy: [:i | (x at: i) isInteger and: [(x at: i) between: 0 and: 4294967295]]])
+        ifFalse: [^CityError signal: 'city: bad random state'].
+      ((2 to: 5) allSatisfy: [:i | (x at: i) = 0]) ifTrue: [^CityError signal: 'city: bad random state'].
+      ^CityRandom new setWords: (x copyFrom: 2 to: 5)].
+    tag == #o ifTrue: [^self decodeObject: x depth: n].
+    ^CityError signal: 'city: bad data tag'
+  ]
+  classNamed: aString [
+    | cls |
+    aString isString ifFalse: [^CityError signal: 'city: bad class name'].
+    classes isNil ifTrue: [
+      classes := Dictionary new.
+      CityObject allSubclasses do: [:k | classes at: k name asString put: k]].
+    cls := classes at: aString asString ifAbsent: [nil].
+    cls isNil ifTrue: [^CityError signal: 'city: unknown model class ' , (aString asString copyFrom: 1 to: (aString size min: 40))].
+    ^cls
+  ]
+  decodeObject: x depth: n [
+    | cls obj names |
+    (x size >= 2 and: [x size even]) ifFalse: [^CityError signal: 'city: bad object data'].
+    cls := self classNamed: (x at: 2).
+    obj := cls basicNew.
+    names := cls allInstVarNames.
+    3 to: x size by: 2 do: [:i | | k |
+      (x at: i) isString ifFalse: [^CityError signal: 'city: bad field name'].
+      k := names indexOf: (x at: i) asString.
+      k > 0 ifTrue: [obj instVarAt: k put: (self decode: (x at: i + 1) depth: n + 1)]].
+    obj dataLoaded.
+    ^obj
+  ]
+]
+
+Object subclass: CityObject [
+  "fields that are caches, not state"
+  CityObject class >> transientFields [ ^#() ]
+  CityObject class >> fromData: anArray [
+    | o |
+    o := [CityData decode: anArray] on: Error do: [:e |
+      (e isKindOf: CityError) ifTrue: [e pass].
+      ^CityError signal: 'city: bad data (' , e class name , ')'].
+    (o isKindOf: self) ifFalse: [^CityError signal: 'city: data of another class'].
+    ^o
+  ]
+  asData [ ^CityData encode: self ]
+  dataDepth: n [
+    | r names skip |
+    r := OrderedCollection new.
+    r add: #o; add: self class name asString.
+    names := self class allInstVarNames.
+    skip := self class transientFields.
+    1 to: names size do: [:i |
+      (skip includes: (names at: i) asSymbol) ifFalse: [
+        r add: (names at: i) asString; add: (CityData encode: (self instVarAt: i) depth: n + 1)]].
+    ^r asArray
+  ]
+  "after reading: fill what an older save lacks, check what the code relies on (CityError)"
+  dataLoaded [ ]
+  check: aBoolean [ aBoolean == true ifFalse: [^CityError signal: 'city: bad ' , self class name , ' data'] ]
+]
+
+"the law in force, as data: a generic fictional country by default (question 1 of the plan);
+ other countries are other instances"
+CityObject subclass: CountryModel [
+  | name termYears seatTable listVoteFrom budgetDeadlineWeek goldenRule grantPerInhabitant grantBase
+    maxRates loanRateBp |
+  CountryModel class >> generic [ ^self new setGeneric ]
+  setGeneric [
+    name := 'generic'.
+    termYears := 6.
+    "council size by population: {below. seats}"
+    seatTable := #(#(100 7) #(500 11) #(1500 15) #(2500 19) #(3500 23) #(5000 27) #(10000 29) #(20000 33)
+      #(30000 35) #(40000 39) #(50000 43) #(60000 45) #(80000 49) #(100000 53) #(150000 55) #(200000 59)).
+    listVoteFrom := 1000.
+    "the budget is voted by this week (mid-April), else the State settles it"
+    budgetDeadlineWeek := 15.
+    goldenRule := true.
+    grantPerInhabitant := 190.
+    grantBase := 40000.
+    "ceilings of the tax rates, in basis points"
+    maxRates := Dictionary new.
+    maxRates at: #property put: 6000; at: #secondHomes put: 6000; at: #business put: 5000.
+    loanRateBp := 400
+  ]
+  dataLoaded [ self check: (termYears isInteger and: [(termYears between: 1 and: 10) and: [seatTable isArray]]) ]
+  name [ ^name ]
+  termYears [ ^termYears ]
+  termWeeks [ ^termYears * 52 ]
+  seatsFor: population [
+    seatTable do: [:p | population < (p at: 1) ifTrue: [^p at: 2]].
+    ^69
+  ]
+  "list vote with a majority bonus from this population on; panachage below"
+  usesListVote: population [ ^population >= listVoteFrom ]
+  budgetDeadlineWeek [ ^budgetDeadlineWeek ]
+  goldenRule [ ^goldenRule ]
+  grantFor: population [ ^grantBase + (grantPerInhabitant * population) ]
+  maxRate: aTax [ ^maxRates at: aTax ifAbsent: [0] ]
+  loanRateBp [ ^loanRateBp ]
+]
+
+"settings of a game (the plan's open questions, as data)"
+CityObject subclass: CityOptions [
+  | realism terms startTier darkTimes |
+  CityOptions class >> default [ ^self new setDefault ]
+  setDefault [ realism := #faithful. terms := 2. startTier := #village. darkTimes := false ]
+  dataLoaded [ self check: ((#(#faithful #simplified) includes: realism) and: [terms isInteger and: [terms between: 1 and: 6]]) ]
+  realism [ ^realism ]
+  "#faithful (real procedures and delays) or #simplified (delays halved)"
+  realism: aSymbol [
+    (#(#faithful #simplified) includes: aSymbol) ifFalse: [^CityError signal: 'city: realism is #faithful or #simplified'].
+    realism := aSymbol
+  ]
+  terms [ ^terms ]
+  terms: n [ (n isInteger and: [n between: 1 and: 6]) ifFalse: [^CityError signal: 'city: 1 to 6 terms']. terms := n ]
+  startTier [ ^startTier ]
+  darkTimes [ ^darkTimes ]
+  darkTimes: aBoolean [ darkTimes := aBoolean == true ]
+  "a procedure delay in weeks under these settings"
+  delay: weeks [ ^realism == #simplified ifTrue: [(weeks + 1) // 2 max: 1] ifFalse: [weeks] ]
+]
+
+"a player's command: kind, arguments (literals), the week it was given and its number"
+CityObject subclass: Decision [
+  | seq week kind args |
+  "kinds and the classes of their arguments (#int, #sym, #str)"
+  Decision class >> signatures [
+    ^#(#(#decide #int #sym) #(#setRate #sym #int) #(#setSpending #sym #int) #(#submitBudget)
+      #(#borrow #int #int) #(#hire #sym #sym) #(#note #str))
+  ]
+  Decision class >> kind: aSymbol args: anArray [ ^self new setKind: aSymbol args: anArray ]
+  Decision class >> kind: aSymbol [ ^self kind: aSymbol args: #() ]
+  setKind: aSymbol args: anArray [
+    | sig |
+    sig := self class signatures detect: [:s | s first == aSymbol] ifNone: [^CityError signal: 'city: unknown decision ' , aSymbol printString].
+    (anArray isArray and: [anArray size = (sig size - 1)]) ifFalse: [^CityError signal: 'city: bad arguments for ' , aSymbol].
+    1 to: anArray size do: [:i | | v t |
+      v := anArray at: i. t := sig at: i + 1.
+      ((t == #int and: [v isInteger and: [v abs < 1000000000000]])
+        or: [(t == #sym and: [v isSymbol]) or: [t == #str and: [v isString and: [v isSymbol not and: [v size <= 2000]]]]])
+        ifFalse: [^CityError signal: 'city: bad argument ' , i printString , ' for ' , aSymbol]].
+    kind := aSymbol. args := anArray copy
+  ]
+  dataLoaded [
+    self check: (seq isInteger and: [week isInteger and: [kind isSymbol and: [args isArray]]]).
+    self setKind: kind args: args
+  ]
+  seq [ ^seq ]
+  week [ ^week ]
+  kind [ ^kind ]
+  args [ ^args ]
+  arg: i [ ^args at: i ]
+  stamp: n week: w [ seq := n. week := w ]
+  printOn: aStream [ aStream nextPutAll: 'Decision('; print: week; space; print: kind; space; print: args; nextPut: $) ]
+]
+
+"a line of the city's chronicle: week, text key, arguments (name value pairs)"
+CityObject subclass: CityNote [
+  | week key args |
+  CityNote class >> week: w key: aSymbol args: anArray [ ^self new setWeek: w key: aSymbol args: anArray ]
+  setWeek: w key: aSymbol args: anArray [ week := w. key := aSymbol. args := anArray ]
+  dataLoaded [ self check: (week isInteger and: [key isSymbol and: [args isArray and: [args size even]]]) ]
+  week [ ^week ]
+  key [ ^key ]
+  args [ ^args ]
+  associations [
+    | r |
+    r := OrderedCollection new.
+    1 to: args size - 1 by: 2 do: [:i | r add: (args at: i) -> (args at: i + 1)].
+    ^r asArray
+  ]
+  text [ ^CityText at: key with: self associations ]
+]
+
+"player-facing text: keys of the I18n catalog (registered by 99-cityhallui.st)"
+Object subclass: CityText [
+  CityText class >> at: aKey [ ^I18n text: aKey ]
+  CityText class >> at: aKey with: associations [
+    ^[I18n text: aKey arguments: associations] on: TranslationError do: [:e | '[' , aKey , ']']
+  ]
+]
+
+"the state of a game; the village systems and their methods are in 99-cityhallmodel.st"
+CityObject subclass: City [
+  | name seed week startYear scenario options country randoms journal applied chronicle status
+    nextId districts cohorts people posts council budget loans projects dossiers services flags
+    eventLog elections hints scandalRisk outcome scheduled census |
+  "census: population figures computed once per change of the cohorts (a cache, not state)"
+  City class >> transientFields [ ^#(#census) ]
+  City class >> seed: anInteger [ ^self new setSeed: anInteger ]
+  City class >> maxChronicle [ ^300 ]
+  setSeed: anInteger [
+    seed := anInteger.
+    week := 0.
+    startYear := 2026.
+    name := 'Ville'.
+    scenario := #empty.
+    options := CityOptions default.
+    country := CountryModel generic.
+    randoms := Dictionary new.
+    journal := OrderedCollection new.
+    applied := 0.
+    chronicle := OrderedCollection new.
+    status := #running.
+    nextId := 1.
+    districts := OrderedCollection new. cohorts := OrderedCollection new. people := OrderedCollection new.
+    posts := OrderedCollection new. loans := OrderedCollection new. projects := OrderedCollection new.
+    dossiers := OrderedCollection new. elections := OrderedCollection new. hints := OrderedCollection new.
+    services := Dictionary new. flags := Dictionary new. eventLog := Dictionary new.
+    scheduled := OrderedCollection new.
+    scandalRisk := 0
+  ]
+  name [ ^name ]
+  name: aString [ name := aString ]
+  seed [ ^seed ]
+  week [ ^week ]
+  scenario [ ^scenario ]
+  scenario: aSymbol [ scenario := aSymbol ]
+  options [ ^options ]
+  options: anOptions [ options := anOptions ]
+  country [ ^country ]
+  startYear [ ^startYear ]
+  startYear: n [ startYear := n ]
+  status [ ^status ]
+  status: aSymbol [ status := aSymbol ]
+  isRunning [ ^status == #running ]
+  outcome [ ^outcome ]
+  outcome: anObject [ outcome := anObject ]
+  journal [ ^journal ]
+  applied [ ^applied ]
+  applied: n [ applied := n ]
+  chronicle [ ^chronicle ]
+  "the stream of the subsystem aSymbol (#events #economy #demography #characters #politics)"
+  random: aSymbol [ ^randoms at: aSymbol ifAbsent: [randoms at: aSymbol put: (CityRandom seed: seed stream: aSymbol)] ]
+  newId [ | n | n := nextId. nextId := nextId + 1. ^n ]
+  "--- calendar: 52 weeks a year, week 0 = first week of January of startYear"
+  year [ ^startYear + (week // 52) ]
+  weekOfYear [ ^week \\ 52 + 1 ]
+  monthOf: w [ ^(w \\ 52) * 12 // 52 + 1 ]
+  month [ ^self monthOf: week ]
+  isMonthStart [ ^week = 0 or: [(self monthOf: week) ~= (self monthOf: week - 1)] ]
+  isYearStart [ ^week \\ 52 = 0 ]
+  term [ ^week // country termWeeks + 1 ]
+  termYear [ ^week \\ country termWeeks // 52 + 1 ]
+  advanceWeek [ week := week + 1 ]
+  "--- chronicle (bounded)"
+  note: aKey [ ^self note: aKey args: #() ]
+  note: aKey args: anArray [
+    chronicle add: (CityNote week: week key: aKey args: anArray).
+    [chronicle size > self class maxChronicle] whileTrue: [chronicle removeFirst].
+    ^chronicle last
+  ]
+  "--- identity of a state"
+  fingerprint [ ^Sha256 hexDigestOf: (Wire encode: self asData) ]
+  dataLoaded [
+    self check: (seed isInteger and: [week isInteger and: [week >= 0 and: [nextId isInteger]]]).
+    self check: ((journal isKindOf: OrderedCollection) and: [journal allSatisfy: [:d | d isKindOf: Decision]]).
+    self check: ((randoms isKindOf: Dictionary) and: [randoms keys allSatisfy: [:k | k isSymbol and: [(randoms at: k) isKindOf: CityRandom]]]).
+    self check: ((options isKindOf: CityOptions) and: [country isKindOf: CountryModel]).
+    self check: (applied isInteger and: [applied between: 0 and: journal size])
+  ]
+]
+
+"the engine: a week in a fixed order of phases; the only inputs are Decisions"
+Object subclass: CitySim [
+  | city catalog |
+  CitySim class >> on: aCity [ ^self new setCity: aCity ]
+  CitySim class >> phases [
+    ^#(#decisionsPhase #nationPhase #organizationPhase #economyPhase #demographyPhase #financesPhase
+      #politicsPhase #mediaPhase #informationPhase #eventsPhase)
+  ]
+  "a new game: the scenario named aSymbol with this seed and these options"
+  CitySim class >> scenario: aSymbol seed: anInteger options: anOptions [
+    | c |
+    c := City seed: anInteger.
+    c options: anOptions.
+    c scenario: aSymbol.
+    (CityScenario named: aSymbol) setUp: c.
+    ^self on: c
+  ]
+  CitySim class >> scenario: aSymbol seed: anInteger [ ^self scenario: aSymbol seed: anInteger options: CityOptions default ]
+  "the game of aCity replayed from its scenario, seed, options and journal, up to its week"
+  CitySim class >> replay: aCity [ ^self replay: aCity until: aCity week ]
+  CitySim class >> replay: aCity until: aWeek [
+    | sim |
+    sim := self scenario: aCity scenario seed: aCity seed options: (CityOptions fromData: aCity options asData).
+    sim replayJournal: aCity journal until: aWeek.
+    ^sim
+  ]
+  setCity: aCity [ city := aCity ]
+  city [ ^city ]
+  "events of the tier (the catalog is content, not state)"
+  catalog [ ^catalog ifNil: [catalog := CityEventCatalog village] ]
+  "--- inputs: a decision is applied when given, and at the same point of a replay"
+  submit: aDecision [
+    city isRunning ifFalse: [^CityError signal: 'city: the game is over'].
+    aDecision stamp: city journal size + 1 week: city week.
+    city journal add: aDecision.
+    ^self applyNext
+  ]
+  submit: aKind args: anArray [ ^self submit: (Decision kind: aKind args: anArray) ]
+  applyNext [
+    | d |
+    d := city journal at: city applied + 1.
+    city applied: city applied + 1.
+    ^city apply: d sim: self
+  ]
+  replayJournal: aJournal until: aWeek [
+    | i |
+    i := 1.
+    [i <= aJournal size and: [(aJournal at: i) week < city week]] whileTrue: [i := i + 1].
+    [[i <= aJournal size and: [(aJournal at: i) week = city week]] whileTrue: [
+       city journal add: (Decision fromData: (aJournal at: i) asData).
+       self applyNext.
+       i := i + 1].
+     city week < aWeek and: [city isRunning]] whileTrue: [self step]
+  ]
+  "--- time"
+  step [
+    city isRunning ifFalse: [^self].
+    self class phases do: [:p | self perform: p].
+    city advanceWeek.
+    city afterWeek: self
+  ]
+  run: n [ n timesRepeat: [self step] ]
+  "n weeks played by aBot (it decides before every week)"
+  run: n with: aBot [
+    n timesRepeat: [
+      city isRunning ifTrue: [(aBot decisionsFor: city sim: self) do: [:d | city isRunning ifTrue: [self submit: d]]].
+      self step]
+  ]
+  decisionsPhase [ city scheduledPhase: self ]
+  nationPhase [ city isMonthStart ifTrue: [city nationPhase: self] ]
+  organizationPhase [ city organizationPhase: self ]
+  economyPhase [ city isMonthStart ifTrue: [city economyPhase: self] ]
+  demographyPhase [ city isMonthStart ifTrue: [city demographyPhase: self] ]
+  financesPhase [ city financesPhase: self ]
+  politicsPhase [ city politicsPhase: self ]
+  mediaPhase [ city mediaPhase: self ]
+  informationPhase [ city informationPhase: self ]
+  eventsPhase [ city eventsPhase: self ]
+]
+
+"a saved game: one ObjectDB per game (a directory), key #cityhall"
+Object subclass: CitySave [
+  CitySave class >> formatVersion [ ^1 ]
+  CitySave class >> write: aCity to: aDirectory [
+    | db fp |
+    fp := aCity fingerprint.
+    self ensureParentOf: aDirectory.
+    db := ObjectDB openUnshared: aDirectory.
+    [db transaction: [db at: #cityhall put: {#cityhall. self formatVersion. aCity asData. fp}]]
+      ensure: [db close].
+    ^fp
+  ]
+  "creates the missing directories above aPath (the only use of the file system here)"
+  CitySave class >> ensureParentOf: aPath [
+    | p todo |
+    p := Fs dirname: (Fs absolute: aPath).
+    todo := OrderedCollection new.
+    [p isEmpty or: [p = '/' or: [Fs exists: p]]] whileFalse: [todo addFirst: p. p := Fs dirname: p].
+    todo do: [:d | Fs mkdir: d]
+  ]
+  "the city saved in aDirectory (CityError if the save is missing, damaged or was changed)"
+  CitySave class >> read: aDirectory [
+    | db rec city |
+    db := [ObjectDB read: aDirectory] on: Error do: [:e | ^CityError signal: 'city: no save in ' , aDirectory].
+    [rec := [(db includesKey: #cityhall) ifTrue: [db at: #cityhall] ifFalse: [nil]] on: Error do: [:e | nil]] ensure: [db close].
+    (rec isArray and: [rec size = 4 and: [rec first == #cityhall and: [(rec at: 2) = self formatVersion]]])
+      ifFalse: [^CityError signal: 'city: not a City Hall save'].
+    city := City fromData: (rec at: 3).
+    city fingerprint = (rec at: 4) ifFalse: [^CityError signal: 'city: save fingerprint mismatch'].
+    ^city
+  ]
+]
+
+"requires: Array CityEventCatalog CityScenario Dictionary Error Fraction Fs I18n ObjectDB Object
+  OrderedCollection Sha256 TranslationError Wire"

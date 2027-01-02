@@ -1,0 +1,518 @@
+"City Hall (epic #734), step 1: console screens and the desktop application.
+ - CityScreens: the mayor's desk, the signature book, the budget and the council, rendered as
+   lines of text (CityLine: text and an optional action), the same at the terminal and in the
+   native GUI; a screen's checksum is the SHA-256 of its text.
+ - CityHallTool: an Application, the list of screens on the left and the lines of the chosen
+   screen on the right. Enter on a line acts: a dossier (choose an option by its letter), a tax
+   rate or a spending line (new value). Ctrl-N plays a week, Ctrl-M four weeks.
+ - Player-facing texts: keys of the I18n catalog registered here (French first, English)."
+
+"a line of a screen: text, and what Enter does on it ({#dossier id}, {#rate tax}, {#spending line})"
+Object subclass: CityLine [
+  | text action |
+  CityLine class >> text: aString [ ^self new setText: aString action: nil ]
+  CityLine class >> text: aString action: anArray [ ^self new setText: aString action: anArray ]
+  setText: aString action: anArray [ text := aString. action := anArray ]
+  text [ ^text ]
+  action [ ^action ]
+  displayString [ ^text ]
+  printOn: aStream [ aStream nextPutAll: text ]
+]
+
+"formats of numbers for the screens"
+Object subclass: CityFormat [
+  "123 456 € (a space every three digits)"
+  CityFormat class >> money: n [ ^(self grouped: n) , ' €' ]
+  CityFormat class >> grouped: n [
+    | s r k |
+    s := n abs printString.
+    r := WriteStream on: String new.
+    n < 0 ifTrue: [r nextPut: $-].
+    k := s size.
+    s doWithIndex: [:ch :i | r nextPut: ch. ((k - i) \\ 3 = 0 and: [i < k]) ifTrue: [r space]].
+    ^r contents
+  ]
+  "22,00 % from 2200 basis points"
+  CityFormat class >> percent: bp [ ^(bp // 100) printString , ',' , (bp \\ 100 printPaddedWith: $0 to: 2) , ' %' ]
+  "basis points of '22', '22,5' or '22.25' (nil when it is not a percentage)"
+  "a rate typed by the player, in basis points: '22', '22,5', '22.25 %'; nil when it is not one"
+  CityFormat class >> parsePercent: aString [
+    | s whole frac digits seenSep |
+    s := aString trimSeparators.
+    (s notEmpty and: [s last = $%]) ifTrue: [s := (s copyFrom: 1 to: s size - 1) trimSeparators].
+    whole := 0. frac := 0. digits := 0. seenSep := false.
+    s do: [:ch |
+      (ch = $. or: [ch = $,])
+        ifTrue: [(seenSep or: [digits = 0]) ifTrue: [^nil]. seenSep := true. digits := 0]
+        ifFalse: [
+          ch isDigit ifFalse: [^nil].
+          digits := digits + 1.
+          seenSep
+            ifTrue: [digits > 2 ifTrue: [^nil]. frac := frac + (ch digitValue * (digits = 1 ifTrue: [10] ifFalse: [1]))]
+            ifFalse: [digits > 6 ifTrue: [^nil]. whole := whole * 10 + ch digitValue]]].
+    digits = 0 ifTrue: [^nil].
+    ^whole * 100 + frac
+  ]
+  CityFormat class >> signed: n [ ^n > 0 ifTrue: ['+' , n printString] ifFalse: [n printString] ]
+  CityFormat class >> pad: aString to: n [ | w | w := Utf8 columnsOf: aString. ^w >= n ifTrue: [aString] ifFalse: [aString , (String new: n - w withAll: $ )] ]
+  CityFormat class >> padLeft: aString to: n [ | w | w := Utf8 columnsOf: aString. ^w >= n ifTrue: [aString] ifFalse: [(String new: n - w withAll: $ ) , aString] ]
+]
+
+Object subclass: CityScreens [
+  | city lines |
+  CityScreens class >> names [ ^#(#desk #book #budget #council) ]
+  CityScreens class >> of: aCity [ ^self new setCity: aCity ]
+  CityScreens class >> lines: aScreen of: aCity [ ^(self of: aCity) render: aScreen ]
+  "SHA-256 of the text of a screen"
+  CityScreens class >> checksum: aScreen of: aCity [ ^Sha256 hexDigestOf: (self text: aScreen of: aCity) ]
+  CityScreens class >> text: aScreen of: aCity [
+    | s |
+    s := WriteStream on: String new.
+    (self lines: aScreen of: aCity) do: [:l | s nextPutAll: l text; nl].
+    ^s contents
+  ]
+  setCity: aCity [ city := aCity ]
+  t: aKey [ ^CityText at: aKey ]
+  t: aKey with: assocs [ ^CityText at: aKey with: assocs ]
+  add: aString [ lines add: (CityLine text: aString) ]
+  add: aString action: anArray [ lines add: (CityLine text: aString action: anArray) ]
+  render: aScreen [
+    lines := OrderedCollection new.
+    (CityScreens names includes: aScreen) ifFalse: [^CityError signal: 'city: no screen ' , aScreen printString].
+    self perform: (aScreen , 'Screen') asSymbol.
+    ^lines asArray
+  ]
+  monthName [ ^self t: ('city.month.' , city month printString) asSymbol ]
+  header [
+    self add: (self t: #'city.ui.header' with: {#city -> city name. #month -> self monthName. #year -> city year.
+      #week -> city weekOfYear. #term -> city term. #termYear -> city termYear}).
+    self add: ''
+  ]
+  "--- the mayor's desk"
+  deskScreen [
+    | open next h b |
+    self header.
+    self add: (self t: #'city.ui.population' with: {#population -> city population. #pupils -> city pupils}).
+    self add: (self t: #'city.ui.cash' with: {#cash -> (CityFormat money: city budget cash). #approval -> (CityFormat signed: city approval)}).
+    open := city openDossiers.
+    next := open inject: nil into: [:m :d | (m isNil or: [d deadline < m]) ifTrue: [d deadline] ifFalse: [m]].
+    self add: (open isEmpty
+      ifTrue: [self t: #'city.ui.bookEmpty']
+      ifFalse: [self t: #'city.ui.book' with: {#count -> open size. #week -> (next \\ 52 + 1)}]).
+    b := city budget.
+    self add: (b isVoted
+      ifTrue: [self t: #'city.ui.budgetVoted' with: {#year -> city year}]
+      ifFalse: [self t: #'city.ui.budgetDue' with: {#year -> city year. #week -> city country budgetDeadlineWeek}]).
+    self add: (self t: #'city.ui.councilForecast' with: {#yes -> (city forecast: #taxes stake: 0). #seats -> city council members size}).
+    city isOver ifTrue: [self outcomeLines].
+    h := city currentHint.
+    (h notNil and: [city isOver not]) ifTrue: [self add: ''. self add: (self t: #'city.ui.hint' with: {#text -> h text})].
+    self add: ''.
+    self add: (self t: #'city.ui.news').
+    (city chronicle size > 8 ifTrue: [city chronicle copyFrom: city chronicle size - 7 to: city chronicle size] ifFalse: [city chronicle]) reverse do: [:n |
+      self add: '  ' , (CityFormat pad: (self t: #'city.ui.weekShort' with: {#week -> (n week \\ 52 + 1)}) to: 9) , n text]
+  ]
+  outcomeLines [
+    | e l |
+    self add: ''.
+    self add: (self t: ('city.ui.outcome.' , city outcome) asSymbol).
+    e := city elections isEmpty ifTrue: [nil] ifFalse: [city elections last].
+    e isNil ifTrue: [^self].
+    self add: (self t: #'city.ui.electionResult' with: {#share -> e share. #seats -> e seats. #opposition -> e opposition. #turnout -> e turnout}).
+    l := e legacy.
+    self add: (self t: #'city.ui.legacy' with: {#finance -> l finance. #quality -> l quality. #cohesion -> l cohesion.
+      #integrity -> l integrity. #equipment -> l equipment}).
+    l verdicts do: [:v | self add: '  ' , (self t: ('city.ui.observer.' , v first) asSymbol) , ' : ' , (v at: 2) printString , '/20']
+  ]
+  "--- the signature book"
+  bookScreen [
+    | open |
+    self header.
+    open := city openDossiers.
+    open isEmpty ifTrue: [^self add: (self t: #'city.ui.bookEmpty')].
+    open do: [:d | | letters |
+      self add: '■ ' , d title action: {#dossier. d id}.
+      self add: '  ' , d brief action: {#dossier. d id}.
+      letters := 'abcdef'.
+      d options doWithIndex: [:o :i |
+        self add: '    ' , (String with: (letters at: i)) , ') ' , (d labelOf: o) action: {#dossier. d id}].
+      self add: '  ' , (self t: #'city.ui.deadline' with: {#week -> (d deadline \\ 52 + 1). #default -> (d labelOf: d default)}) action: {#dossier. d id}.
+      self add: '']
+  ]
+  "--- the budget"
+  budgetScreen [
+    | b ys |
+    b := city budget.
+    self header.
+    self add: (self t: #'city.ui.operating').
+    city revenueLines do: [:l | self moneyLine: ('city.line.' , l first) amount: (l at: 2)].
+    self moneyLine: 'city.line.totalRevenue' amount: city operatingRevenue.
+    city expenseLines do: [:l |
+      (#(#maintenance #general #subsidies) includes: l first)
+        ifTrue: [self moneyLine: ('city.line.' , l first) amount: (l at: 2) action: {#spending. l first}]
+        ifFalse: [self moneyLine: ('city.line.' , l first) amount: (l at: 2)]].
+    self moneyLine: 'city.line.totalExpenses' amount: city operatingExpenses.
+    self moneyLine: 'city.line.gross' amount: city grossSavings.
+    self moneyLine: 'city.line.capital' amount: city capitalDue.
+    self moneyLine: 'city.line.net' amount: city netSavings.
+    self add: (self t: (city keepsGoldenRule ifTrue: [#'city.ui.goldenOk'] ifFalse: [#'city.ui.goldenBroken'])).
+    self add: ''.
+    self add: (self t: #'city.ui.investment').
+    self moneyLine: 'city.line.debt' amount: city debt.
+    ys := city debtYears.
+    self add: '  ' , (CityFormat pad: (self t: #'city.line.debtYears') to: 38)
+      , (ys isNil ifTrue: ['—'] ifFalse: [(ys // 10) printString , ',' , (ys \\ 10) printString]).
+    self moneyLine: 'city.line.cash' amount: b cash.
+    city projects do: [:p | p isRunning ifTrue: [
+      self add: '  ' , (self t: #'city.ui.project' with: {#project -> (self t: ('city.project.' , p key) asSymbol). #left -> p left})]].
+    self add: ''.
+    self add: (self t: #'city.ui.rates').
+    City taxes do: [:tx |
+      self add: '  ' , (CityFormat pad: (self t: ('city.line.' , tx) asSymbol) to: 38) , (CityFormat percent: (b rateOf: tx)) action: {#rate. tx}].
+    b accounts isEmpty ifFalse: [
+      self add: ''.
+      self add: (self t: #'city.ui.accounts').
+      b accounts do: [:a |
+        self add: '  ' , a year printString , '  ' , (self t: #'city.ui.account' with: {#gross -> (CityFormat money: a gross).
+          #capital -> (CityFormat money: a capital). #investment -> (CityFormat money: a investment)})]]
+  ]
+  moneyLine: aKey amount: n [ self moneyLine: aKey amount: n action: nil ]
+  moneyLine: aKey amount: n action: anAction [
+    self add: '  ' , (CityFormat pad: (self t: aKey asSymbol) to: 38) , (CityFormat padLeft: (CityFormat money: n) to: 14) action: anAction
+  ]
+  "--- the council"
+  councilScreen [
+    | yes |
+    self header.
+    self add: (self t: #'city.ui.councilTitle' with: {#seats -> city council members size}).
+    city councillors do: [:p |
+      p isNil ifFalse: [
+        self add: '  ' , (CityFormat pad: p name to: 22) , (CityFormat pad: (self t: ('city.role.' , p role) asSymbol) to: 14)
+          , (CityFormat pad: (self t: (p isMajority ifTrue: [#'city.ui.majority'] ifFalse: [#'city.ui.opposition'])) to: 12)
+          , (CityFormat pad: ((city districts detect: [:d | d id = p district] ifNone: [nil]) ifNil: ['?'] ifNotNil: [:d | d name]) to: 12)
+          , (CityFormat padLeft: (CityFormat signed: p relation) to: 5) , '  ' , (self t: ('city.topic.' , p topic) asSymbol)]].
+    self add: ''.
+    yes := city forecast: #taxes stake: city approval // 3.
+    self add: (self t: #'city.ui.budgetForecast' with: {#yes -> yes. #no -> (city council members size - yes)}).
+    self add: (self t: #'city.ui.sessions')
+  ]
+]
+
+Application subclass: CityHallTool [
+  | sim screens view status screen |
+  CityHallTool class >> appName [ ^'Hôtel de Ville' ]
+  CityHallTool class >> appInitial [ ^$H ]
+  CityHallTool class >> appDescription [ ^'gestion politique d''une commune : budget, conseil, dossiers, élections' ]
+  CityHallTool class >> appCategory [ ^'Jeux' ]
+  CityHallTool class >> defineActions: a [
+    | act |
+    super defineActions: a.
+    act := [:name :label :cat :blk | (a name: name label: label do: blk) category: cat; yourself].
+    act value: #nextWeek value: 'Semaine suivante' value: 'Partie' value: [:t | t play: 1].
+    act value: #nextMonth value: 'Quatre semaines' value: 'Partie' value: [:t | t play: 4].
+    act value: #newGame value: 'Nouvelle partie' value: 'Partie' value: [:t | t newGame: t class defaultSeed].
+    act value: #saveGame value: 'Enregistrer…' value: 'Partie' value: [:t | t askSave].
+    act value: #loadGame value: 'Ouvrir…' value: 'Partie' value: [:t | t askLoad].
+    act value: #submitBudget value: 'Voter le budget' value: 'Mairie' value: [:t | t submit: #submitBudget args: #()].
+    act value: #borrow value: 'Emprunter…' value: 'Mairie' value: [:t | t askBorrow].
+    act value: #hire value: 'Recruter…' value: 'Mairie' value: [:t | t askHire]
+  ]
+  CityHallTool class >> defineKeys: k [
+    super defineKeys: k.
+    k bind: 'Ctrl-N' to: #nextWeek.
+    k bind: 'Ctrl-M' to: #nextMonth.
+    k bind: 'Ctrl-S' to: #saveGame
+  ]
+  CityHallTool class >> defaultSeed [ ^Delay millisecondClock \\ 1000000 + 1 ]
+  start [ self openOn: (CitySim scenario: #dyingVillage seed: self class defaultSeed) ]
+  openOn: aSim [
+    | h v |
+    screens := ListView new.
+    screens displayBlock: [:s | CityText at: ('city.screen.' , s) asSymbol].
+    screens items: CityScreens names.
+    screens onSelect: [:s | self show: s].
+    view := ListView new.
+    view onOpen: [:line | self act: line].
+    status := StatusBar new.
+    h := Horizontal new.
+    h add: screens size: (Constraint fixed: 18).
+    h add: view size: (Constraint fr: 1).
+    v := Vertical new.
+    v add: h size: (Constraint fr: 1).
+    v add: status size: (Constraint fixed: 1).
+    self open: v title: (I18n ui: self class appName).
+    self setSim: aSim.
+    ^self
+  ]
+  sim [ ^sim ]
+  city [ ^sim city ]
+  view [ ^view ]
+  screen [ ^screen ]
+  setSim: aSim [
+    sim := aSim.
+    screens selectSilently: 1.
+    self show: #desk
+  ]
+  show: aScreen [
+    screen := aScreen.
+    view items: (CityScreens lines: aScreen of: self city).
+    view selection = 0 ifTrue: [view selectSilently: 1].
+    status left: (CityText at: #'city.ui.status' with: {#city -> self city name. #week -> self city weekOfYear. #year -> self city year})
+  ]
+  refresh [ self show: screen ]
+  showScreen: aScreen [ screens selectSilently: (CityScreens names indexOf: aScreen). self show: aScreen ]
+  "--- playing"
+  play: n [
+    n timesRepeat: [sim step].
+    self refresh
+  ]
+  submit: aKind args: anArray [
+    | r |
+    r := [sim submit: (Decision kind: aKind args: anArray)] on: CityError do: [:e | status left: e messageText. ^nil].
+    self refresh.
+    status left: (CityText at: ('city.result.' , r) asSymbol).
+    ^r
+  ]
+  newGame: aSeed [ self setSim: (CitySim scenario: #dyingVillage seed: aSeed) ]
+  "Enter on a line of the screen"
+  act: aLine [
+    | a |
+    a := aLine action.
+    a isNil ifTrue: [^self].
+    a first == #dossier ifTrue: [^self askOption: (a at: 2)].
+    a first == #rate ifTrue: [^self askRate: (a at: 2)].
+    a first == #spending ifTrue: [^self askSpending: (a at: 2)]
+  ]
+  askOption: anId [
+    | d letters |
+    d := self city dossier: anId.
+    (d isNil or: [d isOpen not]) ifTrue: [^self].
+    letters := 'abcdef' copyFrom: 1 to: d options size.
+    desktop choose: d title keys: letters then: [:ch |
+      (letters includes: ch) ifTrue: [self submit: #decide args: {anId. d options at: (letters indexOf: ch)}]]
+  ]
+  askRate: aTax [
+    desktop prompt: (CityText at: #'city.ui.askRate' with: {#tax -> (CityText at: ('city.line.' , aTax) asSymbol)})
+      initial: (CityFormat percent: (self city budget rateOf: aTax)) then: [:s | | bp |
+        bp := CityFormat parsePercent: s.
+        bp isNil ifTrue: [status left: (CityText at: #'city.result.refused')] ifFalse: [self submit: #setRate args: {aTax. bp}]]
+  ]
+  askSpending: aLine [
+    desktop prompt: (CityText at: #'city.ui.askAmount' with: {#line -> (CityText at: ('city.line.' , aLine) asSymbol)})
+      initial: (self city budget spendingOf: aLine) printString then: [:s | | n |
+        n := (s notEmpty and: [s allSatisfy: [:ch | ch isDigit]]) ifTrue: [s asNumber] ifFalse: [nil].
+        n isNil ifTrue: [status left: (CityText at: #'city.result.refused')] ifFalse: [self submit: #setSpending args: {aLine. n}]]
+  ]
+  askBorrow [
+    desktop prompt: (CityText at: #'city.ui.askBorrow') initial: '100000 20' then: [:s | | parts |
+      parts := s subStrings: ' '.
+      (parts size = 2 and: [parts allSatisfy: [:p | p notEmpty and: [p size <= 9 and: [p allSatisfy: [:ch | ch isDigit]]]]])
+        ifTrue: [self submit: #borrow args: {parts first asNumber. (parts at: 2) asNumber}]
+        ifFalse: [status left: (CityText at: #'city.result.refused')]]
+  ]
+  askHire [
+    | vacant |
+    vacant := self city posts select: [:p | p isVacant].
+    vacant isEmpty ifTrue: [^status left: (CityText at: #'city.ui.noVacancy')].
+    desktop choose: (CityText at: #'city.ui.askHire' with: {#role -> (CityText at: ('city.role.' , vacant first role) asSymbol)}) keys: 'ct' then: [:ch |
+      self submit: #hire args: {vacant first role. ch = $c ifTrue: [#contract] ifFalse: [#titular]}]
+  ]
+  askSave [
+    desktop prompt: (CityText at: #'city.ui.askSave') initial: '/tmp/cityhall' then: [:p |
+      [CitySave write: self city to: p. status left: (CityText at: #'city.ui.saved' with: {#path -> p})]
+        on: Error do: [:e | status left: e messageText]]
+  ]
+  askLoad [
+    desktop prompt: (CityText at: #'city.ui.askLoad') initial: '/tmp/cityhall' then: [:p |
+      [self setSim: (CitySim on: (CitySave read: p))] on: Error do: [:e | status left: e messageText]]
+  ]
+]
+
+Command subclass: CityHallCommand [
+  helpText [ ^'cityhall             play City Hall, a political city-management game (desktop)' ]
+  desktop [ ^Desktop forCommands ifNil: [RunError signal: 'cityhall: no desktop (st -i --gui)'] ]
+  value [ ^self desktop launch: CityHallTool ]
+  printOn: aStream [ aStream nextPutAll: 'cityhall' ]
+]
+
+"--- texts: {key. English. French}"
+Object subclass: CityTexts [
+  CityTexts class >> entries [
+    ^#(
+      #(#'city.screen.desk' 'Mayor''s desk' 'Bureau du maire')
+      #(#'city.screen.book' 'Signature book' 'Parapheur')
+      #(#'city.screen.budget' 'Budget' 'Budget')
+      #(#'city.screen.council' 'Council' 'Conseil')
+      #(#'city.ui.header' '{city} — {month} {year}, week {week} (term {term}, year {termYear})' '{city} — {month} {year}, semaine {week} (mandat {term}, année {termYear})')
+      #(#'city.ui.population' 'Population: {population} inhabitants · {pupils} pupils at the school' 'Population : {population} habitants · {pupils} élèves à l''école')
+      #(#'city.ui.cash' 'Cash: {cash} · approval of the mayor: {approval}' 'Trésorerie : {cash} · approbation du maire : {approval}')
+      #(#'city.ui.book' 'Signature book: {count} open dossiers (first deadline: week {week})' 'Parapheur : {count} dossiers ouverts (première échéance : semaine {week})')
+      #(#'city.ui.bookEmpty' 'Signature book: nothing waiting' 'Parapheur : rien en attente')
+      #(#'city.ui.budgetVoted' 'Budget {year}: voted' 'Budget {year} : voté')
+      #(#'city.ui.budgetDue' 'Budget {year}: to be voted by week {week}' 'Budget {year} : à voter avant la semaine {week}')
+      #(#'city.ui.councilForecast' 'Council: {yes} of {seats} would vote with you' 'Conseil : {yes} sur {seats} voteraient avec vous')
+      #(#'city.ui.hint' 'Tip from the town clerk: {text}' 'Astuce de la secrétaire : {text}')
+      #(#'city.ui.news' 'What people are saying' 'Ce qu''on dit au village')
+      #(#'city.ui.weekShort' 'wk {week}' 'sem. {week}')
+      #(#'city.ui.deadline' 'Deadline: week {week} (otherwise: {default})' 'Échéance : semaine {week} (sinon : {default})')
+      #(#'city.ui.operating' 'Operating section (this year, at the current state)' 'Section de fonctionnement (année en cours, à l''état actuel)')
+      #(#'city.ui.investment' 'Investment section' 'Section d''investissement')
+      #(#'city.ui.goldenOk' '  Golden rule kept: gross savings cover the capital repaid' '  Règle d''or respectée : l''épargne brute couvre le capital remboursé')
+      #(#'city.ui.goldenBroken' '  Golden rule broken: gross savings do not cover the capital repaid' '  Règle d''or non respectée : l''épargne brute ne couvre pas le capital remboursé')
+      #(#'city.ui.project' 'Work in progress: {project} ({left} weeks left)' 'Chantier en cours : {project} (encore {left} semaines)')
+      #(#'city.ui.rates' 'Tax rates (Enter to change, before the budget vote)' 'Taux des impôts (Entrée pour changer, avant le vote du budget)')
+      #(#'city.ui.accounts' 'Past accounts' 'Comptes des années passées')
+      #(#'city.ui.account' 'gross savings {gross} · capital {capital} · investment {investment}' 'épargne brute {gross} · capital {capital} · investissement {investment}')
+      #(#'city.ui.councilTitle' 'Municipal council ({seats} seats)' 'Conseil municipal ({seats} sièges)')
+      #(#'city.ui.majority' 'majority' 'majorité')
+      #(#'city.ui.opposition' 'opposition' 'opposition')
+      #(#'city.ui.budgetForecast' 'Forecast for the budget: {yes} for, {no} against' 'Pointage du budget : {yes} pour, {no} contre')
+      #(#'city.ui.sessions' 'Sessions: weeks 10, 24, 38 and 50' 'Séances : semaines 10, 24, 38 et 50')
+      #(#'city.ui.status' '{city} · week {week} of {year} · Ctrl-N: next week' '{city} · semaine {week} de {year} · Ctrl-N : semaine suivante')
+      #(#'city.ui.askRate' 'New rate of {tax} (percent):' 'Nouveau taux de {tax} (en %) :')
+      #(#'city.ui.askAmount' 'New amount for {line} (euros a year):' 'Nouveau montant de {line} (euros par an) :')
+      #(#'city.ui.askBorrow' 'Loan: amount and years' 'Emprunt : montant et durée en années')
+      #(#'city.ui.askHire' 'Hire a {role}: (c)ontract or (t)itular?' 'Recruter {role} : (c)ontractuel ou (t)itulaire ?')
+      #(#'city.ui.noVacancy' 'No vacant post' 'Aucun poste vacant')
+      #(#'city.ui.askSave' 'Save the game in (directory):' 'Enregistrer la partie dans (répertoire) :')
+      #(#'city.ui.askLoad' 'Open the game saved in (directory):' 'Ouvrir la partie enregistrée dans (répertoire) :')
+      #(#'city.ui.saved' 'Saved in {path}' 'Enregistrée dans {path}')
+      #(#'city.ui.electionResult' 'Election: {share} % for your list, {seats} seats against {opposition}, turnout {turnout} %' 'Élection : {share} % pour votre liste, {seats} sièges contre {opposition}, participation {turnout} %')
+      #(#'city.ui.legacy' 'Legacy: finances {finance}/20, quality of life {quality}/20, cohesion {cohesion}/20, integrity {integrity}/20, facilities {equipment}/20' 'Bilan : finances {finance}/20, qualité de vie {quality}/20, cohésion {cohesion}/20, intégrité {integrity}/20, équipements {equipment}/20')
+      #(#'city.ui.observer.historian' 'The local historian' 'L''historien local')
+      #(#'city.ui.observer.economist' 'The economist' 'L''économiste')
+      #(#'city.ui.observer.party' 'Your supporters' 'Vos soutiens')
+      #(#'city.ui.observer.opposition' 'The opposition' 'L''opposition')
+      #(#'city.ui.outcome.completed' 'The game is over: you finished your terms.' 'La partie est finie : vous avez achevé vos mandats.')
+      #(#'city.ui.outcome.defeated' 'The game is over: you lost the election.' 'La partie est finie : vous avez perdu l''élection.')
+      #(#'city.ui.outcome.trusteeship' 'The game is over: the State took over the budget.' 'La partie est finie : l''État a pris le budget en main.')
+      #(#'city.ui.outcome.desert' 'The game is over: the village is deserted.' 'La partie est finie : le village s''est vidé.')
+      #(#'city.result.ok' 'Done.' 'C''est fait.')
+      #(#'city.result.refused' 'Refused.' 'Refusé.')
+      #(#'city.result.rejected' 'The council said no.' 'Le conseil a dit non.')
+      #(#'city.note.player' 'Note: {text}' 'Note : {text}')
+      #(#'city.note.refused' 'Not possible now ({what}).' 'Impossible pour l''instant ({what}).')
+      #(#'city.note.decided' '{title}: {choice}.' '{title} : {choice}.')
+      #(#'city.note.ratesVoted' 'Rates are voted with the budget: next year.' 'Les taux se votent avec le budget : l''an prochain.')
+      #(#'city.note.budgetUnbalanced' 'The budget breaks the golden rule: the prefecture sends it back.' 'Le budget ne respecte pas la règle d''or : la préfecture le renvoie.')
+      #(#'city.note.budgetByClerk' 'The clerk had the council vote a continuation budget for {year}.' 'La secrétaire a fait voter un budget de reconduction pour {year}.')
+      #(#'city.note.budgetVoted' 'The council voted the {year} budget.' 'Le conseil a voté le budget {year}.')
+      #(#'city.note.loan' 'Loan of {amount} € over {years} years at {rate} basis points.' 'Emprunt de {amount} € sur {years} ans à {rate} points de base.')
+      #(#'city.note.competition' 'A competition is opened for the post of {role}.' 'Un concours est ouvert pour le poste de {role}.')
+      #(#'city.note.hired' '{name} takes up the post of {role}.' '{name} prend le poste de {role}.')
+      #(#'city.note.vacant' 'The post of {role} is vacant.' 'Le poste de {role} est vacant.')
+      #(#'city.note.voteYes' 'Council: {what} adopted, {yes} for, {no} against.' 'Conseil : {what} adopté, {yes} pour, {no} contre.')
+      #(#'city.note.voteNo' 'Council: {what} rejected, {yes} for, {no} against.' 'Conseil : {what} rejeté, {yes} pour, {no} contre.')
+      #(#'city.note.noClerk' 'Nobody at the town hall knows how to prepare the budget.' 'Personne à la mairie ne sait préparer le budget.')
+      #(#'city.note.stalled' 'Works stopped for lack of cash: {project}.' 'Chantier arrêté faute de trésorerie : {project}.')
+      #(#'city.note.projectDone' 'Works finished: {project}.' 'Chantier terminé : {project}.')
+      #(#'city.note.projectStarted' 'Works start: {project}.' 'Début du chantier : {project}.')
+      #(#'city.note.stateBudget' 'No budget voted in time: the prefect settled it and raised the property tax.' 'Pas de budget voté à temps : le préfet l''a réglé et a relevé la taxe foncière.')
+      #(#'city.note.goldenRuleBroken' 'The {year} accounts break the golden rule.' 'Les comptes {year} ne respectent pas la règle d''or.')
+      #(#'city.note.defection' '{name} leaves the majority.' '{name} quitte la majorité.')
+      #(#'city.note.session' 'Council session.' 'Séance du conseil municipal.')
+      #(#'city.note.rumour' 'Word goes round that {topic} is going badly.' 'Le bruit court que ça va mal : {topic}.')
+      #(#'city.note.favouritism' 'People talk of favouritism at the town hall.' 'On parle de favoritisme à la mairie.')
+      #(#'city.note.expired' '{title}: handled by default ({choice}).' '{title} : traité par défaut ({choice}).')
+      #(#'city.note.dossier' 'New dossier: {title}.' 'Nouveau dossier : {title}.')
+      #(#'city.note.end.completed' 'End of the game: terms completed.' 'Fin de la partie : mandats achevés.')
+      #(#'city.note.end.defeated' 'End of the game: defeated at the election.' 'Fin de la partie : battu aux élections.')
+      #(#'city.note.end.trusteeship' 'End of the game: the budget is under State trusteeship.' 'Fin de la partie : budget sous tutelle de l''État.')
+      #(#'city.note.end.desert' 'End of the game: the village is deserted.' 'Fin de la partie : le village est vide.')
+      #(#'city.note.election' 'Municipal election: {share} % for your list, {seats} seats against {opposition}.' 'Élections municipales : {share} % pour votre liste, {seats} sièges contre {opposition}.')
+      #(#'city.note.reelected' 'You are re-elected mayor.' 'Vous êtes réélu maire.')
+      #(#'city.note.welcome' 'You are the mayor of {city} ({population} inhabitants).' 'Vous êtes maire de {city} ({population} habitants).')
+      #(#'city.topic.cleanliness' 'cleanliness' 'la propreté')
+      #(#'city.topic.safety' 'safety' 'la sécurité')
+      #(#'city.topic.taxes' 'taxes' 'les impôts')
+      #(#'city.topic.school' 'the school' 'l''école')
+      #(#'city.topic.housing' 'housing' 'le logement')
+      #(#'city.topic.transport' 'roads and transport' 'les routes')
+      #(#'city.topic.jobs' 'jobs and shops' 'l''emploi et les commerces')
+      #(#'city.topic.living' 'quality of life' 'le cadre de vie')
+      #(#'city.topic.integrity' 'integrity' 'l''intégrité')
+      #(#'city.topic.health' 'health' 'la santé')
+      #(#'city.topic.budget' 'the budget' 'le budget')
+      #(#'city.topic.loan' 'the loan' 'l''emprunt')
+      #(#'city.role.mayor' 'mayor' 'maire')
+      #(#'city.role.deputy' 'deputy' 'adjoint')
+      #(#'city.role.councillor' 'councillor' 'conseiller')
+      #(#'city.role.clerk' 'town clerk' 'secrétaire de mairie')
+      #(#'city.role.technician' 'technician' 'agent technique')
+      #(#'city.role.roadworker' 'road worker' 'cantonnier')
+      #(#'city.role.schoolAssistant' 'school assistant' 'agent d''école')
+      #(#'city.role.cook' 'canteen cook' 'cuisinier')
+      #(#'city.role.former' 'former' 'ancien')
+      #(#'city.project.schoolRenovation' 'school renovation' 'rénovation de l''école')
+      #(#'city.project.bakery' 'bakery premises' 'murs de la boulangerie')
+      #(#'city.project.churchRoof' 'church roof' 'toit de l''église')
+      #(#'city.project.roadsProgram' 'road programme' 'programme de voirie')
+      #(#'city.project.housingRehab' 'housing restoration' 'réhabilitation des logements')
+      #(#'city.project.cemetery' 'cemetery extension' 'extension du cimetière')
+      #(#'city.project.shop' 'village shop' 'commerce multiservice')
+      #(#'city.project.waterNetwork' 'water network' 'réseau d''eau')
+      #(#'city.hint.signBook' 'open the signature book and decide on a dossier (Enter on it).' 'ouvrez le parapheur et tranchez un dossier (Entrée dessus).')
+      #(#'city.hint.budget' 'have the budget voted before week 15 (Town hall menu).' 'faites voter le budget avant la semaine 15 (menu Mairie).')
+      #(#'city.hint.school' 'the school needs 26 pupils: bring families back.' 'l''école a besoin de 26 élèves : faites revenir des familles.')
+      #(#'city.hint.project' 'finish a first project: the village must see its mayor act.' 'menez un premier chantier à bout : le village doit voir son maire agir.')
+      #(#'city.line.property' 'Property tax' 'Taxe foncière')
+      #(#'city.line.secondHomes' 'Second homes tax' 'Taxe sur les résidences secondaires')
+      #(#'city.line.business' 'Business tax' 'Taxe économique')
+      #(#'city.line.grant' 'State grant' 'Dotation de l''État')
+      #(#'city.line.canteen' 'School meals' 'Cantine')
+      #(#'city.line.hall' 'Village hall rental' 'Location de la salle')
+      #(#'city.line.otherRevenue' 'Other revenue' 'Autres recettes')
+      #(#'city.line.totalRevenue' 'Operating revenue' 'Recettes de fonctionnement')
+      #(#'city.line.staff' 'Staff' 'Personnel')
+      #(#'city.line.maintenance' 'Maintenance' 'Entretien')
+      #(#'city.line.general' 'General charges' 'Charges générales')
+      #(#'city.line.subsidies' 'Subsidies to associations' 'Subventions aux associations')
+      #(#'city.line.intercommunal' 'Intercommunal bodies' 'Syndicats intercommunaux')
+      #(#'city.line.interest' 'Interest on debt' 'Intérêts de la dette')
+      #(#'city.line.otherExpense' 'Other expenses' 'Autres dépenses')
+      #(#'city.line.totalExpenses' 'Operating expenses' 'Dépenses de fonctionnement')
+      #(#'city.line.gross' 'Gross savings' 'Épargne brute')
+      #(#'city.line.capital' 'Capital repaid' 'Capital remboursé')
+      #(#'city.line.net' 'Net savings' 'Épargne nette')
+      #(#'city.line.debt' 'Debt' 'Dette')
+      #(#'city.line.debtYears' 'Years to repay the debt' 'Capacité de désendettement (ans)')
+      #(#'city.line.cash' 'Cash' 'Trésorerie')
+      #(#'city.month.1' 'January' 'janvier') #(#'city.month.2' 'February' 'février') #(#'city.month.3' 'March' 'mars')
+      #(#'city.month.4' 'April' 'avril') #(#'city.month.5' 'May' 'mai') #(#'city.month.6' 'June' 'juin')
+      #(#'city.month.7' 'July' 'juillet') #(#'city.month.8' 'August' 'août') #(#'city.month.9' 'September' 'septembre')
+      #(#'city.month.10' 'October' 'octobre') #(#'city.month.11' 'November' 'novembre') #(#'city.month.12' 'December' 'décembre')
+    )
+  ]
+  "roles of the figures (not on the council or the staff)"
+  CityTexts class >> figureRoles [
+    ^#(#(#teacher 'teacher' 'institutrice') #(#farmer 'farmer' 'agriculteur') #(#hunters 'hunters'' president' 'président de la chasse')
+       #(#baker 'baker' 'boulanger') #(#cafe 'café owner' 'patron du café') #(#newcomers 'newcomers'' spokesman' 'porte-parole des nouveaux')
+       #(#parents 'parents'' association' 'association des parents') #(#retirees 'senior club' 'club des aînés')
+       #(#correspondent 'newspaper correspondent' 'correspondant du journal') #(#subprefect 'sub-prefect' 'sous-préfet')
+       #(#banker 'banker' 'banquier') #(#developer 'developer' 'promoteur'))
+  ]
+  CityTexts class >> install [
+    self entries do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
+    self figureRoles do: [:e | I18n registerMessage: ('city.role.' , (e at: 1)) asSymbol english: (e at: 2) french: (e at: 3)].
+    CityEventCatalog textEntries do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
+    I18n register: #'app.cityhall' english: 'City Hall' french: 'Hôtel de Ville'.
+    I18n register: #'app.category.games' english: 'Games' french: 'Jeux'.
+    I18n register: #'city.menu.game' english: 'Game' french: 'Partie'.
+    I18n register: #'city.menu.townHall' english: 'Town hall' french: 'Mairie'.
+    #(#(#nextWeek 'Next week' 'Semaine suivante') #(#nextMonth 'Four weeks' 'Quatre semaines') #(#newGame 'New game' 'Nouvelle partie')
+      #(#saveGame 'Save…' 'Enregistrer…') #(#loadGame 'Open…' 'Ouvrir…') #(#submitBudget 'Vote the budget' 'Voter le budget')
+      #(#borrow 'Borrow…' 'Emprunter…') #(#hire 'Hire…' 'Recruter…'))
+      do: [:e | (I18n sources includesKey: (e at: 3)) ifFalse: [
+        I18n register: ('city.action.' , (e at: 1)) asSymbol english: (e at: 2) french: (e at: 3)]]
+  ]
+]
+
+Eval [
+  CityTexts install.
+  Smalltalk at: 'cityhall' put: CityHallCommand new.
+  Application register: CityHallTool
+]
+
+"requires: Application Array City CityError CityEventCatalog CitySave CitySim CityText Command
+  Constraint Decision Delay Desktop Error Horizontal I18n ListView Object OrderedCollection RunError Sha256
+  Smalltalk StatusBar String Utf8 Vertical WriteStream"
