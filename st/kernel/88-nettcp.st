@@ -965,7 +965,8 @@ Object subclass: TcpSockets [
   "a listener on the card and on the VM's sockets (the same port; 0: the VM's choice); with TLS,
    each connection from the card is wrapped in a server TlsStream. When the VM's sockets refuse
    TLS (a bare-metal kernel without it), the VM's listener is in clear and its connections are
-   wrapped the same way"
+   wrapped the same way. Not through ServerSocket's own fallback (tlsOver:), which would listen
+   through this backend again: the card's port taken twice ('TCP: port N in use')"
   listen: anAddress options: opts [
     | local words tls wrapLocal |
     words := opts substrings.
@@ -973,8 +974,7 @@ Object subclass: TcpSockets [
       ifTrue: [TlsConfig serverCert: (self option: 'cert' in: words) key: (self option: 'key' in: words)]
       ifFalse: [nil].
     wrapLocal := false.
-    local := [ServerSocket vmListenAddress: anAddress options: opts] on: NetError do: [:e |
-      tls isNil ifTrue: [e pass].
+    local := ServerSocket vmListenAddress: anAddress options: opts ifNoTls: [
       wrapLocal := true.
       ServerSocket vmListenAddress: anAddress options: ((words reject: [:w | w = 'tls' or: [(w startsWith: 'cert=') or: [w startsWith: 'key=']]]) inject: '' into: [:a :w | a , ' ' , w])].
     ^(TcpSocketListener local: local stack: (runner sync: [:st | st tcpListen: local port backlog: 32]) tls: tls) wrapLocal: wrapLocal
