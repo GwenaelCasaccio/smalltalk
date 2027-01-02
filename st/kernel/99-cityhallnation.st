@@ -130,7 +130,7 @@ CityObject subclass: CityMerger [
 "the nation"
 CityObject subclass: CityNation [
   | government mayorParty opinion phase phaseLeft growth inflation unemployment policyRate energy election laws
-    association minister merger neighbours |
+    association minister merger neighbours regime conflict |
   CityNation class >> parties [ ^#(#left #centre #right) ]
   CityNation class >> phases [ ^#(#expansion #overheating #recession #recovery) ]
   setUp: r party: aParty [
@@ -141,12 +141,18 @@ CityObject subclass: CityNation [
     growth := 15. inflation := 200. unemployment := 8. policyRate := 100. energy := 100.
     election := r between: 52 and: 260.
     laws := OrderedCollection new.
-    association := false. minister := false
+    association := false. minister := false.
+    "step 13 (99-cityhalltownwar.st)"
+    regime := CityRegime new setUp.
+    conflict := CityConflict new setUp
   ]
+  regime [ ^regime ]
+  conflict [ ^conflict ]
   dataLoaded [
     self check: ((self class parties includes: government) and: [(self class phases includes: phase) and: [laws isKindOf: OrderedCollection]]).
     self check: ((policyRate isInteger and: [policyRate between: 0 and: 3000]) and: [(inflation isInteger and: [inflation abs <= 5000]) and: [election isInteger]]).
-    self check: (merger isNil or: [merger isKindOf: CityMerger])
+    self check: (merger isNil or: [merger isKindOf: CityMerger]).
+    self check: ((regime isNil or: [regime isKindOf: CityRegime]) and: [conflict isNil or: [conflict isKindOf: CityConflict]])
   ]
   government [ ^government ]
   government: aParty [ government := aParty ]
@@ -223,7 +229,8 @@ City extend [
       n minister: true.
       self note: #'city.note.minister'].
     self mergerMonth: aSim.
-    self isYearStart ifTrue: [self inflationYear]
+    self isYearStart ifTrue: [self inflationYear].
+    (n regime notNil and: [status == #running]) ifTrue: [self darkMonth]
   ]
   "the central bank steers toward 2 % inflation, 25 basis points a month at most"
   centralBank [
@@ -573,4 +580,4 @@ CityEventCatalog extend [
   ]
 ]
 
-"requires: Array City CityEffects CityEventCatalog CityObject CityText OrderedCollection"
+"requires: Array City CityConflict CityEffects CityEventCatalog CityObject CityRegime CityText OrderedCollection"

@@ -398,3 +398,57 @@ replace defaults:
   takes about 24 s on a loaded machine.
 - Tests: `tests/sunit/cityhallworld.st` (16), Gherkin outline "the copper mine closes when its price
   stays below break-even".
+
+## Step 12 (#729): the metropolis
+
+- What: a fifth tier from 250 000 inhabitants (back under 225 000), 22 slots; `CityMember` towns with
+  seats (a baron's count twice) and a relation that drifts monthly toward what the metropolis does
+  for them; `CityMetro`: council votes by seats, paralysis after two weak quarters, directives per
+  topic for the files the player never sees (cautious, balanced, bold), three agencies, the centre's
+  share of investment, rent control, a strategy (international or neighbourhoods), crisis mode
+  (flood, riots, strike) with a crisis cell. Decisions `#directive`, `#centreShare`, `#rentControl`,
+  `#metroStrategy`, `#baronDeal`, `#crisisCell`. Scenario the barons' metropolis (Val-d'Orne,
+  690 000 inhabitants, 48 members, 120 seats, four barons).
+- Why: the issue's acceptance test is a metropolis week under 50 ms and the barons' scenario.
+- Performance: the first metropolis week cost 335 M instructions per 8 weeks (42 M a week). Work done,
+  with identical results checked against the previous kernel on the village and Fonderange after 60
+  weeks with a bot:
+  - the event catalog caches the events of a tier (it was rebuilt and revalidated every week: 75 %
+    of some weeks);
+  - the census is split: sizes (`census`) and opinions (`opinionCensus`), and an opinion change
+    clears only the second; `opinion:by:for:` walks the cohorts of the named segments only;
+  - the demography phase computes the opinion census in the same pass as opinions and migration;
+  - `person:` uses an index (people only grow; the index takes newcomers lazily, transient).
+  Now a metropolis week costs 10 to 17 M instructions, 46 to 61 M at a month's start (the monthly
+  demography over 250 cohorts), 24 M on average; measured 9 to 18 ms, 46 to 80 ms at a month's start,
+  on a machine at load 20. The large city went from 395 M to about 270 M per 8 weeks.
+- Tests: `tests/sunit/cityhallmetro.st` (16, with the profiler bound: average under 30 M, worst under
+  60 M), Gherkin outline "the metropolitan council is paralysed after two weak quarters".
+
+## Step 13 (#730): dark times, regime and war
+
+- What: `CityRegime` and `CityConflict`, on the nation (so every game has them), stepped monthly on
+  the `#regime` stream. Without the option `darkTimes` (the default) only a rare war abroad is
+  played, as news and an energy price. With it: regime trajectories (emergency, authoritarian,
+  junta, transition, democracy), their effects (curfew, requisitioned police, censorship that widens
+  the readings and makes the first link of every chain hide bad news, a delegate, postponed
+  elections, associations branded foreign agents, a hostile mayor removed), the mayor's stance with
+  monthly hidden records and witnesses, arrest risk, exile (only the stance decision is open),
+  resignation; the transition re-reads the records (integrity, relations, a possible purge),
+  transitional justice (purge or amnesty) and the loans of the old regime (honour, or repudiate at
+  3 points more on new loans). War: mobilisation, requisitions, refugees and tension, blockade, near
+  front and flight, shelters, ceasefire, reconstruction in tranches (as before or otherwise). New
+  outcomes `#arrested`, `#resigned`, `#purged`. Scenario the home-front town (Bréval-sur-Loue),
+  which raises `CityError` without the option; the desktop asks the player to type *oui*.
+- Why: the user's decision: war and regimes stay distant by default; the full version is an explicit
+  option, handled with gravity. The issue's acceptance tests: the home front playable end to end, a
+  democratic transition re-reads the hidden facts of the previous regime.
+- Measured, seed 1, first options of every dossier, 240 weeks: no stance, the game reaches democracy
+  after the ceasefire (week 120) and the transition (week 139, on its own); collaborating, the
+  transition reads 22 months of collaboration; resisting from within, the first tuning (25 per mille
+  a month plus 5 per disloyal agent) had the mayor arrested in week 48, which made resistance
+  near-suicidal; now 6 per mille (12 in the opposition) plus 1 per disloyal agent, capped at 25:
+  over seeds 1 to 8, resisting from within, four mayors are arrested (weeks 49 to 175) and four reach
+  democracy.
+- Tests: `tests/sunit/cityhallwar.st` (19), Gherkin outline "the transition re-reads the mayor's
+  stance under the regime".

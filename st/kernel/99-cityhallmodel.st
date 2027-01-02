@@ -35,7 +35,8 @@ CityObject subclass: CityCohort [
   size: n [ size := n max: 0 ]
   opinion [ ^opinion ]
   opinionOn: aTopic [ ^opinion at: (City topics indexOf: aTopic) ]
-  add: delta on: aTopic [ | i | i := City topics indexOf: aTopic. opinion at: i put: ((((opinion at: i) + delta) max: -100) min: 100) ]
+  add: delta on: aTopic [ self add: delta at: (City topics indexOf: aTopic) ]
+  add: delta at: i [ | v | v := (opinion basicAt: i) + delta. opinion basicAt: i put: (v < -100 ifTrue: [-100] ifFalse: [v > 100 ifTrue: [100] ifFalse: [v]]) ]
   isVoter [ ^band ~~ #young ]
   "approval of the mayor: opinions weighted by what the segment cares about"
   approval [
@@ -119,6 +120,7 @@ CityObject subclass: CityLoan [
   | id principal remaining rateBp years kind margin since |
   CityLoan class >> id: n principal: p remaining: r rateBp: bp years: y [ ^self new setId: n principal: p remaining: r rateBp: bp years: y ]
   setId: n principal: p remaining: r rateBp: bp years: y [ id := n. principal := p. remaining := r. rateBp := bp. years := y ]
+  id [ ^id ]
   remaining [ ^remaining ]
   rateBp [ ^rateBp ]
   principal [ ^principal ]
@@ -328,7 +330,16 @@ City extend [
   unflag: aSymbol [ flags removeKey: aSymbol ifAbsent: [nil] ]
   service: aKey [ ^services at: aKey ifAbsent: [0] ]
   service: aKey put: n [ services at: aKey put: (City clamp: n low: 0 high: 100) ]
-  person: anId [ ^people detect: [:p | p id = anId] ifNone: [nil] ]
+  "people only grow: the index takes the newcomers on the way (a cache, rebuilt after loading)"
+  person: anId [
+    | n |
+    peopleIndex isNil ifTrue: [peopleIndex := {Dictionary new. 0}].
+    n := peopleIndex at: 2.
+    n < people size ifTrue: [
+      n + 1 to: people size do: [:i | | p | p := people at: i. (peopleIndex first includesKey: p id) ifFalse: [peopleIndex first at: p id put: p]].
+      peopleIndex at: 2 put: people size].
+    ^peopleIndex first at: anId ifAbsent: [nil]
+  ]
   mayor [ ^people detect: [:p | p role == #mayor] ifNone: [nil] ]
   personWithRole: aRole [ ^people detect: [:p | p role == aRole] ifNone: [nil] ]
   post: aRole [ ^posts detect: [:p | p role == aRole] ifNone: [nil] ]
@@ -338,30 +349,45 @@ City extend [
   isOver [ ^status ~~ #running ]
   "--- population"
   "{population. children. voters. adult opinion per topic. approval} in one pass over the cohorts"
+  "sizes: {population. under-18s. adults}"
   census [
-    | pop kids voters ops app ws |
+    | pop kids voters |
     census isNil ifFalse: [^census].
-    pop := 0. kids := 0. voters := 0. app := 0.
-    ops := Array new: 10 withAll: 0.
-    ws := IdentityDictionary new.
-    City segments do: [:sg | ws at: sg put: (City weightsOf: sg)].
-    cohorts do: [:c | | n o w a |
+    pop := 0. kids := 0. voters := 0.
+    cohorts do: [:c | | n |
       n := c size.
       pop := pop + n.
-      (c band == #young or: [n = 0])
-        ifTrue: [kids := kids + n]
-        ifFalse: [
-          voters := voters + n.
-          o := c opinion.
-          w := ws at: c segment.
-          a := 0.
-          1 to: 10 do: [:i | | v | v := o at: i. ops at: i put: (ops at: i) + (n * v). a := a + ((w at: i) * v)].
-          app := app + (n * (a // 100))]].
-    voters > 0 ifTrue: [1 to: 10 do: [:i | ops at: i put: (ops at: i) // voters]. app := app // voters].
-    census := {pop. kids. voters. ops. app}.
+      (c band == #young or: [n = 0]) ifTrue: [kids := kids + n] ifFalse: [voters := voters + n]].
+    census := {pop. kids. voters}.
     ^census
   ]
-  changed [ census := nil ]
+  "opinions: {the adults' opinion on each topic. approval}"
+  opinionCensus [
+    | voters ops app ws segs |
+    opinionCensus isNil ifFalse: [^opinionCensus].
+    voters := 0. app := 0.
+    ops := Array new: 10 withAll: 0.
+    "the hot loop of a week: weights by segment found by identity, raw slot reads"
+    segs := City segments.
+    ws := segs collect: [:sg | City weightsOf: sg].
+    cohorts do: [:c | | n o w a s si |
+      n := c size.
+      (c band == #young or: [n = 0]) ifFalse: [
+        voters := voters + n.
+        o := c opinion.
+        s := c segment.
+        si := 1.
+        [(segs basicAt: si) == s] whileFalse: [si := si + 1].
+        w := ws basicAt: si.
+        a := 0.
+        1 to: 10 do: [:i | | v | v := o basicAt: i. ops basicAt: i put: (ops basicAt: i) + (n * v). a := a + ((w basicAt: i) * v)].
+        app := app + (n * (a // 100))]].
+    voters > 0 ifTrue: [1 to: 10 do: [:i | ops at: i put: (ops at: i) // voters]. app := app // voters].
+    opinionCensus := {ops. app}.
+    ^opinionCensus
+  ]
+  changed [ census := nil. opinionCensus := nil ]
+  opinionsChanged [ opinionCensus := nil ]
   population [ ^self census at: 1 ]
   populationOf: aSegment [ ^cohorts inject: 0 into: [:s :c | c segment == aSegment ifTrue: [s + c size] ifFalse: [s]] ]
   populationIn: aDistrictId [ ^cohorts inject: 0 into: [:s :c | c district = aDistrictId ifTrue: [s + c size] ifFalse: [s]] ]
@@ -370,9 +396,9 @@ City extend [
   pupils [ ^self children // 3 ]
   voters [ ^self census at: 3 ]
   "approval of the mayor among the adults, -100 to 100"
-  approval [ ^self census at: 5 ]
+  approval [ ^self opinionCensus at: 2 ]
   "opinion of the adults on aTopic"
-  opinionOn: aTopic [ ^(self census at: 4) at: (City topics indexOf: aTopic) ]
+  opinionOn: aTopic [ ^(self opinionCensus at: 1) at: (City topics indexOf: aTopic) ]
   "what the state of the town justifies on each topic (-100 to 100)"
   targetOn: aTopic [
     | t |
@@ -401,8 +427,20 @@ City extend [
   ]
   "--- effects on opinion"
   opinion: aTopic by: delta for: segs [
-    self changed.
-    cohorts do: [:c | (segs == #all or: [segs includes: c segment]) ifTrue: [c add: delta on: aTopic]]
+    | i |
+    delta = 0 ifTrue: [^self].
+    self opinionsChanged.
+    i := City topics indexOf: aTopic.
+    segs == #all ifTrue: [^cohorts do: [:c | c add: delta at: i]].
+    "segment by segment: each cohort still gets the delta once (segs has no duplicates)"
+    segs do: [:s | (self cohortsOf: s) do: [:c | c add: delta at: i]]
+  ]
+  "the cohorts of a segment (a cache: cohorts are created with the town and never added later)"
+  cohortsOf: aSegment [
+    bySegment isNil ifTrue: [
+      bySegment := IdentityDictionary new.
+      City segments do: [:s | bySegment at: s put: (cohorts select: [:c | c segment == s]) asArray]].
+    ^bySegment at: aSegment ifAbsent: [#()]
   ]
   relation: aRole by: delta [
     | who |
@@ -473,6 +511,8 @@ City extend [
     (self canAfford: aDecision cost) ifFalse: [
       self note: #'city.note.noTime' args: {#what. k}.
       ^#noTime].
+    "in exile the mayor keeps only his stance (step 13)"
+    (self isExiled and: [k ~~ #stance]) ifTrue: [^self spent: aDecision result: #refused].
     r := self applyMore: aDecision sim: aSim.
     r isNil ifFalse: [^self spent: aDecision result: r].
     r := #refused.
@@ -587,6 +627,11 @@ City extend [
         def := aSim catalog at: (s at: 3).
         (def conditionsHold: self) ifTrue: [self openDossier: def sim: aSim]].
       (s at: 2) == #priceShock ifTrue: [(world commodity: (s at: 3)) shock: (s at: 4)].
+      (s at: 2) == #regime ifTrue: [self darkTimes ifTrue: [self regimeTo: (s at: 3)]].
+      (s at: 2) == #conflict ifTrue: [self darkTimes ifTrue: [
+        (s at: 3) == #war ifTrue: [self startWar].
+        (s at: 3) == #near ifTrue: [self nearFront].
+        (s at: 3) == #ceasefire ifTrue: [self ceasefire]]].
       (s at: 2) == #hire ifTrue: [| p | p := self post: (s at: 3). (p notNil and: [p isVacant]) ifTrue: [self fill: p status: #titular]].
       (s at: 2) == #delegate ifTrue: [self startDelegation: (s at: 3) to: (s at: 4) instruction: (s at: 5)].
       (s at: 2) == #dismissal ifTrue: [self endDismissal: (s at: 3)].
@@ -649,23 +694,38 @@ City extend [
     self service: aService put: v + (r round: target - v over: 24)
   ]
   demographyPhase: aSim [
-    | r t attr base |
+    | r t attr base segs ws voters ops app |
     r := self random: #demography.
     t := self targets.
-    "opinions move a sixth of the way toward what the town justifies"
     self changed.
-    cohorts do: [:c | | op | op := c opinion. 1 to: 10 do: [:i | | o | o := op at: i. op at: i put: o + ((t at: i) - o quo: 6)]].
     "migration: a monthly rate in per mille (scenario drift plus attractiveness)"
     base := flags at: #exodus ifAbsent: [0].
     base isInteger ifFalse: [base := 0].
-    attr := Dictionary new.
-    City segments do: [:s | attr at: s put: (self attractivenessFor: s targets: t)].
-    City segments do: [:s | attr at: s put: (attr at: s) // 30 + (self economyPullFor: s)].
-    cohorts do: [:c | | rate |
-      rate := base + (attr at: c segment).
-      c size: c size + (r round: c size * rate over: 1000)].
-    self isYearStart ifTrue: [self ageCohorts: r].
-    self changed
+    segs := City segments.
+    attr := segs collect: [:s | (self attractivenessFor: s targets: t) // 30 + (self economyPullFor: s) + base].
+    ws := segs collect: [:sg | City weightsOf: sg].
+    voters := 0. app := 0.
+    ops := Array new: 10 withAll: 0.
+    "one pass: opinions move a sixth of the way toward what the town justifies, people come and go,
+     and the opinion census of the new state is taken on the way (the same sums as opinionCensus)"
+    cohorts do: [:c | | op s si n w a |
+      op := c opinion.
+      1 to: 10 do: [:i | | o | o := op basicAt: i. op basicAt: i put: o + ((t basicAt: i) - o quo: 6)].
+      s := c segment.
+      si := 1.
+      [(segs basicAt: si) == s] whileFalse: [si := si + 1].
+      c size: c size + (r round: c size * (attr basicAt: si) over: 1000).
+      n := c size.
+      (c band == #young or: [n = 0]) ifFalse: [
+        voters := voters + n.
+        w := ws basicAt: si.
+        a := 0.
+        1 to: 10 do: [:i | | v | v := op basicAt: i. ops basicAt: i put: (ops basicAt: i) + (n * v). a := a + ((w basicAt: i) * v)].
+        app := app + (n * (a // 100))]].
+    self isYearStart ifTrue: [^self ageCohorts: r; changed].
+    self changed.
+    voters > 0 ifTrue: [1 to: 10 do: [:i | ops at: i put: (ops at: i) // voters]. app := app // voters].
+    opinionCensus := {ops. app}
   ]
   "ageing, births and deaths, once a year"
   ageCohorts: r [
@@ -733,7 +793,10 @@ City extend [
     (#(10 24 38 50) includes: self weekOfYear) ifTrue: [self councilSession. self coalitionSession].
     "from 1 000 inhabitants: a campaign, two rounds and a list vote (step 5)"
     self localPoliticsWeek: aSim.
-    (status == #running and: [(week + 1) \\ country termWeeks = 0]) ifTrue: [campaign notNil ifTrue: [self holdListElection] ifFalse: [self holdElection]]
+    (status == #running and: [(week + 1) \\ country termWeeks = 0]) ifTrue: [
+      (self regime notNil and: [self regime postponed])
+        ifTrue: [self note: #'city.note.electionPostponed']
+        ifFalse: [campaign notNil ifTrue: [self holdListElection] ifFalse: [self holdElection]]]
   ]
   "a quarterly session: dissent of majority members whose pet topic goes badly"
   councilSession [
@@ -922,7 +985,7 @@ Object subclass: CityEffects [
        #(#manager #sym) #(#zoning #sym) #(#social #int)
        #(#affair #sym #int #sym) #(#fear #int) #(#protectWitnesses) #(#intimidate)
        #(#pool #sym) #(#sectorHealth #sym #int) #(#staffing #int) #(#loan #sym #int #int)
-       #(#tram #sym) #(#satelliteAudit))
+       #(#tram #sym) #(#satelliteAudit) #(#refugees #int) #(#requisition #sym))
   ]
   CityEffects class >> check: anEffect [ ^self check: anEffect against: self kinds ]
   "anArray has a known kind and arguments of the declared classes (bounded integers)"
@@ -971,6 +1034,8 @@ Object subclass: CityEffects [
     k == #pool ifTrue: [city delegatePool: (e at: 2)].
     k == #tram ifTrue: [city tram: (e at: 2)].
     k == #satelliteAudit ifTrue: [city satelliteAudit].
+    k == #refugees ifTrue: [city acceptRefugees: (e at: 2)].
+    k == #requisition ifTrue: [city requisition: (e at: 2)].
     k == #sectorHealth ifTrue: [city economy ifNotNil: [:x | (x sector: (e at: 2)) ifNotNil: [:s | s health: s health + (e at: 3)]]].
     k == #loan ifTrue: [city takeLoan: (e at: 3) years: (e at: 4) kind: (e at: 2)].
     k == #staffing ifTrue: [city economy ifNotNil: [:x | x staffing: ((x staffing + (e at: 2) max: 70) min: 130)]]
@@ -1019,13 +1084,15 @@ Object subclass: CityNames [
 
 "a scenario sets up a new city"
 Object subclass: CityScenario [
-  CityScenario class >> names [ ^#(#dyingVillage #commuterTown #midTown #industrialCity #mineTown) ]
+  CityScenario class >> names [ ^#(#dyingVillage #commuterTown #midTown #industrialCity #mineTown #baronsMetropolis #homeFront) ]
   CityScenario class >> named: aSymbol [
     aSymbol == #dyingVillage ifTrue: [^DyingVillage new].
     aSymbol == #commuterTown ifTrue: [^CommuterTown new].
     aSymbol == #midTown ifTrue: [^MidTown new].
     aSymbol == #industrialCity ifTrue: [^IndustrialCity new].
     aSymbol == #mineTown ifTrue: [^MineTown new].
+    aSymbol == #baronsMetropolis ifTrue: [^BaronsMetropolis new].
+    aSymbol == #homeFront ifTrue: [^HomeFrontTown new].
     ^CityError signal: 'city: unknown scenario ' , aSymbol printString
   ]
   setUp: aCity [ self subclassResponsibility ]
@@ -1241,5 +1308,5 @@ CityBot subclass: ClientelistBot [
   ]
 ]
 
-"requires: Array City CityError CityObject CityText CommuterTown Decision Dictionary IdentityDictionary IndustrialCity MidTown MineTown Object
+"requires: Array City CityError CityObject CityText CommuterTown Decision Dictionary BaronsMetropolis HomeFrontTown IdentityDictionary IndustrialCity MidTown MineTown Object
   OrderedCollection"

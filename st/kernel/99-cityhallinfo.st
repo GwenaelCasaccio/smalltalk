@@ -189,9 +189,13 @@ City extend [
     chain isNil ifTrue: [^nil].
     w := aSource width.
     chain isEmpty ifFalse: [w := w * (150 - chain first competence) // 100 max: aSource width // 2].
+    "under censorship every reading widens (step 13)"
+    (self hasFlag: #censorship) ifTrue: [w := w * 2 + 4].
     v := seen + aSource bias + (w = 0 ifTrue: [0] ifFalse: [r between: w // -2 and: w // 2]).
     "a disloyal link on the way up hides bad news: it repeats the last good word"
     masker := chain detect: [:p | p isDisloyal and: [p isExposed not]] ifNone: [nil].
+    "under censorship what comes up is what protects the one who speaks"
+    (masker isNil and: [(self hasFlag: #censorship) and: [chain notEmpty]]) ifTrue: [masker := chain first].
     (masker notNil and: [truth < (CityInfo badBelowOf: aSource indicator)]) ifTrue: [
       last := info lastOf: aSource key about: aSource indicator before: week.
       v := (last isNil or: [last value < (CityInfo badBelowOf: aSource indicator)])

@@ -93,6 +93,8 @@
 150.0 sunit/cityhallnation.st
 150.0 sunit/cityhalllarge.st
 150.0 sunit/cityhallworld.st
+150.0 sunit/cityhallmetro.st
+120.0 sunit/cityhallwar.st
 147.1 sunit/imagemigrate.st
 141.4 sunit/filemanager.st
 137.4 sunit/fileops.st

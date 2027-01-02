@@ -58,6 +58,31 @@ StepDefinitions subclass: CityHallSteps [
     n timesRepeat: [(sim city world commodity: #copper) price: price. sim city resourceMonth: (sim city world resource: #mine)]
   ]
   mineState: aName [ <then: 'the mine is {word}'> (self expect: (sim city world resource: #mine) state) to equal: aName asSymbol ]
+  metropolis: seed [ <given: 'the barons'' metropolis with seed {int}'> sim := CitySim scenario: #baronsMetropolis seed: seed ]
+  members: n [ <given: 'every member town''s relation is {int}'> sim city metro members do: [:m | m relation: n] ]
+  quarters [ <when: 'two quarters pass'> sim city metroQuarter; metroQuarter ]
+  metroState: aName [
+    <then: 'the metropolitan council is {word}'>
+    (self expect: sim city metro paralysed) to equal: aName = 'paralysed'
+  ]
+  homeFront: seed [
+    <given: 'the home-front town with seed {int}'>
+    sim := CitySim scenario: #homeFront seed: seed options: (CityOptions default darkTimes: true; yourself).
+    result := sim city opinionOn: #integrity
+  ]
+  authoritarian [ <given: 'the regime turns authoritarian'> sim city regimeTo: #authoritarian ]
+  stance: aWord months: n [
+    <given: 'the mayor chooses to {word} for {int} months'>
+    sim city regime stance: aWord asSymbol.
+    n timesRepeat: [sim city regime record: (aWord = 'collaborate' ifTrue: [#collaboration] ifFalse: [#resistance]) week: sim city week witnesses: 2]
+  ]
+  transition [ <when: 'the democratic transition comes'> result := sim city opinionOn: #integrity. sim city regimeTo: #transition ]
+  integrity: aWord [
+    <then: 'the integrity opinion has {word}'>
+    aWord = 'fallen'
+      ifTrue: [(self expect: (sim city opinionOn: #integrity)) to beLessThan: result]
+      ifFalse: [(self expect: (sim city opinionOn: #integrity)) to beGreaterThan: result]
+  ]
   firstRound [ <when: 'the first round is held'> [sim city campaign isNil or: [sim city campaign round = 0]] whileTrue: [sim step] ]
   merge [ <when: 'the mayor merges with the citizens'' list'> result := sim submit: #merge args: {(sim city campaign listKeyed: #citizens) id} ]
   noMerge [ <when: 'the mayor does not merge with the citizens'' list'> result := #none ]

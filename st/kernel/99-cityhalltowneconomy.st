@@ -175,7 +175,8 @@ City extend [
     self schoolMonth.
     self utilitiesMonth.
     (week >= economy auditNext) ifTrue: [self auditChamber: r].
-    self satellitesMonth: r
+    self satellitesMonth: r.
+    self metroMonth: r
   ]
   "the working population: four in five of the adults of working age"
   actives [ ^(cohorts inject: 0 into: [:s :c | (c band == #adult1 or: [c band == #adult2]) ifTrue: [s + c size] ifFalse: [s]]) * 80 // 100 ]
@@ -315,7 +316,7 @@ City extend [
   "the rate of a new loan: the national rate plus the rating's margin (or the village's rule)"
   newLoanRate [
     economy isNil ifTrue: [^country loanRateBp + ((self debtYears isNil or: [self debtYears > 120]) ifTrue: [150] ifFalse: [0])].
-    ^country loanRateBp + (City marginOf: economy rating)
+    ^country loanRateBp + (City marginOf: economy rating) + ((self hasFlag: #repudiated) ifTrue: [300] ifFalse: [0])
   ]
   "--- loans of every kind: a loan from an event (no council vote: the dossier was the decision)"
   takeLoan: amount years: y kind: aKind [

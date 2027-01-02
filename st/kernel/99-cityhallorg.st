@@ -91,6 +91,18 @@ City extend [
     k == #director ifTrue: [^self appointDirector: (aDecision arg: 1) as: (aDecision arg: 2)].
     k == #tram ifTrue: [^self tram: (aDecision arg: 1)].
     k == #reconvert ifTrue: [^self reconvert: (aDecision arg: 1)].
+    k == #directive ifTrue: [^self setDirective: (aDecision arg: 1) to: (aDecision arg: 2)].
+    k == #centreShare ifTrue: [^self setCentreShare: (aDecision arg: 1)].
+    k == #rentControl ifTrue: [^self rentControl: (aDecision arg: 1)].
+    k == #metroStrategy ifTrue: [^self metroStrategy: (aDecision arg: 1)].
+    k == #baronDeal ifTrue: [^self baronDeal: (aDecision arg: 1)].
+    k == #crisisCell ifTrue: [^self crisisCell].
+    k == #stance ifTrue: [^self setStance: (aDecision arg: 1)].
+    k == #refugees ifTrue: [^self acceptRefugees: (aDecision arg: 1)].
+    k == #shelters ifTrue: [^self shelters].
+    k == #rebuild ifTrue: [^self rebuildAs: (aDecision arg: 1)].
+    k == #justice ifTrue: [^self transitionJustice: (aDecision arg: 1)].
+    k == #oldDebts ifTrue: [^self oldDebts: (aDecision arg: 1)].
     ^nil
   ]
   "--- hiring: a titular after a competition (always a professional), a contract agent at once and

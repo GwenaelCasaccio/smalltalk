@@ -24,6 +24,8 @@ CityTier subclass: LargeCityTier [
   infoStyle [ ^#notes ]
   downAt [ ^45000 ]
   previous [ ^#midTown ]
+  upAt [ ^250000 ]
+  next [ ^#metropolis ]
   enter: aCity sim: aSim [
     aCity buildTownHall.
     aCity buildDirections.

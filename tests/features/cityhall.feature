@@ -92,3 +92,26 @@ Feature: City Hall village finances
       | price | state  |
       | 50    | closed |
       | 90    | active |
+
+  Scenario Outline: The metropolitan council is paralysed after two weak quarters
+    Given the barons' metropolis with seed 3
+    And every member town's relation is <relation>
+    When two quarters pass
+    Then the metropolitan council is <state>
+
+    Examples:
+      | relation | state     |
+      | -50      | paralysed |
+      | 50       | working   |
+
+  Scenario Outline: The transition re-reads the mayor's stance under the regime
+    Given the home-front town with seed 1
+    And the regime turns authoritarian
+    And the mayor chooses to <stance> for 10 months
+    When the democratic transition comes
+    Then the integrity opinion has <direction>
+
+    Examples:
+      | stance       | direction |
+      | collaborate  | fallen    |
+      | resistInside | risen     |

@@ -307,7 +307,33 @@ Object subclass: CityScreens [
       self add: '  ' , (self t: #'city.ui.utility' with: {#name -> (self t: ('city.utility.' , u key) asSymbol).
         #mode -> (self t: ('city.mode.' , u mode) asSymbol). #quality -> u perceived})].
     self add: (self t: #'city.ui.nextAudit' with: {#year -> (city startYear + (eco auditNext // 52))}).
-    self largeSection
+    self largeSection.
+    city hasMetro ifTrue: [self metroSection]
+  ]
+  "the metropolis: the council of the member towns, policy, directives, agencies, the crisis"
+  metroSection [
+    | m yn big |
+    m := city metro.
+    yn := [:b | self t: (b ifTrue: [#'city.ui.yes'] ifFalse: [#'city.ui.no'])].
+    self add: ''.
+    self add: (self t: #'city.ui.metro' with: {#support -> m supportPct. #seats -> m seats.
+      #paralysed -> (m paralysed ifTrue: [self t: #'city.ui.paralysed'] ifFalse: [''])}).
+    self add: (self t: #'city.ui.metroPolicy' with: {#share -> m centreShare. #rent -> (yn value: m rentControl).
+      #strategy -> (self t: ('city.metroStrategy.' , m strategy) asSymbol)}) action: #(#centreShare).
+    self add: (self t: #'city.ui.members' with: {#count -> m members size}).
+    big := (m members asSortedCollection: [:a :b | a population > b population or: [a population = b population and: [a id < b id]]]) asArray.
+    (big copyFrom: 1 to: (8 min: big size)) do: [:x |
+      self add: '  ' , (self t: #'city.ui.member' with: {#name -> x name. #population -> x population. #seats -> x seats.
+        #relation -> x relation. #baron -> (x isBaron ifTrue: [self t: #'city.ui.baron'] ifFalse: [''])}) action: {#baronDeal. x id}].
+    self add: (self t: #'city.ui.directives' with: {#auto -> m filesAuto. #seen -> m filesSeen}).
+    m directives do: [:d |
+      self add: '  ' , (self t: #'city.ui.directive' with: {#topic -> (self t: ('city.topic.' , d first) asSymbol).
+        #instruction -> (self t: ('city.directiveOf.' , (d at: 2)) asSymbol)}) action: {#directive. d first}].
+    self add: (self t: #'city.ui.agencies' with: {#list -> (m agencies inject: '' into: [:s :a |
+      (s isEmpty ifTrue: [''] ifFalse: [s , ', ']) , (self t: ('city.agency.' , a first) asSymbol) , ' ' , (a at: 2) printString])}).
+    m crisis isNil ifFalse: [
+      self add: (self t: #'city.ui.crisis' with: {#crisis -> (self t: ('city.crisis.' , m crisis) asSymbol). #severity -> m crisisSeverity.
+        #cell -> (yn value: m cell)}) action: #(#crisisCell)]
   ]
   "the large city: satellites, neighbourhood councils, the tram"
   largeSection [
@@ -330,6 +356,19 @@ Object subclass: CityScreens [
     self add: (self t: #'city.ui.tram' with: {#phase -> (self t: ('city.phaseOf.' , t phase) asSymbol). #state -> (self t: ('city.tramState.' , t state) asSymbol).
       #spent -> (CityFormat money: t spent). #budget -> (CityFormat money: t budget). #delay -> t delay.
       #consulted -> (yn value: t consulted). #contingency -> (yn value: t contingency)}) action: #(#tram)
+  ]
+  "dark times (option darkTimes): the regime, your stance, the war"
+  darkSection [
+    | g c yn |
+    g := city regime.
+    c := city conflict.
+    yn := [:b | self t: (b ifTrue: [#'city.ui.yes'] ifFalse: [#'city.ui.no'])].
+    self add: ''.
+    self add: (self t: #'city.ui.regime' with: {#state -> (self t: ('city.regime.' , g state) asSymbol).
+      #stance -> (self t: ('city.stance.' , g stance) asSymbol). #postponed -> (g postponed ifTrue: [self t: #'city.ui.postponed'] ifFalse: [''])})
+      action: #(#stance).
+    self add: (self t: #'city.ui.conflict' with: {#phase -> (self t: ('city.warPhase.' , c phase) asSymbol). #mobilised -> c mobilised.
+      #refugees -> c refugees. #shelters -> (yn value: c shelters)})
   ]
   "the world: prices, climate, the town's resources, reconversion"
   worldSection [
@@ -374,6 +413,7 @@ Object subclass: CityScreens [
       self add: '  ' , (self t: #'city.ui.law' with: {#law -> (self t: ('city.law.' , l key) asSymbol). #stage -> (self t: ('city.lawStage.' , l stage) asSymbol).
         #lobbying -> l lobbying}) action: (l canBeLobbied ifTrue: [{#lobby. l key}] ifFalse: [nil])].
     city world isNil ifFalse: [self worldSection].
+    (n regime notNil and: [city darkTimes]) ifTrue: [self darkSection].
     m := n merger.
     m isNil ifTrue: [^self].
     self add: ''.
@@ -523,6 +563,20 @@ Application subclass: CityHallTool [
     act value: #consult value: 'Quartiers : consulter un conseil…' value: 'Mairie' value: [:t | t askConsult].
     act value: #director value: 'Satellites : nommer un directeur…' value: 'Mairie' value: [:t | t askDirector].
     act value: #reconvert value: 'Reconversion…' value: 'Pays' value: [:t | t askReconvert].
+    act value: #newMetro value: 'Présidence de métropole : nouvelle partie' value: 'Partie' value: [:t | t newGame: t class defaultSeed scenario: #baronsMetropolis].
+    act value: #directive value: 'Métropole : directives…' value: 'Mairie' value: [:t | t askDirective].
+    act value: #centreShare value: 'Investissements : part de la ville-centre…' value: 'Mairie' value: [:t | t askCentreShare].
+    act value: #rentControl value: 'Urbanisme : encadrer les loyers (ou non)' value: 'Mairie' value: [:t | t submit: #rentControl args: {(t city metro notNil and: [t city metro rentControl]) ifTrue: [#off] ifFalse: [#on]}].
+    act value: #metroStrategy value: 'Attractivité ou quartiers…' value: 'Mairie' value: [:t | t askMetroStrategy].
+    act value: #baronDeal value: 'Barons : accord avec un maire…' value: 'Mairie' value: [:t | t askBaron].
+    act value: #crisisCell value: 'Gérer la crise (cellule de crise)' value: 'Mairie' value: [:t | t submit: #crisisCell args: #()].
+    act value: #newHomeFront value: 'Arrière : nouvelle partie (guerre, option explicite)…' value: 'Partie' value: [:t | t askHomeFront].
+    act value: #stance value: 'Opposition, exil ou collaboration : votre position…' value: 'Pays' value: [:t | t askStance].
+    act value: #refugees value: 'Guerre : accueillir des réfugiés…' value: 'Pays' value: [:t | t askRefugees].
+    act value: #shelters value: 'Entretenir les abris (300 k€ par an)' value: 'Pays' value: [:t | t submit: #shelters args: #()].
+    act value: #justice value: 'Justice transitionnelle : épuration ou amnistie…' value: 'Pays' value: [:t | t askJustice].
+    act value: #oldDebts value: 'Dettes de l''ancien régime…' value: 'Pays' value: [:t | t askDebts].
+    act value: #rebuild value: 'Manière de reconstruire…' value: 'Pays' value: [:t | t askRebuild].
     act value: #lobby value: 'Faire pression sur une loi…' value: 'Pays' value: [:t | t askLobby].
     act value: #association value: 'Association des maires' value: 'Pays' value: [:t | t act: (CityLine text: '' action: #(#association))].
     act value: #mergerPartner value: 'Intercommunalité : partenaires…' value: 'Pays' value: [:t | t askPartner].
@@ -623,6 +677,11 @@ Application subclass: CityHallTool [
     a first == #consult ifTrue: [^self submit: #consult args: {a at: 2}].
     a first == #tram ifTrue: [^self askTram].
     a first == #reconvert ifTrue: [^self askReconvert].
+    a first == #centreShare ifTrue: [^self askCentreShare].
+    a first == #baronDeal ifTrue: [^self submit: #baronDeal args: {a at: 2}].
+    a first == #directive ifTrue: [^self askDirectiveFor: (a at: 2)].
+    a first == #crisisCell ifTrue: [^self submit: #crisisCell args: #()].
+    a first == #stance ifTrue: [^self askStance].
     a first == #mergerCompetence ifTrue: [^self askMergerCompetence].
     a first == #cabinet ifTrue: [^self askRecruit: #cabinet].
     a first == #post ifTrue: [^((self city post: (a at: 2)) ifNil: [true] ifNotNil: [:p | p isVacant])
@@ -719,6 +778,48 @@ Application subclass: CityHallTool [
   askReconvert [
     self choose: (CityText at: #'city.ui.askStrategy') among: CityWorld strategies label: [:s | CityText at: ('city.strategy.' , s) asSymbol]
       then: [:s | self submit: #reconvert args: {s}]
+  ]
+  askCentreShare [ self askNumber: #'city.ui.askShare' initial: '50' then: [:n | self submit: #centreShare args: {n}] ]
+  askDirective [
+    self choose: (CityText at: #'city.ui.askTopic') among: CityMetro topics label: [:t | CityText at: ('city.topic.' , t) asSymbol]
+      then: [:t | self askDirectiveFor: t]
+  ]
+  askDirectiveFor: aTopic [
+    self choose: (CityText at: #'city.ui.askInstruction2') among: CityMetro instructions label: [:i | CityText at: ('city.directiveOf.' , i) asSymbol]
+      then: [:i | self submit: #directive args: {aTopic. i}]
+  ]
+  askMetroStrategy [
+    self choose: (CityText at: #'city.ui.askStrategy2') among: #(#balanced #international #neighbourhoods)
+      label: [:s | CityText at: ('city.metroStrategy.' , s) asSymbol] then: [:s | self submit: #metroStrategy args: {s}]
+  ]
+  askBaron [
+    | ms |
+    ms := self city metro isNil ifTrue: [#()] ifFalse: [((self city metro members select: [:m | m isBaron]) collect: [:m | m id]) asArray].
+    self choose: (CityText at: #'city.ui.askMember') among: ms label: [:i | (self city metro member: i) name] then: [:i | self submit: #baronDeal args: {i}]
+  ]
+  askStance [
+    self choose: (CityText at: #'city.ui.askStance') among: #(#collaborate #resistInside #opposition #exile #resign #none)
+      label: [:s | CityText at: ('city.stance.' , s) asSymbol] then: [:s | self submit: #stance args: {s}]
+  ]
+  askRefugees [ self askNumber: #'city.ui.askRefugees' initial: '200' then: [:n | self submit: #refugees args: {n}] ]
+  askRebuild [
+    self choose: (CityText at: #'city.ui.askRebuild') among: #(#identical #otherwise) label: [:s | CityText at: ('city.rebuild.' , s) asSymbol]
+      then: [:s | self submit: #rebuild args: {s}]
+  ]
+  askJustice [
+    self choose: (CityText at: #'city.ui.askJustice') among: #(#purge #amnesty) label: [:s | CityText at: ('city.justice.' , s) asSymbol]
+      then: [:s | self submit: #justice args: {s}]
+  ]
+  askDebts [
+    self choose: (CityText at: #'city.ui.askDebts') among: #(#honour #repudiate) label: [:s | CityText at: ('city.debts.' , s) asSymbol]
+      then: [:s | self submit: #oldDebts args: {s}]
+  ]
+  "the home-front scenario plays war and regime in full: the option is asked explicitly"
+  askHomeFront [
+    desktop prompt: (CityText at: #'city.ui.darkConfirm') initial: '' then: [:s |
+      (s = 'oui' or: [s = 'yes'])
+        ifTrue: [self setSim: (CitySim scenario: #homeFront seed: self class defaultSeed options: (CityOptions default darkTimes: true; yourself))]
+        ifFalse: [status left: (CityText at: #'city.result.refused')]]
   ]
   askStaffing [
     desktop prompt: (CityText at: #'city.ui.askStaffing') initial: '100' then: [:s | | n |
@@ -1239,6 +1340,8 @@ Object subclass: CityTexts [
     City economyTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
     City nationTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
     City largeTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
+    City metroTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
+    City warTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
     City worldTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
     I18n register: #'app.cityhall' english: 'City Hall' french: 'Hôtel de Ville'.
     I18n register: #'app.category.games' english: 'Games' french: 'Jeux'.
@@ -1261,6 +1364,15 @@ Object subclass: CityTexts [
       #(#newLarge 'Large city: new game' 'Grande ville : nouvelle partie') #(#newMine 'Mine town: new game' 'Mine : nouvelle partie')
       #(#tram 'Tram…' 'Tramway…') #(#consult 'Neighbourhoods: consult a council…' 'Quartiers : consulter un conseil…')
       #(#director 'Satellites: appoint a director…' 'Satellites : nommer un directeur…') #(#reconvert 'Reconversion…' 'Reconversion…')
+      #(#newMetro 'Metropolis presidency: new game' 'Présidence de métropole : nouvelle partie') #(#directive 'Metropolis: directives…' 'Métropole : directives…')
+      #(#centreShare 'Investment: the central city''s share…' 'Investissements : part de la ville-centre…')
+      #(#rentControl 'Planning: control rents (or not)' 'Urbanisme : encadrer les loyers (ou non)') #(#metroStrategy 'Attractiveness or neighbourhoods…' 'Attractivité ou quartiers…')
+      #(#baronDeal 'Barons: a deal with a mayor…' 'Barons : accord avec un maire…') #(#crisisCell 'Manage the crisis (crisis cell)' 'Gérer la crise (cellule de crise)')
+      #(#newHomeFront 'Home front: new game (war, explicit option)…' 'Arrière : nouvelle partie (guerre, option explicite)…')
+      #(#stance 'Opposition, exile or collaboration: your stance…' 'Opposition, exil ou collaboration : votre position…')
+      #(#refugees 'War: take in refugees…' 'Guerre : accueillir des réfugiés…') #(#shelters 'Maintain the shelters (300 k€ a year)' 'Entretenir les abris (300 k€ par an)')
+      #(#justice 'Transitional justice: purge or amnesty…' 'Justice transitionnelle : épuration ou amnistie…')
+      #(#oldDebts 'Debts of the old regime…' 'Dettes de l''ancien régime…') #(#rebuild 'How to rebuild…' 'Manière de reconstruire…')
       #(#lobby 'Lobby on a law…' 'Faire pression sur une loi…') #(#association 'Mayors'' association' 'Association des maires')
       #(#mergerPartner 'Grouping: partners…' 'Intercommunalité : partenaires…') #(#mergerSeats 'Seats offered…' 'Sièges proposés…')
       #(#mergerCompetence 'Competences transferred…' 'Compétences transférées…') #(#mergerTax 'Harmonised rate…' 'Taux harmonisé…')
@@ -1277,6 +1389,6 @@ Eval [
   Application register: CityHallTool
 ]
 
-"requires: Application Array City CityError CityEventCatalog CityInfo CityMerger CityReplay CityWorld CitySave CitySim CityText Command
+"requires: Application Array City CityError CityEventCatalog CityInfo CityMerger CityMetro CityOptions CityReplay CityWorld CitySave CitySim CityText Command
   Constraint Decision Delay Desktop Error Horizontal I18n ListView Object OrderedCollection RunError Sha256
   Smalltalk StatusBar String Utf8 Vertical WriteStream"

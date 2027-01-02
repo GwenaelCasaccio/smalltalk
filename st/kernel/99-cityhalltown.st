@@ -12,6 +12,7 @@ Object subclass: CityTier [
     aSymbol == #smallTown ifTrue: [^SmallTownTier new].
     aSymbol == #midTown ifTrue: [^MidTownTier new].
     aSymbol == #largeCity ifTrue: [^LargeCityTier new].
+    aSymbol == #metropolis ifTrue: [^MetropolisTier new].
     ^VillageTier new
   ]
   key [ ^self subclassResponsibility ]
@@ -462,5 +463,5 @@ CityEventCatalog extend [
   ]
 ]
 
-"requires: Array City CityEventCatalog CityHint CityInfo CityLoan CityObject CityPost CityText DyingVillage LargeCityTier MidTownTier Object
+"requires: Array City CityEventCatalog CityHint CityInfo CityLoan CityObject CityPost CityText DyingVillage LargeCityTier MetropolisTier MidTownTier Object
   OrderedCollection"

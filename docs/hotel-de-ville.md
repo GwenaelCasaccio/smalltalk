@@ -20,7 +20,7 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Council | the 15 members: role, majority or opposition, hamlet, relation to you, pet topic; forecast of the budget vote | — |
 | Indicators | what you know of population, pupils, cash, approval and roads: value, range, source, week measured and received; your sources and what you caught them at; what is said at the café (in a small town: the general manager's monthly notes) | order an audit of the indicator |
 | Town | tier and population, zoning plan, social housing and the quota, the local paper's line and headlines | revise the zoning plan, order social housing |
-| Economy | mid-size town: the credit rating and its margin, debt capacity and the finance alert, jobs and unemployment, the six sectors, housing by district (homes, price index, vacancy), the staff level and absenteeism, delegated services, the next visit of the audit chamber; large city: the satellites (director, reported quality, subsidy, debt) and the consolidated debt, the neighbourhood councils' mood, the tram | set the staff level, appoint a satellite's director, consult a council, steer the tram |
+| Economy | metropolis: the council (member towns, barons, support, paralysis), directives, agencies, the centre's share, rent control, strategy, a crisis; mid-size town: the credit rating and its margin, debt capacity and the finance alert, jobs and unemployment, the six sectors, housing by district (homes, price index, vacancy), the staff level and absenteeism, delegated services, the next visit of the audit chamber; large city: the satellites (director, reported quality, subsidy, debt) and the consolidated debt, the neighbourhood councils' mood, the tram | set the staff level, appoint a satellite's director, consult a council, steer the tram |
 | Country and world | the government and whether it is your party, national opinion and the next elections, the economic cycle, growth, inflation, unemployment, the policy rate and the rate of new loans, energy, the version of the country's rules, the mayors' association, bills and laws with their stage, the forced grouping (deal, competences, neighbours and what each thinks of it); the world: climate, sanctions, commodity prices, the town's resources (state, jobs, price, the announced end of a mine) and the reconversion | lobby on a bill, join or leave the association, add or remove a partner, change seats or competences, choose a reconversion |
 | Politics | the council with each member's price, the coalition, the campaign and its lists, your promises, interest groups, the climate in town, known affairs, opinions by group and topic | pay a price, promise, merge with a list, answer an affair |
 | Org chart | the posts under the mayor, as a tree: holder, status, load, competence as you judge it, delegations; the union section; the legal number of cabinet collaborators | recruit on a vacant post, delegate on a held one, negotiate, appoint a collaborator |
@@ -36,6 +36,8 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Partie → Ville moyenne : nouvelle partie | start in Sainte-Claire, a mid-size town of 28 000 inhabitants |
 | Partie → Grande ville : nouvelle partie | start in Fonderange, an industrial city of 60 000 inhabitants with its satellites and the tram project |
 | Partie → Mine : nouvelle partie | start in Cuivreville, a mine town of 22 000 inhabitants whose copper price falls the second year |
+| Partie → Présidence de métropole : nouvelle partie | preside over the metropolis of Val-d'Orne: 690 000 inhabitants, 48 member towns, four barons |
+| Partie → Arrière : nouvelle partie (guerre, option explicite)… | the home-front town of Bréval-sur-Loue in a country at war; asks you to type *oui* first, since it plays war and an authoritarian regime in full |
 | Mairie → Voter le budget | put this year's budget to the council |
 | Mairie → Emprunter… | borrow: amount and years (the council votes) |
 | Mairie → Recruter… | fill a vacant post: contract (at once, 15 % dearer) or titular (after a competition) |
@@ -48,6 +50,12 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Mairie → Tramway… | large city: launch the tram (council vote), provide a 10 % contingency, or abandon it (2 slots) |
 | Mairie → Quartiers : consulter un conseil… | large city: consult a district's neighbourhood council (1 slot) |
 | Mairie → Satellites : nommer un directeur… | large city: a professional or a loyal friend at the head of a satellite |
+| Mairie → Métropole : directives… | metropolis: cautious, balanced or bold handling of a topic's files (1 slot) |
+| Mairie → Investissements : part de la ville-centre… | metropolis: the centre's share of investment, 0 to 100 % (council vote, 2 slots) |
+| Mairie → Urbanisme : encadrer les loyers (ou non) | metropolis: rent control on or off (council vote, 2 slots) |
+| Mairie → Attractivité ou quartiers… | metropolis: balanced, international attractiveness or the neighbourhoods (2 slots) |
+| Mairie → Barons : accord avec un maire… | metropolis: an equipment of 2 M€ in a member town for its support (1 slot) |
+| Mairie → Gérer la crise (cellule de crise) | metropolis: take a crisis in hand, 200 k€ (3 slots) |
 | Politique → Promettre… | during the campaign: promise to act on a topic (up to 8) |
 | Politique → Fusionner avec une liste… | between the rounds: absorb a list above 5 % |
 | Politique → Négocier avec un élu… | pay a councillor's price: a delegation, or an equipment in his district (30 k€) |
@@ -63,6 +71,12 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Pays → Intercommunalité : partenaires… / Sièges proposés… / Compétences transférées… / Taux harmonisé… | shape the grouping the law requires |
 | Pays → Proposer l'accord | the partners sign if the grouping is large enough and each of them accepts (2 slots) |
 | Pays → Reconversion… | a town with a mine: an industrial zone, heritage tourism or keeping the mine open (2 slots, once) |
+| Pays → Opposition, exil ou collaboration : votre position… | dark times only: your stance under the regime (2 slots); resigning ends the game |
+| Pays → Guerre : accueillir des réfugiés… | dark times only: 0 to 5 000 people (1 slot) |
+| Pays → Entretenir les abris (300 k€ par an) | dark times only, at war: fewer people flee when the front comes near |
+| Pays → Justice transitionnelle : épuration ou amnistie… | during the transition: dismiss the disloyal agents of the old regime, or not (2 slots) |
+| Pays → Dettes de l'ancien régime… | during the transition: honour or repudiate the loans taken under the regime (repudiating costs 3 points on new loans) |
+| Pays → Manière de reconstruire… | after a ceasefire: rebuild as before (faster) or otherwise (slower, then leisure and living) |
 
 ## Rules of the village (step 1)
 
@@ -285,6 +299,67 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
   once its firms settle; tourism, 11 %; keeping the mine, 7 % and the largest population, as long as
   the price comes back.
 
+## The metropolis (step 12)
+
+- From **250 000 inhabitants** (back under 225 000) you preside over a metropolis: 22 slots of
+  attention, and a **metropolitan council** of member towns. Each member has seats (one per 10 000
+  inhabitants, at least one; a baron's count twice), a party and a relation to you that drifts each
+  month toward what the metropolis does for it: the centre wants its share of investment, the
+  periphery the rest; the right dislikes rent control, barons are harder to please. A vote passes
+  with more than half the seats. Each quarter the council weighs you: **two weak quarters paralyse
+  it** until a quarter with a majority.
+- **Directives**: you no longer see most files. Each month the services handle about one per 5 000
+  inhabitants, nine in ten out of your sight, under your directive per topic (housing, transport,
+  jobs, living, safety): *cautious* lets the topic slip now and then, *balanced* costs 100 k€ a month,
+  *bold* 300 k€, improves the topic and signs files too fast (the scandal risk rises).
+- **Agencies**: attractiveness (the services sector), planning (new homes), data. **Rent control**
+  lowers housing prices toward the index 100. **Strategy**: international attractiveness pleases the
+  centre and business, the neighbourhoods please the periphery.
+- **Crisis mode**: about once in four years a flood, riots or a strike break out. Without a crisis
+  cell the severity grows each month and costs cash and opinion; past 120 the crisis is lost
+  (integrity falls). A cell brings it down.
+- **The barons' metropolis** (Val-d'Orne): 690 000 inhabitants in six districts, 48 member towns and
+  120 seats, four barons (the centre and three big suburbs of both sides), a fragile coalition.
+- A metropolis week costs about 24 M VM instructions on average (about 20 ms) and 50 M at a month's
+  start; the issue asked for under 50 ms.
+
+## Dark times: regime and war (step 13)
+
+War and authoritarian regimes are distant by default. With the option **`darkTimes`** off, the
+regime never changes, nobody is mobilised, and a war abroad is only news that raises the price of
+energy. The full version is there for players who choose it (the home-front scenario requires it
+and asks for confirmation), and treats its subject with gravity: no heroism for sale, choices with
+consequences that outlive the regime.
+
+- **The regime** moves on its own stream, or as the scenario writes it: a **state of emergency**
+  (curfew, gatherings banned, the prefect takes the municipal police), an **authoritarian drift**
+  (the paper is censored and repeats the official line, a delegate sits beside the mayor, local
+  elections are postponed, associations are branded foreign agents), a **junta** (a mayor who does
+  not collaborate is removed and leaves into exile), then a **democratic transition** and, a year
+  later, democracy again. Under censorship every reading of the indicators widens and the chain of
+  command hides bad news.
+- **Your stance** (Pays → votre position): collaborate, resist from within, join an organised
+  opposition, go into exile, resign. Each month under the regime leaves a **record with its
+  witnesses**, hidden. Resisting and opposing risk arrest (6 or 12 per mille a month, one more per
+  disloyal agent around you, 25 at most; in the home-front town about half of the resisting mayors
+  are arrested); arrest ends the game. In exile you keep only your stance. Resigning
+  ends the game.
+- **The transition re-reads the records**: months of collaboration lower integrity and relations,
+  months of resistance and opposition raise them; a long collaboration (two years or more) may end in
+  a purge that bars you from office. The new council chooses between **purge** and **amnesty** of
+  the administration, and whether to **honour or repudiate** the loans taken under the regime.
+- **War**: mobilisation (a tenth of the 20-40 year-olds leave, the administration loses 3 % of its
+  agents, the town pays allowances), **requisitions** (the gymnasium as a sorting centre, the buses;
+  comply or negotiate), **refugees** (solidarity at first, then tension after six months when the
+  school or housing is saturated), a **blockade** (energy and grain prices, a black market), a **near
+  front** (curfew, damaged roads and buildings, people flee, fewer with shelters). After the
+  **ceasefire** the mobilised come back and national aid arrives in slow tranches over two years:
+  rebuild as before, or otherwise (slower, then leisure and a better living opinion).
+- **The home-front town** (Bréval-sur-Loue): 35 000 inhabitants, an arms factory that hires, a state
+  of emergency and a war from the first week; refugees in week 6, requisitions in week 10, the
+  authoritarian drift in week 40, a ceasefire in week 120, the transition in week 180 (the regime
+  may fall earlier on its own).
+
 ## Local politics (step 5)
 
 - **The election**: under 1 000 inhabitants, a vote for candidates (the village). From 1 000, a
@@ -353,7 +428,7 @@ first project.
 | `loanRateBp:` (on `CountryModel`) | the national rate of new loans (the central bank moves it in a moving country) | 400, or the policy rate + 250 |
 | `realism:` | `#faithful` (real procedures and delays), `#simplified` (delays halved) | `#faithful` |
 | `terms:` | 1 to 6 | 2 (12 years) |
-| `darkTimes:` | regime change and war in full (later steps) | off |
+| `darkTimes:` | regime change and war in full; off, they stay at a distance (a war abroad is news and an energy price) | off |
 
 The law is data too (`CountryModel generic`: term length, council size by population, list vote
 threshold, budget deadline, grant formula, rate ceilings, loan rate).

@@ -55,14 +55,14 @@ CityObject subclass: CityEventDef [
 ]
 
 Object subclass: CityEventCatalog [
-  | events |
+  | events byTier |
   "every event of every tier (dossiers are looked up here whatever the tier)"
-  CityEventCatalog class >> all [ ^self new setEvents: ((self villageData , self townData , self politicsData , self midData , self nationData , self largeData) collect: [:a | CityEventDef fromLiteral: a]) ]
+  CityEventCatalog class >> all [ ^self new setEvents: ((self villageData , self townData , self politicsData , self midData , self nationData , self largeData , self warData) collect: [:a | CityEventDef fromLiteral: a]) ]
   CityEventCatalog class >> village [ ^self all ]
   "keys of the events drawn at random in a tier: the small town has its own and some of the village's"
   CityEventCatalog class >> keysFor: aTier [
     aTier == #smallTown ifTrue: [^(self townData collect: [:a | a first]) , self sharedKeys , (self politicsData collect: [:a | a first])].
-    aTier == #largeCity ifTrue: [
+    (aTier == #largeCity or: [aTier == #metropolis]) ifTrue: [
       ^(self largeData collect: [:a | a first]) , (self midData collect: [:a | a first]) , (self townData collect: [:a | a first]) , self sharedKeys
         , (self politicsData collect: [:a | a first])].
     aTier == #midTown ifTrue: [
@@ -82,7 +82,13 @@ Object subclass: CityEventCatalog [
     (events collect: [:e | e key]) asSet size = events size ifFalse: [^CityError signal: 'city: duplicate event key']
   ]
   events [ ^events ]
-  eventsFor: aTier [ | keys | keys := self class keysFor: aTier. ^events select: [:e | keys includes: e key] ]
+  "the events of a tier, in catalog order, selected once per catalog"
+  eventsFor: aTier [
+    byTier isNil ifTrue: [byTier := IdentityDictionary new].
+    ^byTier at: aTier ifAbsent: [| keys |
+      keys := (self class keysFor: aTier) asSet.
+      byTier at: aTier put: (events select: [:e | keys includes: e key])]
+  ]
   at: aKey [ ^events detect: [:e | e key == aKey] ifNone: [CityError signal: 'city: no event ' , aKey printString] ]
   size [ ^events size ]
   CityEventCatalog class >> villageData [
@@ -368,7 +374,7 @@ Object subclass: CityEventCatalog [
   CityEventCatalog class >> textEntries [
     | r |
     r := OrderedCollection new.
-    (self villageTexts , self townTexts , self politicsTexts , self midTexts , self nationTexts , self largeTexts) do: [:t | | k |
+    (self villageTexts , self townTexts , self politicsTexts , self midTexts , self nationTexts , self largeTexts , self warTexts) do: [:t | | k |
       k := 'city.ev.' , (t at: 1).
       r add: {(k , '.title') asSymbol. t at: 3. t at: 2}; add: {(k , '.brief') asSymbol. t at: 5. t at: 4}.
       6 to: t size do: [:i | | o | o := t at: i. r add: {(k , '.' , o first) asSymbol. o at: 3. o at: 2}]].
@@ -376,4 +382,4 @@ Object subclass: CityEventCatalog [
   ]
 ]
 
-"requires: Array CityCondition CityEffects CityError CityObject Object OrderedCollection"
+"requires: Array CityCondition CityEffects CityError CityObject IdentityDictionary Object OrderedCollection"
