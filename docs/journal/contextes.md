@@ -549,3 +549,24 @@ A send and return of translated code (573) still costs more than an interpreted 
 functions called from translated code, with their arguments, and the translated callee is called
 through `fn value` and nested; the interpreter's send stays inside `run-fast!`. Going further means
 inlining the fast path into the translated code (LIR), which is larger work.
+
+### Fix: the return of translated code keeps the interrupt window
+
+CI on #736 (and the `ST_GC_STEP=200 ST_GC_YOUNG=65536` variant) found
+`TlsStreamTest>>testReaderAndWriterInTwoProcesses` timing out, deterministically; it passes with the
+method JIT off. Bisected by rebuilding the runtime: with `stjit-return!` reduced to `do-return!` the
+test passes, so the cause is item 1's return path. Before #713 every return of translated code into a
+translated sender went through `do-return!`, which sets `ip-code` to the sender's bytecodes, so the
+nested `stjit-send!` saw `ip-code` change and the translated caller left to the interpreter: an
+op-table handler, hence an interrupt window, at every return. `returnFast:ctx:` sets the JIT trap
+instead and the caller goes on in native code, so a pending interrupt waited much longer, and the
+test's reader and writer (each in its own process, with short time slices, serialized by `exclusive:`)
+stalled. `stjit-return!` now takes the fast path only when `Sys interruptWanted` is false, as the
+interpreter's return does since step 1; when an interrupt is wanted it runs `do-return!`, so the
+caller leaves and the interpreter delivers it. Cost: one IrqWanted test per return (jit1 send and return
+573 → 575 VM instructions, quick 205, two 580 → 582). I did not find a smaller reproduction: a socket reader and writer without TLS, a
+translated loop or recursion preempted by a `Delay` or by time slices all pass without the fix; the
+TLS test is the regression test (it fails without the fix, in the default run and under the
+small-step variant). Runs: suites tls (default, `ST_GC_STEP=200 ST_GC_YOUNG=65536`,
+`ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`), syscompile,
+optimizerqueue; programs 70-fast-*, 43-stjit; `st/boot/regen.sh` to a fixed point.

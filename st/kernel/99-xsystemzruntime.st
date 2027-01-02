@@ -8632,8 +8632,9 @@ Object subclass: SysRuntime [
     <arg: #v type: ''Oop''>
     | ctx r |
     ctx := (Lisp at: ''ip-ctx'') as: ''Word''.
-    r := self returnFast: (v as: ''Word'') ctx: ctx.
-    r ifTrue: [Lisp at: ''ip-sp'' put: ((r - ((Lisp at: ''ip-ctx'') as: ''Word'')) >> 3) - 3. ^0].
+    Sys interruptWanted ifFalse: [
+      r := self returnFast: (v as: ''Word'') ctx: ctx.
+      r ifTrue: [Lisp at: ''ip-sp'' put: ((r - ((Lisp at: ''ip-ctx'') as: ''Word'')) >> 3) - 3. ^0]].
     ^self doReturn: v
   ]
   SysRtInterp class >> doReturn: v [
