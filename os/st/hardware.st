@@ -1841,7 +1841,7 @@ Object subclass: AhciDriver [
         All add: d.
         d serve]
       cleanup: [:objs |
-        [(self new setObjects: objs) stop] on: Error do: [:e | nil].
+        [(self new setObjects: objs) shutDown] on: Error do: [:e | nil].
         objs do: [:o | (o respondsTo: #release) ifTrue: [o release]]];
       priority: 6;
       yourself
@@ -1912,6 +1912,29 @@ Object subclass: AhciDriver [
     line isNil ifFalse: [line count. regs longAt: 4 put: ((regs longAt: 4) bitOr: 2)].
     self identify
   ]
+  "the driver ended, maybe in the middle of a command (the supervisor's cleanup, on a driver made
+   anew: the port found by the command list it was given). First the controller's interrupts off,
+   then the port stopped and its status cleared: the line is given back to the kernel's device that
+   shares it, unmasked and without a handler for this controller, so a status left here would
+   interrupt for ever (#771); and the DMA buffers are freed next"
+  shutDown [
+    | pi a |
+    regs longAt: 4 put: ((regs longAt: 4) bitAnd: 16rFFFFFFFD).
+    pi := regs longAt: 16rC.
+    a := ctl deviceAddress bitAnd: 16rFFFFFFFF.
+    port := (0 to: 31) detect: [:i |
+      (pi bitAnd: (1 bitShift: i)) ~= 0 and: [(regs longAt: 16r100 + (16r80 * i)) = a]] ifNone: [^self].
+    self pr: 16r14 put: 0.
+    self stop.
+    self takeStatus
+  ]
+  "the port's interrupt status, cleared there and in the controller (which lets its line go)"
+  takeStatus [
+    | is |
+    is := self pr: 16r10.
+    is ~= 0 ifTrue: [self pr: 16r10 put: is. regs longAt: 8 put: (1 bitShift: port)].
+    ^is
+  ]
   "the port stopped (command list, then FIS receive), 500 ms at most each"
   stop [
     port isNil ifTrue: [^self].
@@ -1958,8 +1981,7 @@ Object subclass: AhciDriver [
     self pr: 16r38 put: 1.
     commands := commands + 1.
     end := Delay millisecondClock + 10000.
-    [is := self pr: 16r10.
-     is ~= 0 ifTrue: [self pr: 16r10 put: is. regs longAt: 8 put: (1 bitShift: port)].
+    [is := self takeStatus.
      ((is bitAnd: 16r40000000) ~= 0 or: [((self pr: 16r20) bitAnd: 1) ~= 0]) ifTrue: [
        ^HardwareError signal: 'ahci: disk error (command ' , (cmd printString: 16) , ', status ' , ((self pr: 16r20) printString: 16) , ')'].
      ((self pr: 16r38) bitAnd: 1) = 0] whileFalse: [
@@ -1967,7 +1989,10 @@ Object subclass: AhciDriver [
       line isNil
         ifTrue: [(Delay forMilliseconds: 1) wait]
         ifFalse: [interrupts := interrupts + (line waitTimeoutMs: 100). line acknowledge]].
-    "the port's status cleared above: the line (held by the kernel if level-triggered) let through"
+    "the status again: a command that ended between the two looks above left it set, and the line
+     would be held until the next command (#771)"
+    self takeStatus.
+    "the line (held by the kernel if level-triggered) let through"
     line isNil ifFalse: [interrupts := interrupts + line count. line acknowledge]
   ]
   check: lba count: n [

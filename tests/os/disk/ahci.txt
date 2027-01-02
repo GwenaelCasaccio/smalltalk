@@ -11,4 +11,9 @@ ahci: whole sectors only
 commands: true, interrupts: true
 restarted: 1, a new driver: true
 read again: true
+read, each end seen late: true
+no status left: true
+a status left set: true
+restarted: 2, a new driver: true
+read again: true
 the files on the kernel's disk
