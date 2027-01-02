@@ -458,10 +458,10 @@ fn clone_vm(
     child.sp = src.sp;
     child.fp = src.fp;
     child.ip = src.ip;
-    child.handled = src.handled;
+    child.irq.handled = src.irq.handled;
     child.handlers = src.handlers;
     child.irq_fps = src.irq_fps.clone();
-    child.pending = src.pending;
+    child.irq.pending = src.irq.pending;
     child.quantum = src.quantum;
     child.rhythm = src.child_rhythm(src.instructions());
     child.quantum_left = src.quantum_left - (src.armed - src.countdown);

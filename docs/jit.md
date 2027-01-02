@@ -179,7 +179,8 @@ unusual falls back, before changing any state, to the generic path, which is wha
   recursion made only of sends and returns stays preemptible, interpreted or translated
   (`tests/stl/70-fast-sends.st`, `70-fast-jit-sends.st`).
   In VM code translated by Cranelift, `IrqWanted` itself is in line: `pending & handled` is read
-  from the VM, and the helper `jit_irq_wanted` is called only when an interrupt key is armed (#761).
+  from the VM (`IrqWords`, `repr(C)`: native code is kept in caches and never reads a struct with the
+  Rust layout), and the helper `jit_irq_wanted` is called only when an interrupt key is armed (#761).
 
 Cost of a send and return (VM instructions, loop subtracted; `docs/journal/contextes.md`): full
 activation 493 interpreted, 574 translated at threshold 1, quick method 152 and 204. A translated

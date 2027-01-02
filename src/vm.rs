@@ -139,6 +139,20 @@ struct FuzzState {
 /// Where [`Vm::trace_inputs`] sends the journal: each line, newline included.
 pub type InputSink = Box<dyn FnMut(&str) + Send>;
 
+/// Words read by `IrqWanted` (`Vm::irq_wanted`), in line in the code of the Cranelift JIT through
+/// `JitCtx::irq` (#761). `repr(C)`: this code is kept in native caches, and the one shipped with the
+/// bare-metal kernel is made by a host build, where `Vm` has another layout.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct IrqWords {
+    /// Pending interrupts (bit n = vector n).
+    pub(crate) pending: u64,
+    /// Vectors that have a handler (bit n).
+    pub(crate) handled: u64,
+    /// Key that raises `SIGINT` (0 = none).
+    pub(crate) key: u64,
+}
+
 pub struct Vm {
     code: crate::codebuf::CodeBuf,
     mem: Memory,
@@ -177,18 +191,15 @@ pub struct Vm {
     if_flag: bool,
     /// `if_flag` et au moins un handler : seul test fait à chaque instruction.
     watch: bool,
-    /// Interruptions en attente (bit n = vecteur n).
-    pending: u64,
-    /// Vecteurs qui ont un handler (bit n) et leurs adresses.
-    handled: u64,
+    /// Words of the interrupt poll, also read by native code.
+    irq: IrqWords,
+    /// Addresses of the handlers of the vectors in `irq.handled`.
     handlers: [u64; VECTORS as usize],
     /// `fp` des cadres d'interruption en cours (le `Ret` qui dépile le sommet rétablit IF).
     irq_fps: Vec<u64>,
     /// Vrais signaux POSIX reçus (`attach_signals`) et actions d'origine des signaux interceptés.
     signals: bool,
     saved_actions: Vec<Option<signal::Saved>>,
-    /// Touche qui lève `SIGINT` (0 = aucune).
-    irq_key: u64,
     /// Interruptions levées par les jobs du système de fichiers (`fs::JOBS_VECTOR`).
     notifier: fs::Notifier,
     /// Tranche en instructions (0 = aucune) et instructions restantes (`u64::MAX` si aucune).
@@ -404,13 +415,11 @@ impl Vm {
             poll_count: 0,
             if_flag: false,
             watch: false,
-            pending: 0,
-            handled: 0,
+            irq: IrqWords::default(),
             handlers: [0; VECTORS as usize],
             irq_fps: Vec::new(),
             signals: false,
             saved_actions: (0..VECTORS).map(|_| None).collect(),
-            irq_key: 0,
             notifier: fs::Notifier::default(),
             quantum: 0,
             quantum_left: u64::MAX,
@@ -506,7 +515,7 @@ impl Vm {
         if n >= VECTORS {
             return Err(VmError::BadVector(n));
         }
-        self.pending |= 1 << n;
+        self.irq.pending |= 1 << n;
         self.resync();
         Ok(())
     }
@@ -523,7 +532,7 @@ impl Vm {
         }
         self.signals = true;
         for n in 0..VECTORS {
-            if self.handled & (1 << n) != 0 {
+            if self.irq.handled & (1 << n) != 0 {
                 self.saved_actions[n as usize] = signal::install(n);
             }
         }
@@ -733,7 +742,7 @@ impl Vm {
 
     /// Interruptions en attente (bit n = vecteur n).
     pub fn pending_interrupts(&self) -> u64 {
-        self.pending
+        self.irq.pending
     }
 
     /// État du drapeau IF.
@@ -1104,11 +1113,11 @@ impl Vm {
             }
             Instr::Sti => {
                 self.set_if(true);
-                if self.irq_key != 0 {
+                if self.irq.key != 0 {
                     self.poll_irq_key();
                 }
             }
-            Instr::SetIrqKey => self.irq_key = self.pop()?,
+            Instr::SetIrqKey => self.irq.key = self.pop()?,
             Instr::SetQuantum => {
                 self.retired += self.armed - self.countdown;
                 self.quantum = self.pop()?;
@@ -1166,7 +1175,7 @@ impl Vm {
                 }
                 let slot = &mut self.saved_actions[n as usize];
                 if addr == NO_HANDLER {
-                    self.handled &= !(1 << n);
+                    self.irq.handled &= !(1 << n);
                     if let Some(saved) = slot.take() {
                         signal::uninstall(n, saved);
                     }
@@ -1175,7 +1184,7 @@ impl Vm {
                         return Err(VmError::BadJump(addr));
                     }
                     self.handlers[n as usize] = addr;
-                    self.handled |= 1 << n;
+                    self.irq.handled |= 1 << n;
                     if self.signals && slot.is_none() {
                         *slot = signal::install(n);
                     }
@@ -1472,21 +1481,22 @@ impl Vm {
     /// quand elle a mis `TICK` en attente.
     /// La touche d'interruption est sondée ici comme par `Sti` (une fois sur 512).
     pub(crate) fn irq_wanted(&mut self) -> bool {
-        if self.irq_key != 0 {
+        if self.irq.key != 0 {
             self.poll_irq_key();
         }
         // seulement l'état de la VM : signaux et notifications, venus d'autres fils, sont rassemblés
         // dans `pending` par le chemin lent (`arm` le fait tomber sur l'instruction suivante) ; les
         // regarder ici rendrait le compte d'instructions dépendant de leur rythme
-        self.pending & self.handled != 0
+        self.irq.pending & self.irq.handled != 0
     }
 
     pub(crate) fn sti_cli_quiet(&self, countdown: u64) -> bool {
         !self.if_flag
             && countdown > 2
-            && self.irq_key == 0
+            && self.irq.key == 0
             && self.coverage.is_none()
-            && (self.handled == 0 || (self.pending & self.handled == 0 && !(self.signals && signal::any()) && !self.notifier.any()))
+            && (self.irq.handled == 0
+                || (self.irq.pending & self.irq.handled == 0 && !(self.signals && signal::any()) && !self.notifier.any()))
     }
 
     /// `MemCopy` (`fill` faux) ou `MemFill` exécutée depuis le code natif (`jit::jit_bulk`) quand
@@ -1532,7 +1542,7 @@ impl Vm {
 
     fn set_if(&mut self, on: bool) {
         self.if_flag = on;
-        self.watch = on && self.handled != 0;
+        self.watch = on && self.irq.handled != 0;
         self.resync();
     }
 
@@ -1545,12 +1555,12 @@ impl Vm {
             // fin de tranche : `TICK` en attente, tranche suivante
             self.quantum_left = self.next_slice();
             if self.quantum != 0 {
-                self.pending |= 1 << TICK;
+                self.irq.pending |= 1 << TICK;
             }
         }
         if self.watch {
             self.merge_external();
-            if self.pending & self.handled != 0 {
+            if self.irq.pending & self.irq.handled != 0 {
                 self.deliver()?;
             }
         }
@@ -1571,14 +1581,18 @@ impl Vm {
         }
         if self.watch && self.replaying() {
             // replay: the slow path stops at the next recorded merge, never on the host's bits
-            n = if self.pending & self.handled != 0 { 1 } else { n.min(SIGNAL_POLL) };
+            n = if self.irq.pending & self.irq.handled != 0 {
+                1
+            } else {
+                n.min(SIGNAL_POLL)
+            };
             if let Some(at) = self.replay_next_pending()
                 && at > self.retired
             {
                 n = n.min(at - self.retired);
             }
         } else if self.watch {
-            n = if self.pending & self.handled != 0 || (self.signals && signal::any()) || self.notifier.any() {
+            n = if self.irq.pending & self.irq.handled != 0 || (self.signals && signal::any()) || self.notifier.any() {
                 1
             } else {
                 n.min(SIGNAL_POLL)
@@ -1630,9 +1644,9 @@ impl Vm {
         // touche d'interruption armée (REPL pendant une évaluation) : une attente sans lecteur de
         // touches (un processus attend un programme, `tail -f` muet) la guette aussi, sinon Ctrl-C
         // n'était vu qu'au prochain calcul (sondage à `Sti`)
-        let watch_irq = !watch_input && self.irq_key != 0;
+        let watch_irq = !watch_input && self.irq.key != 0;
         loop {
-            if watch_irq && self.take_key(self.irq_key) {
+            if watch_irq && self.take_key(self.irq.key) {
                 self.raise_external(1 << signal::SIGINT);
             }
             if self.deliverable() {
@@ -1669,10 +1683,13 @@ impl Vm {
                 // réplique : un message du parent n'est vu qu'ici, quand rien d'autre ne tourne et
                 // après les échéances : au même point sur toutes les répliques, quel que soit le
                 // moment où il est arrivé ; une échéance future n'échoit qu'avec l'heure d'une entrée
-                if !self.replica_raised && self.link.as_ref().is_some_and(|l| l.has_inbox()) && self.handled & (1 << fs::JOBS_VECTOR) != 0 {
+                if !self.replica_raised
+                    && self.link.as_ref().is_some_and(|l| l.has_inbox())
+                    && self.irq.handled & (1 << fs::JOBS_VECTOR) != 0
+                {
                     self.replica_raised = true;
                     self.notifier.mark_any();
-                    self.pending |= 1 << fs::JOBS_VECTOR;
+                    self.irq.pending |= 1 << fs::JOBS_VECTOR;
                     return Some(2);
                 }
                 remaining = None;
@@ -1807,29 +1824,29 @@ impl Vm {
             self.replay_pending();
             return;
         }
-        let before = self.pending;
+        let before = self.irq.pending;
         if self.signals {
-            self.pending |= signal::take();
+            self.irq.pending |= signal::take();
         }
         let bits = self.notifier.take();
         // réplique : un message du parent ne lève rien ici (le moment dépend du rythme réel) ;
         // il est vu à l'`Idle` (`idle_at`)
-        self.pending |= if self.replica.is_some() {
+        self.irq.pending |= if self.replica.is_some() {
             bits & !(1 << fs::JOBS_VECTOR)
         } else {
             bits
         };
-        if self.input_trace.is_some() && self.pending != before {
-            self.note_input("pending", self.pending & !before, 0);
+        if self.input_trace.is_some() && self.irq.pending != before {
+            self.note_input("pending", self.irq.pending & !before, 0);
         }
     }
 
     /// The interrupt key seen outside `merge_external` (journaled as a merge).
     fn raise_external(&mut self, bits: u64) {
-        let before = self.pending;
-        self.pending |= bits;
-        if self.input_trace.is_some() && self.pending != before {
-            self.note_input("pending", self.pending & !before, 0);
+        let before = self.irq.pending;
+        self.irq.pending |= bits;
+        if self.input_trace.is_some() && self.irq.pending != before {
+            self.note_input("pending", self.irq.pending & !before, 0);
         }
     }
 
@@ -1894,7 +1911,7 @@ impl Vm {
     /// Une interruption livrable est-elle en attente (signaux et jobs compris) ?
     fn deliverable(&mut self) -> bool {
         self.merge_external();
-        self.pending & self.handled != 0
+        self.irq.pending & self.irq.handled != 0
     }
 
     /// Prochaine touche (`None` intérieur = fin de l'entrée) ; `KEY_SIGNAL` sans attendre si une
@@ -1965,7 +1982,7 @@ impl Vm {
     /// Sondage espacé de la touche d'interruption (à chaque `Sti`).
     fn poll_irq_key(&mut self) {
         self.poll_count = self.poll_count.wrapping_add(1);
-        if self.poll_count.is_multiple_of(512) && !self.replaying() && self.take_key(self.irq_key) {
+        if self.poll_count.is_multiple_of(512) && !self.replaying() && self.take_key(self.irq.key) {
             self.raise_external(1 << signal::SIGINT);
         }
     }
@@ -1973,11 +1990,11 @@ impl Vm {
     /// Livre l'interruption en attente de plus petit numéro : appel implicite de son handler
     /// avec le numéro en argument, IF = 0 jusqu'au retour.
     fn deliver(&mut self) -> Result<(), VmError> {
-        let n = (self.pending & self.handled).trailing_zeros() as u64;
+        let n = (self.irq.pending & self.irq.handled).trailing_zeros() as u64;
         if self.input_trace.is_some() {
             self.note_input("irq", n, 0);
         }
-        self.pending &= !(1 << n);
+        self.irq.pending &= !(1 << n);
         self.push(n)?;
         self.call(self.handlers[n as usize], 1)?;
         self.set_if(false);
@@ -2160,10 +2177,10 @@ impl Vm {
 
     fn image_state(&self) -> crate::image::VmState {
         crate::image::VmState {
-            handled: self.handled,
+            handled: self.irq.handled,
             handlers: self.handlers,
             quantum: self.quantum,
-            irq_key: self.irq_key,
+            irq_key: self.irq.key,
             clock_us: self.clock_us(),
             code_base: self.code_base,
             patches: self.patched.iter().map(|&a| (a, self.code[a as usize].encode())).collect(),
@@ -2384,13 +2401,13 @@ impl Vm {
         }
         // état hors mémoire : vecteurs (signaux POSIX réinstallés), tranche, touche, horloge
         self.handlers = state.handlers;
-        self.handled = state.handled;
+        self.irq.handled = state.handled;
         for n in 0..VECTORS {
-            if self.handled & (1 << n) != 0 && self.signals && self.saved_actions[n as usize].is_none() {
+            if self.irq.handled & (1 << n) != 0 && self.signals && self.saved_actions[n as usize].is_none() {
                 self.saved_actions[n as usize] = signal::install(n);
             }
         }
-        self.irq_key = state.irq_key;
+        self.irq.key = state.irq_key;
         self.retired += self.armed - self.countdown;
         self.quantum = state.quantum;
         self.quantum_left = if self.quantum == 0 { u64::MAX } else { self.quantum };

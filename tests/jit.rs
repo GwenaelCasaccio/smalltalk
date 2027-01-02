@@ -525,3 +525,25 @@ fn the_smalltalk_runtime_compiles_for_aarch64() {
     let n = vm::vm::jit::cross_compile(&compiled.code, &roots, "aarch64").unwrap_or_else(|e| panic!("runtime : {e}"));
     assert!(n > 500, "{n}");
 }
+
+#[test]
+fn native_code_reads_only_structs_of_fixed_layout() {
+    // #761: the native code cache shipped with the bare-metal kernel is made by a host build. An offset
+    // of a struct with the Rust layout (`Vm`) differs between the two, and the kernel refuses the
+    // whole cache (or reads the wrong field): every struct whose offsets are in `jit.rs` is `repr(C)`.
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/src/");
+    let jit = std::fs::read_to_string(format!("{root}vm/jit.rs")).unwrap();
+    let all = std::fs::read_to_string(format!("{root}vm.rs")).unwrap() + &jit;
+    let names: std::collections::BTreeSet<&str> = jit.split("offset_of!(").skip(1).map(|s| s.split(',').next().unwrap()).collect();
+    assert!(names.contains("JitCtx"), "{names:?}");
+    for name in names {
+        let end = all
+            .find(&format!("struct {name} {{"))
+            .unwrap_or_else(|| panic!("{name}: not found"));
+        let attributes = all[..end].rsplit("\n\n").next().unwrap();
+        assert!(
+            attributes.contains("#[repr(C)]"),
+            "{name} is not repr(C): its offsets depend on the build"
+        );
+    }
+}

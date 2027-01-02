@@ -189,7 +189,7 @@ impl Vm {
             self.fp,
             self.ip,
             u64::from(self.if_flag),
-            self.pending,
+            self.irq.pending,
             self.quantum_left - (self.armed - self.countdown),
             self.instructions(),
             u64::from(self.deny_spawn),
@@ -298,7 +298,7 @@ impl Vm {
         out.extend_from_slice(base_fp);
         self.put_head(&mut out);
         // état hors de la mémoire que garde une image : vecteurs, tranche, touche d'interruption
-        for v in [self.handled, self.quantum, self.irq_key] {
+        for v in [self.irq.handled, self.quantum, self.irq.key] {
             put_u64(&mut out, v);
         }
         for &h in &self.handlers {
@@ -443,9 +443,9 @@ impl Vm {
         for (at, b) in segs {
             self.mem.write_bytes(at, b).map_err(|e| e.to_string())?;
         }
-        self.handled = handled;
+        self.irq.handled = handled;
         self.quantum = quantum;
-        self.irq_key = irq_key;
+        self.irq.key = irq_key;
         self.handlers = handlers;
         if let Some(d) = debug {
             self.debug_info = alloc::sync::Arc::new(d.to_vec());
@@ -474,8 +474,8 @@ impl Vm {
         self.restore_code(&state)?;
         crate::image::restore(&mut self.mem, 0, &segs)?;
         self.handlers = state.handlers;
-        self.handled = state.handled;
-        self.irq_key = state.irq_key;
+        self.irq.handled = state.handled;
+        self.irq.key = state.irq_key;
         self.quantum = state.quantum;
         if !debug.is_empty() {
             self.debug_info = alloc::sync::Arc::new(debug.to_vec());
@@ -505,7 +505,7 @@ impl Vm {
         self.sp = sp;
         self.fp = fp;
         self.ip = ip;
-        self.pending = pending;
+        self.irq.pending = pending;
         self.quantum_left = qleft;
         self.retired = retired;
         self.armed = 0;

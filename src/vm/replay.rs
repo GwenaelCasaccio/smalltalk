@@ -251,7 +251,7 @@ impl Vm {
             self.fp,
             self.ip,
             self.instructions(),
-            self.pending,
+            self.irq.pending,
             u64::from(self.if_flag),
         ];
         let mut bytes = Vec::with_capacity(regs.len() * 8);
@@ -309,10 +309,10 @@ impl Vm {
                 Some(e) if e.kind == InputKind::Pending && e.at == now => {
                     let bits = e.a;
                     r.events.pop_front();
-                    let before = self.pending;
-                    self.pending |= bits;
-                    if self.input_trace.is_some() && self.pending != before {
-                        self.note_input("pending", self.pending & !before, 0);
+                    let before = self.irq.pending;
+                    self.irq.pending |= bits;
+                    if self.input_trace.is_some() && self.irq.pending != before {
+                        self.note_input("pending", self.irq.pending & !before, 0);
                     }
                 }
                 Some(e) if e.kind == InputKind::Pending && e.at < now => {
