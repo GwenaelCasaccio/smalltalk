@@ -1,0 +1,33 @@
+Feature: Apprendre, exercises checked by computer algebra
+  An exercise is replayed from its seed; an answer is judged on its value, then its form, then the
+  misconception a known wrong answer reveals.
+
+  Background:
+    Given the maths knowledge graph
+
+  Scenario: The programme of the last two collège years is loaded
+    Then it has at least 50 notions
+    And "zero-product" needs "factorisation" and "linear-equation"
+
+  Scenario: An exercise is replayed from its seed
+    When I draw the "linear-equation" exercise with seed 42
+    Then drawing it again with seed 42 gives the same statement
+
+  Scenario Outline: Answers to "Développer et réduire : 2(x + 1)"
+    Given the exercise "2(x + 1)" to expand and reduce
+    When I answer "<answer>"
+    Then the verdict is <verdict>
+
+    Examples:
+      | answer    | verdict    |
+      | 2x + 2    | correct    |
+      | 2 + 2x    | correct    |
+      | 2(x + 1)  | wrongForm  |
+      | 2x + 1    | wrong      |
+      | 2x +      | unreadable |
+
+  Scenario: A wrong answer names its misconception
+    Given the exercise "1/2 + 1/3" to compute
+    When I answer "2/5"
+    Then the verdict is wrong
+    And the misconception is "add-denominators"

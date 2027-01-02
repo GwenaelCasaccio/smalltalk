@@ -13,3 +13,30 @@ StepDefinitions subclass: DateSteps [
       (self expect: (d isNil ifTrue: ['none'] ifFalse: [d isoString])) to equal: (row at: 'date')]
   ]
 ]
+
+"Apprendre (tests/features/learn.feature)"
+StepDefinitions subclass: LearnSteps [
+  | graph item verdict |
+  mathsGraph [ <given: 'the maths knowledge graph'> graph := KnowledgeGraph maths ]
+  atLeast: n [ <then: 'it has at least {int} notions'> (self expect: graph size >= n) to beTrue ]
+  notion: a needs: b and: c [
+    <then: '{string} needs {string} and {string}'>
+    (self expect: ((graph at: a asSymbol) prerequisites includes: b asSymbol)) to beTrue.
+    (self expect: ((graph at: a asSymbol) prerequisites includes: c asSymbol)) to beTrue
+  ]
+  draw: kind seed: n [ <when: 'I draw the {string} exercise with seed {int}'> item := (ExerciseGenerator forKind: kind asSymbol) itemFor: n ]
+  again: n [ <then: 'drawing it again with seed {int} gives the same statement'> (self expect: (item generator itemFor: n) statement) to equal: item statement ]
+  expand: t [
+    <given: 'the exercise {string} to expand and reduce'>
+    item := Item notion: #'simple-distributivity' kind: #'simple-expand' seed: 0 statement: 'Développer et réduire : ' , t task: t
+      answer: (Cas canonical: t) form: #reduced distractors: #()
+  ]
+  compute: t [
+    <given: 'the exercise {string} to compute'>
+    item := Item notion: #'fraction-sum' kind: #'fraction-sum' seed: 0 statement: 'Calculer : ' , t task: t
+      answer: (Cas canonical: t) form: #simplified distractors: #(#(#'add-denominators' '2/5'))
+  ]
+  answer: s [ <when: 'I answer {string}'> verdict := item correct: s ]
+  verdictIs: s [ <then: 'the verdict is {word}'> (self expect: verdict verdict) to equal: s asSymbol ]
+  misconception: s [ <then: 'the misconception is {string}'> (self expect: verdict misconception) to equal: s asSymbol ]
+]

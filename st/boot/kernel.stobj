@@ -17854,7 +17854,7 @@ end
 sym do:
 end
 endclass
-file 82-categories.st 16923 337304853
+file 82-categories.st 16949 568755255
 class define CategoryError Error 14 -
 endclass
 class define ClassCategory Object 16 -
@@ -18097,13 +18097,13 @@ array 0
 end
 method c
 cm 0 0 5 0 kernelUnits SystemOrganizer 1 3
-src at 3370 7872
+src at 3370 7898
 lines 0 2 11 25
 temps
 code 07000e011a0109150f000d04020b001112
 cvar SystemOrganizer KernelUnits
 sym ==
-array 135
+array 136
 array 2
 str 31302d6f626a656374
 str 4e6f7961752d4f626a657473
@@ -18435,6 +18435,9 @@ array 2
 str 39392d6c697370
 str 4c697370
 array 2
+str 39392d6c6561726e
+str 41707072656e647265
+array 2
 str 39392d6f75746c696e65
 str 506c616e73
 array 2
@@ -18512,7 +18515,7 @@ str 4275726561752d506978656c73
 end
 method c
 cm 1 2 6 0 unitStem: SystemOrganizer 1 15
-src at 7943 8237
+src at 7969 8263
 lines 0 3 8 4 16 5 60 6 80 7 149 8
 temps aName s i
 code 05000f000009010d05011c010009020d050204021a0303152900050105021c040104051a0607142a0003153a00050204071a080109020d141000010d0501050204071a090005011c01000f0a0209010d05011c0100040b1a0303157900050105011c0100040c1a080105011c01000f0a02040d1a0e06147a00031593000501040705011c0100040b1a08010f0a020901149400010d05011112
@@ -18534,7 +18537,7 @@ sym =
 end
 method c
 cm 1 1 4 0 isKernelUnit: SystemOrganizer 1 4
-src at 8327 8467
+src at 8353 8493
 lines 0 3 9 4
 temps aName stem
 code 0005000f000109010d000f010017020f03011112
@@ -18554,7 +18557,7 @@ sym anySatisfy:
 end
 method c
 cm 1 2 6 0 categoryForUnit: SystemOrganizer 1 20
-src at 8675 9145
+src at 8701 9171
 lines 0 3 9 4 19 5 24 6 69 7 139 8 155 9
 temps aName stem i
 code 0005000f000109010d000f010017020f03010d040409020d050205011c05001a0604153200050105021c07010f080014330003154300050204041a090009020d141800010d050204041a0a03156f00050205011c05001a0604156b00050105021c0701040b1a0c06146c0003147000031589000501050204041a090005011c05000f0d020901148a00010d05010f0e00159900011101149a00010d070f050104041c07010f10000f11010501041205011c05000f0d020f13011112
@@ -18591,7 +18594,7 @@ sym ,
 end
 method i
 cm 0 0 3 0 init SystemOrganizer 0 3
-src at 9149 9271
+src at 9175 9297
 lines 0 1
 temps
 code 07000f01000a000d07000f01000a010d04020a020d030a040d07000f01000a050d12
@@ -18601,14 +18604,14 @@ int 0
 end
 method i
 cm 0 0 3 0 beLive SystemOrganizer 0 0
-src at 9367 9393
+src at 9393 9419
 lines 0 1
 temps
 code 020a040d12
 end
 method i
 cm 0 0 4 0 isLive SystemOrganizer 0 1
-src at 9396 9423
+src at 9422 9449
 lines 0 1
 temps
 code 0604021a00091112
@@ -18616,21 +18619,21 @@ sym ==
 end
 method i
 cm 0 0 3 -5 environment SystemOrganizer 0 0
-src at 9525 9553
+src at 9551 9579
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 3 -1003 environment: SystemOrganizer 0 0
-src at 9556 9615
+src at 9582 9641
 lines 0 1
 temps anEnvironment
 code 05000a030d12
 end
 method i
 cm 0 0 3 0 version SystemOrganizer 0 1
-src at 9686 9725
+src at 9712 9751
 lines 0 1
 temps
 code 000f00000d06021112
@@ -18638,7 +18641,7 @@ sym absorbLoaded
 end
 method i
 cm 0 0 4 0 changed SystemOrganizer 0 2
-src at 9728 9762
+src at 9754 9788
 lines 0 1
 temps
 code 060204001a01000a020d12
@@ -18647,7 +18650,7 @@ sym +
 end
 method i
 cm 1 0 5 0 unitOf: SystemOrganizer 0 4
-src at 10013 10092
+src at 10039 10118
 lines 0 1
 temps aName
 code 000f00000d060505000f010017020f03021112
@@ -18664,7 +18667,7 @@ sym at:ifAbsent:
 end
 method i
 cm 0 8 5 0 absorbLoaded SystemOrganizer 0 25
-src at 10095 10936
+src at 10121 10962
 lines 0 3 17 4 25 5 41 6 54 7 72 8 115 10 155 11 172 12 181 13 192 14 218 15 238 16
 temps a units i - n cat unit c
 code 0604021a0009150d00011410000011010d07010f020009000d05000f0300152700001101142800010d07040f050009010d040609020d05001c070009030d050205031a0804150c01050005021c09010f0a0009040d0500050204061a0b001c090109050d05000502040c1a0b001c090109060d0506011a0009168900060505040f0d010f0e00148a00031599000605050405061c0f02149a00010d0710050417110f120207130f140115fd000505011a000916c00000050405050f150214fa000506011a000916d600060105040f0d010f0e0014d7000315f9000501050617160f17020e011a000916f60009070d00050405070f150214fa000114fe00010d050204181a0b0009020d143e00010d12
@@ -18710,7 +18713,7 @@ int 3
 end
 method i
 cm 0 0 5 0 categories SystemOrganizer 0 6
-src at 10992 11105
+src at 11018 11131
 lines 0 2 5 3
 temps
 code 000f00000d06000f01000f02000e17030f04010d0f05001112
@@ -18731,7 +18734,7 @@ sym yourself
 end
 method i
 cm 0 0 4 0 categoryNames SystemOrganizer 0 3
-src at 11108 11165
+src at 11134 11191
 lines 0 1
 temps
 code 000f000017010f02011112
@@ -18748,7 +18751,7 @@ sym collect:
 end
 method i
 cm 0 0 3 0 size SystemOrganizer 0 2
-src at 11168 11212
+src at 11194 11238
 lines 0 1
 temps
 code 000f00000d06001c01001112
@@ -18757,7 +18760,7 @@ sym size
 end
 method i
 cm 1 0 4 0 includesCategory: SystemOrganizer 0 3
-src at 11215 11305
+src at 11241 11331
 lines 0 1
 temps aString
 code 000f00000d060005000f01000f02011112
@@ -18767,7 +18770,7 @@ sym includesKey:
 end
 method i
 cm 1 0 5 0 categoryNamed: SystemOrganizer 0 2
-src at 11308 11379
+src at 11334 11405
 lines 0 1
 temps aString
 code 00050017000f01021112
@@ -18782,7 +18785,7 @@ sym categoryNamed:ifAbsent:
 end
 method i
 cm 2 0 5 0 categoryNamed:ifAbsent: SystemOrganizer 0 5
-src at 11382 11547
+src at 11408 11573
 lines 0 2 5 3 26 4
 temps aString aBlock
 code 000f00000d0500011a010915180005010f02001101141900010d060005000f030005010f04021112
@@ -18794,7 +18797,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 1 5 0 checkName: SystemOrganizer 0 12
-src at 11550 11884
+src at 11576 11910
 lines 0 3 23 4 34 5 56 6 85 7
 temps aString s
 code 0500011a0009151500070104020f03011101141600010d05000f04000f050009010d05010f0600153600070104070f03011101143700010d050104080f09011553000701040a05010f0b010f03011101145400010d05011112
@@ -18813,7 +18816,7 @@ sym ,
 end
 method i
 cm 1 2 5 0 addCategory: SystemOrganizer 0 11
-src at 11940 12220
+src at 11966 12246
 lines 0 3 9 4 14 5 26 6 44 7 63 8 73 9 78 10
 temps aString s c
 code 0005000f000109010d000f01000d0600050117020f030209020d0502011a040915270001142b00050211010d070505010f06010e000f07010d0f080009020d0600050105021c09020d000f0a000d05021112
@@ -18837,7 +18840,7 @@ sym changed
 end
 method i
 cm 1 1 5 0 removeCategory: SystemOrganizer 0 14
-src at 12315 12664
+src at 12341 12690
 lines 0 3 9 4 40 5 75 6 86 7 93 8 98 9
 temps aString c
 code 0005000f000109010d0501011a01091526000702040305000f04000f05010f06011101142700010d05010f07001549000702040805010f09000f0501040a0f05010f06011101144a00010d060005010f09000f0b010d0501010f0c010d000f0d000d05011112
@@ -18858,7 +18861,7 @@ sym changed
 end
 method i
 cm 2 2 5 0 renameCategory:to: SystemOrganizer 0 17
-src at 12736 13194
+src at 12762 13220
 lines 0 3 9 4 40 5 49 6 71 7 105 8 116 9 124 10 134 11 139 12
 temps oldName newName c s
 code 0005000f000109020d0502011a01091526000702040305000f04000f05010f06011101142700010d0005010f070109030d050305020f08001a090615450005021101144600010d060005030f0a011567000702040b05030f0501040c0f05010f06011101146800010d060005020f08000f0d010d050205030f0e010d0600050305021c0f020d000f10000d05021112
@@ -18882,7 +18885,7 @@ sym changed
 end
 method i
 cm 1 0 4 0 nameOf: SystemOrganizer 0 7
-src at 13269 13527
+src at 13295 13553
 lines 0 2 32 3 60 4
 temps aClassOrName
 code 05000f000016100005000f010014110002151e0005000f02001101141f00010d050004030f0401153a0005000f03000f05000f02001101143b00010d05000f06000f02001112
@@ -18896,7 +18899,7 @@ sym categoryClassName
 end
 method i
 cm 2 0 5 0 classify:under: SystemOrganizer 0 3
-src at 13634 13768
+src at 13660 13794
 lines 0 2 5 3
 temps aClassOrName aString
 code 000f00000d000005000f010105010f02021112
@@ -18906,7 +18909,7 @@ sym basicClassify:under:
 end
 method i
 cm 2 2 5 0 basicClassify:under: SystemOrganizer 0 8
-src at 13771 14062
+src at 13797 14088
 lines 0 3 9 4 21 5 40 6 61 7 69 8 79 9 84 10
 temps aName aString c old
 code 0005010f000109020d0601050017010f020209030d050305021a030915260005021101142700010d0503011a030915350001143c00050305000f04010d050205000f05010d0601050005021c06020d000f07000d05021112
@@ -18927,7 +18930,7 @@ sym changed
 end
 method i
 cm 1 0 5 0 categoryOfClassNamed: SystemOrganizer 0 4
-src at 14140 14238
+src at 14166 14264
 lines 0 1
 temps aString
 code 000f00000d060105000f010017020f03021112
@@ -18944,7 +18947,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 0 5 0 categoryOf: SystemOrganizer 0 2
-src at 14241 14325
+src at 14267 14351
 lines 0 1
 temps aClassOrName
 code 000005000f00010f01011112
@@ -18953,7 +18956,7 @@ sym categoryOfClassNamed:
 end
 method i
 cm 1 1 5 0 forgetClassNamed: SystemOrganizer 0 8
-src at 14415 14665
+src at 14441 14691
 lines 0 3 5 4 20 5 37 6 48 7 59 8 64 9
 temps aString c
 code 000f00000d060105000f010017020f030209010d0501011a0409152300011101142400010d050105000f01000f05010d060105000f01000f06010d000f07000d05011112
@@ -18974,7 +18977,7 @@ sym changed
 end
 method i
 cm 1 1 4 0 classNamesIn: SystemOrganizer 0 6
-src at 14721 14942
+src at 14747 14968
 lines 0 3 24 4
 temps aCategoryOrName c
 code 050007000f0101150f0005001415000005000f020109010d0501011a03091526000404142b0005010f05001112
@@ -18987,7 +18990,7 @@ sym classNames
 end
 method i
 cm 1 1 4 0 classesIn: SystemOrganizer 0 6
-src at 14945 15301
+src at 14971 15327
 lines 0 3 8 4 14 8 20 9
 temps aCategoryOrName r
 code 07000f010009010d0005000f020117030f04010d05010f05001112
@@ -19020,7 +19023,7 @@ sym asArray
 end
 method i
 cm 1 0 5 0 printOn: SystemOrganizer 0 5
-src at 15304 15416
+src at 15330 15442
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06001c02000f03010d04040f01010d12
@@ -19034,7 +19037,7 @@ endclass
 class extend Behavior - 265 -
 method i
 cm 0 0 4 0 classCategory Behavior 0 4
-src at 15582 15666
+src at 15608 15692
 lines 0 1
 temps
 code 07000f0100000f02000f03011112
@@ -19045,7 +19048,7 @@ sym categoryOfClassNamed:
 end
 method i
 cm 0 0 3 0 categoryClassName Behavior 0 1
-src at 15812 15854
+src at 15838 15880
 lines 0 1
 temps
 code 000f00001112
@@ -19053,7 +19056,7 @@ sym persistentName
 end
 method i
 cm 0 0 4 0 persistentName Behavior 0 5
-src at 15988 16105
+src at 16014 16131
 lines 0 2 23 3
 temps
 code 0700011a0109151500000f02000f03001101141600010d0700000f04011112
@@ -19065,7 +19068,7 @@ sym persistentNameOf:
 end
 method i
 cm 0 1 5 0 category Behavior 0 3
-src at 16164 16220
+src at 16190 16246
 lines 0 1
 temps c
 code 000f00000e011a010916140009000d05000f02001112
@@ -19075,7 +19078,7 @@ sym name
 end
 method i
 cm 1 0 5 0 basicCategory: Behavior 0 4
-src at 16276 16372
+src at 16302 16398
 lines 0 1
 temps aString
 code 07000f0100000f020005000f03021112
@@ -19088,7 +19091,7 @@ endclass
 class extend Metaclass - 284 -
 method i
 cm 0 0 3 0 categoryClassName Metaclass 0 2
-src at 16395 16450
+src at 16421 16476
 lines 0 1
 temps
 code 000f00000f01001112
@@ -19098,7 +19101,7 @@ end
 endclass
 eval
 cm 0 0 5 0 doit UndefinedObject 0 10
-src at 16460 16688
+src at 16486 16714
 lines 0 287 13 289
 temps
 code 0700040107020f03001c04020d07050f0600011a0709152300070504080f09011424000111
@@ -415117,6 +415120,7205 @@ global Application
 global DomainTool
 sym register:
 end
+file 99-learn.st 23629 573382302
+class define LearnError Error 20 -
+endclass
+class define KnowledgeError LearnError 21 -
+endclass
+class define LearnRandom Object 23 -
+ivars a b c d
+method c
+cm 1 0 4 0 seed: LearnRandom 1 2
+src at 1675 1720
+lines 0 1
+temps anInteger
+code 000f000005000f01011112
+sym new
+sym seed:
+end
+method c
+cm 2 1 4 0 seed:stream: LearnRandom 1 7
+src at 1839 2015
+lines 0 3 13 4 24 5
+temps anInteger aSymbol h
+code 05000f000004011c020109020d05010f030017040f05010d0005020f06011112
+sym abs
+int 2147483647
+sym \\
+sym asString
+block
+cm 1 0 4 0 . LearnRandom 1 6
+src -
+lines 0 4
+temps ch
+code 08010204001a010805000f02001a030004041c05010c010213
+int 31
+sym *
+sym value
+sym +
+int 2147483647
+sym \\
+end
+sym do:
+sym seed:
+end
+method i
+cm 1 4 6 0 seed: LearnRandom 0 13
+src at 2018 2367
+lines 0 3 13 4 18 5 50 6 89 7
+temps anInteger x next i
+code 05000f000004011c020109010d170309020d05020f04000a000d05020f04000a010d05020f04000a020d05020f04000a030d06000601060206031c05011c05011c050104061a070615520004080a00145300010d040809030d040909040d050305041a0a04157a00000f0b000d050304081a0c0009030d145e00010d12
+sym abs
+int 4294967296
+sym \\
+block
+cm 0 0 5 0 . LearnRandom 0 11
+src -
+lines 0 4
+temps
+code 08010104001a010804021a030004041c05010c01010d08010104061a010808010104071c08011a030004091c0a0113
+int 1103515245
+sym *
+int 12345
+sym +
+int 2147483648
+sym \\
+int 2
+int -30
+sym bitShift:
+int 4294967295
+sym bitAnd:
+end
+sym value
+sym bitOr:
+int 0
+sym =
+int 1
+int 8
+sym <=
+sym nextWord
+sym +
+end
+method i
+cm 0 1 6 0 nextWord LearnRandom 0 7
+src at 2370 2564
+lines 0 3 20 4 35 5 65 6
+temps t
+code 0600060004001c010104021c03011c040109000d06010a000d06020a010d06030a020d0603060304051c01011c04010500050004061c01011c04011c04010a030d06031112
+int 11
+sym bitShift:
+int 4294967295
+sym bitAnd:
+sym bitXor:
+int -19
+int -8
+end
+method i
+cm 2 0 6 0 between:and: LearnRandom 0 6
+src at 2594 2691
+lines 0 1
+temps low high
+code 050105001a000415110005001101141200010d0500000f0100050105001a020104031a04001c05011a04001112
+sym <=
+sym nextWord
+sym -
+int 1
+sym +
+sym \\
+end
+method i
+cm 2 1 5 0 nonZeroBetween:and: LearnRandom 0 3
+src at 2734 2829
+lines 0 1
+temps low high v
+code 00050005010f000209020d050204011a0206160000010d05021112
+sym between:and:
+int 0
+sym =
+end
+method i
+cm 0 0 4 0 sign LearnRandom 0 6
+src at 2852 2917
+lines 0 1
+temps
+code 000f000004011c020104031a0406151600040114180004051112
+sym nextWord
+int 1
+sym bitAnd:
+int 0
+sym =
+int -1
+end
+method i
+cm 1 0 6 0 pick: LearnRandom 0 4
+src at 2920 2998
+lines 0 1
+temps aCollection
+code 050000040005001c01000f02021c03011112
+int 1
+sym size
+sym between:and:
+sym at:
+end
+endclass
+class define Notion Object 58 -
+ivars id subject level domain name prerequisites objectives misconceptions representations university
+method c
+cm 0 0 3 -1000003 subjects Notion 1 1
+src at 3186 3238
+lines 0 1
+temps
+code 04001112
+array 4
+sym maths
+sym physics
+sym chemistry
+sym history
+end
+method c
+cm 0 0 3 -1000003 levels Notion 1 1
+src at 3279 3367
+lines 0 1
+temps
+code 04001112
+array 12
+sym cp
+sym ce1
+sym ce2
+sym cm1
+sym cm2
+sym 6e
+sym 5e
+sym 4e
+sym 3e
+sym 2nde
+sym 1re
+sym terminale
+end
+method c
+cm 0 0 3 -1000003 domains Notion 1 1
+src at 3386 3557
+lines 0 3
+temps
+code 04001112
+array 15
+sym numbers
+sym algebra
+sym functions
+sym geometry
+sym measures
+sym data
+sym algorithms
+sym mechanics
+sym electricity
+sym energy
+sym waves
+sym matter
+sym reactions
+sym periods
+sym sources
+end
+method c
+cm 0 0 3 -1000003 representations Notion 1 1
+src at 3576 3668
+lines 0 1
+temps
+code 04001112
+array 8
+sym symbolic
+sym numeric
+sym graphic
+sym geometric
+sym verbal
+sym table
+sym timeline
+sym map
+end
+method c
+cm 0 0 3 -1000003 maxText Notion 1 1
+src at 3687 3703
+lines 0 1
+temps
+code 04001112
+int 400
+end
+method c
+cm 1 0 4 0 levelRank: Notion 1 2
+src at 3722 3774
+lines 0 1
+temps aSymbol
+code 000f000005000f01011112
+sym levels
+sym indexOf:
+end
+method c
+cm 2 0 5 0 fromData:subject: Notion 1 2
+src at 3940 4024
+lines 0 1
+temps anArray aSubject
+code 000f0000050005010f01021112
+sym new
+sym setData:subject:
+end
+method i
+cm 1 0 6 0 fail: Notion 0 7
+src at 4027 4142
+lines 0 1
+temps aString
+code 0700040106000f0200151600060004030f040114180004050f040105000f04010f06011112
+global KnowledgeError
+str 6b6e6f776c656467653a20
+sym isSymbol
+str 3a20
+sym ,
+str 
+sym signal:
+end
+method i
+cm 2 0 4 0 checkText:max: Notion 0 8
+src at 4145 4273
+lines 0 1
+temps s n
+code 05000f000015300005000f01000f0200152c0005000f030015280005001c040005011a050414290003142d00031431000315380001143e000004060f07010d12
+sym isString
+sym isSymbol
+sym not
+sym notEmpty
+sym size
+sym <=
+str 6261642074657874
+sym fail:
+end
+method i
+cm 1 0 5 0 checkId: Notion 0 7
+src at 4276 4434
+lines 0 2 35 3
+temps s
+code 05000f000015170005001c0100040204030f040214180003151f00011422000311010d050017050f06011112
+sym isSymbol
+sym size
+int 1
+int 48
+sym between:and:
+block
+cm 1 0 4 0 . Notion 0 4
+src -
+lines 0 3
+temps ch
+code 05000f0000161e0005000f0100161a00050004021a0306141b0002141f000213
+sym isLowercase
+sym isDigit
+char 45
+sym =
+end
+sym allSatisfy:
+end
+method i
+cm 2 0 4 0 checkSymbols:in: Notion 0 5
+src at 4437 4634
+lines 0 2 21 3
+temps anArray allowed
+code 05000f0000150c00011414000004010f020111010d050017030f04010d12
+sym isArray
+str 6e6f742061206c697374
+sym fail:
+block
+cm 1 0 5 0 . Notion 0 5
+src -
+lines 0 3
+temps s
+code 08010105000f0001150f000114200000040105000f02000f03010f04011b130113
+sym includes:
+str 756e6b6e6f776e2076616c756520
+sym printString
+sym ,
+sym fail:
+end
+sym do:
+end
+method i
+cm 2 0 5 0 setData:subject: Notion 0 52
+src at 4637 6483
+lines 0 2 38 3 65 4 75 5 101 6 106 7 120 8 130 9 161 10 171 11 202 12 212 13 279 14 307 15 349 16 362 17 412 18 425 19 438 20 486 21 493 23 499 24 546 25 561 26 604 27 621 28 634 29 651 30
+temps x aSubject
+code 05000f000015150005001c010004021a030614160003151d00011425000004040f050111010d00050004061c07010f0801153800011440000004090f050111010d050004061c07010a000d070a0f0b0005010f0c01155c000114640000040d0f050111010d05010a010d000500040e1c0701040f0f10020d0500040e1c07010a040d070a0f1100050004121c07010f0c011598000114a0000004130f050111010d050004121c07010a020d070a0f1400050004151c07010f0c0115c1000114c9000004160f050111010d050004151c07010a030d050004171c07010f0000150601050004171c07011c010004181a1904150201050004171c0701171a0f1b011403010314070103150e010114160100041c0f050111010d050004171c070106000f0c0115310100041d0f05011101143201010d050004171c07010f1e001c0100050004171c07011c01001a030615540101145c0100041f0f050111010d050004171c07010f20000a050d050004211c07010f0000158b01050004211c07011c0100040604220f2302148c010315930101149b010004240f050111010d050004211c070117250f26010d050004211c07010f20000a060d050004271c07010f000015d501050004271c07011c010004221a190414d6010315dd010114e5010004280f050111010d050004271c070117290f26010d050004271c0701172a0f2b010f1e001c0100050004271c07011c01001a03061519020114210200042c0f050111010d050004271c0701172d0f2b010a070d0500042e1c07010f0000154b020500042e1c07010f2f00144c020315530201145b020004300f050111010d000500042e1c0701070a0f31000f32020d0500042e1c07010f20000a080d00050004021c0701070a0f33000f10020d050004021c07010a090d12
+sym isArray
+sym size
+int 9
+sym =
+str 61206e6f74696f6e206861732039206669656c6473
+sym fail:
+int 1
+sym at:
+sym checkId:
+str 626164206964
+global Notion
+sym subjects
+sym includes:
+str 756e6b6e6f776e207375626a656374
+int 2
+int 120
+sym checkText:max:
+sym levels
+int 3
+str 756e6b6e6f776e206c6576656c
+sym domains
+int 4
+str 756e6b6e6f776e20646f6d61696e
+int 5
+int 12
+sym <=
+block
+cm 1 0 4 0 . Notion 0 1
+src -
+lines 0 13
+temps p
+code 0005000f000113
+sym checkId:
+end
+sym allSatisfy:
+str 6261642070726572657175697369746573
+str 697473206f776e20707265726571756973697465
+sym asSet
+str 726570656174656420707265726571756973697465
+sym copy
+int 6
+int 10
+sym between:and:
+str 6e65656473203120746f203130206f626a65637469766573
+block
+cm 1 0 5 0 . Notion 0 2
+src -
+lines 0 18
+temps o
+code 00050004000f010213
+int 200
+sym checkText:max:
+end
+sym do:
+int 7
+str 626164206d6973636f6e63657074696f6e73
+block
+cm 1 0 5 0 . Notion 0 11
+src -
+lines 0 22 55 23
+temps m
+code 05000f000015250005001c010004021a03061521000005000f04000f05011422000314260003152d00011436000004060f07011b13010d0005000f080004090f0a0213
+sym isArray
+sym size
+int 2
+sym =
+sym first
+sym checkId:
+str 626164206d6973636f6e63657074696f6e
+sym fail:
+sym last
+int 200
+sym checkText:max:
+end
+block
+cm 1 0 3 0 . Notion 0 1
+src -
+lines 0 24
+temps m
+code 05000f000013
+sym first
+end
+sym collect:
+str 7265706561746564206d6973636f6e63657074696f6e
+block
+cm 1 0 3 0 . Notion 0 1
+src -
+lines 0 25
+temps m
+code 05000f000013
+sym copy
+end
+int 8
+sym notEmpty
+str 6e65656473206120726570726573656e746174696f6e
+sym representations
+sym checkSymbols:in:
+sym maxText
+end
+method i
+cm 0 0 3 -2 id Notion 0 0
+src at 6486 6496
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 subject Notion 0 0
+src at 6499 6519
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 level Notion 0 0
+src at 6522 6538
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 4 0 levelRank Notion 0 2
+src at 6541 6579
+lines 0 1
+temps
+code 070006020f01011112
+global Notion
+sym levelRank:
+end
+method i
+cm 0 0 3 -5 domain Notion 0 0
+src at 6582 6600
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -6 name Notion 0 0
+src at 6603 6617
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 0 0 3 -7 prerequisites Notion 0 0
+src at 6620 6652
+lines 0 1
+temps
+code 06051112
+end
+method i
+cm 0 0 3 -8 objectives Notion 0 0
+src at 6655 6681
+lines 0 1
+temps
+code 06061112
+end
+method i
+cm 0 0 3 -9 misconceptions Notion 0 0
+src at 6714 6748
+lines 0 1
+temps
+code 06071112
+end
+method i
+cm 0 0 4 0 misconceptionIds Notion 0 2
+src at 6751 6811
+lines 0 1
+temps
+code 060717000f01011112
+block
+cm 1 0 3 0 . Notion 0 1
+src -
+lines 0 1
+temps m
+code 05000f000013
+sym first
+end
+sym collect:
+end
+method i
+cm 1 0 4 0 describeMisconception: Notion 0 2
+src at 6814 6917
+lines 0 1
+temps aSymbol
+code 060717000f01010d011112
+block
+cm 1 0 4 0 . Notion 0 3
+src -
+lines 0 1
+temps m
+code 05000f00000801001a010915190005000f02001b1301141a000113
+sym first
+sym ==
+sym last
+end
+sym do:
+end
+method i
+cm 0 0 3 -10 representations Notion 0 0
+src at 6920 6956
+lines 0 1
+temps
+code 06081112
+end
+method i
+cm 0 0 3 -11 university Notion 0 0
+src at 6959 6985
+lines 0 1
+temps
+code 06091112
+end
+method i
+cm 1 0 5 0 printOn: Notion 0 4
+src at 6988 7067
+lines 0 1
+temps aStream
+code 05000e04000f01010d0e06000f01010d04020f03010d12
+str 4e6f74696f6e28
+sym nextPutAll:
+char 41
+sym nextPut:
+end
+endclass
+class define KnowledgeGraph Object 131 -
+ivars subject notions order
+method c
+cm 0 0 3 -1000003 maxNotions KnowledgeGraph 1 1
+src at 7159 7179
+lines 0 1
+temps
+code 04001112
+int 2000
+end
+method c
+cm 2 0 5 0 fromData:subject: KnowledgeGraph 1 2
+src at 7206 7290
+lines 0 1
+temps anArray aSubject
+code 000f0000050005010f01021112
+sym new
+sym setData:subject:
+end
+method c
+cm 0 0 5 0 maths KnowledgeGraph 1 4
+src at 7375 7437
+lines 0 1
+temps
+code 0007000f010004020f03021112
+global MathsCatalog
+sym notions
+sym maths
+sym fromData:subject:
+end
+method i
+cm 2 1 4 0 setData:subject: KnowledgeGraph 0 16
+src at 7440 8270
+lines 0 3 42 4 47 5 55 6 65 7 67 9 73 10 75 13 81 14
+temps anArray aSubject list
+code 05000f000015180005001c010007020f03001a04041419000315200001142900070504060f070111010d05010a000d07080f09000a010d0500170a0f0b0109020d0502170c0f0d010d0502170e0f0d010d0005020f0f010a020d12
+sym isArray
+sym size
+global KnowledgeGraph
+sym maxNotions
+sym <=
+global KnowledgeError
+str 6b6e6f776c656467653a20626164206e6f74696f6e206c697374
+sym signal:
+global Dictionary
+sym new
+block
+cm 1 0 5 0 . KnowledgeGraph 0 2
+src -
+lines 0 6
+temps x
+code 070005000801010f010213
+global Notion
+sym fromData:subject:
+end
+sym collect:
+block
+cm 1 0 5 0 . KnowledgeGraph 0 8
+src -
+lines 0 8 41 9
+temps n
+code 060105000f00000f01011527000702040305000f00000f040104050f04010f06011b1301142800010d060105000f000005001c070213
+sym id
+sym includesKey:
+global KnowledgeError
+str 6b6e6f776c656467653a20
+sym ,
+str 3a207265706561746564206e6f74696f6e
+sym signal:
+sym at:put:
+end
+sym do:
+block
+cm 1 0 4 0 . KnowledgeGraph 0 3
+src -
+lines 0 11 5 13
+temps n
+code 05000f000017010f020113
+sym prerequisites
+block
+cm 1 1 5 0 . KnowledgeGraph 0 10
+src -
+lines 0 12 12 13
+temps p q
+code 0601050017000f010209010d05010f02000801000f02001a0303153d00070404050801000f06000f070104080f070105000f07010f09011b1301143e000113
+block
+cm 0 0 5 0 . KnowledgeGraph 0 6
+src -
+lines 0 12
+temps
+code 070004010802000f02000f030104040f03010801000f03010f05011b130113
+global KnowledgeError
+str 6b6e6f776c656467653a20
+sym id
+sym ,
+str 3a20756e6b6e6f776e2070726572657175697369746520
+sym signal:
+end
+sym at:ifAbsent:
+sym levelRank
+sym >
+global KnowledgeError
+str 6b6e6f776c656467653a20
+sym id
+sym ,
+str 3a20707265726571756973697465206f662061206c61746572206c6576656c20
+sym signal:
+end
+sym do:
+end
+sym topologicalOrder:
+end
+method i
+cm 1 3 4 0 topologicalOrder: KnowledgeGraph 0 7
+src at 8393 9081
+lines 0 3 16 4 20 12 25 13 33 14
+temps list state out visit
+code 07000f010009010d07020f010009020d0109030d170309030d050017040f05010d05020f06001112
+global Dictionary
+sym new
+global OrderedCollection
+block
+cm 2 0 5 0 . KnowledgeGraph 0 21
+src -
+lines 0 6 25 7 74 8 102 9 116 10 127 11 141 12
+temps n depth
+code 08010105000f000017010f020204031a04091519000114950008010105000f000017050f020204061a04091548000707040805000f00000f0901040a0f09010f0b011b1301144900010d0501070c0f0d001a0e031564000707040f0f0b011b1301146500010d08010105000f000004061c10020d05000f110017120f13010d08010105000f000004031c10020d08010205000f140113
+sym id
+block
+cm 0 0 3 0 . KnowledgeGraph 0 0
+src -
+lines 0 6
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym done
+sym ==
+block
+cm 0 0 3 0 . KnowledgeGraph 0 0
+src -
+lines 0 7
+temps
+code 0113
+end
+sym active
+global KnowledgeError
+str 6b6e6f776c656467653a20
+sym ,
+str 3a206379636c65206f662070726572657175697369746573
+sym signal:
+global KnowledgeGraph
+sym maxNotions
+sym >
+str 6b6e6f776c656467653a20746f6f2064656570
+sym at:put:
+sym prerequisites
+block
+cm 1 0 6 0 . KnowledgeGraph 0 4
+src -
+lines 0 10
+temps p
+code 080203060105001c000108010104011a02000f030213
+sym at:
+int 1
+sym +
+sym value:value:
+end
+sym do:
+sym add:
+end
+block
+cm 1 0 5 0 . KnowledgeGraph 0 2
+src -
+lines 0 13
+temps n
+code 080103050004000f010213
+int 0
+sym value:value:
+end
+sym do:
+sym asArray
+end
+method i
+cm 0 0 3 -2 subject KnowledgeGraph 0 0
+src at 9084 9104
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 0 size KnowledgeGraph 0 1
+src at 9107 9129
+lines 0 1
+temps
+code 06011c00001112
+sym size
+end
+method i
+cm 0 0 3 -4 notions KnowledgeGraph 0 0
+src at 9165 9183
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 4 0 ids KnowledgeGraph 0 2
+src at 9186 9221
+lines 0 1
+temps
+code 060217000f01011112
+block
+cm 1 0 3 0 . KnowledgeGraph 0 1
+src -
+lines 0 1
+temps n
+code 05000f000013
+sym id
+end
+sym collect:
+end
+method i
+cm 1 0 4 0 includes: KnowledgeGraph 0 1
+src at 9224 9269
+lines 0 1
+temps anId
+code 060105000f00011112
+sym includesKey:
+end
+method i
+cm 1 0 5 0 at: KnowledgeGraph 0 2
+src at 9272 9377
+lines 0 1
+temps anId
+code 0601050017000f01021112
+block
+cm 0 0 5 0 . KnowledgeGraph 0 5
+src -
+lines 0 1
+temps
+code 070004010801000f02000f03010f040113
+global LearnError
+str 6c6561726e3a20756e6b6e6f776e206e6f74696f6e20
+sym printString
+sym ,
+sym signal:
+end
+sym at:ifAbsent:
+end
+method i
+cm 2 0 5 0 at:ifAbsent: KnowledgeGraph 0 1
+src at 9380 9444
+lines 0 1
+temps anId aBlock
+code 0601050005010f00021112
+sym at:ifAbsent:
+end
+method i
+cm 1 0 4 0 prerequisitesOf: KnowledgeGraph 0 4
+src at 9447 9533
+lines 0 1
+temps anId
+code 0005001c00010f010017020f03011112
+sym at:
+sym prerequisites
+block
+cm 1 0 4 0 . KnowledgeGraph 0 1
+src -
+lines 0 1
+temps p
+code 060105001c000113
+sym at:
+end
+sym collect:
+end
+method i
+cm 1 4 5 0 allPrerequisitesOf: KnowledgeGraph 0 12
+src at 9584 9983
+lines 0 3 16 4 33 5 41 6 49 7 63 8 84 9 105 10
+temps anId seen out queue p
+code 07000f010009010d07020f010009020d07020005001c03010f04000f050109030d05030f060016670005030f070009040d050105040f0801153f0001146300050105040f09010d0502060105041c03010f09010d0503060105041c03010f04000f0a010d142100010d05020f0b001112
+global Set
+sym new
+global OrderedCollection
+sym at:
+sym prerequisites
+sym withAll:
+sym isEmpty
+sym removeFirst
+sym includes:
+sym add:
+sym addAll:
+sym asArray
+end
+method i
+cm 1 0 4 0 dependentsOf: KnowledgeGraph 0 2
+src at 9986 10061
+lines 0 1
+temps anId
+code 060217000f01011112
+block
+cm 1 0 4 0 . KnowledgeGraph 0 2
+src -
+lines 0 1
+temps n
+code 05000f00000801000f010113
+sym prerequisites
+sym includes:
+end
+sym select:
+end
+method i
+cm 1 0 4 0 atLevel: KnowledgeGraph 0 2
+src at 10064 10123
+lines 0 1
+temps aLevel
+code 060217000f01011112
+block
+cm 1 0 4 0 . KnowledgeGraph 0 2
+src -
+lines 0 1
+temps n
+code 05000f00000801001a010913
+sym level
+sym ==
+end
+sym select:
+end
+method i
+cm 1 0 4 0 inDomain: KnowledgeGraph 0 2
+src at 10126 10189
+lines 0 1
+temps aDomain
+code 060217000f01011112
+block
+cm 1 0 4 0 . KnowledgeGraph 0 2
+src -
+lines 0 1
+temps n
+code 05000f00000801001a010913
+sym domain
+sym ==
+end
+sym select:
+end
+method i
+cm 1 0 4 0 notionOfMisconception: KnowledgeGraph 0 2
+src at 10234 10343
+lines 0 1
+temps aSymbol
+code 060217000f01010d011112
+block
+cm 1 0 4 0 . KnowledgeGraph 0 2
+src -
+lines 0 1
+temps n
+code 05000f00000801000f010115160005001b13011417000113
+sym misconceptionIds
+sym includes:
+end
+sym do:
+end
+endclass
+class define Attempt Object 198 -
+ivars notion kind seed response verdict misconception time
+method c
+cm 4 0 7 0 item:response:verdict:time: Attempt 1 2
+src at 10488 10640
+lines 0 2
+temps anItem aString aVerdict anInteger
+code 000f000005000501050205030f01041112
+sym new
+sym setItem:response:verdict:time:
+end
+method i
+cm 4 0 6 0 setItem:response:verdict:time: Attempt 0 11
+src at 10643 10957
+lines 0 2 24 3 47 4 63 5
+temps anItem aString aVerdict anInteger
+code 05000f00000a000d05000f01000a010d05000f02000a020d0501040305011c040007050f06000f07010f08020a030d05020f09000a040d05020f0a000a050d05030a060d12
+sym notion
+sym kind
+sym seed
+int 1
+sym size
+global Cas
+sym maxInput
+sym min:
+sym copyFrom:to:
+sym verdict
+sym misconception
+end
+method i
+cm 0 0 3 -2 notion Attempt 0 0
+src at 10960 10978
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 kind Attempt 0 0
+src at 10981 10995
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 seed Attempt 0 0
+src at 10998 11012
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 response Attempt 0 0
+src at 11015 11037
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -6 verdict Attempt 0 0
+src at 11040 11060
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 0 0 4 0 isCorrect Attempt 0 2
+src at 11063 11097
+lines 0 1
+temps
+code 060404001a01091112
+sym correct
+sym ==
+end
+method i
+cm 0 0 3 -7 misconception Attempt 0 0
+src at 11100 11132
+lines 0 1
+temps
+code 06051112
+end
+method i
+cm 0 0 3 -8 time Attempt 0 0
+src at 11135 11149
+lines 0 1
+temps
+code 06061112
+end
+endclass
+class define Learner Object 219 -
+ivars id name audience level goal minutesPerSession tastes attempts
+method c
+cm 0 0 3 -1000003 audiences Learner 1 1
+src at 11364 11419
+lines 0 1
+temps
+code 04001112
+array 5
+sym child
+sym teen
+sym adult
+sym student
+sym teacher
+end
+method c
+cm 0 0 3 -1000003 goals Learner 1 1
+src at 11505 11558
+lines 0 1
+temps
+code 04001112
+array 4
+sym programme
+sym university
+sym curiosity
+sym exam
+end
+method c
+cm 2 0 5 0 id:name: Learner 1 2
+src at 11578 11640
+lines 0 1
+temps anId aString
+code 000f0000050005010f01021112
+sym new
+sym setId:name:
+end
+method i
+cm 2 0 4 0 setId:name: Learner 0 17
+src at 11643 12108
+lines 0 2 51 3 90 4 106 5 126 6
+temps anId aString
+code 05000f000015210005000f0100151d0005001c020004031a0404141e00031422000315290001143200070504060f070111010d05010f000015480005011c020004081a04041449000315500001145900070504090f070111010d05000f0a000a000d05010f0a000a010d040b0a020d040c0a030d040d0a040d040e0a050d070f0f10000a060d070f0f10000a070d12
+sym isString
+sym notEmpty
+sym size
+int 64
+sym <=
+global LearnError
+str 6c6561726e3a20626164206c6561726e6572206964
+sym signal:
+int 80
+str 6c6561726e3a20626164206c6561726e6572206e616d65
+sym asString
+sym adult
+sym 4e
+sym programme
+int 15
+global OrderedCollection
+sym new
+end
+method i
+cm 0 0 3 -2 id Learner 0 0
+src at 12111 12121
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 name Learner 0 0
+src at 12124 12138
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 audience Learner 0 0
+src at 12141 12163
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 1 0 4 0 audience: Learner 0 6
+src at 12166 12303
+lines 0 1
+temps aSymbol
+code 07000f010005000f020115110001141a00070304040f050111010d05000a020d12
+global Learner
+sym audiences
+sym includes:
+global LearnError
+str 6c6561726e3a20756e6b6e6f776e2061756469656e6365
+sym signal:
+end
+method i
+cm 0 0 3 -5 level Learner 0 0
+src at 12306 12322
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 1 0 4 0 level: Learner 0 6
+src at 12325 12449
+lines 0 1
+temps aSymbol
+code 07000f010005000f020115110001141a00070304040f050111010d05000a030d12
+global Notion
+sym levels
+sym includes:
+global LearnError
+str 6c6561726e3a20756e6b6e6f776e206c6576656c
+sym signal:
+end
+method i
+cm 0 0 3 -6 goal Learner 0 0
+src at 12452 12466
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 1 0 4 0 goal: Learner 0 6
+src at 12469 12590
+lines 0 1
+temps aSymbol
+code 07000f010005000f020115110001141a00070304040f050111010d05000a040d12
+global Learner
+sym goals
+sym includes:
+global LearnError
+str 6c6561726e3a20756e6b6e6f776e20676f616c
+sym signal:
+end
+method i
+cm 0 0 3 -7 minutesPerSession Learner 0 0
+src at 12593 12633
+lines 0 1
+temps
+code 06051112
+end
+method i
+cm 1 0 5 0 minutesPerSession: Learner 0 7
+src at 12636 12786
+lines 0 1
+temps n
+code 05000f00001514000500040104020f030214150003151c0001142500070404050f060111010d05000a050d12
+sym isInteger
+int 3
+int 120
+sym between:and:
+global LearnError
+str 6c6561726e3a206261642073657373696f6e206c656e677468
+sym signal:
+end
+method i
+cm 0 0 3 -8 tastes Learner 0 0
+src at 12789 12807
+lines 0 1
+temps
+code 06061112
+end
+method i
+cm 1 0 5 0 addTaste: Learner 0 13
+src at 12810 13053
+lines 0 2 41 3 68 4
+temps aString
+code 05000f000015170005001c0100040204030f040214180003151f0001142800070504060f070111010d06061c010004081a09051542000705040a0f07011101144300010d060605000f0b000f0c010d12
+sym isString
+sym size
+int 1
+int 60
+sym between:and:
+global LearnError
+str 6c6561726e3a20626164207461737465
+sym signal:
+int 20
+sym >=
+str 6c6561726e3a20746f6f206d616e7920746173746573
+sym copy
+sym add:
+end
+method i
+cm 0 0 3 -9 attempts Learner 0 0
+src at 13056 13078
+lines 0 1
+temps
+code 06071112
+end
+method i
+cm 1 0 4 0 record: Learner 0 1
+src at 13081 13138
+lines 0 1
+temps anAttempt
+code 060705000f00010d05001112
+sym add:
+end
+method i
+cm 1 0 4 0 attemptsOn: Learner 0 2
+src at 13141 13213
+lines 0 1
+temps aNotionId
+code 060717000f01011112
+block
+cm 1 0 4 0 . Learner 0 2
+src -
+lines 0 1
+temps a
+code 05000f00000801001a010913
+sym notion
+sym ==
+end
+sym select:
+end
+method i
+cm 1 0 5 0 printOn: Learner 0 4
+src at 13216 13296
+lines 0 1
+temps aStream
+code 05000e04000f01010d0e06000f01010d04020f03010d12
+str 4c6561726e657228
+sym nextPutAll:
+char 41
+sym nextPut:
+end
+endclass
+class define LearnerStore Object 256 -
+ivars db
+method c
+cm 1 0 5 0 on: LearnerStore 1 4
+src at 13445 13516
+lines 0 1
+temps aDirectory
+code 000f0000070105000f02010f03011112
+sym new
+global ObjectDB
+sym openUnshared:
+sym setDb:
+end
+method i
+cm 1 0 4 0 setDb: LearnerStore 0 2
+src at 13519 13662
+lines 0 2 5 3
+temps anObjectDB
+code 05000a000d060017000f01010d12
+block
+cm 0 0 5 0 . LearnerStore 0 5
+src -
+lines 0 3
+temps
+code 060004000f0101150e0001141a000600040007020f03001c040213
+sym learners
+sym includesKey:
+global Dictionary
+sym new
+sym at:put:
+end
+sym transaction:
+end
+method i
+cm 0 0 3 -2 db LearnerStore 0 0
+src at 13665 13675
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 0 close LearnerStore 0 1
+src at 13678 13696
+lines 0 1
+temps
+code 06000f00000d12
+sym close
+end
+method i
+cm 0 0 4 0 learners LearnerStore 0 6
+src at 13699 13775
+lines 0 1
+temps
+code 060004001c01010f02000f030017040f05011112
+sym learners
+sym at:
+sym values
+sym asArray
+block
+cm 2 0 4 0 . LearnerStore 0 2
+src -
+lines 0 1
+temps p q
+code 05000f000005010f00001a010413
+sym id
+sym <=
+end
+sym sort:
+end
+method i
+cm 1 0 4 0 includes: LearnerStore 0 3
+src at 13778 13834
+lines 0 1
+temps anId
+code 060004001c010105000f02011112
+sym learners
+sym at:
+sym includesKey:
+end
+method i
+cm 1 0 5 0 at: LearnerStore 0 4
+src at 13837 13949
+lines 0 1
+temps anId
+code 060004001c0101050017020f03021112
+sym learners
+sym at:
+block
+cm 0 0 5 0 . LearnerStore 0 5
+src -
+lines 0 1
+temps
+code 070004010801000f02000f03010f040113
+global LearnError
+str 6c6561726e3a206e6f206c6561726e657220
+sym printString
+sym ,
+sym signal:
+end
+sym at:ifAbsent:
+end
+method i
+cm 1 0 5 0 add: LearnerStore 0 8
+src at 13952 14167
+lines 0 2 34 3 42 4
+temps aLearner
+code 0005000f00000f01011520000702040305000f00000f04010f05011101142100010d060017060f07010d05001112
+sym id
+sym includes:
+global LearnError
+str 6c6561726e3a206c6561726e657220616c726561647920746865726520
+sym ,
+sym signal:
+block
+cm 0 0 5 0 . LearnerStore 0 4
+src -
+lines 0 3
+temps
+code 060004001c01010801000f02000801001c030213
+sym learners
+sym at:
+sym id
+sym at:put:
+end
+sym transaction:
+end
+method i
+cm 2 0 4 0 update:do: LearnerStore 0 2
+src at 14233 14306
+lines 0 1
+temps aLearner aBlock
+code 060017000f01011112
+block
+cm 0 0 4 0 . LearnerStore 0 1
+src -
+lines 0 1
+temps
+code 0801010801000f000113
+sym value:
+end
+sym transaction:
+end
+method i
+cm 2 0 5 0 record:for: LearnerStore 0 2
+src at 14309 14398
+lines 0 1
+temps anAttempt aLearner
+code 00050117000f01021112
+block
+cm 1 0 4 0 . LearnerStore 0 1
+src -
+lines 0 1
+temps l
+code 05000801000f000113
+sym record:
+end
+sym update:do:
+end
+method i
+cm 1 0 4 0 remove: LearnerStore 0 2
+src at 14401 14486
+lines 0 1
+temps anId
+code 060017000f01010d12
+block
+cm 0 0 5 0 . LearnerStore 0 4
+src -
+lines 0 1
+temps
+code 060004001c010108010017020f030213
+sym learners
+sym at:
+block
+cm 0 0 3 0 . LearnerStore 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym removeKey:ifAbsent:
+end
+sym transaction:
+end
+endclass
+class define Verdict Object 282 -
+ivars verdict misconception detail
+method c
+cm 3 0 6 0 verdict:misconception:detail: Verdict 1 2
+src at 14757 14873
+lines 0 1
+temps aSymbol m aString
+code 000f00000500050105020f01031112
+sym new
+sym setVerdict:misconception:detail:
+end
+method i
+cm 3 0 3 0 setVerdict:misconception:detail: Verdict 0 0
+src at 14876 14990
+lines 0 1
+temps aSymbol m aString
+code 05000a000d05010a010d05020a020d12
+end
+method i
+cm 0 0 3 -2 verdict Verdict 0 0
+src at 14993 15013
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 misconception Verdict 0 0
+src at 15016 15048
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 detail Verdict 0 0
+src at 15123 15141
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 4 0 isCorrect Verdict 0 2
+src at 15144 15178
+lines 0 1
+temps
+code 060004001a01091112
+sym correct
+sym ==
+end
+method i
+cm 0 0 5 0 message Verdict 0 5
+src at 15206 15267
+lines 0 1
+temps
+code 0700040106000f02010f03000f04011112
+global I18n
+str 6c6561726e2e766572646963742e
+sym ,
+sym asSymbol
+sym text:
+end
+method i
+cm 1 0 5 0 printOn: Verdict 0 6
+src at 15270 15436
+lines 0 1
+temps aStream
+code 05000e04000f01010d06000f01010d0601011a0209151c000114280005000e0f03000d06010f01010d050004040f05010d12
+str 5665726469637428
+sym nextPutAll:
+sym ==
+sym space
+char 41
+sym nextPut:
+end
+endclass
+class define Item Object 296 -
+ivars notion kind seed statement task answer form distractors
+method c
+cm 0 0 3 -1000003 forms Item 1 1
+src at 15752 15821
+lines 0 1
+temps
+code 04001112
+array 6
+sym any
+sym simplified
+sym reduced
+sym expanded
+sym factored
+sym solution
+end
+method c
+cm 8 0 11 0 notion:kind:seed:statement:task:answer:form:distractors: Item 1 2
+src at 15838 16026
+lines 0 2
+temps n k s text t a f d
+code 000f0000050005010502050305040505050605070f01081112
+sym new
+sym setNotion:kind:seed:statement:task:answer:form:distractors:
+end
+method i
+cm 8 0 4 0 setNotion:kind:seed:statement:task:answer:form:distractors: Item 0 6
+src at 16029 16317
+lines 0 2 27 3 62 4
+temps n k s text t a f d
+code 07000f010005060f020115110001141a00070304040f050111010d05000a000d05010a010d05020a020d05030a030d05040a040d05050a050d05060a060d05070a070d12
+global Item
+sym forms
+sym includes:
+global LearnError
+str 6c6561726e3a20756e6b6e6f776e20666f726d
+sym signal:
+end
+method i
+cm 0 0 3 -2 notion Item 0 0
+src at 16320 16338
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 kind Item 0 0
+src at 16341 16355
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 seed Item 0 0
+src at 16358 16372
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 statement Item 0 0
+src at 16411 16435
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -6 task Item 0 0
+src at 16525 16539
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 0 0 3 -7 answer Item 0 0
+src at 16581 16599
+lines 0 1
+temps
+code 06051112
+end
+method i
+cm 0 0 3 -8 form Item 0 0
+src at 16602 16616
+lines 0 1
+temps
+code 06061112
+end
+method i
+cm 0 0 3 -9 distractors Item 0 0
+src at 16661 16689
+lines 0 1
+temps
+code 06071112
+end
+method i
+cm 0 0 4 0 generator Item 0 2
+src at 16692 16738
+lines 0 1
+temps
+code 070006010f01011112
+global ExerciseGenerator
+sym forKind:
+end
+method i
+cm 0 0 4 0 replay Item 0 2
+src at 16789 16829
+lines 0 1
+temps
+code 000f000006020f01011112
+sym generator
+sym itemFor:
+end
+method i
+cm 1 0 4 0 sameAs: Item 0 10
+src at 16832 17090
+lines 0 2 52 3
+temps other
+code 060005000f00001a0109158000060105000f02001a0109157c00060205000f03001a0406157800060305000f05001a0406157400060405000f06001a0406157000060505000f07001a0406156c00060605000f08001a0109156800060705000f09001a040614690003146d0003147100031475000314790003147d0003148100031112
+sym notion
+sym ==
+sym kind
+sym seed
+sym =
+sym statement
+sym task
+sym answer
+sym form
+sym distractors
+end
+method i
+cm 1 0 4 0 valueOf: Item 0 11
+src at 17147 17464
+lines 0 2 22 3 65 4 77 5 99 6
+temps anExpr
+code 060604001a010915120005000f020014130003154b0005000f03000f0400152f0005000f05000f02000f06001430000315370001144000070704080f090111010d05000f05001101144c00010d05000f02001561000707040a0f09011101146200010d05001112
+sym solution
+sym ==
+sym isEquation
+sym left
+sym isVariable
+sym right
+sym not
+global CasError
+str 6361733a2077726974652078203d2076616c7565
+sym signal:
+str 6361733a20616e2065787072657373696f6e206973206578706563746564
+end
+method i
+cm 1 0 4 0 hasForm: Item 0 12
+src at 17467 17795
+lines 0 2 18 3 56 4 80 5 104 6 128 7
+temps anExpr
+code 060604001a0109151000021101141100010d060604021a0109162600060604031a010914270002153600070405000f05011101143700010d060604061a0109154e00070405000f07011101144f00010d060604081a0109156600070405000f09011101146700010d0606040a1a0109157e00070405000f0b011101147f00010d031112
+sym any
+sym ==
+sym simplified
+sym solution
+global Cas
+sym isSimplifiedNumber:
+sym reduced
+sym isReduced:
+sym expanded
+sym isExpanded:
+sym factored
+sym isFactored:
+end
+method i
+cm 1 2 7 0 correct: Item 0 17
+src at 17798 18567
+lines 0 3 4 4 12 5 24 6 29 7 63 8 79 9 81 11 87 12
+temps aString e v
+code 1700070117020f030209010d1704070117050f030209020d0502154d000005010f0601152a0001143e000707040801040906060f0a010f0b000f0c0311010d0707040d01010f0c031101144e00010d0607170e0f0f010d0707041001010f0c031112
+block
+cm 0 0 5 0 . Item 0 3
+src -
+lines 0 3
+temps
+code 0007000801000f01010f020113
+global Cas
+sym parse:
+sym valueOf:
+end
+global CasError
+block
+cm 1 0 6 0 . Item 0 4
+src -
+lines 0 4
+temps err
+code 070004010105000f02000f03031b130113
+global Verdict
+sym unreadable
+sym messageText
+sym verdict:misconception:detail:
+end
+sym on:do:
+block
+cm 0 0 5 0 . Item 0 2
+src -
+lines 0 5
+temps
+code 070008010106050f010213
+global Cas
+sym equivalent:to:
+end
+block
+cm 1 0 6 0 . Item 0 4
+src -
+lines 0 5
+temps err
+code 070004010105000f02000f03031b130113
+global Verdict
+sym unreadable
+sym messageText
+sym verdict:misconception:detail:
+end
+sym hasForm:
+global Verdict
+sym wrongForm
+str 6c6561726e2e666f726d2e
+sym ,
+sym asSymbol
+sym verdict:misconception:detail:
+sym correct
+block
+cm 1 0 6 0 . Item 0 8
+src -
+lines 0 10 12 11
+temps d
+code 1700070117020f0302151f000704040505000f0600010f07031b13011420000113
+block
+cm 0 0 5 0 . Item 0 3
+src -
+lines 0 10
+temps
+code 07000802010801000f01000f020213
+global Cas
+sym last
+sym equivalent:to:
+end
+global CasError
+block
+cm 1 0 3 0 . Item 0 0
+src -
+lines 0 10
+temps err
+code 0313
+end
+sym on:do:
+global Verdict
+sym wrong
+sym first
+sym verdict:misconception:detail:
+end
+sym do:
+sym wrong
+end
+method i
+cm 1 0 5 0 printOn: Item 0 6
+src at 18570 18669
+lines 0 1
+temps aStream
+code 05000e04000f01010d0e06010f01010d0e0f02000d0e06020f03010d04040f05010d12
+str 4974656d28
+sym nextPutAll:
+sym space
+sym print:
+char 41
+sym nextPut:
+end
+endclass
+class define ExerciseGenerator Object 362 -
+method c
+cm 0 0 4 0 all ExerciseGenerator 1 8
+src at 18801 18929
+lines 0 2
+temps
+code 000f000017010f02010f030017040f050117060f07011112
+sym allSubclasses
+block
+cm 1 0 4 0 . ExerciseGenerator 1 2
+src -
+lines 0 2
+temps c
+code 05000f0000011a010913
+sym kind
+sym ==
+end
+sym reject:
+sym asArray
+block
+cm 2 0 4 0 . ExerciseGenerator 1 2
+src -
+lines 0 2
+temps p q
+code 05000f000005010f00001a010413
+sym kind
+sym <=
+end
+sym sort:
+block
+cm 1 0 3 0 . ExerciseGenerator 1 1
+src -
+lines 0 2
+temps c
+code 05000f000013
+sym new
+end
+sym collect:
+end
+method c
+cm 1 0 5 0 forKind: ExerciseGenerator 1 8
+src at 18959 19120
+lines 0 2 10 3
+temps aSymbol
+code 000f000017010f02010d0703040405000f05000f06010f07011112
+sym allSubclasses
+block
+cm 1 0 4 0 . ExerciseGenerator 1 3
+src -
+lines 0 2
+temps c
+code 05000f00000801001a010915190005000f02001b1301141a000113
+sym kind
+sym ==
+sym new
+end
+sym do:
+global LearnError
+str 6c6561726e3a206e6f2067656e657261746f7220
+sym printString
+sym ,
+sym signal:
+end
+method c
+cm 1 0 4 0 forNotion: ExerciseGenerator 1 3
+src at 19150 19211
+lines 0 1
+temps anId
+code 000f000017010f02011112
+sym all
+block
+cm 1 0 4 0 . ExerciseGenerator 1 2
+src -
+lines 0 1
+temps g
+code 05000f00000801001a010913
+sym notion
+sym ==
+end
+sym select:
+end
+method c
+cm 0 0 3 -1000000 kind ExerciseGenerator 1 0
+src at 19304 19317
+lines 0 1
+temps
+code 011112
+end
+method i
+cm 0 0 3 0 kind ExerciseGenerator 0 2
+src at 19320 19345
+lines 0 1
+temps
+code 001c00000f01001112
+sym class
+sym kind
+end
+method i
+cm 0 0 3 0 notion ExerciseGenerator 0 1
+src at 19373 19412
+lines 0 1
+temps
+code 000f00001112
+sym subclassResponsibility
+end
+method i
+cm 0 0 3 -1000003 form ExerciseGenerator 0 1
+src at 19415 19429
+lines 0 1
+temps
+code 04001112
+sym any
+end
+method i
+cm 1 0 6 0 itemFor: ExerciseGenerator 0 11
+src at 19432 19637
+lines 0 2 38 3
+temps aSeed
+code 05000f00001514000500040104020f030214150003151c0001142500070404050f060111010d0007070500000f08000f090205000f0a021112
+sym isInteger
+int 0
+int 4294967295
+sym between:and:
+global LearnError
+str 6c6561726e3a206261642073656564
+sym signal:
+global LearnRandom
+sym kind
+sym seed:stream:
+sym build:seed:
+end
+method i
+cm 2 0 3 0 build:seed: ExerciseGenerator 0 1
+src at 19727 19785
+lines 0 1
+temps random aSeed
+code 000f00001112
+sym subclassResponsibility
+end
+method i
+cm 5 0 13 0 item:statement:task:answer:distractors: ExerciseGenerator 0 6
+src at 19788 20017
+lines 0 2 22 3
+temps aSeed text t a d
+code 0700000f0100000f02000500050105020503000f030000050405030f04020f05081112
+global Item
+sym notion
+sym kind
+sym form
+sym keepDistractors:answer:
+sym notion:kind:seed:statement:task:answer:form:distractors:
+end
+method i
+cm 2 1 4 0 keepDistractors:answer: ExerciseGenerator 0 5
+src at 20082 20360
+lines 0 3 8 4 10 6 16 7
+temps d a out
+code 07000f010009020d050017020f03010d05020f04001112
+global OrderedCollection
+sym new
+block
+cm 1 0 5 0 . ExerciseGenerator 0 5
+src -
+lines 0 5 16 6
+temps x
+code 1700070117020f03021510000114180008010205000f040113
+block
+cm 0 0 5 0 . ExerciseGenerator 0 5
+src -
+lines 0 5
+temps
+code 07000801000f01000802010f0202161c0008020217030f0401141d000213
+global Cas
+sym last
+sym equivalent:to:
+block
+cm 1 0 5 0 . ExerciseGenerator 0 3
+src -
+lines 0 5
+temps y
+code 070005000f01000802000f01000f020213
+global Cas
+sym last
+sym equivalent:to:
+end
+sym anySatisfy:
+end
+global CasError
+block
+cm 1 0 3 0 . ExerciseGenerator 0 0
+src -
+lines 0 5
+temps e
+code 0213
+end
+sym on:do:
+sym add:
+end
+sym do:
+sym asArray
+end
+method i
+cm 1 4 6 0 verify: ExerciseGenerator 0 18
+src at 20557 21168
+lines 0 3 13 4 21 5 39 6 62 7 96 8 112 9 114 12 120 13
+temps anItem vars t b v
+code 070005000f01000f020109020d05020f0300155e00070005000f040007050f06000f070209040d07050f060009030d0503070005020f080105041c09020d070005020f0a0005030f0702070005020f0b0005030f07021a0c061101145f00010d070d0f060009010d050205010f0e010d040f17100f11010d021112
+global Cas
+sym task
+sym parse:
+sym isEquation
+sym answer
+global Dictionary
+sym new
+sym evaluate:at:
+sym unknownOf:
+sym at:put:
+sym left
+sym right
+sym =
+global Set
+sym variablesInto:
+array 3
+array 2
+int 3
+int 2
+array 2
+int -5
+int 7
+array 2
+int 11
+int -3
+block
+cm 1 1 6 0 . ExerciseGenerator 0 10
+src -
+lines 0 10 8 11 23 12
+temps pt b
+code 07000f010009010d0801010f02000f030017040f05010d070608010205010f070207060801000f080005010f07021a090615380001143c00031b130113
+global Dictionary
+sym new
+sym asArray
+sym sort
+block
+cm 2 0 8 0 . ExerciseGenerator 0 7
+src -
+lines 0 11
+temps v i
+code 080101050008010004001c0101050108010004021c01011a03081a0400050104001a04000f05011c060213
+int 1
+sym at:
+int 2
+sym *
+sym +
+sym /
+sym at:put:
+end
+sym doWithIndex:
+global Cas
+sym evaluate:at:
+sym answer
+sym =
+end
+sym do:
+end
+endclass
+class define LearnText Object 415 -
+method c
+cm 1 0 4 0 number: LearnText 1 6
+src at 21302 21423
+lines 0 2 39 3
+temps q
+code 05000f000015250005000f01000f020004030f040105000f05000f02000f04011101142600010d05000f02001112
+sym isFraction
+sym numerator
+sym printString
+str 2f
+sym ,
+sym denominator
+end
+method c
+cm 1 0 5 0 factor: LearnText 1 7
+src at 21485 21592
+lines 0 2 45 3
+temps q
+code 050004001a010216120005000f020014130002152b0004030005000f04010f050104060f05011101142c00010d0005000f04011112
+int 0
+sym <
+sym isFraction
+str 28
+sym number:
+sym ,
+str 29
+end
+method c
+cm 1 2 4 0 terms: LearnText 1 7
+src at 21697 22138
+lines 0 3 13 4 17 5 19 13 25 14
+temps pairs s first
+code 070007010f02000f030109010d0209020d050017040f05010d05010f06001112
+global WriteStream
+global String
+sym new
+sym on:
+block
+cm 1 3 5 0 . LearnText 1 14
+src -
+lines 0 6 16 7 22 8 47 9 71 10 76 11 84 12 123 13
+temps p c m a
+code 05000f000009010d05000f010009020d080102152f00050104021a0302152b0008010104040f0501142c0001144600080101050104021a0302154100040614430004070f08010d030c01020d05010f090009030d05020f0a001666000503040b1a0c07146700021579000801010005030f0d010f0801147a00010d08010105020f080113
+sym first
+sym last
+int 0
+sym <
+char 45
+sym nextPut:
+str 202d20
+str 202b20
+sym nextPutAll:
+sym abs
+sym isEmpty
+int 1
+sym ~=
+sym number:
+end
+sym do:
+sym contents
+end
+method c
+cm 3 0 10 0 linear:plus:in: LearnText 1 10
+src at 22172 22316
+lines 0 2 23 3 83 4
+temps a b x
+code 050004001a01061515000005010f02011101141600010d050104001a010615510000070304040f05010e0404070304060f05010e040405000f07020d0e040605020f07020d0f07020d0f08011101145200010d00070304060f05010e0404070304060f05010e040405000f07020d0e040605020f07020d0f07020d0e0406070304060f05010e040405010f07020d0e040604090f07020d0f07020d0f08011112
+int 0
+sym =
+sym number:
+global Array
+int 1
+sym basicNew:
+int 2
+sym basicAt:put:
+sym terms:
+str 
+end
+endclass
+class define LearnTexts Object 450 -
+method c
+cm 0 0 3 -1000003 entries LearnTexts 1 1
+src at 22395 23344
+lines 0 11
+temps
+code 04001112
+array 10
+array 3
+sym learn.verdict.correct
+str 436f727265637421
+str 4a757374652021
+array 3
+sym learn.verdict.wrongForm
+str 52696768742076616c75652c20627574206e6f7420696e2074686520657870656374656420666f726d2e
+str 426f6e6e652076616c6575722c206d6169732070617320736f7573206c6120666f726d6520617474656e6475652e
+array 3
+sym learn.verdict.wrong
+str 4e6f742071756974652e
+str 50617320746f757420c3a020666169742e
+array 3
+sym learn.verdict.unreadable
+str 4920636f756c64206e6f742072656164207468697320616e737765722e
+str 4a65206e27616920706173207075206c6972652063657474652072c3a9706f6e73652e
+array 3
+sym learn.form.any
+str 616e7920666f726d
+str 746f75746520666f726d65
+array 3
+sym learn.form.simplified
+str 612073696d706c6966696564206e756d62657220286972726564756369626c65206672616374696f6e29
+str 756e206e6f6d6272652073696d706c696669c3a920286672616374696f6e20697272c3a96475637469626c6529
+array 3
+sym learn.form.reduced
+str 616e20657870616e64656420616e6420726564756365642065787072657373696f6e
+str 756e652065787072657373696f6e2064c3a976656c6f7070c3a9652065742072c3a96475697465
+array 3
+sym learn.form.expanded
+str 616e20657870616e6465642065787072657373696f6e
+str 756e652065787072657373696f6e2064c3a976656c6f7070c3a965
+array 3
+sym learn.form.factored
+str 612070726f64756374206f6620666163746f7273
+str 756e2070726f64756974206465206661637465757273
+array 3
+sym learn.form.solution
+str 7468652076616c7565206f662074686520756e6b6e6f776e2c2073696d706c6966696564
+str 6c612076616c657572206465206c27696e636f6e6e75652c2073696d706c696669c3a965
+end
+method c
+cm 0 0 4 0 install LearnTexts 1 3
+src at 23367 23471
+lines 0 1
+temps
+code 000f000017010f02010d12
+sym entries
+block
+cm 1 0 7 0 . LearnTexts 1 6
+src -
+lines 0 1
+temps e
+code 0700050004011c0201050004031c0201050004041c02010f050313
+global I18n
+int 1
+sym at:
+int 2
+int 3
+sym registerMessage:english:french:
+end
+sym do:
+end
+endclass
+eval
+cm 0 0 3 0 doit UndefinedObject 0 2
+src at 23481 23501
+lines 0 466
+temps
+code 07000f010011
+global LearnTexts
+sym install
+end
+file 99-learncas.st 32986 9581503
+class define CasError Error 18 -
+endclass
+class define CasExpr Object 21 -
+method i
+cm 0 0 3 -1000002 isLiteral CasExpr 0 0
+src at 1540 1560
+lines 0 1
+temps
+code 031112
+end
+method i
+cm 0 0 3 -1000002 isVariable CasExpr 0 0
+src at 1563 1584
+lines 0 1
+temps
+code 031112
+end
+method i
+cm 0 0 3 -1000002 isSum CasExpr 0 0
+src at 1587 1603
+lines 0 1
+temps
+code 031112
+end
+method i
+cm 0 0 3 -1000002 isProduct CasExpr 0 0
+src at 1606 1626
+lines 0 1
+temps
+code 031112
+end
+method i
+cm 0 0 3 -1000002 isNegation CasExpr 0 0
+src at 1629 1650
+lines 0 1
+temps
+code 031112
+end
+method i
+cm 0 0 3 -1000002 isQuotient CasExpr 0 0
+src at 1653 1674
+lines 0 1
+temps
+code 031112
+end
+method i
+cm 0 0 3 -1000002 isPower CasExpr 0 0
+src at 1677 1695
+lines 0 1
+temps
+code 031112
+end
+method i
+cm 0 0 3 -1000002 isSqrt CasExpr 0 0
+src at 1698 1715
+lines 0 1
+temps
+code 031112
+end
+method i
+cm 0 0 3 -1000002 isEquation CasExpr 0 0
+src at 1718 1739
+lines 0 1
+temps
+code 031112
+end
+method i
+cm 0 0 3 0 isSumFree CasExpr 0 1
+src at 1826 1868
+lines 0 1
+temps
+code 000f00001112
+sym subclassResponsibility
+end
+method i
+cm 0 0 3 -1000002 isMonomialWritten CasExpr 0 0
+src at 1961 1989
+lines 0 1
+temps
+code 031112
+end
+method i
+cm 1 0 2 -1 variablesInto: CasExpr 0 0
+src at 1992 2015
+lines
+temps aSet
+code 12
+end
+method i
+cm 0 1 4 0 printString CasExpr 0 6
+src at 2018 2101
+lines 0 1
+temps s
+code 070007010f02000f030109000d0005000f04010d05000f05001112
+global WriteStream
+global String
+sym new
+sym on:
+sym printOn:
+sym contents
+end
+method i
+cm 0 0 3 -1000003 precedence CasExpr 0 1
+src at 2191 2208
+lines 0 1
+temps
+code 04001112
+int 5
+end
+method i
+cm 3 0 4 0 print:on:above: CasExpr 0 6
+src at 2211 2400
+lines 0 2 13 3 39 4
+temps anExpr aStream p
+code 05000f000005021a0102152700050104020f03010d050005010f04010d050104050f0301142e00050005010f04010d12
+sym precedence
+sym <
+char 40
+sym nextPut:
+sym printOn:
+char 41
+end
+endclass
+class define CasNumber CasExpr 46 -
+ivars value
+method c
+cm 1 0 4 0 value: CasNumber 1 2
+src at 2467 2513
+lines 0 1
+temps aNumber
+code 000f000005000f01011112
+sym new
+sym setValue:
+end
+method i
+cm 1 0 3 -1000 setValue: CasNumber 0 0
+src at 2516 2554
+lines 0 1
+temps aNumber
+code 05000a000d12
+end
+method i
+cm 0 0 3 -2 value CasNumber 0 0
+src at 2557 2573
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -1000001 isLiteral CasNumber 0 0
+src at 2576 2595
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 0 0 3 -1000001 isSumFree CasNumber 0 0
+src at 2598 2617
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 0 0 3 -1000001 isMonomialWritten CasNumber 0 0
+src at 2620 2647
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 1 0 4 0 normalizeIn: CasNumber 0 2
+src at 2650 2700
+lines 0 1
+temps aCas
+code 070006000f01011112
+global CasRational
+sym constant:
+end
+method i
+cm 1 0 3 0 evaluateIn: CasNumber 0 0
+src at 2703 2734
+lines 0 1
+temps bindings
+code 06001112
+end
+method i
+cm 0 0 3 0 precedence CasNumber 0 3
+src at 2737 2794
+lines 0 1
+temps
+code 06000f0000150d000401140f0004021112
+sym isFraction
+int 2
+int 5
+end
+method i
+cm 1 0 5 0 printOn: CasNumber 0 6
+src at 2797 2964
+lines 0 2 8 3 38 4
+temps aStream
+code 06000f000015260005000e06000f01000f02010d0e04030f04010d06000f05000f0201142d00050006000f02010d12
+sym isFraction
+sym numerator
+sym print:
+char 47
+sym nextPut:
+sym denominator
+end
+endclass
+class define CasVariable CasExpr 64 -
+ivars name
+method c
+cm 1 0 4 0 name: CasVariable 1 2
+src at 3034 3078
+lines 0 1
+temps aString
+code 000f000005000f01011112
+sym new
+sym setName:
+end
+method i
+cm 1 0 3 -1000 setName: CasVariable 0 0
+src at 3081 3117
+lines 0 1
+temps aString
+code 05000a000d12
+end
+method i
+cm 0 0 3 -2 name CasVariable 0 0
+src at 3120 3134
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -1000001 isVariable CasVariable 0 0
+src at 3137 3157
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 0 0 3 -1000001 isSumFree CasVariable 0 0
+src at 3160 3179
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 0 0 3 -1000001 isMonomialWritten CasVariable 0 0
+src at 3182 3209
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 1 0 4 0 variablesInto: CasVariable 0 1
+src at 3212 3250
+lines 0 1
+temps aSet
+code 050006000f00010d12
+sym add:
+end
+method i
+cm 1 0 5 0 normalizeIn: CasVariable 0 4
+src at 3253 3318
+lines 0 1
+temps aCas
+code 0700070106000f02010f03011112
+global CasRational
+global CasPoly
+sym variable:
+sym poly:
+end
+method i
+cm 1 0 5 0 evaluateIn: CasVariable 0 2
+src at 3321 3421
+lines 0 1
+temps bindings
+code 0500060017000f01021112
+block
+cm 0 0 5 0 . CasVariable 0 4
+src -
+lines 0 1
+temps
+code 0700040106000f02010f030113
+global CasError
+str 6361733a206e6f2076616c756520666f7220
+sym ,
+sym signal:
+end
+sym at:ifAbsent:
+end
+method i
+cm 1 0 4 0 printOn: CasVariable 0 1
+src at 3424 3469
+lines 0 1
+temps aStream
+code 050006000f00010d12
+sym nextPutAll:
+end
+endclass
+class define CasSum CasExpr 78 -
+ivars terms
+method c
+cm 1 0 4 0 terms: CasSum 1 2
+src at 3530 3576
+lines 0 1
+temps anArray
+code 000f000005000f01011112
+sym new
+sym setTerms:
+end
+method i
+cm 1 0 3 -1000 setTerms: CasSum 0 0
+src at 3579 3617
+lines 0 1
+temps anArray
+code 05000a000d12
+end
+method i
+cm 0 0 3 -2 terms CasSum 0 0
+src at 3620 3636
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -1000001 isSum CasSum 0 0
+src at 3639 3654
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 0 0 3 -1000002 isSumFree CasSum 0 0
+src at 3657 3677
+lines 0 1
+temps
+code 031112
+end
+method i
+cm 1 0 4 0 variablesInto: CasSum 0 2
+src at 3680 3742
+lines 0 1
+temps aSet
+code 060017000f01010d12
+block
+cm 1 0 4 0 . CasSum 0 1
+src -
+lines 0 1
+temps t
+code 05000801000f000113
+sym variablesInto:
+end
+sym do:
+end
+method i
+cm 1 0 5 0 normalizeIn: CasSum 0 5
+src at 3745 3865
+lines 0 1
+temps aCas
+code 0600070004010f020117030f04021112
+global CasRational
+int 0
+sym constant:
+block
+cm 2 0 6 0 . CasSum 0 3
+src -
+lines 0 1
+temps acc t
+code 080100050005010801000f00011a01000f020113
+sym normalizeIn:
+sym +
+sym check:
+end
+sym inject:into:
+end
+method i
+cm 1 0 5 0 evaluateIn: CasSum 0 3
+src at 3868 3958
+lines 0 1
+temps bindings
+code 0600040017010f02021112
+int 0
+block
+cm 2 0 5 0 . CasSum 0 2
+src -
+lines 0 1
+temps acc t
+code 050005010801000f00011a010013
+sym evaluateIn:
+sym +
+end
+sym inject:into:
+end
+method i
+cm 0 0 3 -1000003 precedence CasSum 0 1
+src at 3961 3978
+lines 0 1
+temps
+code 04001112
+int 1
+end
+method i
+cm 1 0 4 0 printOn: CasSum 0 2
+src at 3981 4272
+lines 0 2 2 7
+temps aStream
+code 060017000f01010d12
+block
+cm 2 0 6 0 . CasSum 0 9
+src -
+lines 0 3 22 4 48 6 71 7
+temps t i
+code 05000f0000151200050104011a02031413000315300008010004030f04010d0005000f050008010004060f0703145200050104011a020315450008010004080f0401144600010d00050008010004060f070313
+sym isNegation
+int 1
+sym >
+str 202d20
+sym nextPutAll:
+sym arg
+int 2
+sym print:on:above:
+str 202b20
+end
+sym doWithIndex:
+end
+endclass
+class define CasProduct CasExpr 99 -
+ivars factors
+method c
+cm 1 0 4 0 factors: CasProduct 1 2
+src at 4343 4393
+lines 0 1
+temps anArray
+code 000f000005000f01011112
+sym new
+sym setFactors:
+end
+method i
+cm 1 0 3 -1000 setFactors: CasProduct 0 0
+src at 4396 4438
+lines 0 1
+temps anArray
+code 05000a000d12
+end
+method i
+cm 0 0 3 -2 factors CasProduct 0 0
+src at 4441 4461
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -1000001 isProduct CasProduct 0 0
+src at 4464 4483
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 0 0 4 0 isSumFree CasProduct 0 2
+src at 4486 4539
+lines 0 1
+temps
+code 060017000f01011112
+block
+cm 1 0 3 0 . CasProduct 0 1
+src -
+lines 0 1
+temps f
+code 05000f000013
+sym isSumFree
+end
+sym allSatisfy:
+end
+method i
+cm 0 2 4 0 isMonomialWritten CasProduct 0 7
+src at 4542 5053
+lines 0 3 13 4 15 10 21 11
+temps numbers names
+code 040009000d07010f020009010d060017030f04010d050004051a06041112
+int 0
+global Set
+sym new
+block
+cm 1 1 4 0 . CasProduct 0 12
+src -
+lines 0 5 22 6 52 7 108 8 125 9 148 10
+temps f v
+code 05000f000015160008010004011a02000c0100149f0005000f030015340005000f04000f0000152d0001143100031b1301149f0005000f050015670005000f06000f070015520005000f08000f000014530003155a0001145e00031b13010d05000f0600146900050009010d05010f070015780001147c00031b13010d08010105010f09000f0a01159200031b1301149300010d08010105010f09000f0b0113
+sym isLiteral
+int 1
+sym +
+sym isSqrt
+sym arg
+sym isPower
+sym base
+sym isVariable
+sym exponent
+sym name
+sym includes:
+sym add:
+end
+sym do:
+int 1
+sym <=
+end
+method i
+cm 1 0 4 0 variablesInto: CasProduct 0 2
+src at 5056 5120
+lines 0 1
+temps aSet
+code 060017000f01010d12
+block
+cm 1 0 4 0 . CasProduct 0 1
+src -
+lines 0 1
+temps f
+code 05000801000f000113
+sym variablesInto:
+end
+sym do:
+end
+method i
+cm 1 0 5 0 normalizeIn: CasProduct 0 5
+src at 5123 5245
+lines 0 1
+temps aCas
+code 0600070004010f020117030f04021112
+global CasRational
+int 1
+sym constant:
+block
+cm 2 0 6 0 . CasProduct 0 3
+src -
+lines 0 1
+temps acc f
+code 080100050005010801000f00011a01080f020113
+sym normalizeIn:
+sym *
+sym check:
+end
+sym inject:into:
+end
+method i
+cm 1 0 5 0 evaluateIn: CasProduct 0 3
+src at 5248 5340
+lines 0 1
+temps bindings
+code 0600040017010f02021112
+int 1
+block
+cm 2 0 5 0 . CasProduct 0 2
+src -
+lines 0 1
+temps acc f
+code 050005010801000f00011a010813
+sym evaluateIn:
+sym *
+end
+sym inject:into:
+end
+method i
+cm 0 0 3 -1000003 precedence CasProduct 0 1
+src at 5343 5360
+lines 0 1
+temps
+code 04001112
+int 2
+end
+method i
+cm 1 0 4 0 printOn: CasProduct 0 2
+src at 5363 5511
+lines 0 2 2 4
+temps aStream
+code 060017000f01010d12
+block
+cm 2 0 6 0 . CasProduct 0 6
+src -
+lines 0 3 23 4
+temps f i
+code 050104001a010315150008010004020f0301141600010d00050008010004040f050313
+int 1
+sym >
+str 20c39720
+sym nextPutAll:
+int 3
+sym print:on:above:
+end
+sym doWithIndex:
+end
+endclass
+class define CasNegation CasExpr 129 -
+ivars arg
+method c
+cm 1 0 4 0 arg: CasNegation 1 2
+src at 5580 5620
+lines 0 1
+temps anExpr
+code 000f000005000f01011112
+sym new
+sym setArg:
+end
+method i
+cm 1 0 3 -1000 setArg: CasNegation 0 0
+src at 5623 5655
+lines 0 1
+temps anExpr
+code 05000a000d12
+end
+method i
+cm 0 0 3 -2 arg CasNegation 0 0
+src at 5658 5670
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -1000001 isNegation CasNegation 0 0
+src at 5673 5693
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 0 0 3 0 isSumFree CasNegation 0 1
+src at 5696 5724
+lines 0 1
+temps
+code 06000f00001112
+sym isSumFree
+end
+method i
+cm 0 0 3 0 isMonomialWritten CasNegation 0 1
+src at 5727 5771
+lines 0 1
+temps
+code 06000f00001112
+sym isMonomialWritten
+end
+method i
+cm 1 0 4 0 variablesInto: CasNegation 0 1
+src at 5774 5821
+lines 0 1
+temps aSet
+code 060005000f00010d12
+sym variablesInto:
+end
+method i
+cm 1 0 4 0 normalizeIn: CasNegation 0 2
+src at 5824 5878
+lines 0 1
+temps aCas
+code 060005000f00010f01001112
+sym normalizeIn:
+sym negated
+end
+method i
+cm 1 0 4 0 evaluateIn: CasNegation 0 2
+src at 5881 5941
+lines 0 1
+temps bindings
+code 060005000f00010f01001112
+sym evaluateIn:
+sym negated
+end
+method i
+cm 0 0 3 -1000003 precedence CasNegation 0 1
+src at 5944 5961
+lines 0 1
+temps
+code 04001112
+int 3
+end
+method i
+cm 1 0 6 0 printOn: CasNegation 0 4
+src at 5964 6042
+lines 0 1
+temps aStream
+code 050004000f01010d000600050004020f03030d12
+char 45
+sym nextPut:
+int 3
+sym print:on:above:
+end
+endclass
+class define CasQuotient CasExpr 144 -
+ivars num den
+method c
+cm 2 0 5 0 num:den: CasQuotient 1 2
+src at 6115 6159
+lines 0 1
+temps a b
+code 000f0000050005010f01021112
+sym new
+sym setNum:den:
+end
+method i
+cm 2 0 3 0 setNum:den: CasQuotient 0 0
+src at 6162 6201
+lines 0 1
+temps a b
+code 05000a000d05010a010d12
+end
+method i
+cm 0 0 3 -2 num CasQuotient 0 0
+src at 6204 6216
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 den CasQuotient 0 0
+src at 6219 6231
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -1000001 isQuotient CasQuotient 0 0
+src at 6234 6254
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 0 0 3 0 isSumFree CasQuotient 0 1
+src at 6257 6306
+lines 0 1
+temps
+code 06000f000015100006010f0000141100031112
+sym isSumFree
+end
+method i
+cm 0 0 3 0 isMonomialWritten CasQuotient 0 2
+src at 6309 6374
+lines 0 1
+temps
+code 06000f000015100006010f0100141100031112
+sym isMonomialWritten
+sym isLiteral
+end
+method i
+cm 1 0 4 0 variablesInto: CasQuotient 0 1
+src at 6377 6449
+lines 0 1
+temps aSet
+code 060005000f00010d060105000f00010d12
+sym variablesInto:
+end
+method i
+cm 1 1 5 0 normalizeIn: CasQuotient 0 8
+src at 6452 6639
+lines 0 3 10 4 32 5
+temps aCas d
+code 060105000f000109010d05010f0100151e00070204030f04011101141f00010d0500060005000f000105010f05001a06080f07011112
+sym normalizeIn:
+sym isZero
+global CasError
+str 6361733a206469766973696f6e206279207a65726f
+sym signal:
+sym reciprocal
+sym *
+sym check:
+end
+method i
+cm 1 1 4 0 evaluateIn: CasQuotient 0 7
+src at 6642 6812
+lines 0 3 10 4 34 5
+temps bindings d
+code 060105000f000109010d050104011a0206152000070304040f05011101142100010d060005000f000105010f06011112
+sym evaluateIn:
+int 0
+sym =
+global CasError
+str 6361733a206469766973696f6e206279207a65726f
+sym signal:
+sym /
+end
+method i
+cm 0 0 3 -1000003 precedence CasQuotient 0 1
+src at 6815 6832
+lines 0 1
+temps
+code 04001112
+int 2
+end
+method i
+cm 1 0 6 0 printOn: CasQuotient 0 5
+src at 6835 6951
+lines 0 1
+temps aStream
+code 000600050004000f01030d050004020f03010d000601050004040f01030d12
+int 2
+sym print:on:above:
+char 47
+sym nextPut:
+int 3
+end
+endclass
+class define CasPower CasExpr 170 -
+ivars base exponent
+method c
+cm 2 0 5 0 base:exponent: CasPower 1 2
+src at 7024 7080
+lines 0 1
+temps a b
+code 000f0000050005010f01021112
+sym new
+sym setBase:exponent:
+end
+method i
+cm 2 0 3 0 setBase:exponent: CasPower 0 0
+src at 7083 7134
+lines 0 1
+temps a b
+code 05000a000d05010a010d12
+end
+method i
+cm 0 0 3 -2 base CasPower 0 0
+src at 7137 7151
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 exponent CasPower 0 0
+src at 7154 7176
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -1000001 isPower CasPower 0 0
+src at 7179 7196
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 0 0 3 0 isSumFree CasPower 0 1
+src at 7199 7254
+lines 0 1
+temps
+code 06000f000015100006010f0000141100031112
+sym isSumFree
+end
+method i
+cm 0 0 3 0 isMonomialWritten CasPower 0 2
+src at 7257 7321
+lines 0 1
+temps
+code 06000f000015100006010f0100141100031112
+sym isVariable
+sym isLiteral
+end
+method i
+cm 1 0 4 0 variablesInto: CasPower 0 1
+src at 7324 7402
+lines 0 1
+temps aSet
+code 060005000f00010d060105000f00010d12
+sym variablesInto:
+end
+method i
+cm 1 1 4 0 exponentIn: CasPower 0 12
+src at 7405 7711
+lines 0 3 10 4 47 5 55 6 85 7
+temps aCas e
+code 060105000f000109010d05010f0100151d0005010f02000f0300141e000315250001142e00070404050f060111010d05010f020009010d05010f070007080f09001a0a031553000704040b0f06011101145400010d05011112
+sym normalizeIn:
+sym isConstant
+sym constantValue
+sym isInteger
+global CasError
+str 6361733a20746865206578706f6e656e74206d75737420626520616e20696e7465676572
+sym signal:
+sym abs
+global Cas
+sym maxExponent
+sym >
+str 6361733a206578706f6e656e7420746f6f206c61726765
+end
+method i
+cm 1 2 5 0 normalizeIn: CasPower 0 9
+src at 7714 7923
+lines 0 3 9 4 19 5 55 6
+temps aCas e b
+code 0005000f000109010d060005000f010109020d050104021a030215250005020f040014260003153500070504060f07011101143600010d0502050105000f08021112
+sym exponentIn:
+sym normalizeIn:
+int 0
+sym <
+sym isZero
+global CasError
+str 6361733a206469766973696f6e206279207a65726f
+sym signal:
+sym raisedTo:in:
+end
+method i
+cm 1 2 4 0 evaluateIn: CasPower 0 15
+src at 7926 8305
+lines 0 3 10 4 32 5 62 6 72 7 110 8
+temps bindings e b
+code 060105000f000109010d05010f010015160001141f00070204030f040111010d05010f050007060f07001a0803153c00070204090f04011101143d00010d060005000f000109020d0501040a1a0b02155c000502040a1a0c06145d0003156c000702040d0f04011101146d00010d050205010f0e011112
+sym evaluateIn:
+sym isInteger
+global CasError
+str 6361733a20746865206578706f6e656e74206d75737420626520616e20696e7465676572
+sym signal:
+sym abs
+global Cas
+sym maxExponent
+sym >
+str 6361733a206578706f6e656e7420746f6f206c61726765
+int 0
+sym <
+sym =
+str 6361733a206469766973696f6e206279207a65726f
+sym raisedTo:
+end
+method i
+cm 0 0 3 -1000003 precedence CasPower 0 1
+src at 8308 8325
+lines 0 1
+temps
+code 04001112
+int 4
+end
+method i
+cm 1 0 6 0 printOn: CasPower 0 4
+src at 8328 8450
+lines 0 1
+temps aStream
+code 000600050004000f01030d050004020f03010d000601050004000f01030d12
+int 5
+sym print:on:above:
+char 94
+sym nextPut:
+end
+endclass
+class define CasSqrt CasExpr 209 -
+ivars arg
+method c
+cm 1 0 4 0 arg: CasSqrt 1 2
+src at 8548 8588
+lines 0 1
+temps anExpr
+code 000f000005000f01011112
+sym new
+sym setArg:
+end
+method i
+cm 1 0 3 -1000 setArg: CasSqrt 0 0
+src at 8591 8623
+lines 0 1
+temps anExpr
+code 05000a000d12
+end
+method i
+cm 0 0 3 -2 arg CasSqrt 0 0
+src at 8626 8638
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -1000001 isSqrt CasSqrt 0 0
+src at 8641 8657
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 0 0 3 0 isSumFree CasSqrt 0 1
+src at 8660 8688
+lines 0 1
+temps
+code 06000f00001112
+sym isSumFree
+end
+method i
+cm 0 0 3 0 isMonomialWritten CasSqrt 0 1
+src at 8691 8727
+lines 0 1
+temps
+code 06000f00001112
+sym isLiteral
+end
+method i
+cm 1 0 4 0 variablesInto: CasSqrt 0 1
+src at 8730 8777
+lines 0 1
+temps aSet
+code 060005000f00010d12
+sym variablesInto:
+end
+method i
+cm 1 1 4 0 radicandIn: CasSqrt 0 9
+src at 8780 9047
+lines 0 3 10 4 32 5 40 6 64 7
+temps aCas r
+code 060005000f000109010d05010f010015160001141f00070204030f040111010d05010f050009010d050104061a0702153e00070204080f04011101143f00010d05011112
+sym normalizeIn:
+sym isConstant
+global CasError
+str 6361733a2073717561726520726f6f74206f662061207661726961626c652065787072657373696f6e
+sym signal:
+sym constantValue
+int 0
+sym <
+str 6361733a2073717561726520726f6f74206f662061206e65676174697665206e756d626572
+end
+method i
+cm 1 0 6 0 normalizeIn: CasSqrt 0 5
+src at 9050 9130
+lines 0 1
+temps aCas
+code 070007010005000f02010f03010f04011112
+global CasRational
+global CasPoly
+sym radicandIn:
+sym sqrt:
+sym poly:
+end
+method i
+cm 1 2 4 0 evaluateIn: CasSqrt 0 10
+src at 9133 9384
+lines 0 3 10 4 34 5 44 6 67 7
+temps bindings r s
+code 060005000f000109010d050104011a0202152000070304040f05011101142100010d070605010f070109020d0502011a0809154100070304090f05011101144200010d05021112
+sym evaluateIn:
+int 0
+sym <
+global CasError
+str 6361733a2073717561726520726f6f74206f662061206e65676174697665206e756d626572
+sym signal:
+global Cas
+sym exactSqrt:
+sym ==
+str 6361733a206972726174696f6e616c2076616c7565
+end
+method i
+cm 1 0 6 0 printOn: CasSqrt 0 4
+src at 9387 9471
+lines 0 1
+temps aStream
+code 050004000f01010d000600050004020f03030d12
+str e2889a
+sym nextPutAll:
+int 5
+sym print:on:above:
+end
+endclass
+class define CasEquation Object 238 -
+ivars left right
+method c
+cm 2 0 5 0 left:right: CasEquation 1 2
+src at 9546 9596
+lines 0 1
+temps a b
+code 000f0000050005010f01021112
+sym new
+sym setLeft:right:
+end
+method i
+cm 2 0 3 0 setLeft:right: CasEquation 0 0
+src at 9599 9644
+lines 0 1
+temps a b
+code 05000a000d05010a010d12
+end
+method i
+cm 0 0 3 -2 left CasEquation 0 0
+src at 9647 9661
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 right CasEquation 0 0
+src at 9664 9680
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -1000001 isEquation CasEquation 0 0
+src at 9683 9703
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 0 0 3 -1000002 isLiteral CasEquation 0 0
+src at 9706 9726
+lines 0 1
+temps
+code 031112
+end
+method i
+cm 1 0 4 0 variablesInto: CasEquation 0 1
+src at 9729 9804
+lines 0 1
+temps aSet
+code 060005000f00010d060105000f00010d12
+sym variablesInto:
+end
+method i
+cm 0 0 4 0 printString CasEquation 0 3
+src at 9807 9868
+lines 0 1
+temps
+code 06000f000004010f020106010f00000f02011112
+sym printString
+str 203d20
+sym ,
+end
+method i
+cm 1 0 4 0 printOn: CasEquation 0 2
+src at 9871 9928
+lines 0 1
+temps aStream
+code 0500000f00000f01010d12
+sym printString
+sym nextPutAll:
+end
+endclass
+class define CasPoly Object 253 -
+ivars terms
+method c
+cm 0 0 4 0 new CasPoly 1 4
+src at 10190 10237
+lines 0 1
+temps
+code 000f000007010f02000f03011112
+sym basicNew
+global Dictionary
+sym new
+sym setTerms:
+end
+method c
+cm 1 0 6 0 constant: CasPoly 1 4
+src at 10257 10332
+lines 0 1
+temps aNumber
+code 000f00000e040105000f02020d0f03001112
+sym new
+array 0
+sym addMono:coefficient:
+sym yourself
+end
+method c
+cm 1 0 8 0 variable: CasPoly 1 8
+src at 10352 10430
+lines 0 1
+temps aString
+code 000f00000e070104020f03010e040405000f05020d0e040204040f05020d04040f06020d0f07001112
+sym new
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym addMono:coefficient:
+sym yourself
+end
+method c
+cm 1 5 9 0 sqrt: CasPoly 1 27
+src at 10513 10956
+lines 0 3 29 4 50 5 77 6 87 7 103 8 131 9
+temps r p q k m split
+code 05000f000015180005000f010005000f02001a0308141a00050009010d05000f0000152d0005000f0200142f00040409020d050107050f06001a0703154b00070804090f0a011101144c00010d070505010f0b0109050d05050f0c0009030d05050f0d0009040d050404041a0e0615810000050305020f0f010f10011101148200010d000f11000e071204130f14010e0404041505040f16000f17010f18020d0e041304040f18020d050305020f0f010f19020d0f1a001112
+sym isFraction
+sym numerator
+sym denominator
+sym *
+int 1
+global Cas
+sym maxRadicand
+sym >
+global CasError
+str 6361733a2073717561726520726f6f7420746f6f206c61726765
+sym signal:
+sym squareSplit:
+sym first
+sym last
+sym =
+sym /
+sym constant:
+sym new
+global Array
+int 2
+sym basicNew:
+str 23
+sym printString
+sym ,
+sym basicAt:put:
+sym addMono:coefficient:
+sym yourself
+end
+method i
+cm 1 0 3 -1000 setTerms: CasPoly 0 0
+src at 10959 11005
+lines 0 1
+temps aDictionary
+code 05000a000d12
+end
+method i
+cm 0 0 3 -2 terms CasPoly 0 0
+src at 11008 11024
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 0 size CasPoly 0 1
+src at 11027 11047
+lines 0 1
+temps
+code 06001c00001112
+sym size
+end
+method i
+cm 1 3 7 0 keyOf: CasPoly 0 16
+src at 11050 11246
+lines 0 3 18 4 95 5
+temps mono s i
+code 070007010f02000f030109010d040409020d05001c050009030d050205031a0604155d0005010e050005021c07010f08010d0e04090f0a010d0e0500050204041a0b001c07010f0c010d040d0f0a010d0502040e1a0b0009020d141a00010d05010f0f001112
+global WriteStream
+global String
+sym new
+sym on:
+int 1
+sym size
+sym <=
+sym at:
+sym nextPutAll:
+char 94
+sym nextPut:
+sym +
+sym print:
+char 42
+int 2
+sym contents
+end
+method i
+cm 2 3 8 0 addMono:coefficient: CasPoly 0 15
+src at 11249 11529
+lines 0 3 18 4 27 5 39 6 68 7
+temps mono c k old v
+code 050104001a0106151000001101141100010d0005000f020109020d0600050217030f040209030d0503011a05091535000501144100050304061c070105011a080009040d050404001a0106155800060005020f090114780006000502070a04060f0b010e040c05000f0d020d0e040605040f0d020d1c0e020d12
+int 0
+sym =
+sym keyOf:
+block
+cm 0 0 3 0 . CasPoly 0 0
+src -
+lines 0 5
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym ==
+int 2
+sym at:
+sym +
+sym removeKey:
+global Array
+sym basicNew:
+int 1
+sym basicAt:put:
+sym at:put:
+end
+method i
+cm 0 0 3 0 isZero CasPoly 0 1
+src at 11532 11557
+lines 0 1
+temps
+code 06000f00001112
+sym isEmpty
+end
+method i
+cm 0 0 4 0 isConstant CasPoly 0 6
+src at 11560 11639
+lines 0 1
+temps
+code 06000f000016230006001c010004021a0306151f00060004040f050114200003142400021112
+sym isEmpty
+sym size
+int 1
+sym =
+str 
+sym includesKey:
+end
+method i
+cm 0 1 5 0 constantValue CasPoly 0 7
+src at 11642 11727
+lines 0 1
+temps t
+code 0600040017010f02020e011a03091517000d040414210009000d050004051c06011112
+str 
+block
+cm 0 0 3 0 . CasPoly 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym ==
+int 0
+int 2
+sym at:
+end
+method i
+cm 1 0 4 0 monomialsDo: CasPoly 0 2
+src at 11730 11811
+lines 0 1
+temps aBlock
+code 060017000f01010d12
+block
+cm 1 0 6 0 . CasPoly 0 4
+src -
+lines 0 1
+temps t
+code 080100050004001c0101050004021c01010f030213
+int 1
+sym at:
+int 2
+sym value:value:
+end
+sym do:
+end
+method i
+cm 1 1 4 0 + CasPoly 0 3
+src at 11814 11926
+lines 0 3 7 4 15 5
+temps other r
+code 000f000009010d050017010f02010d05011112
+sym copy
+block
+cm 2 0 5 0 . CasPoly 0 1
+src -
+lines 0 4
+temps m c
+code 080101050005010f000213
+sym addMono:coefficient:
+end
+sym monomialsDo:
+end
+method i
+cm 0 0 4 0 negated CasPoly 0 2
+src at 11929 11957
+lines 0 1
+temps
+code 0004000f01011112
+int -1
+sym scaled:
+end
+method i
+cm 1 0 4 0 - CasPoly 0 2
+src at 11960 11993
+lines 0 1
+temps other
+code 0005000f00001a01001112
+sym negated
+sym +
+end
+method i
+cm 1 1 4 0 scaled: CasPoly 0 6
+src at 11996 12157
+lines 0 3 8 4 27 5 34 6
+temps aNumber r
+code 07000f010009010d050004021a030615190005011101141a00010d0017040f05010d05011112
+global CasPoly
+sym new
+int 0
+sym =
+block
+cm 2 0 6 0 . CasPoly 0 2
+src -
+lines 0 5
+temps m c
+code 080101050005010801001a00080f010213
+sym *
+sym addMono:coefficient:
+end
+sym monomialsDo:
+end
+method i
+cm 0 1 4 0 copy CasPoly 0 7
+src at 12160 12274
+lines 0 1
+temps d
+code 07000f010009000d060017020f03010d07040f050005000f06011112
+global Dictionary
+sym new
+block
+cm 2 0 5 0 . CasPoly 0 1
+src -
+lines 0 1
+temps k v
+code 080100050005011c000213
+sym at:put:
+end
+sym keysAndValuesDo:
+global CasPoly
+sym basicNew
+sym setTerms:
+end
+method i
+cm 1 1 5 0 * CasPoly 0 17
+src at 12277 12735
+lines 0 3 42 4 79 5 87 6 88 9 94 10
+temps other r
+code 001c000005001c00001a010807020f030004041a01081a0503152800070604070f08011101142900010d000f090005000f09001a0a0007020f0b001a0503154d000706040c0f08011101144e00010d070d0f0e0009010d00170f0f10010d05011112
+sym size
+sym *
+global Cas
+sym maxTerms
+int 4
+sym >
+global CasError
+str 6361733a2065787072657373696f6e20746f6f20636f6d706c6578
+sym signal:
+sym totalDegree
+sym +
+sym maxDegree
+str 6361733a2064656772656520746f6f2068696768
+global CasPoly
+sym new
+block
+cm 2 0 4 0 . CasPoly 0 2
+src -
+lines 0 7 3 9
+temps m1 c1
+code 08010017000f010113
+block
+cm 2 1 6 0 . CasPoly 0 5
+src -
+lines 0 8 12 9
+temps m2 c2 prod
+code 0008010005000f000209020d08020105020f010008010105011a020805020f03001a02080f040213
+sym multiplyMono:by:
+sym first
+sym *
+sym last
+sym addMono:coefficient:
+end
+sym monomialsDo:
+end
+sym monomialsDo:
+end
+method i
+cm 2 7 10 0 multiplyMono:by: CasPoly 0 25
+src at 12846 13993
+lines 0 3 18 10 23 11 33 12 63 13 117 14 154 16 191 17 228 18 293 19 338 20 348 21 361 22 409 23
+temps a b out i j factor rad push split
+code 07000f010009020d040209050d040209060d170309070d040209030d040209040d050305001c04001a0504163b00050405011c04001a0504143c0002152301050405011c04001a0603167100050305001c04001a0504156d00050005031c0701050105041c07011a0802146e000314720002159a000507050005031c07010500050304021a09001c07010f0a020d0503040b1a09000903141f01050305001c04001a060316bb00050105041c0701050005031c07011a080214bc000215e4000507050105041c07010501050404021a09001c07010f0a020d0504040b1a09000904141f010507050005031c07010500050304021a09001c07010501050404021a09001c07011a09000f0a020d0503040b1a090009030d0504040b1a090009040d142100010d050604021a0c06155001070d040b0f0e010e040205020f0f000f10020d0e040b05050f10020d1101145101010d071105060f120109080d050505080f13001a140809050d05080f150004021a0c06159701070d040b0f0e010e040205020f0f000f10020d0e040b05050f10020d1101149801010d070d040b0f0e010e0402070d040b0f0e010e0402041605080f15000f17000f18010f10020d0e040b04020f10020d05020f0f000f18010f10020d0e040b05050f10020d1112
+global OrderedCollection
+sym new
+int 1
+block
+cm 2 1 6 0 . CasPoly 0 18
+src -
+lines 0 5 13 7 54 8 76 9 102 10
+temps name e n
+code 05000f000004011a020615660007030500040405001c05000f060204070f08020e011a09091533000d070a040b0f0c011b130109020d0801050502050104041c0d010f0e011a0f080c01050d05010f100015620008010605021a0f080c0106146300011475000801020e05000f11010d05010f110113
+sym first
+char 35
+sym =
+global Integer
+int 2
+sym size
+sym copyFrom:to:
+int 10
+sym readFrom:radix:
+sym ==
+global CasError
+str 6361733a2062616420726f6f74
+sym signal:
+sym //
+sym raisedTo:
+sym *
+sym odd
+sym add:
+end
+sym size
+sym <=
+sym >
+sym at:
+sym <
+sym +
+sym value:value:
+int 2
+sym =
+global Array
+sym basicNew:
+sym asArray
+sym basicAt:put:
+global Cas
+sym squareSplit:
+sym first
+sym *
+sym last
+str 23
+sym printString
+sym ,
+end
+method i
+cm 1 3 5 0 degreeOf: CasPoly 0 11
+src at 13996 14126
+lines 0 1
+temps mono d i
+code 040009010d040109020d05001c020009030d050205031a03041553000500050204041a05011c06010f070004081a0906153700011445000501050005021c06011a0a0009010d050204011a0a0009020d141200010d05011112
+int 0
+int 2
+sym size
+sym <=
+int 1
+sym -
+sym at:
+sym first
+char 35
+sym =
+sym +
+end
+method i
+cm 0 1 4 0 totalDegree CasPoly 0 3
+src at 14129 14221
+lines 0 1
+temps d
+code 040009000d0017010f02010d05001112
+int 0
+block
+cm 2 0 5 0 . CasPoly 0 2
+src -
+lines 0 1
+temps m c
+code 0801000005000f00010f01010c010013
+sym degreeOf:
+sym max:
+end
+sym monomialsDo:
+end
+method i
+cm 1 1 4 0 degreeIn: CasPoly 0 3
+src at 14251 14418
+lines 0 3 5 4 12 5
+temps aName d
+code 040009010d0017010f02010d05011112
+int 0
+block
+cm 2 2 6 0 . CasPoly 0 8
+src -
+lines 0 4
+temps m c i
+code 040009020d05001c010009030d050205031a0204154e00050005021c03010801001a0406153f000801010500050204001a05001c03010f06010c0101144000010d050204071a050009020d140d000113
+int 1
+sym size
+sym <=
+sym at:
+sym =
+sym +
+sym max:
+int 2
+end
+sym monomialsDo:
+end
+method i
+cm 2 1 4 0 coefficientIn:power: CasPoly 0 4
+src at 14499 14856
+lines 0 3 8 4 9 7 15 8
+temps aName k r
+code 07000f010009020d0017020f03010d05021112
+global CasPoly
+sym new
+block
+cm 2 4 6 0 . CasPoly 0 13
+src -
+lines 0 5 18 6 114 7
+temps m c e rest i
+code 040009020d07010f020009030d040309040d05001c040009050d050405051a0504157000050005041c06010801001a07061545000500050404031a08001c0601090214620005030e050005041c06010f09010d0500050404031a08001c06010f09010d0504040a1a080009040d141a00010d05020801011a0706158d0008010205030f0b0005010f0c02148e000113
+int 0
+global OrderedCollection
+sym new
+int 1
+sym size
+sym <=
+sym at:
+sym =
+sym +
+sym add:
+int 2
+sym asArray
+sym addMono:coefficient:
+end
+sym monomialsDo:
+end
+method i
+cm 0 1 4 0 variables CasPoly 0 4
+src at 14859 15021
+lines 0 3 8 4 15 5
+temps s
+code 07000f010009000d0017020f03010d05001112
+global Set
+sym new
+block
+cm 2 2 5 0 . CasPoly 0 10
+src -
+lines 0 4
+temps m c i
+code 040009020d05001c010009030d050205031a0204154800050005021c03010f040004051a0606152d0001143a00080100050005021c03010f07010d050204081a090009020d140d000113
+int 1
+sym size
+sym <=
+sym at:
+sym first
+char 35
+sym =
+sym add:
+int 2
+sym +
+end
+sym monomialsDo:
+end
+method i
+cm 1 0 4 0 = CasPoly 0 4
+src at 15024 15091
+lines 0 1
+temps other
+code 050007000f01011516000005001a02010f0300141700031112
+global CasPoly
+sym isKindOf:
+sym -
+sym isZero
+end
+method i
+cm 0 0 3 0 hash CasPoly 0 1
+src at 15094 15114
+lines 0 1
+temps
+code 06001c00001112
+sym size
+end
+method i
+cm 0 1 4 0 sortedMonomials CasPoly 0 6
+src at 15263 15419
+lines 0 3 16 4
+temps all
+code 06000f00000f010017020f030109000d050017040f05011112
+sym keys
+sym asArray
+block
+cm 1 0 4 0 . CasPoly 0 1
+src -
+lines 0 3
+temps k
+code 060005001c000113
+sym at:
+end
+sym collect:
+block
+cm 2 0 6 0 . CasPoly 0 3
+src -
+lines 0 4
+temps p q
+code 00050004001c0101050104001c01010f020213
+int 1
+sym at:
+sym mono:before:
+end
+sym sort:
+end
+method i
+cm 2 7 6 0 mono:before: CasPoly 0 12
+src at 15422 15916
+lines 0 3 18 4 42 5 60 6 81 7 96 8 116 9 182 10 217 11 253 12
+temps a b da db va vb n i
+code 0005000f000109020d0005010f000109030d050205031a010615200001142900050205031a020311010d0005000f030109040d0005010f030109050d05041c040005051c04000f050109060d040609070d050609080d050705081a070415d700050405071c0801050505071c08011a010615b6000504050704061a09001c08010505050704061a09001c08011a01061596000114b3000504050704061a09001c08010505050704061a09001c08011a0203110114c900050405071c0801050505071c08011a0a0211010d0507040b1a090009070d145600010d05041c040005051c04001a010615ed000114fc0005041c040005051c04001a020311010d05001c040005011c04001a07041112
+sym degreeOf:
+sym =
+sym >
+sym variablePart:
+sym size
+sym min:
+int 1
+sym <=
+sym at:
+sym +
+sym <
+int 2
+end
+method i
+cm 1 3 6 0 variablePart: CasPoly 0 13
+src at 15919 16116
+lines 0 3 13 4 98 5
+temps mono r i
+code 07000f010009010d040209020d05001c030009030d050205031a0404156000050005021c05010f060004071a08061535000114520005010e050005021c05010f09010d0500050204021a0a001c05010f09010d0502040b1a0a0009020d141500010d05010f0c001112
+global OrderedCollection
+sym new
+int 1
+sym size
+sym <=
+sym at:
+sym first
+char 35
+sym =
+sym add:
+sym +
+int 2
+sym asArray
+end
+method i
+cm 2 4 6 0 printMono:on: CasPoly 0 18
+src at 16119 16589
+lines 0 1 5 2 23 3 48 4 61 5 88 7 96 8 116 9
+temps mono aStream i - name e
+code 040009020d05001c010009030d050205031a020415b200050005021c030109040d0500050204001a04001c030109050d05040f050004061a070615580005010e04080f09010d0504040a05041c01000f0b020f090114a400050105040f09010d0505040a1a07061574000501040c0f090114a4000505040d1a07061588000501040e0f090114a400050504001a07061596000114a40005010e040f0f10010d05050f11010d0502040a1a040009020d140d00010d12
+int 1
+sym size
+sym <=
+sym at:
+sym +
+sym first
+char 35
+sym =
+str e2889a
+sym nextPutAll:
+int 2
+sym copyFrom:to:
+str c2b2
+int 3
+str c2b3
+char 94
+sym nextPut:
+sym print:
+end
+method i
+cm 1 1 4 0 printOn: CasPoly 0 6
+src at 16673 17336
+lines 0 3 22 4 26 5 30 16
+temps aStream first
+code 06000f0000151400050004010f02011101141500010d0209010d000f030017040f05010d12
+sym isEmpty
+char 48
+sym nextPut:
+sym sortedMonomials
+block
+cm 1 5 5 0 . CasPoly 0 20
+src -
+lines 0 6 20 7 26 8 51 9 75 10 80 11 88 12 109 13 130 14 165 15 175 16
+temps t m c a num den
+code 050004001c010109010d050004021c010109020d080101153300050204031a0402152f0008010004050f060114300001144a00080100050204031a0402154500040714470004080f09010d030c01010d05020f0a0009030d05030f0b0015680005030f0c00146a00050309040d05030f0b00157d0005030f0d00147f00040009050d05010f0e00169400050404001a0f071495000215a30008010005040f100114a400010d0005010801000f11020d050504001a120615bd000114cc000801000e04130f06010d05050f100113
+int 1
+sym at:
+int 2
+int 0
+sym <
+char 45
+sym nextPut:
+str 202d20
+str 202b20
+sym nextPutAll:
+sym abs
+sym isFraction
+sym numerator
+sym denominator
+sym isEmpty
+sym ~=
+sym print:
+sym printMono:on:
+sym =
+char 47
+end
+sym do:
+end
+method i
+cm 0 1 4 0 printString CasPoly 0 6
+src at 17339 17422
+lines 0 1
+temps s
+code 070007010f02000f030109000d0005000f04010d05000f05001112
+global WriteStream
+global String
+sym new
+sym on:
+sym printOn:
+sym contents
+end
+endclass
+class define CasRational Object 427 -
+ivars num den
+method c
+cm 2 0 5 0 num:den: CasRational 1 2
+src at 17522 17566
+lines 0 1
+temps a b
+code 000f0000050005010f01021112
+sym new
+sym setNum:den:
+end
+method c
+cm 1 0 6 0 poly: CasRational 1 4
+src at 17590 17649
+lines 0 1
+temps aPoly
+code 000500070004010f02010f03021112
+global CasPoly
+int 1
+sym constant:
+sym num:den:
+end
+method c
+cm 1 0 5 0 constant: CasRational 1 3
+src at 17673 17734
+lines 0 1
+temps aNumber
+code 00070005000f01010f02011112
+global CasPoly
+sym constant:
+sym poly:
+end
+method i
+cm 2 1 5 0 setNum:den: CasRational 0 18
+src at 17737 18251
+lines 0 3 10 5 53 6 61 7 69 8 93 9 118 10
+temps a b conj
+code 05000a000d05010a010d06010f00000f010015310006010f02000f0300152d0006011c040004051a0604142e000314320003155b0007070f080009020d060117090f0a010d060005021a0b080a000d060105021a0b080a01145c00010d06010f000015720006010f0c00040d1a0e07147300031594000600040d06010f0c000f0f010f10010a000d0707040d0f11010a01149500010d12
+sym isConstant
+sym not
+sym variables
+sym isEmpty
+sym size
+int 2
+sym <=
+global CasPoly
+sym new
+block
+cm 2 0 5 0 . CasRational 0 3
+src -
+lines 0 7
+temps m c
+code 080102050005000f0000151200050114170005010f01000f020213
+sym isEmpty
+sym negated
+sym addMono:coefficient:
+end
+sym monomialsDo:
+sym *
+sym constantValue
+int 1
+sym ~=
+sym /
+sym scaled:
+sym constant:
+end
+method i
+cm 0 0 3 -2 num CasRational 0 0
+src at 18254 18266
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 den CasRational 0 0
+src at 18269 18281
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 0 isZero CasRational 0 1
+src at 18284 18306
+lines 0 1
+temps
+code 06000f00001112
+sym isZero
+end
+method i
+cm 0 0 3 0 isPolynomial CasRational 0 1
+src at 18309 18341
+lines 0 1
+temps
+code 06010f00001112
+sym isConstant
+end
+method i
+cm 0 0 3 0 isConstant CasRational 0 1
+src at 18344 18396
+lines 0 1
+temps
+code 06000f000015100006010f0000141100031112
+sym isConstant
+end
+method i
+cm 0 0 4 0 constantValue CasRational 0 2
+src at 18399 18455
+lines 0 1
+temps
+code 06000f000006010f00000f01011112
+sym constantValue
+sym /
+end
+method i
+cm 1 0 6 0 + CasRational 0 7
+src at 18458 18624
+lines 0 2 37 3
+temps other
+code 060105000f00001a01061523000702060005000f03001a040006010f05021101142400010d0702060005000f00001a060805000f030006011a06081a0400060105000f00001a06080f05021112
+sym den
+sym =
+global CasRational
+sym num
+sym +
+sym num:den:
+sym *
+end
+method i
+cm 0 0 5 0 negated CasRational 0 3
+src at 18627 18677
+lines 0 1
+temps
+code 070006000f010006010f02021112
+global CasRational
+sym negated
+sym num:den:
+end
+method i
+cm 1 0 6 0 * CasRational 0 5
+src at 18680 18746
+lines 0 1
+temps other
+code 0700060005000f01001a0208060105000f03001a02080f04021112
+global CasRational
+sym num
+sym *
+sym den
+sym num:den:
+end
+method i
+cm 0 0 5 0 reciprocal CasRational 0 6
+src at 18749 18858
+lines 0 1
+temps
+code 06000f0000151400070104020f03011101141500010d0704060106000f05021112
+sym isZero
+global CasError
+str 6361733a206469766973696f6e206279207a65726f
+sym signal:
+global CasRational
+sym num:den:
+end
+method i
+cm 2 3 5 0 raisedTo:in: CasRational 0 14
+src at 18861 19167
+lines 0 3 31 4 50 5 60 6 87 7 97 8 131 9
+temps n aCas r b k
+code 050004001a0102151d000005000f020005010f03020f04001101141e00010d070504060f070109020d0009030d050009040d050404001a080315810005040f09001555000501050205031a0a080f0b010902145600010d0504040c1c0d0109040d050404001a0803157c000501050305031a0a080f0b010903147d00010d143200010d05021112
+int 0
+sym <
+sym negated
+sym raisedTo:in:
+sym reciprocal
+global CasRational
+int 1
+sym constant:
+sym >
+sym odd
+sym *
+sym check:
+int 2
+sym //
+end
+method i
+cm 1 0 5 0 equivalentTo: CasRational 0 5
+src at 19170 19239
+lines 0 1
+temps other
+code 060005000f00001a010805000f020006011a01081a03010f04001112
+sym den
+sym *
+sym num
+sym -
+sym isZero
+end
+method i
+cm 0 0 4 0 size CasRational 0 2
+src at 19242 19271
+lines 0 1
+temps
+code 06001c000006011c00001a01001112
+sym size
+sym +
+end
+method i
+cm 0 0 4 0 totalDegree CasRational 0 2
+src at 19274 19327
+lines 0 1
+temps
+code 06000f000006010f00000f01011112
+sym totalDegree
+sym max:
+end
+method i
+cm 1 0 5 0 printOn: CasRational 0 8
+src at 19330 19484
+lines 0 2 22 3
+temps aStream
+code 06010f0000151400060005000f01011101141500010d05000e04020f03010d0e06000f04010d0e04050f06010d0e06010f04010d04070f03010d12
+sym isConstant
+sym printOn:
+char 40
+sym nextPut:
+sym print:
+str 292f28
+sym nextPutAll:
+char 41
+end
+method i
+cm 0 1 4 0 printString CasRational 0 6
+src at 19487 19570
+lines 0 1
+temps s
+code 070007010f02000f030109000d0005000f04010d05000f05001112
+global WriteStream
+global String
+sym new
+sym on:
+sym printOn:
+sym contents
+end
+endclass
+class define CasParser Object 477 -
+ivars tokens pos depth
+method c
+cm 1 0 4 0 parse: CasParser 1 2
+src at 19682 19725
+lines 0 1
+temps aString
+code 000f000005000f01011112
+sym new
+sym parse:
+end
+method i
+cm 1 1 6 0 parse: CasParser 0 25
+src at 19728 20280
+lines 0 3 22 4 52 5 61 6 83 7 93 8 100 9 109 10 114 11 132 12 170 13
+temps aString e
+code 05000f0000150c0001141500070104020f030111010d05001c040007050f06001a0703153200070104080f03011101143300010d0005000f09010a000d06000f0a001551000701040b0f03011101145200010d040c0a010d040d0a020d000f0e0009010d00040f0f1001158200000f11000d07120501000f0e000f13020901148300010d060106001c04001a140415a8000701041500000f16000f17010f18010f0301110114a900010d05011112
+sym isString
+global CasError
+str 6361733a206e6f7420612074657874
+sym signal:
+sym size
+global Cas
+sym maxInput
+sym >
+str 6361733a20696e70757420746f6f206c6f6e67
+sym tokenize:
+sym isEmpty
+str 6361733a20656d70747920696e707574
+int 1
+int 0
+sym expression
+sym eq
+sym peekIs:
+sym next
+global CasEquation
+sym left:right:
+sym <=
+str 6361733a20756e657870656374656420
+sym peek
+sym describe:
+sym ,
+end
+method i
+cm 1 6 6 0 tokenize: CasParser 0 31
+src at 20363 21094
+lines 0 3 8 4 31 5 39 6 52 7 62 8 72 9 150 10 177 11 220 12 250 13 258 14 273 15
+temps aString cps out i n c toks
+code 05000f000009010d0501011a0109151d00070204030f04011101141e00010d07050f060009020d040709030d05011c080009040d050305041a0904150f01050105031c0a0109050d0505040b1a0c061686000505040d1a0c061682000505040e1a0c06167e000505040f1a0c06167a00050504101a0c06147b0002147f00021483000214870002159600050304071a11000903140b010505041204130f140215b100000501050305020f15030903140b010505041604170f140216c9000505041804190f140214ca000215dc00000501050305020f1a030903140b010005050f1b010e011a010915f7000d0702041c0f0401110114010109060d050205060f1d010d050304071a110009030d143400010d05020f1e001112
+sym codePoints
+sym ==
+global CasError
+str 6361733a206261642074657874
+sym signal:
+global OrderedCollection
+sym new
+int 1
+sym size
+sym <=
+sym at:
+int 32
+sym =
+int 9
+int 160
+int 8201
+int 8239
+sym +
+int 48
+int 57
+sym between:and:
+sym number:at:into:
+int 97
+int 122
+int 65
+int 90
+sym word:at:into:
+sym symbolToken:
+str 6361733a20756e657870656374656420636861726163746572
+sym addAll:
+sym asArray
+end
+method i
+cm 1 0 9 0 symbolToken: CasParser 0 38
+src at 21097 21659
+lines 0 2 56 3 140 4 238 5 322 6 378 7 466 8 554 9 615 10 676 11 723 12 770 13
+temps c
+code 050004001a0106153600070204030f04010e0403070204050f04010e040304060f07020d0e040504080f07020d0f07020d1101143700010d050004091a0106165a000500040a1a01061656000500040b1a010614570002145b0002158a00070204030f04010e0403070204050f04010e040304060f07020d0e0405040c0f07020d0f07020d1101148b00010d0500040d1a010616bc000500040e1a010616b8000500040f1a010616b400050004101a010614b5000214b9000214bd000215ec00070204030f04010e0403070204050f04010e040304060f07020d0e040504110f07020d0f07020d110114ed00010d050004121a0106161001050004131a0106160c01050004141a0106140d010214110102154001070204030f04010e0403070204050f04010e040304060f07020d0e040504150f07020d0f07020d1101144101010d050004161a0106157801070204030f04010e0403070204050f04010e040304060f07020d0e040504170f07020d0f07020d1101147901010d050004181a010615d001070204050f04010e0403070204050f04010e040304060f07020d0e040504170f07020d0f07020d0e0405070204050f04010e040304190f07020d0e040504050f07020d0f07020d110114d101010d0500041a1a0106152802070204050f04010e0403070204050f04010e040304060f07020d0e040504170f07020d0f07020d0e0405070204050f04010e040304190f07020d0e0405041b0f07020d0f07020d1101142902010d0500041c1a0106163e020500041d1a0106143f0202156502070204030f04010e0403070204030f04010e0403041e0f07020d0f07020d1101146602010d0500041f1a0106167b02050004201a0106147c020215a202070204030f04010e0403070204030f04010e040304210f07020d0f07020d110114a302010d050004221a010615d102070204030f04010e0403070204030f04010e040304230f07020d0f07020d110114d202010d050004241a0106150003070204030f04010e0403070204030f04010e040304250f07020d0f07020d1101140103010d011112
+int 43
+sym =
+global Array
+int 1
+sym basicNew:
+int 2
+sym op
+sym basicAt:put:
+char 43
+int 45
+int 8722
+int 8211
+char 45
+int 42
+int 215
+int 183
+int 8901
+char 42
+int 47
+int 247
+int 58
+char 47
+int 94
+char 94
+int 178
+sym num
+int 179
+int 3
+int 40
+int 91
+sym lp
+int 41
+int 93
+sym rp
+int 61
+sym eq
+int 8730
+sym sqrt
+end
+method i
+cm 3 5 9 0 number:at:into: CasParser 0 30
+src at 21662 22378
+lines 0 3 28 4 109 5 183 6 193 7 224 8 288 9 315 10 356 11
+temps cps start out i n v digits fracDigits
+code 050109030d05001c000009040d040109050d040109060d040109070d050305041a0204153700050005031c0301040404050f060214380003156b00050504071a0808050005031c030104041a09011a0a0009050d0506040b1a0a0009060d0503040b1a0a0009030d141c00010d050305041a0c0215b300050005031c0301040d1a0e06169500050005031c0301040f1a0e061496000215af0005000503040b1a0a001c0301040404050f060214b0000314b40003151e010503040b1a0a0009030d050305041a020415dc00050005031c0301040404050f060214dd0003151a01050504071a0808050005031c030104041a09011a0a0009050d0506040b1a0a0009060d0507040b1a0a0009070d0503040b1a0a0009030d14c10001141f01010d050607100f11001a1203153901071304140f15011101143a01010d0502071604170f18010e040b04190f1a020d0e04170505040705070f1b010f1c010f1a020d0f1d010d05031112
+sym size
+int 0
+sym <=
+sym at:
+int 48
+int 57
+sym between:and:
+int 10
+sym *
+sym -
+sym +
+int 1
+sym <
+int 44
+sym =
+int 46
+global Cas
+sym maxDigits
+sym >
+global CasError
+str 6361733a206e756d62657220746f6f206c6f6e67
+sym signal:
+global Array
+int 2
+sym basicNew:
+sym num
+sym basicAt:put:
+sym raisedTo:
+sym /
+sym add:
+end
+method i
+cm 3 3 7 0 word:at:into: CasParser 0 28
+src at 22442 22927
+lines 0 3 13 4 80 5 102 6 147 8 169 9 188 10 196 11
+temps cps start out i n w
+code 050109030d05001c000009040d050305041a0104153d00050005031c0201040304040f0502163900050005031c0201040604070f0502143a0002143e0003154e00050304081a090009030d140d00010d070a05000501050304081a0b010f0c020f0d0109050d0505040805051c0000040e0f0f010f0c020f100004111a1206158f0005051c0000040e1a13051490000315ba000502071404080f15010e040804160f17020d0f18010d0505041905051c00000f0c02090514bb00010d0505171a0f1b010d05031112
+sym size
+sym <=
+sym at:
+int 97
+int 122
+sym between:and:
+int 65
+int 90
+int 1
+sym +
+global String
+sym -
+sym copyFrom:to:
+sym fromCodePoints:
+int 4
+sym min:
+sym asLowercase
+str 73717274
+sym =
+sym >=
+global Array
+sym basicNew:
+sym sqrt
+sym basicAt:put:
+sym add:
+int 5
+block
+cm 1 0 8 0 . CasParser 0 9
+src -
+lines 0 10
+temps ch
+code 080102070004010f02010e040304040f05020d0e0401070605000f07010f05020d0f080113
+global Array
+int 2
+sym basicNew:
+int 1
+sym id
+sym basicAt:put:
+global String
+sym with:
+sym add:
+end
+sym do:
+end
+method i
+cm 0 0 4 0 peek CasParser 0 3
+src at 22930 22998
+lines 0 1
+temps
+code 060106001c00001a0104151700060006011c0201141800011112
+sym size
+sym <=
+sym at:
+end
+method i
+cm 1 0 4 0 peekIs: CasParser 0 3
+src at 23001 23072
+lines 0 1
+temps aSymbol
+code 000f0000011a0109161a00000f00000f020005001a0109141b00031112
+sym peek
+sym ==
+sym first
+end
+method i
+cm 1 0 4 0 peekOp: CasParser 0 6
+src at 23075 23145
+lines 0 1
+temps aChar
+code 0004000f0101151a00000f020004031c040105001a0506141b00031112
+sym op
+sym peekIs:
+sym peek
+int 2
+sym at:
+sym =
+end
+method i
+cm 0 1 4 0 next CasParser 0 3
+src at 23148 23197
+lines 0 1
+temps t
+code 000f000009000d060104011a02000a010d05001112
+sym peek
+int 1
+sym +
+end
+method i
+cm 1 0 5 0 describe: CasParser 0 12
+src at 23200 23443
+lines 0 2 18 3 50 4 72 5 99 6
+temps aToken
+code 0500011a000915100004011101141100010d05000f020004031a00091530000704050004051c06010f07011101143100010d05000f020004081a000915460004091101144700010d05000f0200040a1a0009156100050004051c06011101146200010d05000f02000f0b001112
+sym ==
+str 656e64
+sym first
+sym op
+global String
+int 2
+sym at:
+sym with:
+sym num
+str 6e756d626572
+sym id
+sym asString
+end
+method i
+cm 0 0 4 0 enter CasParser 0 8
+src at 23446 23551
+lines 0 1
+temps
+code 060204001a01000a020d060207020f03001a0403152300070504060f07011101142400010d12
+int 1
+sym +
+global Cas
+sym maxDepth
+sym >
+global CasError
+str 6361733a2065787072657373696f6e20746f6f2064656570
+sym signal:
+end
+method i
+cm 0 0 4 0 leave CasParser 0 2
+src at 23554 23582
+lines 0 1
+temps
+code 060204001a01010a020d12
+int 1
+sym -
+end
+method i
+cm 0 2 5 0 expression CasParser 0 21
+src at 23627 24169
+lines 0 3 8 4 13 5 22 6 44 7 72 8 94 9 111 10 125 11 132 12 145 13 150 14
+temps terms t
+code 07000f010009000d000f02000d0004030f0401152c00000f05000d05000706000f07000f08010f090114470000040a0f0401153c00000f0500143d00010d0500000f07000f09010d00040a0f0401165a000004030f0401145b0002158f00000f0500040b1c0c0104031a0d06157d000706000f07000f08010901148300000f070009010d050005010f09010d144800010d000f0e000d05001c0f0004101a0d0615ab0005000f110014b500071205000f13000f14011112
+global OrderedCollection
+sym new
+sym enter
+char 45
+sym peekOp:
+sym next
+global CasNegation
+sym term
+sym arg:
+sym add:
+char 43
+int 2
+sym at:
+sym =
+sym leave
+sym size
+int 1
+sym first
+global CasSum
+sym asArray
+sym terms:
+end
+method i
+cm 0 0 4 0 startsPrimary CasParser 0 5
+src at 24172 24285
+lines 0 1
+temps
+code 0004000f0101162c000004020f01011628000004030f01011624000004040f01011425000214290002142d00021112
+sym id
+sym peekIs:
+sym lp
+sym sqrt
+sym num
+end
+method i
+cm 0 2 6 0 term CasParser 0 21
+src at 24381 25164
+lines 0 3 12 4 16 5 65 6 74 8 79 9 108 10 118 12 136 13 145 14 157 15 180 16 203 17
+temps cur factors
+code 0700000f01000f020109010d0109000d0004030f0401163d000004050f0401163900000f06001535000004070f08010f090014360003143a0002143e000215b2000004050f0401157600000f0a000d070b05000e011a0c091562000d0005010f0d01000f01000f0e0209000d07000f0f00090114ae000004030f0401158600000f0a00148700010d0500011a0c09159d000501000f01000f100114ae0007000500000f01000f110209010d0109000d141000010d0004070f080115c900071204130f1401110114ca00010d05000e011a0c0915dc000d0005010f0d011112
+global OrderedCollection
+sym unary
+sym with:
+char 42
+sym peekOp:
+char 47
+sym startsPrimary
+sym num
+sym peekIs:
+sym not
+sym next
+global CasQuotient
+sym ==
+sym productOf:
+sym num:den:
+sym new
+sym add:
+sym with:with:
+global CasError
+str 6361733a2061206e756d626572206166746572206120666163746f72206e6565647320616e206f70657261746f72
+sym signal:
+end
+method i
+cm 1 0 4 0 productOf: CasParser 0 7
+src at 25167 25278
+lines 0 1
+temps factors
+code 05001c000004011a020615150005000f0300141f00070405000f05000f06011112
+sym size
+int 1
+sym =
+sym first
+global CasProduct
+sym asArray
+sym factors:
+end
+method i
+cm 0 1 4 0 unary CasParser 0 10
+src at 25281 25511
+lines 0 3 45 4 85 5
+temps e
+code 0004000f0101152b00000f02000d000f03000d0704000f05000f060109000d000f07000d05001101142c00010d0004080f0101155300000f02000d000f03000d000f050009000d000f07000d05001101145400010d000f09001112
+char 45
+sym peekOp:
+sym next
+sym enter
+global CasNegation
+sym unary
+sym arg:
+sym leave
+char 43
+sym power
+end
+method i
+cm 0 2 5 0 power CasParser 0 13
+src at 25552 25871
+lines 0 3 7 4 25 5 30 6 35 7 44 8 63 9 88 10 93 11
+temps b e
+code 000f000009000d0004010f020115140001141800050011010d000f03000d000f04000d0004050f0201153f00000f03000d0706000f07000f080109011457000004090f0201154f00000f0300145000010d000f070009010d000f0a000d070b050005010f0c021112
+sym primary
+char 94
+sym peekOp:
+sym next
+sym enter
+char 45
+global CasNegation
+sym power
+sym arg:
+char 43
+sym leave
+global CasPower
+sym base:exponent:
+end
+method i
+cm 0 2 6 0 primary CasParser 0 28
+src at 25874 26440
+lines 0 3 7 4 30 5 62 6 94 7 107 8 112 9 119 10 142 11 152 12 161 13 205 14
+temps t e
+code 000f000009000d0500011a0109151c00070204030f04011101141d00010d05000f050004061a0109153c000707050004081c09010f0a011101143d00010d05000f0500040b1a0109155c00070c050004081c09010f0d011101145d00010d05000f0500040e1a0109159f00000f0f000d000f100009010d0004110f120115840001148d00070204130f040111010d000f00000d000f14000d0501110114a000010d05000f050004151a010915cb00000f0f000d0716000f17000f180109010d000f14000d0501110114cc00010d070204190005000f1a010f1b010f04011112
+sym next
+sym ==
+global CasError
+str 6361733a20756e657870656374656420656e64
+sym signal:
+sym first
+sym num
+global CasNumber
+int 2
+sym at:
+sym value:
+sym id
+global CasVariable
+sym name:
+sym lp
+sym enter
+sym expression
+sym rp
+sym peekIs:
+str 6361733a206d697373696e672029
+sym leave
+sym sqrt
+global CasSqrt
+sym primary
+sym arg:
+str 6361733a20756e657870656374656420
+sym describe:
+sym ,
+end
+endclass
+class define Cas Object 637 -
+method c
+cm 0 0 3 -1000003 maxInput Cas 1 1
+src at 26499 26516
+lines 0 1
+temps
+code 04001112
+int 400
+end
+method c
+cm 0 0 3 -1000003 maxDepth Cas 1 1
+src at 26532 26548
+lines 0 1
+temps
+code 04001112
+int 40
+end
+method c
+cm 0 0 3 -1000003 maxDigits Cas 1 1
+src at 26564 26581
+lines 0 1
+temps
+code 04001112
+int 30
+end
+method c
+cm 0 0 3 -1000003 maxExponent Cas 1 1
+src at 26597 26616
+lines 0 1
+temps
+code 04001112
+int 64
+end
+method c
+cm 0 0 3 -1000003 maxTerms Cas 1 1
+src at 26632 26650
+lines 0 1
+temps
+code 04001112
+int 2000
+end
+method c
+cm 0 0 3 -1000003 maxDegree Cas 1 1
+src at 26666 26684
+lines 0 1
+temps
+code 04001112
+int 128
+end
+method c
+cm 0 0 3 -1000003 maxRadicand Cas 1 1
+src at 26700 26726
+lines 0 1
+temps
+code 04001112
+int 100000000
+end
+method c
+cm 1 0 5 0 guard: Cas 1 3
+src at 26840 27007
+lines 0 2 4 4
+temps aBlock
+code 0500070017010f02021112
+global Error
+block
+cm 1 0 5 0 . Cas 1 9
+src -
+lines 0 3 20 4
+temps e
+code 050007000f010115120005000f0200141300010d0700040305001c04000f05000f060104070f06010f080113
+global CasError
+sym isKindOf:
+sym pass
+str 6361733a2063616e6e6f7420636f6d707574652028
+sym class
+sym name
+sym ,
+str 29
+sym signal:
+end
+sym on:do:
+end
+method c
+cm 1 0 4 0 parse: Cas 1 2
+src at 27023 27081
+lines 0 1
+temps aString
+code 0017000f01011112
+block
+cm 0 0 4 0 . Cas 1 2
+src -
+lines 0 1
+temps
+code 07000801000f010113
+global CasParser
+sym parse:
+end
+sym guard:
+end
+method c
+cm 1 0 4 0 expr: Cas 1 2
+src at 27097 27205
+lines 0 1
+temps aStringOrExpr
+code 05000f00001511000005000f010114130005001112
+sym isString
+sym parse:
+end
+method c
+cm 1 1 4 0 normalize: Cas 1 7
+src at 27221 27425
+lines 0 3 9 4 31 5
+temps aStringOrExpr e
+code 0005000f000109010d05010f0100151d00070204030f04011101141e00010d0017050f06011112
+sym expr:
+sym isEquation
+global CasError
+str 6361733a20616e206571756174696f6e206973206e6f7420616e2065787072657373696f6e
+sym signal:
+block
+cm 0 0 4 0 . Cas 1 2
+src -
+lines 0 5
+temps
+code 080101000f00000f010113
+sym new
+sym normalizeIn:
+end
+sym guard:
+end
+method c
+cm 1 0 4 0 canonical: Cas 1 2
+src at 27481 27554
+lines 0 1
+temps aStringOrExpr
+code 0005000f00010f01001112
+sym normalize:
+sym printString
+end
+method c
+cm 2 2 5 0 equivalent:to: Cas 1 5
+src at 27570 27815
+lines 0 3 18 4 53 5
+temps a b ea eb
+code 0005000f000109020d0005010f000109030d05020f010016220005030f01001423000215330000050205030f02021101143400010d0017030f04011112
+sym expr:
+sym isEquation
+sym equation:equivalentTo:
+block
+cm 0 0 5 0 . Cas 1 2
+src -
+lines 0 5
+temps
+code 000801020f0001000801030f00010f010113
+sym normalize:
+sym equivalentTo:
+end
+sym guard:
+end
+method c
+cm 2 2 4 0 equation:equivalentTo: Cas 1 3
+src at 27903 28067
+lines 0 3 28 4 46 5
+temps a b sa sb
+code 05000f000015100005010f00001411000315180001141b000311010d0005000f010109020d0005010f010109030d050205031a02061112
+sym isEquation
+sym solve:
+sym =
+end
+method c
+cm 1 1 4 0 unknownOf: Cas 1 10
+src at 28154 28358
+lines 0 3 8 4 16 5 43 6
+temps anEquation vars
+code 07000f010009010d050005010f02010d05011c030004041a050615210001142a00070604070f080111010d05010f09001112
+global Set
+sym new
+sym variablesInto:
+sym size
+int 1
+sym =
+global CasError
+str 6361733a20746865206571756174696f6e206d7573742068617665206f6e6520756e6b6e6f776e
+sym signal:
+sym anyOne
+end
+method c
+cm 1 1 6 0 solve: Cas 1 3
+src at 28374 28469
+lines 0 1
+temps anEquation e
+code 0005000f000109010d0005010005010f01010f02021112
+sym expr:
+sym unknownOf:
+sym solve:for:
+end
+method c
+cm 2 5 5 0 solve:for: Cas 1 29
+src at 28551 29433
+lines 0 3 9 4 31 5 40 6 48 7 75 8 104 9 134 10 146 11 158 12 192 13 208 14 242 15
+temps anEquation aName e r p a b
+code 0005000f000109020d05020f010015150001141e00070204030f040111010d0017050f060109030d05030f070009040d05040f080017090f0a0115410001144a000702040b0f040111010d050405010f0c01040d1a0e031566000702040f0f04011101146700010d05030f10000f080005010f1101158400070204120f04011101148500010d05040501040d0f130209050d0504050104140f130209060d05050f150015ae0005060f150014af000315b6000114bf00070204160f040111010d05050f170009050d05060f170009060d050504141a180615f000050604141a180615e900041914eb00041a110114f100010d05060f1b0005050f1c011112
+sym expr:
+sym isEquation
+global CasError
+str 6361733a206e6f7420616e206571756174696f6e
+sym signal:
+block
+cm 0 0 5 0 . Cas 1 6
+src -
+lines 0 5
+temps
+code 0801020f0000000f01000f02010801020f0300000f01000f02010f04001a050013
+sym left
+sym new
+sym normalizeIn:
+sym right
+sym negated
+sym +
+end
+sym guard:
+sym num
+sym variables
+block
+cm 1 0 4 0 . Cas 1 1
+src -
+lines 0 7
+temps v
+code 05000801011a000613
+sym =
+end
+sym allSatisfy:
+str 6361733a206d6f7265207468616e206f6e6520756e6b6e6f776e
+sym degreeIn:
+int 1
+sym >
+str 6361733a206e6f7420612066697273742d646567726565206571756174696f6e
+sym den
+sym includes:
+str 6361733a206e6f7420612066697273742d646567726565206571756174696f6e
+sym coefficientIn:power:
+int 0
+sym isConstant
+str 6361733a206972726174696f6e616c20636f656666696369656e7473
+sym constantValue
+sym =
+sym all
+sym none
+sym negated
+sym /
+end
+method c
+cm 2 1 4 0 evaluate:at: Cas 1 7
+src at 29529 29744
+lines 0 3 9 4 31 5
+temps aStringOrExpr bindings e
+code 0005000f000109020d05020f0100151d00070204030f04011101141e00010d0017050f06011112
+sym expr:
+sym isEquation
+global CasError
+str 6361733a20616e206571756174696f6e206973206e6f7420616e2065787072657373696f6e
+sym signal:
+block
+cm 0 0 4 0 . Cas 1 1
+src -
+lines 0 5
+temps
+code 0801020801010f000113
+sym evaluateIn:
+end
+sym guard:
+end
+method c
+cm 1 1 4 0 isExpanded: Cas 1 7
+src at 29794 29990
+lines 0 3 9 4 25 5
+temps aStringOrExpr e
+code 0005000f000109010d05010f0100151700031101141800010d05010f0200152e0005010f030017040f050114330005010f06001112
+sym expr:
+sym isEquation
+sym isSum
+sym terms
+block
+cm 1 0 3 0 . Cas 1 1
+src -
+lines 0 5
+temps t
+code 05000f000013
+sym isSumFree
+end
+sym allSatisfy:
+sym isSumFree
+end
+method c
+cm 1 3 6 0 isReduced: Cas 1 12
+src at 30077 30533
+lines 0 3 9 4 26 5 61 6 69 7 71 13 77 14
+temps aStringOrExpr e terms seen
+code 0005000f000109010d0005010f0101151600011419000311010d05010f0200152a0005010f0300143a00070404050f06010e040505010f07020d09020d07080f090009030d0502170a0f0b010d021112
+sym expr:
+sym isExpanded:
+sym isSum
+sym terms
+global Array
+int 1
+sym basicNew:
+sym basicAt:put:
+global Set
+sym new
+block
+cm 1 2 4 0 . Cas 1 11
+src -
+lines 0 8 17 9 29 10 51 11 65 12 85 13
+temps t p k
+code 05000f0000150c0001141000031b13010d0005000f01010f020009010d05011c030004041a0506152e0001143200031b13010d05010f06000f07000f080009020d08010305020f0901155300031b1301145400010d08010305020f0a0113
+sym isMonomialWritten
+sym normalize:
+sym num
+sym size
+int 1
+sym =
+sym terms
+sym keys
+sym anyOne
+sym includes:
+sym add:
+end
+sym do:
+end
+method c
+cm 1 3 4 0 isFactored: Cas 1 19
+src at 30628 31199
+lines 0 3 9 4 25 5 46 6 91 7 107 8 120 9 125 11 133 12
+temps aStringOrExpr e nonTrivial hasSum
+code 0005000f000109010d05010f0100151700031101141800010d05010f0200152c0005010f030009010d141900010d05010f040015590005010f05000f06001553000005010f05000f07010f08000f0900145400031101145a00010d05010f0a0015670001146a000311010d05010f0b00170c0f0d0109020d05010f0b00170e0f0f0109030d050315970005021c100004111a1205149800031112
+sym expr:
+sym isEquation
+sym isNegation
+sym arg
+sym isPower
+sym base
+sym isSum
+sym normalize:
+sym isConstant
+sym not
+sym isProduct
+sym factors
+block
+cm 1 0 4 0 . Cas 1 5
+src -
+lines 0 8
+temps f
+code 05000f000015180005000f01000f020004031a04061419000313
+sym isLiteral
+sym value
+sym abs
+int 1
+sym =
+end
+sym reject:
+block
+cm 1 1 4 0 . Cas 1 6
+src -
+lines 0 10 21 11
+temps f b
+code 05000f000015100005000f0100141200050009010d05010f0200152c000005010f03010f04000f0500142d000313
+sym isPower
+sym base
+sym isSum
+sym normalize:
+sym isConstant
+sym not
+end
+sym anySatisfy:
+sym size
+int 2
+sym >=
+end
+method c
+cm 1 3 4 0 isSimplifiedNumber: Cas 1 14
+src at 31307 31762
+lines 0 3 9 4 25 5 45 6 61 7 77 8 93 9 113 10 171 11
+temps aStringOrExpr e n d
+code 0005000f000109010d05010f0100151700031101141800010d05010f0200152b0005010f03000901142c00010d05010f0400153b00021101143c00010d05010f050015490001144c000311010d05010f060009020d05010f070009030d05020f0200156f0005020f03000902147000010d05020f0400159f0005030f0400159b0005020f08000f090015970005030f08000f090014980003149c000314a0000315a7000114aa000311010d05030f0800040a1a0b0315cd0005020f080005030f08000f0c01040a1a0d0614ce00031112
+sym expr:
+sym isEquation
+sym isNegation
+sym arg
+sym isLiteral
+sym isQuotient
+sym num
+sym den
+sym value
+sym isInteger
+int 1
+sym >
+sym gcd:
+sym =
+end
+method c
+cm 1 3 6 0 squareSplit: Cas 1 13
+src at 31839 32089
+lines 0 3 15 4 57 5 72 6 122 7 152 8
+temps n k m p
+code 040009010d050009020d040109030d050004021a0306153700070404010f05010e040004020f06020d0e040104000f06020d1101143800010d050305031a070805021a08041596000502050305031a07081c090104021a03061578000502050305031a07081c0a0109020d050105031a070809010d144800010d050304011a0306158900040b149000050304011a0c0009030d143900010d070404010f05010e040005010f06020d0e040105020f06020d1112
+int 1
+int 2
+int 0
+sym =
+global Array
+sym basicNew:
+sym basicAt:put:
+sym *
+sym <=
+sym \\
+sym //
+int 3
+sym +
+end
+method c
+cm 1 2 5 0 isqrt: Cas 1 5
+src at 32105 32252
+lines 0 3 19 4 39 5 79 6
+temps n x y
+code 050004001a010215110005001101141200010d050009010d050104021a030004001c040109020d050205011a0102154d00050209010d0501050005011c04011a030004001c040109020d142700010d05011112
+int 2
+sym <
+int 1
+sym +
+sym //
+end
+method c
+cm 1 4 4 0 exactSqrt: Cas 1 8
+src at 32329 32596
+lines 0 3 21 4 42 5 60 6 102 7
+temps r p q sp sq
+code 05000f000015100005000f0100141200050009010d05000f000015250005000f0200142700040309020d0005010f040109030d0005020f040109040d050305031a050805011a0606155a00050405041a050805021a0606145b0003156200011465000111010d050305040f07011112
+sym isFraction
+sym numerator
+sym denominator
+int 1
+sym isqrt:
+sym *
+sym =
+sym /
+end
+method i
+cm 1 0 4 0 check: Cas 0 10
+src at 32667 32891
+lines 0 2 30 3 60 4
+temps aRational
+code 05001c000007010f02001a0303151c00070404050f06011101141d00010d05000f070007010f08001a0303153a00070404090f06011101143b00010d05001112
+sym size
+global Cas
+sym maxTerms
+sym >
+global CasError
+str 6361733a2065787072657373696f6e20746f6f20636f6d706c6578
+sym signal:
+sym totalDegree
+sym maxDegree
+str 6361733a2064656772656520746f6f2068696768
+end
+endclass
+file 99-learnmaths.st 34774 549850788
+class define MathsCatalog Object 9 -
+method c
+cm 0 0 3 -1000003 notions MathsCatalog 1 1
+src at 646 21762
+lines 0 295
+temps
+code 04001112
+array 55
+array 9
+sym signed-product
+str 4d756c7469706c69657220646573206e6f6d627265732072656c6174696673
+sym 4e
+sym numbers
+array 0
+array 2
+str 4170706c6971756572206c612072c3a8676c6520646573207369676e657320c3a020756e2070726f64756974
+str 43616c63756c657220756e2070726f6475697420646520706c757369657572732066616374657572732072656c6174696673
+array 1
+array 2
+sym sign-rule
+str 43726f69726520717565206c652070726f647569742064652064657578206e6f6d62726573206ec3a967617469667320657374206ec3a96761746966
+array 3
+sym symbolic
+sym numeric
+sym verbal
+str 4c657320656e74696572732072656c617469667320666f726d656e7420756e20616e6e65617520696e74c3a8677265203b206c612072c3a8676c6520646573207369676e65732064c3a9636f756c65206465206c612064697374726962757469766974c3a92e
+array 9
+sym signed-quotient
+str 4469766973657220646573206e6f6d627265732072656c6174696673
+sym 4e
+sym numbers
+array 1
+sym signed-product
+array 2
+str 4170706c6971756572206c612072c3a8676c6520646573207369676e657320c3a020756e2071756f7469656e74
+str c389637269726520756e2071756f7469656e742064652072656c617469667320736f757320666f726d652073696d706c696669c3a965
+array 1
+array 2
+sym quotient-sign
+str 4f75626c696572206c65207369676e652064752064c3a96e6f6d696e6174657572
+array 2
+sym symbolic
+sym numeric
+str 4c652071756f7469656e7420636f6d6d652070726f6475697420706172206c27696e7665727365203a206c27696e76657273652064616e73206c6520636f7270732064657320726174696f6e6e656c732e
+array 9
+sym fraction-compare
+str 436f6d706172657220646573206672616374696f6e73
+sym 4e
+sym numbers
+array 0
+array 2
+str 52c3a96475697265206175206dc3aa6d652064c3a96e6f6d696e617465757220706f757220636f6d7061726572
+str 52616e67657220646573206672616374696f6e73
+array 1
+array 2
+sym compare-denominators
+str 43726f69726520717565206c61206672616374696f6e20617520706c7573206772616e642064c3a96e6f6d696e617465757220657374206c6120706c7573206772616e6465
+array 3
+sym symbolic
+sym numeric
+sym graphic
+str 4f7264726520737572206c657320726174696f6e6e656c73203b2064656e736974c3a920646520512064616e7320522e
+array 9
+sym fraction-sum
+str 4164646974696f6e6e657220657420736f757374726169726520646573206672616374696f6e73
+sym 4e
+sym numbers
+array 1
+sym fraction-compare
+array 3
+str 52c3a96475697265206175206dc3aa6d652064c3a96e6f6d696e6174657572
+str 4164646974696f6e6e65722064657578206672616374696f6e732064652064c3a96e6f6d696e6174657572732064696666c3a972656e7473
+str 53696d706c6966696572206c652072c3a973756c746174
+array 2
+array 2
+sym add-denominators
+str 4164646974696f6e6e6572206c6573206e756dc3a97261746575727320656e74726520657578206574206c65732064c3a96e6f6d696e61746575727320656e74726520657578
+array 2
+sym keep-one-denominator
+str 47617264657220756e2064657320646575782064c3a96e6f6d696e6174657572732073616e73206368616e676572206c6573206e756dc3a972617465757273
+array 3
+sym symbolic
+sym numeric
+sym graphic
+str 436f6e737472756374696f6e206465205120636f6d6d6520636f72707320646573206672616374696f6e73206465205a203a206c276164646974696f6e20657374206269656e2064c3a966696e696520737572206c657320636c61737365732e
+array 9
+sym fraction-product
+str 4d756c7469706c69657220646573206672616374696f6e73
+sym 4e
+sym numbers
+array 1
+sym signed-product
+array 2
+str 4d756c7469706c696572206e756dc3a9726174657572732065742064c3a96e6f6d696e617465757273
+str 53696d706c6966696572206176616e74206465206d756c7469706c696572
+array 2
+array 2
+sym multiply-numerator-only
+str 4d756c7469706c696572207365756c656d656e74206c6573206e756dc3a972617465757273
+array 2
+sym common-denominator-product
+str 52c3a96475697265206175206dc3aa6d652064c3a96e6f6d696e61746575722070756973206761726465722063652064c3a96e6f6d696e6174657572
+array 3
+sym symbolic
+sym numeric
+sym graphic
+str 4c652070726f647569742064616e73206c6520636f7270732051203b20636f6d7061746962696c6974c3a92061766563206c612072656c6174696f6e206427c3a971756976616c656e63652e
+array 9
+sym fraction-quotient
+str 446976697365722070617220756e65206672616374696f6e
+sym 4e
+sym numbers
+array 2
+sym fraction-product
+sym signed-quotient
+array 1
+str 446976697365722070617220756e206e6f6d6272652c206327657374206d756c7469706c6965722070617220736f6e20696e7665727365
+array 2
+array 2
+sym forget-inverse
+str 4d756c7469706c69657220706172206c61206672616374696f6e206175206c69657520646520736f6e20696e7665727365
+array 2
+sym invert-first
+str 5072656e647265206c27696e7665727365206465206c61207072656d69c3a87265206672616374696f6e
+array 2
+sym symbolic
+sym numeric
+str 4578697374656e6365206465206c27696e766572736520706f757220746f757420c3a96cc3a96d656e74206e6f6e206e756c203a20512065737420756e20636f7270732e
+array 9
+sym powers-of-ten
+str 5075697373616e636573206465203130
+sym 4e
+sym numbers
+array 1
+sym signed-product
+array 2
+str 5574696c697365722031305e6e20c3972031305e70203d2031305e286e2b7029
+str 5574696c69736572206c6573206578706f73616e7473206ec3a9676174696673
+array 2
+array 2
+sym multiply-exponents
+str 4d756c7469706c696572206c6573206578706f73616e7473206427756e2070726f64756974206465207075697373616e636573
+array 2
+sym negative-exponent-sign
+str 43726f697265207175652031305e282d6e2920657374206ec3a96761746966
+array 2
+sym symbolic
+sym numeric
+str 4d6f72706869736d6520646520285a2c202b2920766572732028512a2c20c39729203a206e20e286a62031305e6e203b206f7264726573206465206772616e646575722e
+array 9
+sym scientific-notation
+str 4e6f746174696f6e20736369656e74696669717565
+sym 4e
+sym numbers
+array 1
+sym powers-of-ten
+array 2
+str c389637269726520756e206e6f6d62726520736f7573206c6120666f726d65206120c3972031305e6e2061766563203120e289a42061203c203130
+str 436f6d706172657220646573206f7264726573206465206772616e64657572
+array 1
+array 2
+sym mantissa-range
+str 416363657074657220756e65206d616e746973736520737570c3a9726965757265206f7520c3a967616c6520c3a0203130
+array 2
+sym symbolic
+sym numeric
+str 56697267756c6520666c6f7474616e7465206574206368696666726573207369676e696669636174696673203b20657272657572732064276172726f6e646920656e2063616c63756c206e756dc3a972697175652e
+array 9
+sym integer-powers
+str 5075697373616e636573206427756e206e6f6d6272652072656c61746966
+sym 4e
+sym numbers
+array 1
+sym powers-of-ten
+array 2
+str 43616c63756c657220615e6e20706f757220756e20656e74696572206e
+str 5574696c69736572206c65732072c3a8676c65732064652063616c63756c20737572206c6573207075697373616e636573
+array 2
+array 2
+sym power-times
+str 436f6e666f6e64726520615e6e2061766563206120c397206e
+array 2
+sym negative-base-parity
+str 4f75626c6965722071756520282d61295e6e2064c3a970656e64206465206c61207061726974c3a9206465206e
+array 2
+sym symbolic
+sym numeric
+str 5075697373616e6365732064616e7320756e206d6f6e6fc3af6465203b206578706f6e656e74696174696f6e207261706964652e
+array 9
+sym square-root
+str 526163696e652063617272c3a965
+sym 4e
+sym numbers
+array 1
+sym integer-powers
+array 2
+str 436f6e6e61c3ae747265206c65732063617272c3a973207061726661697473
+str 44c3a966696e6972206c6120726163696e652063617272c3a965206427756e206e6f6d62726520706f7369746966
+array 2
+array 2
+sym sqrt-half
+str 436f6e666f6e647265206c6120726163696e652063617272c3a9652061766563206c61206d6f697469c3a9
+array 2
+sym sqrt-of-sum
+str 43726f6972652071756520e2889a2861202b206229203d20e2889a61202b20e2889a62
+array 3
+sym symbolic
+sym numeric
+sym geometric
+str 4972726174696f6e616c6974c3a920646520e2889a32203b20657874656e73696f6e7320717561647261746971756573205128e2889a64292e
+array 9
+sym primes
+str 4e6f6d62726573207072656d69657273
+sym 4e
+sym numbers
+array 0
+array 2
+str 5265636f6e6e61c3ae74726520756e206e6f6d627265207072656d696572
+str 5574696c69736572206c65732063726974c3a87265732064652064697669736962696c6974c3a9
+array 1
+array 2
+sym one-is-prime
+str 43726f69726520717565203120657374207072656d696572
+array 2
+sym numeric
+sym verbal
+str 496e66696e6974c3a920646573206e6f6d62726573207072656d69657273203b20637269626c65206427c3897261746f737468c3a86e65203b20616e6e65617578206575636c696469656e732e
+array 9
+sym literal-expression
+str 45787072657373696f6e206c697474c3a972616c6520657420737562737469747574696f6e
+sym 4e
+sym algebra
+array 1
+sym signed-product
+array 2
+str 43616c63756c6572206c612076616c657572206427756e652065787072657373696f6e20706f757220756e652076616c657572206465206c61206c6574747265
+str 547261647569726520756e2070726f6772616d6d652064652063616c63756c
+array 1
+array 2
+sym juxtaposition-sum
+str 4c69726520337820636f6d6d652033202b2078
+array 3
+sym symbolic
+sym numeric
+sym verbal
+str 506f6c796ec3b46d657320636f6d6d6520666f6e6374696f6e7320657420636f6d6d65206f626a65747320666f726d656c73203a20c3a976616c756174696f6e2064616e7320756e20616e6e6561752e
+array 9
+sym reduce
+str 52c3a9647569726520756e652065787072657373696f6e206c697474c3a972616c65
+sym 4e
+sym algebra
+array 1
+sym literal-expression
+array 2
+str 526567726f75706572206c6573207465726d65732073656d626c61626c6573
+str c389637269726520756e652065787072657373696f6e2072c3a96475697465206574206f72646f6e6ec3a965
+array 2
+array 2
+sym mix-terms
+str 4164646974696f6e6e657220646573207465726d657320656e207820657420646573207465726d657320636f6e7374616e7473
+array 2
+sym drop-minus
+str 4f75626c696572206c65207369676e65206d6f696e7320646576616e7420756e207465726d65
+array 1
+sym symbolic
+str 466f726d65206e6f726d616c65206427756e20706f6c796ec3b46d65203b206c27616e6e65617520515b785d2e
+array 9
+sym simple-distributivity
+str 44c3a976656c6f707065722061766563206c612073696d706c652064697374726962757469766974c3a9
+sym 4e
+sym algebra
+array 1
+sym reduce
+array 2
+str 44c3a976656c6f70706572206b2861202b206229
+str 44c3a976656c6f7070657220707569732072c3a96475697265
+array 2
+array 2
+sym distribute-first-term-only
+str 4e65206d756c7469706c69657220717565206c65207072656d696572207465726d65206465206c6120706172656e7468c3a87365
+array 2
+sym minus-parenthesis
+str 4e6520706173206368616e676572206c6573207369676e657320656e207375707072696d616e74202d28e280a629
+array 2
+sym symbolic
+sym geometric
+str 4c612064697374726962757469766974c3a92c206178696f6d652064657320616e6e65617578203b2061697265206427756e2072656374616e676c652064c3a9636f7570c3a92e
+array 9
+sym linear-equation
+str 52c3a9736f7564726520756e6520c3a971756174696f6e206475207072656d6965722064656772c3a9
+sym 4e
+sym algebra
+array 2
+sym reduce
+sym fraction-quotient
+array 3
+str 49736f6c6572206c27696e636f6e6e7565
+str 56c3a972696669657220756e6520736f6c7574696f6e
+str 446f6e6e6572206c6120736f6c7574696f6e20736f757320666f726d652073696d706c696669c3a965
+array 2
+array 2
+sym move-without-sign-change
+str 4368616e67657220756e207465726d65206465206d656d6272652073616e73206368616e67657220736f6e207369676e65
+array 2
+sym divide-wrong-way
+str 44697669736572206c6520636f656666696369656e7420706172206c65207465726d6520636f6e7374616e74
+array 3
+sym symbolic
+sym numeric
+sym graphic
+str 53797374c3a86d6573206c696ec3a961697265732c207069766f74206465204761757373203b206c27c3a971756174696f6e206178203d20622064616e7320756e20636f7270732e
+array 9
+sym equation-modelling
+str 4d657474726520756e2070726f626cc3a86d6520656e20c3a971756174696f6e
+sym 4e
+sym algebra
+array 1
+sym linear-equation
+array 3
+str 43686f69736972206c27696e636f6e6e7565
+str c3896372697265206c27c3a971756174696f6e2074726164756973616e74206c27c3a96e6f6e63c3a9
+str 496e7465727072c3a9746572206c6120736f6c7574696f6e
+array 1
+array 2
+sym unknown-unclear
+str 4e6520706173207072c3a96369736572206365207175652072657072c3a973656e7465206c27696e636f6e6e7565
+array 2
+sym verbal
+sym symbolic
+str 4d6f64c3a96c69736174696f6e206d617468c3a96d617469717565203a2064752070726f626cc3a86d6520636f6e63726574206175206d6f64c3a86c65206574207265746f75722e
+array 9
+sym test-equality
+str 54657374657220756e6520c3a967616c6974c3a92070617220737562737469747574696f6e
+sym 4e
+sym algebra
+array 1
+sym literal-expression
+array 2
+str 54657374657220736920756e6520c3a967616c6974c3a92065737420767261696520706f757220756e652076616c657572
+str 44697374696e6775657220c3a967616c6974c3a920767261696520706f757220756e652076616c657572206574206964656e746974c3a9
+array 1
+array 2
+sym one-value-proof
+str 43726f69726520717527756e206578656d706c652070726f75766520756e65206964656e746974c3a9
+array 3
+sym symbolic
+sym numeric
+sym verbal
+str 4964656e746974c3a97320706f6c796e6f6d69616c6573203a20756e20706f6c796ec3b46d65206e756c20656e20756e6520696e66696e6974c3a920646520706f696e747320657374206e756c2e
+array 9
+sym fourth-proportional
+str 517561747269c3a86d652070726f706f7274696f6e6e656c6c65
+sym 4e
+sym measures
+array 1
+sym fraction-product
+array 2
+str 5265636f6e6e61c3ae74726520756e6520736974756174696f6e2064652070726f706f7274696f6e6e616c6974c3a9
+str 43616c63756c657220756e6520717561747269c3a86d652070726f706f7274696f6e6e656c6c65
+array 1
+array 2
+sym additive-reasoning
+str 526169736f6e6e6572207061722064696666c3a972656e6365206175206c69657520646520726170706f7274
+array 3
+sym numeric
+sym table
+sym verbal
+str 4170706c69636174696f6e73206c696ec3a9616972657320646520522064616e732052203b206c652070726f6475697420656e2063726f697820636f6d6d6520c3a967616c6974c3a920646520726170706f7274732e
+array 9
+sym percentages
+str 4170706c697175657220756e20706f757263656e74616765
+sym 4e
+sym measures
+array 1
+sym fourth-proportional
+array 2
+str 43616c63756c657220702025206427756e65207175616e746974c3a9
+str 526574726f7576657220756e20706f757263656e74616765
+array 2
+array 2
+sym divide-by-rate
+str 4469766973657220706172206c652074617578206175206c696575206465206d756c7469706c696572
+array 2
+sym percent-as-unit
+str 5072656e64726520702025206465206e20706f7572206e202d2070
+array 3
+sym numeric
+sym verbal
+sym table
+str 5461757820657420636f656666696369656e7473206d756c7469706c6963617465757273203b20696e74c3a972c3aa747320636f6d706f73c3a9732e
+array 9
+sym speed
+str 56697465737365206d6f79656e6e65206574206772616e64657572732071756f7469656e7473
+sym 4e
+sym measures
+array 1
+sym fourth-proportional
+array 2
+str 43616c63756c657220756e652076697465737365206d6f79656e6e65
+str 436f6e7665727469722064657320756e6974c3a9732064652076697465737365
+array 1
+array 2
+sym average-of-speeds
+str 43616c63756c6572206c612076697465737365206d6f79656e6e6520636f6d6d65206d6f79656e6e6520646573207669746573736573
+array 3
+sym numeric
+sym verbal
+sym graphic
+str 44c3a9726976c3a96520636f6d6d65207669746573736520696e7374616e74616ec3a965203b20616e616c7973652064696d656e73696f6e6e656c6c652e
+array 9
+sym proportionality-graph
+str 5265636f6e6e61c3ae747265206c612070726f706f7274696f6e6e616c6974c3a92073757220756e20677261706869717565
+sym 4e
+sym functions
+array 1
+sym fourth-proportional
+array 2
+str 5265636f6e6e61c3ae74726520756e652064726f6974652070617373616e7420706172206c276f726967696e65
+str 4c697265206c6520636f656666696369656e742064652070726f706f7274696f6e6e616c6974c3a9
+array 1
+array 2
+sym any-line-proportional
+str 43726f6972652071756520746f7574652064726f6974652074726164756974206c612070726f706f7274696f6e6e616c6974c3a9
+array 2
+sym graphic
+sym table
+str 477261706865206427756e65206170706c69636174696f6e206c696ec3a961697265203a20736f75732d65737061636520766563746f7269656c2064652064696d656e73696f6e20312e
+array 9
+sym pythagoras
+str 5468c3a96f72c3a86d65206465205079746861676f7265
+sym 4e
+sym geometry
+array 1
+sym square-root
+array 2
+str 43616c63756c6572206c61206c6f6e6775657572206427756e2063c3b474c3a9206427756e20747269616e676c652072656374616e676c65
+str 526570c3a9726572206c276879706f74c3a96e757365
+array 2
+array 2
+sym add-lengths
+str 4164646974696f6e6e6572206c6573206c6f6e677565757273206175206c696575206465206c657572732063617272c3a973
+array 2
+sym hypotenuse-as-leg
+str 5072656e647265206c276879706f74c3a96e75736520706f757220756e2063c3b474c3a9206465206c27616e676c652064726f6974
+array 3
+sym geometric
+sym symbolic
+sym numeric
+str 50726f64756974207363616c61697265206574206e6f726d65206575636c696469656e6e65203b205079746861676f72652064616e7320756e20657370616365207072c3a968696c6265727469656e2e
+array 9
+sym pythagoras-converse
+str 52c3a9636970726f717565206475207468c3a96f72c3a86d65206465205079746861676f7265
+sym 4e
+sym geometry
+array 1
+sym pythagoras
+array 2
+str 4d6f6e7472657220717527756e20747269616e676c65206573742072656374616e676c65
+str 52c3a96469676572206c612072c3a9636970726f717565206574206c6120636f6e747261706f73c3a965
+array 1
+array 2
+sym converse-confusion
+str 5574696c69736572206c65207468c3a96f72c3a86d652064697265637420706f75722070726f7576657220717527756e20747269616e676c65206573742072656374616e676c65
+array 2
+sym geometric
+sym verbal
+str 4c6f6769717565203a20696d706c69636174696f6e2c2072c3a9636970726f7175652c20636f6e747261706f73c3a9652e
+array 9
+sym cosine
+str 436f73696e7573206427756e20616e676c652061696775
+sym 4e
+sym geometry
+array 2
+sym pythagoras
+sym fourth-proportional
+array 2
+str c3896372697265206c6520636f73696e75732064616e7320756e20747269616e676c652072656374616e676c65
+str 43616c63756c657220756e65206c6f6e6775657572206f7520756e20616e676c65
+array 1
+array 2
+sym cos-ratio-inverted
+str 496e766572736572206c6520726170706f72742063c3b474c3a92061646a6163656e7420737572206879706f74c3a96e757365
+array 2
+sym geometric
+sym symbolic
+str 466f6e6374696f6e732063697263756c6169726573203b20636572636c6520747269676f6e6f6dc3a9747269717565203b2073c3a97269657320656e7469c3a87265732e
+array 9
+sym nested-triangles
+str 547269616e676c657320656d626fc3ae74c3a9732065742070726f706f7274696f6e6e616c6974c3a9
+sym 4e
+sym geometry
+array 1
+sym fourth-proportional
+array 2
+str 5265636f6e6e61c3ae747265206c6120636f6e66696775726174696f6e
+str c3896372697265206c27c3a967616c6974c3a92064657320726170706f727473
+array 1
+array 2
+sym wrong-ratio-pairing
+str 4173736f63696572206465732063c3b474c3a97320717569206e6520736520636f72726573706f6e64656e7420706173
+array 2
+sym geometric
+sym symbolic
+str 486f6d6f7468c3a9746965732065742067c3a96f6dc3a97472696520616666696e652e
+array 9
+sym translation
+str 5472616e736c6174696f6e73
+sym 4e
+sym geometry
+array 0
+array 2
+str 436f6e73747275697265206c27696d616765206427756e65206669677572652070617220756e65207472616e736c6174696f6e
+str 5265636f6e6e61c3ae74726520756e65207472616e736c6174696f6e
+array 1
+array 2
+sym translation-as-symmetry
+str 436f6e666f6e647265207472616e736c6174696f6e2065742073796dc3a974726965
+array 2
+sym geometric
+sym graphic
+str 47726f75706520646573207472616e736c6174696f6e73206427756e2065737061636520616666696e65203b2076656374657572732e
+array 9
+sym pyramid-cone
+str 566f6c756d65206427756e6520707972616d696465206574206427756e2063c3b46e65
+sym 4e
+sym measures
+array 1
+sym fraction-product
+array 2
+str 43616c63756c6572206c6520766f6c756d65206427756e6520707972616d696465206f75206427756e2063c3b46e65
+str 436f6e7665727469722064657320756e6974c3a97320646520766f6c756d65
+array 1
+array 2
+sym forget-third
+str 4f75626c696572206c65206661637465757220312f33
+array 3
+sym geometric
+sym symbolic
+sym numeric
+str 496e74c3a96772616c65206427756e652073656374696f6e203a206c65206661637465757220312f33207669656e74206465206c27696e74c3a96772616c652064652078c2b22e
+array 9
+sym weighted-mean
+str 4d6f79656e6e65206574206d6f79656e6e6520706f6e64c3a972c3a965
+sym 4e
+sym data
+array 1
+sym fraction-sum
+array 2
+str 43616c63756c657220756e65206d6f79656e6e65
+str 43616c63756c657220756e65206d6f79656e6e6520706f6e64c3a972c3a965207061722064657320656666656374696673
+array 2
+array 2
+sym mean-of-values-only
+str 49676e6f726572206c6573206566666563746966732064616e7320756e65206d6f79656e6e6520706f6e64c3a972c3a965
+array 2
+sym wrong-count
+str 446976697365722070617220756e206d617576616973206e6f6d6272652064652076616c65757273
+array 2
+sym numeric
+sym table
+str 457370c3a972616e6365206427756e65207661726961626c6520616cc3a961746f697265203b206261727963656e7472652e
+array 9
+sym median
+str 4dc3a96469616e65
+sym 4e
+sym data
+array 0
+array 2
+str 52616e67657220756e652073c3a9726965
+str 44c3a97465726d696e657220756e65206dc3a96469616e65
+array 1
+array 2
+sym median-unsorted
+str 5072656e647265206c612076616c657572206475206d696c6965752073616e732072616e676572206c612073c3a9726965
+array 3
+sym numeric
+sym table
+sym graphic
+str 5175616e74696c6573203b20726f62757374657373652064657320696e646963617465757273207374617469737469717565732e
+array 9
+sym probability-intro
+str 50726f626162696c6974c3a973203a20766f636162756c616972652065742063616c63756c
+sym 4e
+sym data
+array 1
+sym fraction-compare
+array 2
+str 4964656e7469666965722069737375657320657420c3a976c3a96e656d656e7473
+str 43616c63756c657220756e652070726f626162696c6974c3a920656e20736974756174696f6e206427c3a971756970726f626162696c6974c3a9
+array 1
+array 2
+sym equiprobable-always
+str 43726f6972652071756520746f75746573206c65732069737375657320736f6e7420746f756a6f75727320c3a971756970726f6261626c6573
+array 3
+sym numeric
+sym verbal
+sym table
+str 457370616365732070726f626162696c6973c3a9732066696e6973203b206178696f6d6573206465204b6f6c6d6f676f726f762e
+array 9
+sym loops
+str 426f75636c6573206574207661726961626c65732064616e7320756e2070726f6772616d6d65
+sym 4e
+sym algorithms
+array 1
+sym literal-expression
+array 2
+str 4c69726520756e2070726f6772616d6d65206176656320756e6520626f75636c65
+str 537569767265206c27c3a9766f6c7574696f6e206427756e65207661726961626c65
+array 1
+array 2
+sym loop-count
+str 53652074726f6d706572206427756e6520756e6974c3a920737572206c65206e6f6d62726520646520746f757273
+array 2
+sym symbolic
+sym verbal
+str 496e76617269616e747320646520626f75636c65206574207072657576652064652070726f6772616d6d65732e
+array 9
+sym prime-factorisation
+str 44c3a9636f6d706f736974696f6e20656e206661637465757273207072656d69657273
+sym 3e
+sym numbers
+array 1
+sym primes
+array 2
+str 44c3a9636f6d706f73657220756e20656e7469657220656e2070726f64756974206465206661637465757273207072656d69657273
+str 5574696c69736572206c612064c3a9636f6d706f736974696f6e20706f75722073696d706c6966696572
+array 1
+array 2
+sym non-prime-factor
+str 4c61697373657220756e2066616374657572206e6f6e207072656d6965722064616e73206c612064c3a9636f6d706f736974696f6e
+array 2
+sym numeric
+sym symbolic
+str 5468c3a96f72c3a86d6520666f6e64616d656e74616c206465206c2761726974686dc3a97469717565203b20616e6e6561757820666163746f7269656c732e
+array 9
+sym irreducible-fraction
+str 52656e64726520756e65206672616374696f6e20697272c3a96475637469626c65
+sym 3e
+sym numbers
+array 2
+sym prime-factorisation
+sym fraction-sum
+array 2
+str 53696d706c696669657220706172206c652050474344
+str 5265636f6e6e61c3ae74726520756e65206672616374696f6e20697272c3a96475637469626c65
+array 1
+array 2
+sym partial-simplification
+str 53696d706c696669657220756e65207365756c6520666f69732073616e732061747465696e647265206c6120666f726d6520697272c3a96475637469626c65
+array 2
+sym numeric
+sym symbolic
+str 416c676f726974686d652064274575636c696465203b207468c3a96f72c3a86d652064652042c3a97a6f75742e
+array 9
+sym double-distributivity
+str 446f75626c652064697374726962757469766974c3a9
+sym 3e
+sym algebra
+array 1
+sym simple-distributivity
+array 2
+str 44c3a976656c6f70706572202861202b2062292863202b206429
+str 44c3a976656c6f7070657220707569732072c3a96475697265
+array 2
+array 2
+sym forget-cross-terms
+str 4f75626c696572206c65732070726f64756974732063726f6973c3a973
+array 2
+sym add-instead-of-multiply
+str 4164646974696f6e6e6572206c6573207465726d6573206175206c696575206465206c6573206d756c7469706c696572
+array 2
+sym symbolic
+sym geometric
+str 50726f6475697420646520706f6c796ec3b46d6573203b2064656772c3a9206427756e2070726f647569742e
+array 9
+sym special-products
+str 4964656e746974c3a9732072656d6172717561626c6573
+sym 3e
+sym algebra
+array 1
+sym double-distributivity
+array 2
+str 44c3a976656c6f70706572202861202b2062292861202d206229
+str 44c3a976656c6f70706572202861202b206229c2b2206574202861202d206229c2b2
+array 2
+array 2
+sym square-of-sum
+str 43726f69726520717565202861202b206229c2b2203d2061c2b2202b2062c2b2
+array 2
+sym difference-sign
+str 53652074726f6d706572206465207369676e652064616e73202861202b2062292861202d206229
+array 2
+sym symbolic
+sym geometric
+str 466f726d756c652064752062696ec3b46d65206465204e6577746f6e203b20636f656666696369656e74732062696e6f6d696175782e
+array 9
+sym factorisation
+str 466163746f72697365722070617220756e206661637465757220636f6d6d756e
+sym 3e
+sym algebra
+array 1
+sym simple-distributivity
+array 2
+str 526570c3a972657220756e206661637465757220636f6d6d756e
+str c389637269726520756e652065787072657373696f6e20736f757320666f726d652064652070726f64756974
+array 2
+array 2
+sym partial-factor
+str 4e6520706173206d657474726520656e2066616374657572206c6520706c7573206772616e64206661637465757220636f6d6d756e
+array 2
+sym factor-leaves-zero
+str c38963726972652030206175206c696575206465203120c3a0206c6120706c6163652064752066616374657572207265746972c3a9
+array 1
+sym symbolic
+str 466163746f7269736174696f6e2064616e7320515b785d203b20706f6c796ec3b46d657320697272c3a96475637469626c65732e
+array 9
+sym factorising-identity
+str 466163746f72697365722061c2b2202d2062c2b2
+sym 3e
+sym algebra
+array 2
+sym special-products
+sym factorisation
+array 2
+str 5265636f6e6e61c3ae74726520756e652064696666c3a972656e636520646520646575782063617272c3a973
+str 466163746f72697365722061766563206c276964656e746974c3a9
+array 1
+array 2
+sym sum-of-squares-factor
+str 43726f697265207175652061c2b2202b2062c2b220736520666163746f726973652064616e73206c65732072c3a9656c73
+array 1
+sym symbolic
+str 497272c3a9647563746962696c6974c3a92064652078c2b2202b20312073757220522c20666163746f7269736174696f6e2073757220432e
+array 9
+sym zero-product
+str c38971756174696f6e2070726f64756974206e756c
+sym 3e
+sym algebra
+array 2
+sym factorisation
+sym linear-equation
+array 2
+str 5574696c69736572203a20756e2070726f6475697420657374206e756c207369206574207365756c656d656e7420736920756e206661637465757220657374206e756c
+str 446f6e6e657220746f75746573206c657320736f6c7574696f6e73
+array 1
+array 2
+sym one-solution-only
+str 4e6520646f6e6e657220717527756e6520736f6c7574696f6e
+array 2
+sym symbolic
+sym graphic
+str 416e6e6561757820696e74c3a867726573203a20616273656e636520646520646976697365757273206465207ac3a9726f2e
+array 9
+sym square-equation
+str c38971756174696f6e732078c2b2203d2061
+sym 3e
+sym algebra
+array 2
+sym square-root
+sym linear-equation
+array 2
+str 52c3a9736f756472652078c2b2203d20612073656c6f6e206c65207369676e652064652061
+str 446f6e6e6572206c6573206465757820736f6c7574696f6e73
+array 1
+array 2
+sym forget-negative-root
+str 4f75626c696572206c6120736f6c7574696f6e206ec3a9676174697665
+array 2
+sym symbolic
+sym graphic
+str 526163696e6573206427756e20706f6c796ec3b46d65203b206e6f6d62726520646520726163696e65732065742064656772c3a92e
+array 9
+sym inequalities
+str 496ec3a971756174696f6e73206475207072656d6965722064656772c3a9
+sym 3e
+sym algebra
+array 1
+sym linear-equation
+array 2
+str 52c3a9736f7564726520756e6520696ec3a971756174696f6e
+str 52657072c3a973656e746572206c657320736f6c7574696f6e732073757220756e652064726f697465206772616475c3a965
+array 1
+array 2
+sym keep-direction-negative
+str 476172646572206c652073656e73206465206c27696ec3a967616c6974c3a920656e206d756c7469706c69616e742070617220756e206ec3a96761746966
+array 2
+sym symbolic
+sym graphic
+str 436f727073206f72646f6e6ec3a973203b20636f6d7061746962696c6974c3a9206465206c276f726472652061766563206c6573206f70c3a9726174696f6e732e
+array 9
+sym function-notion
+str 4e6f74696f6e20646520666f6e6374696f6e203a20696d61676520657420616e74c3a963c3a964656e74
+sym 3e
+sym functions
+array 1
+sym literal-expression
+array 3
+str 43616c63756c657220756e6520696d616765
+str 44c3a97465726d696e657220756e20616e74c3a963c3a964656e74
+str 5574696c69736572206c61206e6f746174696f6e2066287829
+array 2
+array 2
+sym image-antecedent-swap
+str 436f6e666f6e64726520696d61676520657420616e74c3a963c3a964656e74
+array 2
+sym f-times-x
+str 4c697265206628782920636f6d6d65206620c3972078
+array 4
+sym symbolic
+sym table
+sym graphic
+sym verbal
+str 4170706c69636174696f6e7320656e74726520656e73656d626c6573203b20696e6a65637469766974c3a92c207375726a65637469766974c3a92e
+array 9
+sym linear-function
+str 466f6e6374696f6e73206c696ec3a96169726573
+sym 3e
+sym functions
+array 2
+sym function-notion
+sym proportionality-graph
+array 2
+str 5265636f6e6e61c3ae74726520756e6520666f6e6374696f6e206c696ec3a961697265
+str 44c3a97465726d696e6572206c6520636f656666696369656e7420c3a020706172746972206427756e6520696d616765
+array 1
+array 2
+sym linear-with-constant
+str 43726f69726520717565207820e286a6206178202b206220657374206c696ec3a961697265207175616e64206220e289a02030
+array 3
+sym symbolic
+sym graphic
+sym table
+str 4170706c69636174696f6e73206c696ec3a96169726573206574206d61747269636573203b2064696d656e73696f6e20312e
+array 9
+sym affine-function
+str 466f6e6374696f6e7320616666696e6573
+sym 3e
+sym functions
+array 1
+sym linear-function
+array 2
+str 43616c63756c657220756e6520696d6167652070617220756e6520666f6e6374696f6e20616666696e65
+str 44c3a97465726d696e657220756e6520666f6e6374696f6e20616666696e6520c3a020706172746972206465206465757820696d61676573
+array 2
+array 2
+sym forget-constant
+str 4f75626c696572206c65207465726d6520636f6e7374616e742062
+array 2
+sym slope-intercept-swap
+str 436f6e666f6e647265206c6520636f656666696369656e7420646972656374657572206574206c276f72646f6e6ec3a96520c3a0206c276f726967696e65
+array 3
+sym symbolic
+sym graphic
+sym table
+str 4170706c69636174696f6e7320616666696e6573203b2067c3a96f6dc3a97472696520616666696e65206574206261727963656e747265732e
+array 9
+sym function-graph
+str 4c6972652065742074726163657220756e652072657072c3a973656e746174696f6e20677261706869717565
+sym 3e
+sym functions
+array 1
+sym function-notion
+array 2
+str 4c69726520756e6520696d6167652073757220756e20677261706869717565
+str 547261636572206c612072657072c3a973656e746174696f6e206427756e6520666f6e6374696f6e
+array 1
+array 2
+sym axes-swap
+str 4c697265206c27696d61676520737572206c276178652064657320616273636973736573
+array 2
+sym graphic
+sym table
+str 477261706865206427756e65206170706c69636174696f6e203b20636f6e74696e756974c3a9206574206c656374757265206772617068697175652e
+array 9
+sym percentage-change
+str c389766f6c7574696f6e7320656e20706f757263656e74616765
+sym 3e
+sym functions
+array 2
+sym percentages
+sym linear-function
+array 2
+str 5574696c6973657220756e20636f656666696369656e74206d756c7469706c69636174657572
+str 456e636861c3ae6e6572206465757820c3a9766f6c7574696f6e73
+array 1
+array 2
+sym add-successive-rates
+str 4164646974696f6e6e6572206465732074617578206427c3a9766f6c7574696f6e2073756363657373696673
+array 2
+sym numeric
+sym symbolic
+str 5375697465732067c3a96f6dc3a974726971756573203b2063726f697373616e6365206578706f6e656e7469656c6c65206574206c6f6761726974686d652e
+array 9
+sym thales
+str 5468c3a96f72c3a86d65206465205468616cc3a873
+sym 3e
+sym geometry
+array 1
+sym nested-triangles
+array 2
+str 43616c63756c657220756e65206c6f6e67756575722061766563206c65207468c3a96f72c3a86d65206465205468616cc3a873
+str 5265636f6e6e61c3ae747265206c6573206465757820636f6e66696775726174696f6e73
+array 1
+array 2
+sym thales-wrong-ratios
+str c38963726972652064657320726170706f72747320717569206e6520736520636f72726573706f6e64656e7420706173
+array 2
+sym geometric
+sym symbolic
+str 486f6d6f7468c3a974696573203b206c65207468c3a96f72c3a86d65206465205468616cc3a87320656e2067c3a96f6dc3a97472696520616666696e652e
+array 9
+sym thales-converse
+str 52c3a9636970726f717565206475207468c3a96f72c3a86d65206465205468616cc3a873
+sym 3e
+sym geometry
+array 1
+sym thales
+array 2
+str 4d6f6e747265722071756520646575782064726f6974657320736f6e7420706172616c6cc3a86c6573
+str 56c3a9726966696572206c27616c69676e656d656e742064616e73206c65206dc3aa6d65206f72647265
+array 1
+array 2
+sym order-of-points
+str 49676e6f726572206c276f726472652064657320706f696e747320737572206c65732064726f69746573
+array 2
+sym geometric
+sym verbal
+str 4c6f6769717565206465732072c3a9636970726f71756573203b20706172616c6cc3a96c69736d6520656e2067c3a96f6dc3a97472696520616666696e652e
+array 9
+sym trigonometry
+str 547269676f6e6f6dc3a974726965203a2073696e75732c20636f73696e75732c2074616e67656e7465
+sym 3e
+sym geometry
+array 1
+sym cosine
+array 2
+str 43686f69736972206c6120626f6e6e652072656c6174696f6e20747269676f6e6f6dc3a9747269717565
+str 43616c63756c657220756e20616e676c65206f7520756e65206c6f6e6775657572
+array 1
+array 2
+sym soh-cah-toa-mixup
+str 436f6e666f6e6472652063c3b474c3a9206f70706f73c3a92065742063c3b474c3a92061646a6163656e74
+array 2
+sym geometric
+sym symbolic
+str 466f6e6374696f6e7320747269676f6e6f6dc3a9747269717565732c20666f726d756c65732064276164646974696f6e2c206578706f6e656e7469656c6c6520636f6d706c6578652e
+array 9
+sym homothety
+str 486f6d6f7468c3a974696573
+sym 3e
+sym geometry
+array 2
+sym thales
+sym translation
+array 2
+str 436f6e73747275697265206c27696d616765206427756e65206669677572652070617220756e6520686f6d6f7468c3a9746965
+str 5574696c69736572206c6520726170706f72742c20706f7369746966206f75206ec3a96761746966
+array 1
+array 2
+sym negative-ratio
+str 49676e6f726572206c652073656e73206427756e6520686f6d6f7468c3a974696520646520726170706f7274206ec3a96761746966
+array 2
+sym geometric
+sym graphic
+str 47726f7570652064657320686f6d6f7468c3a9746965732d7472616e736c6174696f6e73203b2073696d696c6974756465732e
+array 9
+sym rotation
+str 526f746174696f6e73
+sym 3e
+sym geometry
+array 1
+sym translation
+array 2
+str 436f6e73747275697265206c27696d616765206427756e65206669677572652070617220756e6520726f746174696f6e
+str 5265636f6e6e61c3ae74726520756e6520726f746174696f6e
+array 1
+array 2
+sym rotation-direction
+str 546f75726e65722064616e73206c65206d6175766169732073656e73
+array 2
+sym geometric
+sym graphic
+str 47726f757065206f7274686f676f6e616c20534f283229203b206e6f6d6272657320636f6d706c65786573206465206d6f64756c6520312e
+array 9
+sym scaling
+str 416772616e64697373656d656e742065742072c3a964756374696f6e203a20616972657320657420766f6c756d6573
+sym 3e
+sym measures
+array 2
+sym homothety
+sym pyramid-cone
+array 1
+str 5361766f697220717565206c657320616972657320736f6e74206d756c7469706c69c3a9657320706172206bc2b2206574206c657320766f6c756d657320706172206bc2b3
+array 1
+array 2
+sym linear-scaling-volume
+str 4d756c7469706c69657220616972657320657420766f6c756d657320706172206b
+array 2
+sym geometric
+sym numeric
+str 4d6573757265206465204c656265736775652065742064c3a97465726d696e616e74203a206566666574206427756e65206170706c69636174696f6e206c696ec3a96169726520737572206c657320766f6c756d65732e
+array 9
+sym sphere
+str 537068c3a8726520657420626f756c65
+sym 3e
+sym measures
+array 1
+sym pyramid-cone
+array 2
+str 43616c63756c6572206c2761697265206427756e6520737068c3a87265206574206c6520766f6c756d65206427756e6520626f756c65
+str 526570c3a972657220756e20706f696e742073757220756e6520737068c3a87265
+array 1
+array 2
+sym sphere-formula-mix
+str 436f6e666f6e647265206c2761697265206465206c6120737068c3a87265206574206c6520766f6c756d65206465206c6120626f756c65
+array 2
+sym geometric
+sym symbolic
+str 496e74c3a96772616c657320656e20636f6f72646f6e6ec3a9657320737068c3a97269717565732e
+array 9
+sym two-stage-probability
+str 457870c3a97269656e63657320616cc3a961746f6972657320c3a0206465757820c3a970726575766573
+sym 3e
+sym data
+array 2
+sym probability-intro
+sym fraction-product
+array 2
+str 52657072c3a973656e7465722070617220756e206172627265206f7520756e207461626c656175
+str 43616c63756c6572206c612070726f626162696c6974c3a9206427756e20c3a976c3a96e656d656e74
+array 1
+array 2
+sym add-along-branch
+str 4164646974696f6e6e6572206c65732070726f626162696c6974c3a973206c65206c6f6e67206427756e65206272616e636865
+array 3
+sym table
+sym graphic
+sym numeric
+str 50726f626162696c6974c3a97320636f6e646974696f6e6e656c6c657320657420696e64c3a970656e64616e63652e
+array 9
+sym range-statistics
+str c38974656e6475652065742064697370657273696f6e
+sym 3e
+sym data
+array 1
+sym median
+array 2
+str 43616c63756c657220756e6520c3a974656e647565
+str 436f6d706172657220646575782073c3a97269657320706172206c6575727320696e646963617465757273
+array 1
+array 2
+sym range-as-max
+str 436f6e666f6e647265206c27c3a974656e647565206574206c6120706c7573206772616e64652076616c657572
+array 2
+sym numeric
+sym table
+str 56617269616e636520657420c3a9636172742074797065203b20696ec3a967616c6974c3a9206465204269656e61796dc3a92d546368656279636865762e
+array 9
+sym functions-programming
+str 466f6e6374696f6e732064616e7320756e2070726f6772616d6d65
+sym 3e
+sym algorithms
+array 2
+sym loops
+sym function-notion
+array 2
+str c389637269726520756e6520666f6e6374696f6e207175692072656e6420756e652076616c657572
+str 44c3a9636f6d706f73657220756e2070726f626cc3a86d6520656e20736f75732d70726f6772616d6d6573
+array 1
+array 2
+sym print-versus-return
+str 436f6e666f6e64726520616666696368657220756e652076616c657572206574206c612072656e647265
+array 2
+sym symbolic
+sym verbal
+str 4c616d6264612d63616c63756c203b20666f6e6374696f6e732072c3a963757273697665732e
+end
+endclass
+class define SignedProductGenerator ExerciseGenerator 309 -
+method c
+cm 0 0 3 -1000003 kind SignedProductGenerator 1 1
+src at 21870 21897
+lines 0 1
+temps
+code 04001112
+sym signed-product
+end
+method i
+cm 0 0 3 -1000003 notion SignedProductGenerator 0 1
+src at 21900 21929
+lines 0 1
+temps
+code 04001112
+sym signed-product
+end
+method i
+cm 0 0 3 -1000003 form SignedProductGenerator 0 1
+src at 21932 21953
+lines 0 1
+temps
+code 04001112
+sym simplified
+end
+method i
+cm 2 2 16 0 build:seed: SignedProductGenerator 0 21
+src at 21956 22401
+lines 0 3 24 4 60 5 63 6 90 7 112 8 124 9
+temps r s a b
+code 0500040004010f020209020d0500040004010f020209030d050204031a0403152c00050304031a0403142d0003153a0005020f05000902143b00010d0005010406070705020f08010f0901040a0f0901070705030f08010f0901070705020f0801040b0f0901070705030f08010f09010707050205031a0c080f0d01070e040f0f10010e040f070e04110f10010e040f04120f13020d0e04110707050205031a0c080f05000f0d010f13020d0f13020d0f14051112
+int -12
+int 12
+sym nonZeroBetween:and:
+int 0
+sym >
+sym negated
+str 43616c63756c6572203a20
+global LearnText
+sym factor:
+sym ,
+str 20c39720
+str 20c39720
+sym *
+sym number:
+global Array
+int 1
+sym basicNew:
+int 2
+sym sign-rule
+sym basicAt:put:
+sym item:statement:task:answer:distractors:
+end
+endclass
+class define FractionSumGenerator ExerciseGenerator 325 -
+method c
+cm 0 0 3 -1000003 kind FractionSumGenerator 1 1
+src at 22488 22513
+lines 0 1
+temps
+code 04001112
+sym fraction-sum
+end
+method i
+cm 0 0 3 -1000003 notion FractionSumGenerator 0 1
+src at 22516 22543
+lines 0 1
+temps
+code 04001112
+sym fraction-sum
+end
+method i
+cm 0 0 3 -1000003 form FractionSumGenerator 0 1
+src at 22546 22567
+lines 0 1
+temps
+code 04001112
+sym simplified
+end
+method i
+cm 2 5 16 0 build:seed: FractionSumGenerator 0 36
+src at 22570 23396
+lines 0 3 36 4 60 5 70 6 73 7 132 8 186 9 238 12 248 11 319 12
+temps r s a b c d op
+code 0500040004010f020209030d0500040004030f020209050d050505031a0406160c00010d0500040504010f020209020d0500040504010f020209040d050004060f070109060d000501040805020f09000f0a01040b0f0a0105030f09000f0a01040c0f0a0105060f0a01040d0f0a0105040f09000f0a01040e0f0a0105050f09000f0a0105020f0900040f0f0a0105030f09000f0a0104100f0a0105060f0a0104110f0a0105040f09000f0a0104120f0a0105050f09000f0a010713050604141a040615da00050205030f1501050405050f15011a160014eb00050205030f1501050405050f15011a17010f1801071904000f1a010e0405071904000f1a010e0405041b0f1c020d0e0400041d05020f09000f0a0105060f0a0105040f09000f0a01041e0f0a01050305051a16000f09000f0a010f1c020d0f1c020d0e0400071904000f1a010e0405041f0f1c020d0e0400042005020f09000f0a0105060f0a0105040f09000f0a0104210f0a01050305050f22010f09000f0a010f1c020d0f1c020d0f23051112
+int 2
+int 9
+sym between:and:
+int 12
+sym =
+int 1
+array 2
+str 2b
+str 2d
+sym pick:
+str 43616c63756c657220657420646f6e6e6572206c652072c3a973756c74617420736f757320666f726d6520697272c3a96475637469626c65203a20
+sym printString
+sym ,
+str 2f
+str 20
+str 20
+str 2f
+str 2f
+str 20
+str 20
+str 2f
+global LearnText
+str 2b
+sym /
+sym +
+sym -
+sym number:
+global Array
+sym basicNew:
+sym add-denominators
+sym basicAt:put:
+str 28
+str 292f
+sym keep-one-denominator
+str 28
+str 292f
+sym max:
+sym item:statement:task:answer:distractors:
+end
+endclass
+class define FractionProductGenerator ExerciseGenerator 344 -
+method c
+cm 0 0 3 -1000003 kind FractionProductGenerator 1 1
+src at 23491 23520
+lines 0 1
+temps
+code 04001112
+sym fraction-product
+end
+method i
+cm 0 0 3 -1000003 notion FractionProductGenerator 0 1
+src at 23523 23554
+lines 0 1
+temps
+code 04001112
+sym fraction-product
+end
+method i
+cm 0 0 3 -1000003 form FractionProductGenerator 0 1
+src at 23557 23578
+lines 0 1
+temps
+code 04001112
+sym simplified
+end
+method i
+cm 2 5 16 0 build:seed: FractionProductGenerator 0 26
+src at 23581 24244
+lines 0 3 48 5 105 6 108 7 115 8 117 9 139 11 149 10 202 11
+temps r s a b c d t
+code 0500040004010f020209020d0500040304010f040209030d0500040504010f040209040d0500040304010f040209050d040605020f07000f080104090f080105030f07000f0801040a0f080105040f07000f0801040b0f080105050f07000f0801040c0f080109060d000501040d05060f08010506070e050205041a0f08050305051a0f080f10010f1101071204030f13010e0405071204030f13010e040504140f15020d0e0403050205041a0f080f070004160f080105030f07000f08010f15020d0f15020d0e0403071204030f13010e040504170f15020d0e0403050205051a0f0805041a0f0805031a0f080f070004180f0801050305051a0f080f07000f08010f15020d0f15020d0f19051112
+int -9
+int 9
+sym nonZeroBetween:and:
+int 2
+sym between:and:
+int 1
+str 28
+sym printString
+sym ,
+str 2f
+str 2920c3972028
+str 2f
+str 29
+str 43616c63756c657220657420646f6e6e6572206c652072c3a973756c74617420736f757320666f726d6520697272c3a96475637469626c65203a20
+global LearnText
+sym *
+sym /
+sym number:
+global Array
+sym basicNew:
+sym multiply-numerator-only
+sym basicAt:put:
+str 2f
+sym common-denominator-product
+str 2f
+sym item:statement:task:answer:distractors:
+end
+endclass
+class define FractionQuotientGenerator ExerciseGenerator 362 -
+method c
+cm 0 0 3 -1000003 kind FractionQuotientGenerator 1 1
+src at 24341 24371
+lines 0 1
+temps
+code 04001112
+sym fraction-quotient
+end
+method i
+cm 0 0 3 -1000003 notion FractionQuotientGenerator 0 1
+src at 24374 24406
+lines 0 1
+temps
+code 04001112
+sym fraction-quotient
+end
+method i
+cm 0 0 3 -1000003 form FractionQuotientGenerator 0 1
+src at 24409 24430
+lines 0 1
+temps
+code 04001112
+sym simplified
+end
+method i
+cm 2 5 17 0 build:seed: FractionQuotientGenerator 0 26
+src at 24433 25041
+lines 0 3 75 4 132 5 135 6 142 7 144 8 166 10 176 9 228 10
+temps r s a b c d t
+code 0500040004010f020209020d0500040304010f040209030d050305020f05001a0606160c00010d0500040704010f040209040d0500040304010f040209050d050505041a0606163300010d040805020f09000f0a01040b0f0a0105030f09000f0a01040c0f0a0105040f09000f0a01040d0f0a0105050f09000f0a01040e0f0a0109060d000501040f05060f0a0105060710050205051a1108050305041a11080f12010f1301071404030f15010e0407071404030f15010e040704160f17020d0e04030710050205041a1108050305051a11080f12010f13010f17020d0f17020d0e0403071404030f15010e040704180f17020d0e04030710050305041a1108050205051a11080f12010f13010f17020d0f17020d0f19051112
+int -9
+int 9
+sym nonZeroBetween:and:
+int 2
+sym between:and:
+sym abs
+sym =
+int 1
+str 28
+sym printString
+sym ,
+str 2f
+str 2920c3b72028
+str 2f
+str 29
+str 43616c63756c657220657420646f6e6e6572206c652072c3a973756c74617420736f757320666f726d6520697272c3a96475637469626c65203a20
+global LearnText
+sym *
+sym /
+sym number:
+global Array
+sym basicNew:
+sym forget-inverse
+sym basicAt:put:
+sym invert-first
+sym item:statement:task:answer:distractors:
+end
+endclass
+class define PowersOfTenGenerator ExerciseGenerator 379 -
+method c
+cm 0 0 3 -1000003 kind PowersOfTenGenerator 1 1
+src at 25128 25154
+lines 0 1
+temps
+code 04001112
+sym powers-of-ten
+end
+method i
+cm 0 0 3 -1000003 notion PowersOfTenGenerator 0 1
+src at 25157 25185
+lines 0 1
+temps
+code 04001112
+sym powers-of-ten
+end
+method i
+cm 2 3 17 0 build:seed: PowersOfTenGenerator 0 21
+src at 25188 25650
+lines 0 3 24 4 59 5 89 6 92 7 99 8 101 9 118 10
+temps r s n p t
+code 0500040004010f020209020d0500040004010f020209030d050205031a0308050205031a04001a0506153900050304061a040009030d141800010d0407070805020f09010f0a01040b0f0a01070805030f09010f0a0109040d000501040c05040f0a010504040d0708050205031a04000f09010f0a01070e04060f0f010e0406070e04100f0f010e040604110f12020d0e041004130708050205031a03080f09010f0a010f12020d0f12020d0f14051112
+int -6
+int 8
+sym nonZeroBetween:and:
+sym *
+sym +
+sym =
+int 1
+str 31305e
+global LearnText
+sym factor:
+sym ,
+str 20c3972031305e
+str c389637269726520736f7573206c6120666f726d65206427756e65207075697373616e6365206465203130203a20
+str 31305e
+global Array
+sym basicNew:
+int 2
+sym multiply-exponents
+sym basicAt:put:
+str 31305e
+sym item:statement:task:answer:distractors:
+end
+endclass
+class define ReduceGenerator ExerciseGenerator 395 -
+method c
+cm 0 0 3 -1000003 kind ReduceGenerator 1 1
+src at 25727 25744
+lines 0 1
+temps
+code 04001112
+sym reduce
+end
+method i
+cm 0 0 3 -1000003 notion ReduceGenerator 0 1
+src at 25747 25766
+lines 0 1
+temps
+code 04001112
+sym reduce
+end
+method i
+cm 0 0 3 -1000003 form ReduceGenerator 0 1
+src at 25769 25787
+lines 0 1
+temps
+code 04001112
+sym reduced
+end
+method i
+cm 2 6 22 0 build:seed: ReduceGenerator 0 26
+src at 25790 26441
+lines 0 3 10 4 34 5 63 6 75 7 105 8 248 9 251 10 258 11 260 12 281 14 291 13 380 14
+temps r s x a b c d t
+code 050004000f010109020d0500040204030f040209030d0500040204030f040209040d0500040204030f040209050d050305051a050004061a0706162200010d0500040204030f040209060d050405061a050004061a0706156700050604081a050009060d144b00010d0709070a040b0f0c010e0408070a040d0f0c010e040805030f0e020d0e040d05020f0e020d0f0e020d0e040d070a040d0f0c010e040805040f0e020d0e040d040f0f0e020d0f0e020d0e0410070a040d0f0c010e040805050f0e020d0e040d05020f0e020d0f0e020d0e040b070a040d0f0c010e040805060f0e020d0e040d04110f0e020d0f0e020d0f120109070d000501041305070f140105070709050305051a0500050405061a050005020f1503070a040d0f0c010e0408070a040d0f0c010e040804160f0e020d0e040d0709070a04080f0c010e0408070a040d0f0c010e0408050305041a050005051a050005061a05000f0e020d0e040d05020f0e020d0f0e020d0f12010f0e020d0f0e020d0e040d070a040d0f0c010e040804170f0e020d0e040d070905030f180005050f18001a050005040f180005060f18001a050005020f15030f0e020d0f0e020d0f19051112
+array 4
+str 78
+str 61
+str 79
+str 74
+sym pick:
+int -9
+int 9
+sym nonZeroBetween:and:
+sym +
+int 0
+sym =
+int 1
+global LearnText
+global Array
+int 4
+sym basicNew:
+int 2
+sym basicAt:put:
+str 
+int 3
+str 
+sym terms:
+str 52c3a96475697265206c2765787072657373696f6e203a20
+sym ,
+sym linear:plus:in:
+sym mix-terms
+sym drop-minus
+sym abs
+sym item:statement:task:answer:distractors:
+end
+endclass
+class define SimpleExpandGenerator ExerciseGenerator 416 -
+method c
+cm 0 0 3 -1000003 kind SimpleExpandGenerator 1 1
+src at 26530 26556
+lines 0 1
+temps
+code 04001112
+sym simple-expand
+end
+method i
+cm 0 0 3 -1000003 notion SimpleExpandGenerator 0 1
+src at 26559 26595
+lines 0 1
+temps
+code 04001112
+sym simple-distributivity
+end
+method i
+cm 0 0 3 -1000003 form SimpleExpandGenerator 0 1
+src at 26598 26616
+lines 0 1
+temps
+code 04001112
+sym reduced
+end
+method i
+cm 2 4 17 0 build:seed: SimpleExpandGenerator 0 24
+src at 26619 27145
+lines 0 3 36 4 55 5 104 6 107 7 114 8 116 9 137 10
+temps r s k a b t
+code 0500040004010f020209020d0500040004010f020209030d0500040004010f020209040d050204031a040615350004050902143600010d050204061a04061546000407144d00070805020f0901040a0f0b01070805030504040c0f0d030f0b01040e0f0b0109050d000501040f05050f0b0105050708050205031a1008050205041a100804110f0d03071204030f13010e0403071204050f13010e040304140f15020d0e04050708050205031a1008050404160f0d030f15020d0f15020d0f17051112
+int -9
+int 9
+sym nonZeroBetween:and:
+int 1
+sym =
+int 2
+int -1
+str 2d
+global LearnText
+sym number:
+str 28
+sym ,
+str 78
+sym linear:plus:in:
+str 29
+str 44c3a976656c6f707065722065742072c3a96475697265203a20
+sym *
+str 78
+global Array
+sym basicNew:
+sym distribute-first-term-only
+sym basicAt:put:
+str 78
+sym item:statement:task:answer:distractors:
+end
+endclass
+class define DoubleExpandGenerator ExerciseGenerator 433 -
+method c
+cm 0 0 3 -1000003 kind DoubleExpandGenerator 1 1
+src at 27234 27260
+lines 0 1
+temps
+code 04001112
+sym double-expand
+end
+method i
+cm 0 0 3 -1000003 notion DoubleExpandGenerator 0 1
+src at 27263 27299
+lines 0 1
+temps
+code 04001112
+sym double-distributivity
+end
+method i
+cm 0 0 3 -1000003 form DoubleExpandGenerator 0 1
+src at 27302 27320
+lines 0 1
+temps
+code 04001112
+sym reduced
+end
+method i
+cm 2 5 22 0 build:seed: DoubleExpandGenerator 0 30
+src at 27323 27905
+lines 0 3 24 4 48 5 91 6 94 7 101 8 103 9 110 11 120 10 236 11
+temps r s a b c d t
+code 0500040004010f020209020d0500040304040f020209030d0500040004010f020209040d0500040304040f020209050d040507060502050304070f08030f0901040a0f0901070605040505040b0f08030f0901040c0f090109060d000501040d05060f09010506070e05060f0f01071004110f12010e0413071004110f12010e041304140f15020d0e04110706071004110f12010e0413071004110f12010e0413050205041a16080f15020d0e041104170f15020d0f15020d0e0411071004110f12010e0413050305051a16080f15020d0e041104180f15020d0f15020d0f19010f15020d0f15020d0e0411071004110f12010e0413041a0f15020d0e04110706050205041a1b00050305051a1b00041c0f08030f15020d0f15020d0f1d051112
+int -5
+int 5
+sym nonZeroBetween:and:
+int -9
+int 9
+str 28
+global LearnText
+str 78
+sym linear:plus:in:
+sym ,
+str 2928
+str 78
+str 29
+str 44c3a976656c6f707065722065742072c3a96475697265203a20
+global Cas
+sym canonical:
+global Array
+int 2
+sym basicNew:
+int 1
+sym forget-cross-terms
+sym basicAt:put:
+sym *
+str 78c2b2
+str 
+sym terms:
+sym add-instead-of-multiply
+sym +
+str 78
+sym item:statement:task:answer:distractors:
+end
+endclass
+class define SpecialProductGenerator ExerciseGenerator 451 -
+method c
+cm 0 0 3 -1000003 kind SpecialProductGenerator 1 1
+src at 27998 28027
+lines 0 1
+temps
+code 04001112
+sym special-products
+end
+method i
+cm 0 0 3 -1000003 notion SpecialProductGenerator 0 1
+src at 28030 28061
+lines 0 1
+temps
+code 04001112
+sym special-products
+end
+method i
+cm 0 0 3 -1000003 form SpecialProductGenerator 0 1
+src at 28064 28082
+lines 0 1
+temps
+code 04001112
+sym reduced
+end
+method i
+cm 2 4 22 0 build:seed: SpecialProductGenerator 0 39
+src at 28085 28943
+lines 0 3 24 4 36 5 46 6 70 7 80 8 107 9 153 10 156 11 163 12 165 13 172 14 182 15 308 17 318 16 434 17
+temps r s a b t shape
+code 0500040004010f020209020d0500040004030f020209030d0500040004040f020209050d050504001a0506154600040607070502050304080f09030f0a01040b0f0a011496000505040c1a0506156b00040d0707050205030f0e00040f0f09030f0a0104100f0a01149600041107070502050304120f09030f0a0104130f0a010707050205030f0e0004140f09030f0a0104150f0a0109040d000501041605040f0a010504071705040f1801050504041a0506153401071904000f1a010e04000719040c0f1a010e0400041b0f1c020d0e040c07070719040c0f1a010e04000719040c0f1a010e0400050205021a1d080f1c020d0e040c041e0f1c020d0f1c020d0e040c0719040c0f1a010e0400050305031a1d080f1c020d0e040c041f0f1c020d0f1c020d0f20010f1c020d0f1c020d1426020719040c0f1a010e04000719040c0f1a010e040004210f1c020d0e040c07070719040c0f1a010e04000719040c0f1a010e0400050205021a1d080f1c020d0e040c04220f1c020d0f1c020d0e040c0719040c0f1a010e0400050305031a1d080f1c020d0e040c04230f1c020d0f1c020d0f20010f1c020d0f1c020d0e040c0719040c0f1a010e040004210f1c020d0e040c07070719040c0f1a010e04000719040c0f1a010e0400050205021a1d080f1c020d0e040c04240f1c020d0f1c020d0e040c0719040c0f1a010e0400050305030f0e001a1d080f1c020d0e040c04250f1c020d0f1c020d0f20010f1c020d0f1c020d0f26051112
+int 1
+int 6
+sym between:and:
+int 9
+int 3
+sym =
+str 28
+global LearnText
+str 78
+sym linear:plus:in:
+sym ,
+str 29c2b2
+int 2
+str 28
+sym negated
+str 78
+str 29c2b2
+str 28
+str 78
+str 2928
+str 78
+str 29
+str 44c3a976656c6f707065722065742072c3a96475697265203a20
+global Cas
+sym canonical:
+global Array
+sym basicNew:
+sym difference-sign
+sym basicAt:put:
+sym *
+str 78c2b2
+str 
+sym terms:
+sym square-of-sum
+str 78c2b2
+str 
+str 78c2b2
+str 
+sym item:statement:task:answer:distractors:
+end
+endclass
+class define FactorGenerator ExerciseGenerator 475 -
+method c
+cm 0 0 3 -1000003 kind FactorGenerator 1 1
+src at 29020 29044
+lines 0 1
+temps
+code 04001112
+sym factorisation
+end
+method i
+cm 0 0 3 -1000003 notion FactorGenerator 0 1
+src at 29047 29073
+lines 0 1
+temps
+code 04001112
+sym factorisation
+end
+method i
+cm 0 0 3 -1000003 form FactorGenerator 0 1
+src at 29076 29095
+lines 0 1
+temps
+code 04001112
+sym factored
+end
+method i
+cm 2 4 18 0 build:seed: FactorGenerator 0 27
+src at 29098 29574
+lines 0 3 12 4 53 5 77 6 80 7 87 8 89 9 118 10
+temps r s k a b t
+code 0500040004010f020209020d0500040304010f020209030d0500040404010f050209040d050305040f060104031a0706150c00010d0708050205031a0908050205041a0908040a0f0b0309050d000501040c05050f0d01050505020f0e00040f0f0d0107080503050404100f0b030f0d0104110f0d01071204030f13010e0403071204000f13010e040304140f15020d0e040005020f0e0004160f0d0107080503041704180f0b030f0d0104190f0d010f15020d0f15020d0f1a051112
+int 2
+int 9
+sym between:and:
+int 1
+int -9
+sym nonZeroBetween:and:
+sym gcd:
+sym =
+global LearnText
+sym *
+str 78
+sym linear:plus:in:
+str 466163746f7269736572203a20
+sym ,
+sym printString
+str 28
+str 78
+str 29
+global Array
+sym basicNew:
+sym factor-leaves-zero
+sym basicAt:put:
+str 28
+int 0
+str 78
+str 29
+sym item:statement:task:answer:distractors:
+end
+endclass
+class define LinearEquationGenerator ExerciseGenerator 492 -
+method c
+cm 0 0 3 -1000003 kind LinearEquationGenerator 1 1
+src at 29667 29695
+lines 0 1
+temps
+code 04001112
+sym linear-equation
+end
+method i
+cm 0 0 3 -1000003 notion LinearEquationGenerator 0 1
+src at 29698 29728
+lines 0 1
+temps
+code 04001112
+sym linear-equation
+end
+method i
+cm 0 0 3 -1000003 form LinearEquationGenerator 0 1
+src at 29731 29750
+lines 0 1
+temps
+code 04001112
+sym solution
+end
+method i
+cm 2 5 17 0 build:seed: LinearEquationGenerator 0 28
+src at 29753 30396
+lines 0 3 24 4 48 5 60 6 93 7 96 8 103 9 105 10 127 12 137 11 214 12
+temps r s a b c d t
+code 0500040004010f020209020d0500040304040f050209030d0500040004010f050209040d050205041a0606161800010d0500040304040f050209050d07070502050304080f0903040a0f0b01070705040505040c0f09030f0b0109060d000501040d05060f0b0105060707050505031a0e01050205041a0e010f0f010f1001071104120f13010e0414071104120f13010e041404150f16020d0e04120707050505031a1700050205041a170004181a060615be00050205041a0e0114c500050205041a17000f0f010f10010f16020d0f16020d0e0412071104120f13010e041404190f16020d0e0412050505031a0e0104181a060615fd00041a1413010707050205041a0e01050505031a0e010f0f010f10010f16020d0f16020d0f1b051112
+int -9
+int 9
+sym nonZeroBetween:and:
+int -12
+int 12
+sym between:and:
+sym =
+global LearnText
+str 78
+sym linear:plus:in:
+str 203d20
+sym ,
+str 78
+str 52c3a9736f75647265206c27c3a971756174696f6e203a20
+sym -
+sym /
+sym number:
+global Array
+int 2
+sym basicNew:
+int 1
+sym move-without-sign-change
+sym basicAt:put:
+sym +
+int 0
+sym divide-wrong-way
+str 31
+sym item:statement:task:answer:distractors:
+end
+endclass
+class define PythagorasGenerator ExerciseGenerator 511 -
+method c
+cm 0 0 3 -1000003 kind PythagorasGenerator 1 1
+src at 30481 30502
+lines 0 1
+temps
+code 04001112
+sym pythagoras
+end
+method i
+cm 0 0 3 -1000003 notion PythagorasGenerator 0 1
+src at 30505 30528
+lines 0 1
+temps
+code 04001112
+sym pythagoras
+end
+method i
+cm 0 0 3 -1000003 form PythagorasGenerator 0 1
+src at 30531 30545
+lines 0 1
+temps
+code 04001112
+sym any
+end
+method i
+cm 2 3 18 0 build:seed: PythagorasGenerator 0 38
+src at 30548 31638
+lines 0 3 24 4 41 6 44 7 72 8 100 9 135 10 190 12 212 13 215 14 243 15 271 16 306 18 316 17 381 18
+temps r s a b h
+code 0500040004010f020209020d0500040004010f020209030d0500040004030f020204001a040615be00000501040505020f06000f070104080f070105030f06000f070104090f0701040a05020f06000f0701040b0f070105030f06000f0701040c0f0701070d040e050205021a0f08050305031a0f081a10000f06000f070104110f07010f1201071304000f14010e0400071304030f14010e040004150f16020d0e0403050205031a10000f06000f16020d0f16020d0f1705110114a701050205030f18010500040004190f02021a100009040d000501041a05040f06000f0701041b0f070105020f06000f0701041c0f0701041d05040f06000f0701041e0f070105020f06000f0701041f0f0701070d0420050405041a0f08050205021a0f081a21010f06000f070104220f07010f1201071304030f14010e0400071304030f14010e040004230f16020d0e0403070d0424050405041a0f08050205021a0f081a10000f06000f070104250f07010f12010f16020d0f16020d0e0403071304030f14010e040004150f16020d0e0403050405021a21010f06000f16020d0f16020d0f170511010d12
+int 1
+int 15
+sym between:and:
+int 2
+sym =
+str 414243206573742072656374616e676c6520656e20412c2061766563204142203d20
+sym printString
+sym ,
+str 20636d206574204143203d20
+str 20636d2e2043616c63756c6572204243202876616c657572206578616374652c20656e20636d292e
+str 7371727428
+str 5e32202b20
+str 5e3229
+global Cas
+str 7371727428
+sym *
+sym +
+str 29
+sym canonical:
+global Array
+sym basicNew:
+sym add-lengths
+sym basicAt:put:
+sym item:statement:task:answer:distractors:
+sym max:
+int 6
+str 414243206573742072656374616e676c6520656e20412c2061766563204243203d20
+str 20636d206574204142203d20
+str 20636d2e2043616c63756c6572204143202876616c657572206578616374652c20656e20636d292e
+str 7371727428
+str 5e32202d20
+str 5e3229
+str 7371727428
+sym -
+str 29
+sym hypotenuse-as-leg
+str 7371727428
+str 29
+end
+method i
+cm 1 2 6 0 verify: PythagorasGenerator 0 17
+src at 31710 31918
+lines 0 3 8 4 28 5
+temps anItem t inner
+code 05000f000009010d0501040105011c020004031a04010f050209020d0706040705000f08000f0901040a0f09010f0b010f0c0007060502070d0f0e000f0f021a10061112
+sym task
+int 6
+sym size
+int 1
+sym -
+sym copyFrom:to:
+global Cas
+str 28
+sym answer
+sym ,
+str 295e32
+sym normalize:
+sym constantValue
+global Dictionary
+sym new
+sym evaluate:at:
+sym =
+end
+endclass
+class define PercentageGenerator ExerciseGenerator 543 -
+method c
+cm 0 0 3 -1000003 kind PercentageGenerator 1 1
+src at 32003 32025
+lines 0 1
+temps
+code 04001112
+sym percentages
+end
+method i
+cm 0 0 3 -1000003 notion PercentageGenerator 0 1
+src at 32028 32052
+lines 0 1
+temps
+code 04001112
+sym percentages
+end
+method i
+cm 0 0 3 -1000003 form PercentageGenerator 0 1
+src at 32055 32076
+lines 0 1
+temps
+code 04001112
+sym simplified
+end
+method i
+cm 2 3 16 0 build:seed: PercentageGenerator 0 25
+src at 32079 32535
+lines 0 3 10 4 27 5 48 6 51 7 79 8 81 9 98 10
+temps r s p n t
+code 050004000f010109020d0500040204030f040204051a060809030d05020f070004080f090105030f07000f090109040d000501040a05020f07000f0901040b0f090105030f07000f0901040c0f09010504070d050205031a0608040e0f0f010f1001071104120f13010e0402071104120f13010e040204140f15020d0e0412070d050305020f0f010f10010f15020d0f15020d0e0412071104120f13010e040204160f15020d0e0412070d050305021a17010f10010f15020d0f15020d0f18051112
+array 13
+int 5
+int 10
+int 12
+int 15
+int 20
+int 25
+int 30
+int 40
+int 50
+int 60
+int 75
+int 80
+int 120
+sym pick:
+int 1
+int 40
+sym between:and:
+int 20
+sym *
+sym printString
+str 2f31303020c39720
+sym ,
+str 43616c63756c657220
+str 202520646520
+str 2e
+global LearnText
+int 100
+sym /
+sym number:
+global Array
+int 2
+sym basicNew:
+sym divide-by-rate
+sym basicAt:put:
+sym percent-as-unit
+sym -
+sym item:statement:task:answer:distractors:
+end
+endclass
+class define AffineImageGenerator ExerciseGenerator 560 -
+method c
+cm 0 0 3 -1000003 kind AffineImageGenerator 1 1
+src at 32622 32647
+lines 0 1
+temps
+code 04001112
+sym affine-image
+end
+method i
+cm 0 0 3 -1000003 notion AffineImageGenerator 0 1
+src at 32650 32680
+lines 0 1
+temps
+code 04001112
+sym affine-function
+end
+method i
+cm 0 0 3 -1000003 form AffineImageGenerator 0 1
+src at 32683 32704
+lines 0 1
+temps
+code 04001112
+sym simplified
+end
+method i
+cm 2 3 16 0 build:seed: AffineImageGenerator 0 30
+src at 32707 33269
+lines 0 3 36 4 39 5 73 6 110 7 127 8
+temps r s a b k
+code 0500040004010f020209020d0500040304040f020209030d0500040504060f070209040d0005010408070905020503040a0f0b030f0c01040d0f0c0105040f0e000f0c01040f0f0c01070905020f100104110f0c01070905040f10010f0c0104120f0c01070905030f10010f0c010709050205041a130805031a14000f1501071604170f18010e0419071604170f18010e0419041a0f1b020d0e04170709050205041a13080f15010f1b020d0f1b020d0e0417071604170f18010e0419041c0f1b020d0e04170709050305041a130805021a14000f15010f1b020d0f1b020d0f1d051112
+int -9
+int 9
+sym nonZeroBetween:and:
+int -12
+int 12
+int -10
+int 10
+sym between:and:
+str 6620657374206c6120666f6e6374696f6e2064c3a966696e6965207061722066287829203d20
+global LearnText
+str 78
+sym linear:plus:in:
+sym ,
+str 2e2043616c63756c6572206628
+sym printString
+str 292e
+sym factor:
+str 20c39720
+str 202b20
+sym *
+sym +
+sym number:
+global Array
+int 2
+sym basicNew:
+int 1
+sym forget-constant
+sym basicAt:put:
+sym slope-intercept-swap
+sym item:statement:task:answer:distractors:
+end
+endclass
+class define WeightedMeanGenerator ExerciseGenerator 575 -
+method c
+cm 0 0 3 -1000003 kind WeightedMeanGenerator 1 1
+src at 33358 33384
+lines 0 1
+temps
+code 04001112
+sym weighted-mean
+end
+method i
+cm 0 0 3 -1000003 notion WeightedMeanGenerator 0 1
+src at 33387 33415
+lines 0 1
+temps
+code 04001112
+sym weighted-mean
+end
+method i
+cm 0 0 3 -1000003 form WeightedMeanGenerator 0 1
+src at 33418 33439
+lines 0 1
+temps
+code 04001112
+sym simplified
+end
+method i
+cm 2 8 16 0 build:seed: WeightedMeanGenerator 0 43
+src at 33442 34702
+lines 0 3 15 4 30 5 76 6 91 7 161 8 196 9 265 10 317 11 320 12 371 13 425 14 430 15 432 16 444 17
+temps r s values counts total n plain t i
+code 040004010f020117030f040109020d040004010f020117050f040109030d05030f06001c070004001a0806154a0005030400050304001c0901040a1c0b0104001a0c001c0d020d141e00010d040e09040d040e09050d040009080d040109090d050805091a0f04159f000504050205081c0901050305081c09011a10081a0c0009040d0505050305081c09011a0c0009050d050804001a0c0009080d146000010d050204001c0901050204111c09011a0c00050204011c09011a0c0004010f120109060d0413050204001c09010f14000f150104160f1501050304001c09010f14000f150104170f1501050204111c09010f14000f150104180f1501050304111c09010f14000f150104190f1501050204011c09010f14000f1501041a0f1501050304011c09010f14000f1501041b0f150105050f14000f150109070d000501041c050204001c09010f14000f1501041d0f1501050304001c09010f14000f1501041e0f1501050204111c09010f14000f1501041f0f1501050304111c09010f14000f150104200f1501050204011c09010f14000f150104210f1501050304011c09010f14000f150104220f150105070723050405050f12010f2401072504110f26010e0400072504110f26010e040004270f28020d0e0411072305060f24010f28020d0f28020d0e0411072504110f26010e040004290f28020d0e04110723050404010f12010f24010f28020d0f28020d0f2a051112
+int 1
+int 3
+sym to:
+block
+cm 1 0 5 0 . WeightedMeanGenerator 0 3
+src -
+lines 0 3
+temps i
+code 080100040004010f020213
+int 0
+int 20
+sym between:and:
+end
+sym collect:
+block
+cm 1 0 5 0 . WeightedMeanGenerator 0 3
+src -
+lines 0 4
+temps i
+code 080100040004010f020213
+int 1
+int 6
+sym between:and:
+end
+sym asSet
+sym size
+sym =
+sym at:
+int 6
+sym \\
+sym +
+sym at:put:
+int 0
+sym <=
+sym *
+int 2
+sym /
+str 28
+sym printString
+sym ,
+str 20c39720
+str 202b20
+str 20c39720
+str 202b20
+str 20c39720
+str 292f
+str 4e6f746573203a20
+str 2028636f656666696369656e7420
+str 292c20
+str 2028636f656666696369656e7420
+str 292c20
+str 2028636f656666696369656e7420
+str 292e2043616c63756c6572206c61206d6f79656e6e6520706f6e64c3a972c3a965202876616c65757220657861637465292e
+global LearnText
+sym number:
+global Array
+sym basicNew:
+sym mean-of-values-only
+sym basicAt:put:
+sym wrong-count
+sym item:statement:task:answer:distractors:
+end
+endclass
 file 99-lisp.st 14213 127234980
 class define LispError Error 9 -
 endclass

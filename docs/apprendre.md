@@ -1,0 +1,99 @@
+# Apprendre, an adaptive learning platform
+
+Apprendre (epic #753) is a learning environment for every age, in mathematics, physics, chemistry
+and history. A language model (the Claude CLI, in a later step) explains and adapts. Code checks every
+computable result: the computer algebra `Cas` judges maths answers.
+
+The code is in `st/kernel/99-learn*.st` (package *Apprendre*). The design notes and history are in
+[the journal](journal/apprendre.md).
+
+## Knowledge graph
+
+A `Notion` is one thing to learn. It holds its subject, programme level, domain, prerequisites,
+objectives, named misconceptions, representations, and a *university reading* (what the notion
+becomes at university). Notions are literal data:
+
+```smalltalk
+#(#'fraction-sum' 'Additionner et soustraire des fractions' #'4e' #numbers #(#'fraction-compare')
+  #('Réduire au même dénominateur' …)
+  #(#(#'add-denominators' 'Additionner les numérateurs entre eux et les dénominateurs entre eux'))
+  #(#symbolic #numeric #graphic)
+  'Construction de Q comme corps des fractions de Z …')
+```
+
+`KnowledgeGraph fromData: notions subject: #maths` reads and checks them. Vocabularies are closed,
+texts are bounded, and prerequisites must be known notions of the same or an earlier level, with no
+cycle. Any failure is a `KnowledgeError`. `KnowledgeGraph maths` holds the 55 notions of 4e and 3e.
+
+```smalltalk
+g := KnowledgeGraph maths.
+g notions.                          "prerequisites first"
+g allPrerequisitesOf: #'zero-product'.
+g dependentsOf: #pythagoras.
+g notionOfMisconception: #'add-denominators'.
+```
+
+## Learners
+
+A `Learner` has a name, an audience (`#child #teen #adult #student #teacher`), a level, a goal
+(`#programme #university #curiosity #exam`), a session length in minutes, tastes, and attempts. A
+`LearnerStore` keeps learners in an ObjectDB directory, so the data stays on the machine. A stored
+learner changes only inside one of the store's transactions:
+
+```smalltalk
+store := LearnerStore on: '/home/ada/.st/apprendre'.
+l := store add: (Learner id: 'ada' name: 'Ada').
+store update: l do: [:x | x level: #'3e'; addTaste: 'astronomie'].
+store record: (Attempt item: item response: '5/6' verdict: v time: now) for: l.
+store close.
+```
+
+## Exercises
+
+An `ExerciseGenerator` makes the `Item` for a seed, so the seed alone replays an exercise:
+
+```smalltalk
+item := (ExerciseGenerator forKind: #'linear-equation') itemFor: 42.
+item statement.      "'Résoudre l''équation : …'"
+item replay.         "the same exercise"
+(item correct: 'x = -7/2') verdict.
+```
+
+`Item>>correct:` answers a `Verdict`. It checks the value first, then the form, then the
+misconception a known wrong answer reveals:
+
+| Verdict | Meaning |
+|---|---|
+| `#correct` | right value, in the asked form |
+| `#wrongForm` | right value, but not the asked form (`10/12` for an irreducible fraction, `2(x + 1)` when expanding) |
+| `#wrong` | wrong value; `misconception` names it when the answer is a known wrong one |
+| `#unreadable` | the answer could not be read (`detail` says why) |
+
+Forms: `#any`, `#simplified` (integer, decimal or irreducible fraction), `#reduced`, `#expanded`,
+`#factored`, `#solution` (`x = v` or `v`, simplified). `Verdict>>message` is the learner's text
+(I18n, French first).
+
+There are 15 kinds of maths exercises: `ExerciseGenerator all`.
+
+## Computer algebra
+
+`Cas` reads what a learner types: `2x + 2`, `2(x + 1)`, `(x + 1)(x − 1)`, `x²`, `1,5`, `3 × 4 ÷ 2`,
+`√8`, `sqrt(12)`, `[x + 1]`, `ab` (a × b). An implicit product binds like `*`, so `1/2x` is
+`(1/2)x`. A number after a factor needs an operator (`x2` and `2 3` are refused).
+
+```smalltalk
+Cas equivalent: '2x + 2' to: '2(x + 1)'.     "true"
+Cas canonical: '(2x - 3)(x + 4)'.            "'2x² + 5x - 12'"
+Cas equivalent: '1/√2' to: '√2/2'.           "true"
+Cas solve: '3x + 2 = x - 5'.                 "(-7/2); #none, #all"
+Cas evaluate: '(x + 1)^2' at: bindings.      "exact value"
+Cas isFactored: '3(x + 2)'.                  "also isExpanded:, isReduced:, isSimplifiedNumber:"
+```
+
+An expression normalizes to a quotient of polynomials with rational coefficients. It uses the
+kernel's fractions and large integers; square roots of rational constants are atoms. Two expressions
+are equivalent when their cross product difference is zero. The domain of definition is ignored, so
+`x/x` is equivalent to `1`.
+
+Input is untrusted. It is bounded to 400 characters, 40 levels of nesting, 30 digits per number and
+exponents up to 64, and expansion to 2,000 terms and degree 128. Every failure is a `CasError`.
