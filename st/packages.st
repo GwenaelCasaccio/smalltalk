@@ -138,6 +138,12 @@
   #('Vectoriel' 'vector drawings: scenes, SVG, raster, Braille console, native view'
     #('Bureau' 'Noyau')
     #('93-vector' '93-vectorfigure'))
+  #('Apprendre' 'adaptive learning: knowledge graph, learners, exercises, computer algebra'
+    #('Bureau' 'Llm' 'Noyau' 'Vectoriel')
+    #('99-learn' '99-learnaudience' '99-learncas' '99-learnchemistry' '99-learnclass' '99-learneval' '99-learnexplain' '99-learnfigures' '99-learnhistory' '99-learnlesson' '99-learnmastery' '99-learnmaths' '99-learnphysics' '99-learntutor'))
+  #('Apprendre-outils' 'outils du bureau : Apprendre'
+    #('Apprendre' 'Bureau' 'Répliques-outils')
+    #('99-learnapp' '99-learnpanels' '99-learnshared'))
   #('Présentations-outils' 'outils du bureau : présentations'
     #('Bureau' 'Plans' 'Plans-outils' 'Présentations' 'Répliques-outils' 'Système' 'Tableur' 'Tableur-outils')
     #('99-deckshared' '99-decktool' '99-deckview' '99-slideobjects'))
