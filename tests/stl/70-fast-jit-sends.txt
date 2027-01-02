@@ -3,3 +3,5 @@
 (7 true true 7 6 42 nil true false #lit true 8 #callerOf: 2000 20 3 (#ensured ) 2 )
 true
 true
+true
+3

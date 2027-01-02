@@ -556,6 +556,21 @@ Il n'y a plus de texte intermédiaire. Le module `SysRtAsm` (texte Lisp lu, pli�
   Un saut arrière range `ip-sp` et ouvre la fenêtre d'interruption. Le cache de la pile garde une valeur
   poussée comme opérande jusqu'à ce qu'elle soit rangée. Dans une méthode à boucle, les temporaires
   chauds sont en registre, écrits aussi en mémoire et relus après chaque envoi.
+- **Inline parts of sends and returns (#756)**: a send whose site has an inline cache tests the cache
+  inline: a pointer receiver of the cached class, the entry, the epoch. On a hit:
+  - without argument, `^self` or a getter is answered in place (no profiler, no stepping, no forwarded
+    object);
+  - anything else calls `stjit-send-hit!` (three arguments), which does not test the cache again: it
+    activates a translated callee (or one still counting down) and calls its translation, runs a
+    primitive, or stores for a setter. It answers 2 when it cannot (a collection due, an interpreted
+    callee, no free context, a constant...), and the site then calls `stjit-send!`, as on a miss.
+  Super sends and the sends of arithmetic fallbacks call `stjit-send!` directly.
+  Each translation has one return tail: with no interrupt pending and a translated sender, it does
+  what `returnFast:ctx:` does inline; otherwise it calls `stjit-return!`.
+- **Writing LIR in the generator's stack order**: a temporary read twice, or an operand left on the
+  stack after one that is not (a global, a local), breaks the stack order; the generator then puts
+  that register in a local and starts the whole pass again, once per register. Use a declared local
+  (`RV`...) in such places: `bench/realtime/jitcost.st` shows the difference.
 - **Étage 1** : les valeurs SSA sont en registre. Elles sont écrites dans le contexte, d'après les
   cartes, aux sorties, avant un envoi et quand une interruption est vraiment livrée. Après un point sûr,
   une collecte qui a déplacé des objets les fait relire de leurs cases (`ssaReload:live:`) sans quitter
