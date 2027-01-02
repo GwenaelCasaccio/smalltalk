@@ -1320,14 +1320,12 @@ impl Vm {
                 self.sp -= n;
             }
             Instr::LoadLocal(k) => {
-                let a = self.local_addr(k)?;
-                let v = self.mem.read(a)?;
+                let v = self.read_local(k)?;
                 self.push(v)?;
             }
             Instr::StoreLocal(k) => {
                 let v = self.pop()?;
-                let a = self.local_addr(k)?;
-                self.mem.write(a, v)?;
+                self.write_local(k, v)?;
             }
             Instr::Load => self.load(8, false)?,
             Instr::Load8 => self.load(1, false)?,
@@ -2626,10 +2624,12 @@ impl Vm {
         }
     }
 
+    // inlined: a constant width in each `Load*` of `step` (a fixed-size copy, not a `memcpy` call)
+    #[inline(always)]
     fn load(&mut self, width: u64, signed: bool) -> Result<(), VmError> {
         let a = self.pop()?;
-        self.check_below_sp(a, width)?;
-        let mut v = self.mem.load(a, width as usize)?;
+        // `check_below_sp` and the memory bound in one compare (same error)
+        let mut v = self.mem.load_below(a, width as usize, self.sp)?;
         if signed && width < 8 {
             let shift = 64 - 8 * width;
             v = (((v << shift) as i64) >> shift) as u64;
@@ -2637,11 +2637,11 @@ impl Vm {
         self.push(v)
     }
 
+    #[inline(always)]
     fn store(&mut self, width: u64) -> Result<(), VmError> {
         let v = self.pop()?;
         let a = self.pop()?;
-        self.check_below_sp(a, width)?;
-        self.mem.store(a, width as usize, v)
+        self.mem.store_below(a, width as usize, v, self.sp)
     }
 
     /// Mot visé par une opération atomique : aligné sur 8, sous `sp`.
@@ -2661,6 +2661,38 @@ impl Vm {
         let new = f(old, v).ok_or(VmError::Overflow)?;
         self.mem.store(a, 8, new)?;
         self.push(old)
+    }
+
+    /// `LoadLocal(k)`: a local (`k >= 0`) is bounded by `min(sp, cells)` in one compare, the bound of
+    /// `local_addr` and of the memory together (same error, `BadAddress(fp + k)`).
+    #[inline(always)]
+    fn read_local(&self, k: i64) -> Result<u64, VmError> {
+        if k >= 0 {
+            let addr = self.fp.wrapping_add_signed(k);
+            if addr < self.sp.min(self.mem.len() as u64) {
+                // SAFETY: `addr < cells`
+                return Ok(unsafe { self.mem.read_checked(addr) });
+            }
+            return Err(VmError::BadAddress(addr));
+        }
+        let a = self.local_addr(k)?;
+        self.mem.read(a)
+    }
+
+    /// `StoreLocal(k)`, as `read_local`.
+    #[inline(always)]
+    fn write_local(&mut self, k: i64, v: u64) -> Result<(), VmError> {
+        if k >= 0 {
+            let addr = self.fp.wrapping_add_signed(k);
+            if addr < self.sp.min(self.mem.len() as u64) {
+                // SAFETY: `addr < cells`
+                unsafe { self.mem.write_checked(addr, v) };
+                return Ok(());
+            }
+            return Err(VmError::BadAddress(addr));
+        }
+        let a = self.local_addr(k)?;
+        self.mem.write(a, v)
     }
 
     fn local_addr(&self, k: i64) -> Result<u64, VmError> {
@@ -2715,7 +2747,8 @@ impl Vm {
         if self.sp as usize >= self.mem.len() {
             return Err(VmError::StackOverflow);
         }
-        self.mem.write(self.sp, v)?;
+        // SAFETY: `sp < cells` (above): the memory bound is the stack's
+        unsafe { self.mem.write_checked(self.sp, v) };
         self.sp += 1;
         Ok(())
     }

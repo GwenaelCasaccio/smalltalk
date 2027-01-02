@@ -273,13 +273,14 @@ impl Memory {
 
     pub fn read(&self, addr: u64) -> Result<u64, VmError> {
         let i = self.index(addr)?;
-        let bytes: [u8; 8] = self.map[i * 8..i * 8 + 8].try_into().unwrap();
-        Ok(u64::from_le_bytes(bytes))
+        // SAFETY: `i < cells` and the map holds `8 cells` bytes: the one bound check of the access
+        Ok(u64::from_le(unsafe { core::ptr::read_unaligned(self.cell_ptr(i)) }))
     }
 
     pub fn write(&mut self, addr: u64, value: u64) -> Result<(), VmError> {
         let i = self.index(addr)?;
-        self.map[i * 8..i * 8 + 8].copy_from_slice(&value.to_le_bytes());
+        // SAFETY: as in `read`
+        unsafe { core::ptr::write_unaligned(self.cell_ptr(i) as *mut u64, value.to_le()) };
         Ok(())
     }
 
@@ -296,6 +297,66 @@ impl Memory {
         let start = self.byte_range(addr, width)?;
         self.map[start..start + width].copy_from_slice(&value.to_le_bytes()[..width]);
         Ok(())
+    }
+
+    /// Cell `i` (`i < cells`), for the accesses whose bound is already checked (the map holds
+    /// `8 cells` bytes, `Memory::new`).
+    #[inline(always)]
+    fn cell_ptr(&self, i: usize) -> *const u64 {
+        debug_assert!(i < self.cells && self.map.len() >= self.cells * 8);
+        // SAFETY: in the map (above)
+        unsafe { self.map.as_ptr().add(i * 8) as *const u64 }
+    }
+
+    /// Cell `i`, whose bound the caller checked.
+    ///
+    /// # Safety
+    /// `i < self.len()`.
+    #[inline(always)]
+    pub unsafe fn read_checked(&self, i: u64) -> u64 {
+        // SAFETY: `i < cells` (caller)
+        u64::from_le(unsafe { core::ptr::read_unaligned(self.cell_ptr(i as usize)) })
+    }
+
+    /// Writes cell `i`, whose bound the caller checked.
+    ///
+    /// # Safety
+    /// `i < self.len()`.
+    #[inline(always)]
+    pub unsafe fn write_checked(&mut self, i: u64, value: u64) {
+        // SAFETY: `i < cells` (caller)
+        unsafe { core::ptr::write_unaligned(self.cell_ptr(i as usize) as *mut u64, value.to_le()) }
+    }
+
+    /// `load` of an access that must also end at or below cell `sp` (`Load*`): one bound,
+    /// `8 min(sp, cells)`, for both (same error, `BadAddress(addr)`; no saturating `8 sp`), and a
+    /// copy of a width the caller inlines as a constant.
+    #[inline(always)]
+    pub fn load_below(&self, addr: u64, width: usize, sp: u64) -> Result<u64, VmError> {
+        let start = self.range_below(addr, width, sp)?;
+        let mut buf = [0u8; 8];
+        // SAFETY: `[start, start + width)` is in the map (`range_below`)
+        unsafe { core::ptr::copy_nonoverlapping(self.map.as_ptr().add(start), buf.as_mut_ptr(), width) };
+        Ok(u64::from_le_bytes(buf))
+    }
+
+    /// `store` under `limit` bytes, as `load_below`.
+    #[inline(always)]
+    pub fn store_below(&mut self, addr: u64, width: usize, value: u64, sp: u64) -> Result<(), VmError> {
+        let start = self.range_below(addr, width, sp)?;
+        // SAFETY: as in `load_below`
+        unsafe { core::ptr::copy_nonoverlapping(value.to_le_bytes().as_ptr(), self.map.as_mut_ptr().add(start), width) };
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn range_below(&self, addr: u64, width: usize, sp: u64) -> Result<usize, VmError> {
+        debug_assert!(width <= 8 && self.map.len() >= self.cells * 8);
+        let limit = sp.min(self.cells as u64) * 8;
+        match addr.checked_add(width as u64) {
+            Some(end) if end <= limit => Ok(addr as usize),
+            _ => Err(VmError::BadAddress(addr)),
+        }
     }
 
     /// Copie `len` octets à partir de l'adresse `addr` (en octets).
