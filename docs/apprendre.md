@@ -168,6 +168,8 @@ Keys:
 - **Ctrl-T** ends the session.
 - **Ctrl-M** opens the notion map.
 - Typing **?** as an answer opens the teacher on the current question (see *The virtual teacher*).
+- After the verdict, **"Signaler une erreur dans cet exercice"** reports an error in one click
+  (the text is optional). The report goes to the store's database, for review.
 
 Grades are shown, out of 20, next to the mastery map (user decision).
 
@@ -334,3 +336,50 @@ Rules:
 - The welcome says what the teacher remembers (the last misconception, a taste), never how long the
   learner was away. There are no streaks to lose and no reproach.
 
+## Lessons, quizzes and exams
+
+`Lesson builtIn: notion register: r` writes the lesson of a notion in a register:
+- `#concrete`: an example before the rule;
+- `#standard`: the rule, an example, then you;
+- `#formal`: definitions, statement, proof, plus the notion's university reading.
+It has the objectives, the traps and two worked examples from the generators (their answers are
+computed). `Lesson registerFor: learner` chooses concrete for a child, formal for a student or a
+university goal, and standard otherwise.
+
+`(LessonWriter client: c graph: g) write: notion register: r` asks the model for a lesson in JSON,
+with the calculations it uses. Every calculation must be a true equality (`Cas`). A model lesson is
+`#provisional` until `publish`. Without a model, or when the lesson is wrong, the built-in lesson is
+used.
+
+`Quiz for: learner graph: g seed: n` picks five items that measure best: one per notion, for the
+notions whose predicted success is closest to one half. Only notions started or ready are used.
+`grade:` gives the grade out of 20.
+
+`Exam format: f level: l graph: g seed: n` writes a test:
+
+| Format | Title | Duration | Points per question |
+|---|---|---|---|
+| `#brevet` | format brevet | 60 min | 2 |
+| `#bac` | format baccalauréat | 120 min | 3 |
+| `#licence` | partiel, format licence | 120 min | 4 |
+
+- There is one exercise of three questions per domain of the level.
+- `answerKey` lists each question's expected answer and points.
+- `recompute` computes every answer again, independently of its generator: exact value of the
+  task, or solution of its equation, then the item's own check. It answers the questions that do
+  not agree (none for a generated test).
+- `grade:` applies the rubric: full points for a right answer, half for the right value in
+  another form, none otherwise. `gradeOutOf20:` converts to a grade out of 20.
+- `gradeWritten: text question: n client: c` has the model grade a written answer against the
+  rubric. The points must be within the question's, and the final result of the writing is
+  checked by the code: a wrong one keeps at most half the points (the method).
+
+Item statistics and reports:
+- `ItemStats of: learners` gives, per kind of exercise, the attempts, the success rate, the
+  success by level, the discrimination (success of the better half of learners minus the weaker
+  half) and the misconceptions revealed.
+- `flagOf:` answers `#reported`, `#tooEasy`, `#tooHard` or `#notDiscriminating` (the last three
+  from 20 attempts), or nil.
+- `ContentReport item: it text: t learner: id day: d` (or `lesson:`) is the one-click report of an
+  error. `ReportBox` keeps reports in memory or in an ObjectDB. A report on a lesson makes it
+  provisional again.

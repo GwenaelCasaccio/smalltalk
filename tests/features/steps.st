@@ -16,7 +16,7 @@ StepDefinitions subclass: DateSteps [
 
 "Apprendre (tests/features/learn.feature)"
 StepDefinitions subclass: LearnSteps [
-  | graph item verdict figure explainer explanation answers |
+  | graph item verdict figure explainer explanation answers dialogue turns exam |
   mathsGraph [ <given: 'the maths knowledge graph'> graph := KnowledgeGraph maths ]
   atLeast: n [ <then: 'it has at least {int} notions'> (self expect: graph size >= n) to beTrue ]
   notion: a needs: b and: c [
@@ -62,4 +62,21 @@ StepDefinitions subclass: LearnSteps [
   ]
   outcomes: s [ <then: 'the explanations are {string}'> (self expect: (explainer attempts collect: [:a | (a at: 3) asString]) asArray) to equal: s substrings asArray ]
   shown: c [ <then: 'the explanation shown computes {string}'> (self expect: explanation calculations) to equal: {c} ]
+  leakyModel [
+    <given: 'a model that gives the answer away'>
+    answers := #(1 2 3) collect: [:i | | d | d := Dictionary new. d at: 'reply' put: 'La réponse est ' , item answer; at: 'confidence' put: 'high'. Json print: d]
+  ]
+  openTeacher [
+    <when: 'I open the teacher'>
+    dialogue := (Tutor forLearner: (Learner id: 'a' name: 'Ada') client: (answers isNil ifTrue: [nil] ifFalse: [LlmClient command: (LlmReplay answers: answers)]) graph: KnowledgeGraph maths) dialogueOn: item.
+    dialogue open
+  ]
+  say: s [ <when: 'I say {string}'> turns := dialogue say: s ]
+  teacherKinds: s [ <then: 'the teacher answers with {string}'> (self expect: (turns collect: [:t | t kind asString]) asArray) to equal: s substrings asArray ]
+  noReveal [
+    <then: 'no turn of the teacher gives the answer'>
+    (self expect: (dialogue transcript anySatisfy: [:t | t isTutor and: [SolutionGuard text: t text reveals: item]])) to beFalse
+  ]
+  exam: f level: l seed: n [ <when: 'I generate a {word} test of level {string} with seed {int}'> exam := Exam format: f asSymbol level: l asSymbol graph: KnowledgeGraph maths seed: n ]
+  recomputed [ <then: 'every answer of its key is recomputed'> (self expect: exam answerKey notEmpty) to beTrue. (self expect: exam recompute) to equal: #() ]
 ]

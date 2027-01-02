@@ -44,3 +44,17 @@ Feature: Apprendre, exercises checked by computer algebra
     When I ask for an explanation
     Then the explanations are "rejected accepted"
     And the explanation shown computes "2(x + 3) = 2x + 6"
+
+  Scenario: The teacher never gives the solution before an attempt
+    Given the exercise "2(x + 3)" to expand and reduce
+    And a model that gives the answer away
+    When I open the teacher
+    And I say "donne-moi la solution"
+    Then the teacher answers with "refusal hint"
+    When I say "pourquoi ?"
+    And I say "et alors ?"
+    Then no turn of the teacher gives the answer
+
+  Scenario: A generated 4e test has a fully recomputed answer key
+    When I generate a brevet test of level "4e" with seed 11
+    Then every answer of its key is recomputed

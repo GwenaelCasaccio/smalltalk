@@ -384,3 +384,46 @@ Tests:
 - `tests/sunit/learnapp.st`: `?` opens the teacher with the portrait; the transcript's checksum;
   Escape goes back without scoring.
 
+## Step 7: lessons, quizzes and exams (#746)
+
+`st/kernel/99-learnlesson.st`, in package *Apprendre*.
+
+Design:
+- `Lesson`: sections of text plus worked examples that are `Item`s, so their answers are computed.
+  It has a status: a built-in lesson is published at once, a model lesson starts provisional, and
+  a report sends a lesson back to provisional.
+- `LessonWriter`: the model writes sections and lists the calculations it uses. Each must be a
+  true equality for `Cas`, or the lesson is dropped from the cache and the built-in one is used.
+- `Quiz`: the information of an answer is largest where the predicted success is one half. The
+  five notions closest to it are taken (ties by id), among those started or ready, with an item of
+  one of their generators drawn from the seed.
+- `Exam`: one exercise per domain of the level, three questions each, drawn from the seed; points
+  by format.
+  - `recompute` does not trust the generator: it parses the task again, and compares the key's
+    answer with the exact value (`Cas equivalent:`) or with the solution of the equation
+    (`Cas solve:`). Then the item must accept its own answer (form included).
+  - The rubric gives half points for the right value in another form (`#wrongForm`).
+  - `gradeWritten:` bounds the model's points, and checks the final result of the writing
+    (`SolutionGuard finalResultOf:`, the last run after the last `=`).
+- `ItemStats`: learners are split at the upper median of their success rate. Discrimination is
+  the success of the better half minus that of the weaker half. Flags need 20 attempts, except
+  `#reported`.
+- `ContentReport` and `ReportBox`: a report keeps the kind, seed and notion of the item, so the item
+  can be replayed. The box is kept in memory (at most 10,000) or in an ObjectDB under `#reports`.
+- Application: after the verdict, a line reports an error in the exercise in one click. The box is
+  the store's database when there is a store.
+
+Tests:
+- `tests/sunit/learnlesson.st`:
+  - **done when**: 4e tests in brevet format for 6 seeds have a fully recomputed answer key, and
+    a key with a wrong answer is caught;
+  - lessons in the three registers, the formal register, the register by learner, reports, a bad
+    register;
+  - the model's lessons: a true calculation (provisional), a false one, malformed replies, no model;
+  - the quiz: five notions, the same seed gives the same quiz, the notion at one half comes first,
+    the grade;
+  - formats, durations, totals, the rubric with half points, written answers graded by the model;
+  - statistics: success, discrimination, misconceptions, by level, flags;
+  - reports in memory and in an ObjectDB.
+- `tests/sunit/learnapp.st`: a report in one click after the verdict.
+- `tests/features/learn.feature`: the done-when of steps 6 and 7 as scenarios (a leaky model).

@@ -121,7 +121,8 @@ Object subclass: LearnScreens [
     self add: ''.
     session feedback isNil
       ifTrue: [self add: (self t: #'learn.ui.answerHere') action: #(#answer). self add: (self t: #'learn.ui.askTutor') action: #(#tutor)]
-      ifFalse: [self feedbackLines: session feedback. self add: ''. self add: (self t: #'learn.ui.continue') action: #(#next)]
+      ifFalse: [self feedbackLines: session feedback. self add: ''. self add: (self t: #'learn.ui.continue') action: #(#next).
+        self add: (self t: #'learn.ui.report') action: #(#report)]
   ]
   feedbackLines: v [
     | n |
@@ -180,7 +181,7 @@ Object subclass: LearnScreens [
 ]
 
 Application subclass: LearnTool [
-  | store learner graph session screens view figure status screen day dialogue client |
+  | store learner graph session screens view figure status screen day dialogue client reports |
   LearnTool class >> appName [ ^'Apprendre' ]
   LearnTool class >> appInitial [ ^$K ]
   LearnTool class >> appDescription [ ^'apprentissage adaptatif : maths, séances, carte des notions' ]
@@ -233,6 +234,8 @@ Application subclass: LearnTool [
   session [ ^session ]
   "the teacher's dialogue while it is open, else nil"
   dialogue [ ^dialogue ]
+  "reports of errors (ReportBox): in the store's database when there is a store"
+  reports [ ^reports ifNil: [reports := store isNil ifTrue: [ReportBox new] ifFalse: [ReportBox on: store db]] ]
   "the language model of the teacher (an LlmClient), or nil for the built-in teacher"
   client: anLlmClientOrNil [ client := anLlmClientOrNil ]
   screen [ ^screen ]
@@ -268,7 +271,8 @@ Application subclass: LearnTool [
     a first == #answer ifTrue: [^self askAnswer].
     a first == #next ifTrue: [^self nextItem].
     a first == #tutor ifTrue: [^self openTutor].
-    a first == #say ifTrue: [^self askTutor]
+    a first == #say ifTrue: [^self askTutor].
+    a first == #report ifTrue: [^self askReport]
   ]
   startSession [
     session := LearnSession learner: learner store: store graph: graph day: day.
@@ -289,6 +293,16 @@ Application subclass: LearnTool [
     session isOver ifTrue: [^self finish].
     self showScreen: #session.
     self askAnswer
+  ]
+  "one-click report of an error in the current exercise: the text is optional"
+  askReport [
+    | it |
+    (session isNil or: [session item isNil]) ifTrue: [^self].
+    it := session item.
+    desktop prompt: (I18n text: #'learn.ui.reportWhat') initial: ''
+      then: [:s | self reports add: (ContentReport item: it text: (s size > 500 ifTrue: [s copyFrom: 1 to: 500] ifFalse: [s]) learner: learner id day: day).
+        status left: (I18n text: #'learn.ui.reported')]
+      else: [nil]
   ]
   "the teacher on the current question; typing ? as an answer opens it"
   openTutor [
@@ -341,6 +355,9 @@ LearnTexts class extend [
        #(#'learn.ui.yourAnswer' 'Your answer (? for the teacher):' 'Ta réponse (? pour le professeur) :')
        #(#'learn.ui.askTutor' '▶ Ask the teacher (type ?)' '▶ Demander au professeur (tape ?)')
        #(#'learn.ui.you' 'You' 'Toi')
+       #(#'learn.ui.report' '▶ Report an error in this exercise' '▶ Signaler une erreur dans cet exercice')
+       #(#'learn.ui.reportWhat' 'What is wrong? (optional)' 'Qu''est-ce qui ne va pas ? (facultatif)')
+       #(#'learn.ui.reported' 'Thank you: the report will be reviewed.' 'Merci : le signalement sera relu.')
        #(#'learn.ui.writeTutor' '▶ Write to the teacher' '▶ Écrire au professeur')
        #(#'learn.ui.toTutor' 'To the teacher (Escape: back to the question):' 'Au professeur (Échap : retour à la question) :')
        #(#'learn.ui.continue' '▶ Continue (Enter)' '▶ Continuer (Entrée)')
@@ -371,5 +388,5 @@ Eval [
   Application register: LearnTool
 ]
 
-"requires: Application Array Attempt Constraint Horizontal I18n KnowledgeGraph LearnError LearnTexts Learner ListView Tutor
+"requires: Application Array Attempt Constraint Horizontal I18n KnowledgeGraph LearnError LearnTexts ContentReport Learner ListView ReportBox Tutor
   Notion Object OrderedCollection SessionPlanner Sha256 StatusBar String VecView Vertical WriteStream"

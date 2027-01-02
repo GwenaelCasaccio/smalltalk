@@ -158,6 +158,21 @@ TestCase subclass: LearnToolTest [
     (self expect: app session item == it) to beTrue.
     (self expect: app session results size) to equal: 0
   ]
+  "step 7: one-click report of an error in the exercise, after the verdict"
+  testReportAnErrorInOneClick [
+    | it |
+    desktop handleEvent: (self ctrl: $s).
+    it := app session item.
+    self type: it answer.
+    desktop handleEvent: Key enter.
+    (self expect: ((LearnScreens text: app view items) indexOfSubstring: 'Signaler une erreur')) to beGreaterThan: 0.
+    app act: (app view items detect: [:l | l action = #(#report)]).
+    self type: 'ambigu'.
+    desktop handleEvent: Key enter.
+    (self expect: app reports reports size) to equal: 1.
+    (self expect: app reports reports first seed) to equal: it seed.
+    (self expect: app reports reports first text) to equal: 'ambigu'
+  ]
   LearnToolTest class >> tutorChecksum [ ^'783a23ef1a27' ]
   testTheMapIsReachable [
     desktop handleEvent: (self ctrl: $m).
