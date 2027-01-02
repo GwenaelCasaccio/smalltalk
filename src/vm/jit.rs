@@ -12,6 +12,8 @@
 //! - le compte des instructions reste exact : à l'entrée d'un bloc de `n` instructions, si
 //!   `countdown <= n` la main revient à l'interpréteur (fin de tranche, interruption à livrer à
 //!   l'intérieur du bloc), sinon `countdown -= n` ;
+//! - the countdown, stack depth and stack room of the blocks reached by forward jumps are checked by
+//!   the entry of their source block (`Gen::plan_checks`, #759): once per iteration of a loop;
 //! - toute garde qui échoue (débordement, division par zéro, adresse, pile, cible invalide) et
 //!   toute instruction non compilée (appels système, terminal, interruptions…) rendent la main à
 //!   l'interpréteur **avant** l'instruction, état exact : il l'exécute lui-même (même erreur, même
@@ -2038,6 +2040,19 @@ impl Region {
     }
 }
 
+/// Checks of a block's entry (#759): countdown above `cd`, `sp - fp >= need`, `sp + peak <= mem_len`.
+#[derive(Clone, Copy)]
+struct EntryChecks {
+    cd: u64,
+    need: i64,
+    peak: i64,
+}
+
+/// Largest countdown and stack needs of a block whose checks its predecessors make: beyond, the block
+/// checks at its own entry (a long chain would hand the end of a slice to the interpreter earlier).
+const HOIST_MAX_COUNT: u64 = 256;
+const HOIST_MAX_CELLS: i64 = 1 << 16;
+
 /// Génération d'une région.
 struct Gen<'a, 'b> {
     b: &'a mut FunctionBuilder<'b>,
@@ -2055,6 +2070,16 @@ struct Gen<'a, 'b> {
     fp: Variable,
     countdown: Variable,
     blocks: BTreeMap<u64, Block>,
+    /// Body of each block, after the checks of its entry (#759): reached directly by the forward
+    /// jumps and fall-throughs of the region whose source block checked the body's needs (`hoisted`)
+    bodies: BTreeMap<u64, Block>,
+    /// Checks made at each block's entry (countdown, stack depth and room), for the block and for the
+    /// blocks reached from it by hoisted edges
+    reqs: BTreeMap<u64, EntryChecks>,
+    /// Edges (source block, target block) whose target's checks are made by the source's entry
+    hoisted: BTreeSet<(u64, u64)>,
+    /// Start of the block being generated
+    cur_start: u64,
     /// Cibles hors région : sorties générées après les blocs, une fois leurs branches terminées.
     exit_blocks: BTreeMap<u64, Block>,
     /// Sortie commune : paramètres (ip, compte à rebours, code) ; sp et fp par les variables.
@@ -2112,6 +2137,10 @@ impl<'a, 'b> Gen<'a, 'b> {
             fp,
             countdown,
             blocks: BTreeMap::new(),
+            bodies: BTreeMap::new(),
+            reqs: BTreeMap::new(),
+            hoisted: BTreeSet::new(),
+            cur_start: 0,
             exit_blocks: BTreeMap::new(),
             exit: Block::from_u32(0),
             prechecked: false,
@@ -2154,7 +2183,10 @@ impl<'a, 'b> Gen<'a, 'b> {
         for bl in &self.region.blocks {
             let blk = self.b.create_block();
             self.blocks.insert(bl.start, blk);
+            let body = self.b.create_block();
+            self.bodies.insert(bl.start, body);
         }
+        self.plan_checks();
         self.exit = self.b.create_block();
         self.b.append_block_param(self.exit, types::I64);
         self.b.append_block_param(self.exit, types::I64);
@@ -2389,9 +2421,13 @@ impl<'a, 'b> Gen<'a, 'b> {
             self.gen_helper(bl.start);
             return;
         }
-        // compte exact : le bloc entier ou l'interpréteur
+        // entry checks (#759), for this block and for the blocks its hoisted edges reach: exact count
+        // (all of them or the interpreter), stack depth and room (failure: the interpreter resumes at
+        // the start of the block and stops at the right instruction)
+        self.cur_start = bl.start;
+        let req = self.reqs[&bl.start];
         let cd = self.b.use_var(self.countdown);
-        let short = self.b.ins().icmp_imm(IntCC::UnsignedLessThanOrEqual, cd, bl.len as i64);
+        let short = self.b.ins().icmp_imm(IntCC::UnsignedLessThanOrEqual, cd, req.cd as i64);
         let exit = self.b.create_block();
         self.b.set_cold_block(exit);
         let go = self.b.create_block();
@@ -2400,17 +2436,23 @@ impl<'a, 'b> Gen<'a, 'b> {
         let cd2 = self.b.use_var(self.countdown);
         self.leave(bl.start, cd2, EXIT_INTERP);
         self.b.switch_to_block(go);
+        // the countdown is not yet lowered here: a guard exit gives back nothing
+        self.prechecked = false;
+        self.block_end = bl.start;
+        self.need(req.need.max(0) as u64, bl.start);
+        self.room(req.peak.max(0) as u64, bl.start);
+        let body = self.bodies[&bl.start];
+        self.sync();
+        self.b.ins().jump(body, &[]);
+        // body: also reached by the hoisted edges, whose source made the checks above
+        self.b.switch_to_block(body);
+        self.start_state();
         let cd3 = self.b.use_var(self.countdown);
         let ncd = self.b.ins().iadd_imm(cd3, -(bl.len as i64));
         self.b.def_var(self.countdown, ncd);
-        // pile : profondeur et place de tout le bloc vérifiées ici (échec : l'interpréteur reprend
-        // au début du bloc et s'arrête à la bonne instruction)
-        self.prechecked = false;
         self.block_end = bl.start + bl.len;
         let instrs: Vec<Instr> = (bl.start..bl.start + bl.len).map(|ip| self.code[ip as usize]).collect();
-        let (need, peak, neg) = stack_needs(&instrs);
-        self.need(need, bl.start);
-        self.room(peak, bl.start);
+        let (need, _, neg) = stack_needs(&instrs);
         if neg > 0 {
             // arguments lus (LoadLocal/StoreLocal négatifs) : un cadre (fp >= 3) qui en a assez
             let fp = self.fp();
@@ -2443,7 +2485,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         }
         match bl.fallthrough {
             Some(next) => {
-                let t = self.target_block(next);
+                let t = self.edge_block(next);
                 self.flush();
                 self.sync();
                 self.b.ins().jump(t, &[]);
@@ -2559,6 +2601,60 @@ impl<'a, 'b> Gen<'a, 'b> {
         self.cache.clear();
         let next = self.target_block(ip + 1);
         self.b.ins().jump(next, &[]);
+    }
+
+    /// Target of a jump or fall-through of the current block: the body of a block whose checks the
+    /// current block's entry made (`plan_checks`), else its entry.
+    fn edge_block(&mut self, ip: u64) -> Block {
+        if self.hoisted.contains(&(self.cur_start, ip)) {
+            return self.bodies[&ip];
+        }
+        self.target_block(ip)
+    }
+
+    /// Checks of each block's entry (#759). A forward jump or fall-through to a block of the region
+    /// (not a helper's continuation, a call's return or a back jump, which reach the target's entry)
+    /// is hoisted when the target's own checks are small: the source's entry then checks, on its
+    /// entry state, everything the target's body needs (the target's depth and room shifted by the
+    /// source's stack effect, the countdown for both blocks), so a loop checks once per iteration,
+    /// at its head (the target of its back jump). Computed from the last block back, forward edges
+    /// only (no cycle).
+    fn plan_checks(&mut self) {
+        let n = self.code.len() as u64;
+        let blocks = self.region.blocks.clone();
+        for bl in blocks.iter().rev() {
+            let instrs: Vec<Instr> = (bl.start..bl.start + bl.len).map(|ip| self.code[ip as usize]).collect();
+            let (need, peak, _) = stack_needs(&instrs);
+            let delta: i64 = instrs.iter().map(|i| effect(i).1).sum();
+            let mut req = EntryChecks {
+                cd: bl.len,
+                need: need as i64,
+                peak: peak as i64,
+            };
+            let last = bl.start + bl.len.max(1) - 1;
+            let succs: Vec<u64> = match instrs.last() {
+                None => Vec::new(),
+                Some(Instr::Jump(t)) if *t < n => vec![*t],
+                Some(Instr::JmpIfTrue(t) | Instr::JmpIfFalse(t)) if *t < n => vec![*t, last + 1],
+                Some(Instr::JumpTable(k)) if *k < n && last + 1 + k < n => (0..=*k).map(|j| last + 1 + j).collect(),
+                _ => bl.fallthrough.into_iter().collect(),
+            };
+            for t in succs {
+                let Some(r) = self.reqs.get(&t).copied() else { continue };
+                if t <= bl.start || r.cd > HOIST_MAX_COUNT || r.need > HOIST_MAX_CELLS || r.peak > HOIST_MAX_CELLS {
+                    continue;
+                }
+                self.hoisted.insert((bl.start, t));
+                req.cd = req.cd.max(bl.len + r.cd);
+                req.need = req.need.max(r.need - delta);
+                req.peak = req.peak.max(delta + r.peak);
+            }
+            if bl.len == 0 {
+                // a helper's block: reached only at its entry
+                req.cd = u64::MAX / 4;
+            }
+            self.reqs.insert(bl.start, req);
+        }
     }
 
     fn target_block(&mut self, ip: u64) -> Block {
@@ -2811,7 +2907,7 @@ impl<'a, 'b> Gen<'a, 'b> {
                     self.leave(ip, undone, EXIT_INTERP);
                     return true;
                 }
-                let tb = self.target_block(t);
+                let tb = self.edge_block(t);
                 self.flush();
                 self.sync();
                 self.b.ins().jump(tb, &[]);
@@ -2826,8 +2922,8 @@ impl<'a, 'b> Gen<'a, 'b> {
                     return true;
                 }
                 let c = self.pop();
-                let tb = self.target_block(t);
-                let fb = self.target_block(ip + 1);
+                let tb = self.edge_block(t);
+                let fb = self.edge_block(ip + 1);
                 self.flush();
                 self.sync();
                 if matches!(i, JmpIfTrue(_)) {
@@ -2849,11 +2945,11 @@ impl<'a, 'b> Gen<'a, 'b> {
                 let iv = self.pop();
                 let calls: Vec<_> = (0..k)
                     .map(|j| {
-                        let tb = self.target_block(ip + 1 + j);
+                        let tb = self.edge_block(ip + 1 + j);
                         self.b.func.dfg.block_call(tb, &[])
                     })
                     .collect();
-                let db = self.target_block(ip + 1 + k);
+                let db = self.edge_block(ip + 1 + k);
                 let def = self.b.func.dfg.block_call(db, &[]);
                 self.flush();
                 self.sync();
