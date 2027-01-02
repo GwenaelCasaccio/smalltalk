@@ -23,6 +23,7 @@ CityObject subclass: CitySector [
   base [ ^base ]
   health [ ^health ]
   health: n [ health := (n max: 0) min: 100 ]
+  base: n [ base := (n max: 0) min: 10000000 ]
   dataLoaded [ self check: ((health isInteger and: [health between: 0 and: 100]) and: [base isInteger and: [base between: 0 and: 10000000]]) ]
   jobs [ ^base * health // 50 ]
 ]
@@ -65,6 +66,8 @@ CityTier subclass: MidTownTier [
   infoStyle [ ^#notes ]
   downAt [ ^9000 ]
   previous [ ^#smallTown ]
+  upAt [ ^50000 ]
+  next [ ^#largeCity ]
   enter: aCity sim: aSim [
     aCity buildTownHall.
     aCity buildDirections.
@@ -76,7 +79,7 @@ CityTier subclass: MidTownTier [
 "the economy of a mid-size town and above"
 CityObject subclass: CityEconomy [
   | sectors housing agents salary staffing absenteeism rating auditNext utilities refProperty refBusiness schoolSeats
-    permits |
+    permits satellites tram councils |
   CityEconomy class >> sectorSpecs [ ^#(#centreRetail #bigRetail #crafts #industry #services #tourism) ]
   setUpFor: aCity agents: n sectors: anArray [
     sectors := (1 to: anArray size) asArray collect: [:i | CitySector key: (self class sectorSpecs at: i) base: (anArray at: i)].
@@ -121,6 +124,12 @@ CityObject subclass: CityEconomy [
   schoolSeats [ ^schoolSeats ]
   addSchoolSeats: n [ schoolSeats := schoolSeats + n ]
   permits [ ^permits ]
+  "the large city (99-cityhalltownlarge.st)"
+  satellites [ ^satellites ifNil: [satellites := OrderedCollection new] ]
+  tram [ ^tram ]
+  tram: aProject [ tram := aProject ]
+  councils [ ^councils ifNil: [#()] ]
+  councils: anArray [ councils := anArray ]
   permits: n [ permits := n ]
   jobs [ ^sectors inject: 0 into: [:s :x | s + x jobs] ]
   homes [ ^housing inject: 0 into: [:s :h | s + h stock] ]
@@ -154,7 +163,7 @@ City extend [
     self sectorsMonth: r.
     "the town centre's shops are the commerce people see"
     self service: #commerce put: (economy sector: #centreRetail) health.
-    jobs := economy jobs.
+    jobs := economy jobs + self resourceJobs.
     actives := self actives max: 1.
     unemployment := City clamp: (actives - jobs) * 100 // actives + 3 low: 2 high: 40.
     flags at: #unemployment put: unemployment.
@@ -165,7 +174,8 @@ City extend [
     self staffMonth: r.
     self schoolMonth.
     self utilitiesMonth.
-    (week >= economy auditNext) ifTrue: [self auditChamber: r]
+    (week >= economy auditNext) ifTrue: [self auditChamber: r].
+    self satellitesMonth: r
   ]
   "the working population: four in five of the adults of working age"
   actives [ ^(cohorts inject: 0 into: [:s :c | (c band == #adult1 or: [c band == #adult2]) ifTrue: [s + c size] ifFalse: [s]]) * 80 // 100 ]
@@ -201,7 +211,7 @@ City extend [
     | t attract pressure rate |
     t := self targets.
     attract := (City segments inject: 0 into: [:sum :g | sum + (self attractivenessFor: g targets: t)]) // City segments size.
-    pressure := attract // 2 + ((economy jobs * 100 // (self actives max: 1)) - 100 // 2).
+    pressure := attract // 2 + ((economy jobs + self resourceJobs * 100 // (self actives max: 1)) - 100 // 2).
     "permits a year in per mille of the stock: 10, 30 with land open for building, 3 when it is protected"
     rate := townPlan zoning == #dense ifTrue: [30] ifFalse: [townPlan zoning == #green ifTrue: [3] ifFalse: [10]].
     economy permits: 0.
@@ -295,7 +305,7 @@ City extend [
   rateDebt [
     | ys i |
     economy isNil ifTrue: [^self].
-    ys := self debtYears.
+    ys := self isLargeCity ifTrue: [self consolidatedDebtYears] ifFalse: [self debtYears].
     i := ys isNil ifTrue: [6] ifFalse: [ys <= 50 ifTrue: [1] ifFalse: [ys <= 80 ifTrue: [2] ifFalse: [ys <= 100 ifTrue: [3] ifFalse: [
       ys <= 120 ifTrue: [4] ifFalse: [ys <= 150 ifTrue: [5] ifFalse: [6]]]]]].
     (City ratings at: i) == economy rating ifFalse: [

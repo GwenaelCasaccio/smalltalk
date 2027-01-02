@@ -37,6 +37,27 @@ StepDefinitions subclass: CityHallSteps [
   variable: amount [ <given: 'the town borrows {int} euros at a variable rate'> sim city takeLoan: amount years: 15 kind: #variable ]
   policyRate: bp [ <when: 'the central bank sets its rate at {int} basis points'> sim city raisePolicyRateTo: bp ]
   alert: aName [ <then: 'the finance alert is {word}'> (self expect: sim city financeAlert) to equal: aName asSymbol ]
+  industrialCity: seed [ <given: 'the industrial city of Fonderange with seed {int}'> sim := CitySim scenario: #industrialCity seed: seed ]
+  tramVoted [
+    <given: 'the council votes the tram'>
+    sim city councillors do: [:p | p isNil ifFalse: [p relation: 100]].
+    (self expect: (sim submit: #tram args: #(#launch))) to equal: #ok
+  ]
+  councils: aWord [
+    <given: 'the neighbourhood councils are {word}'>
+    aWord = 'consulted' ifTrue: [sim city districts do: [:d | sim submit: #consult args: {d id}]]
+  ]
+  tramMonths: n [
+    <when: 'the tram advances for {int} months'>
+    n timesRepeat: [sim city bigProjectMonth: sim city economy tram random: (sim city random: #projects)]
+  ]
+  tramState: aName [ <then: 'the tram is {word}'> (self expect: sim city economy tram state) to equal: aName asSymbol ]
+  mineTown: seed [ <given: 'the mine town of Cuivreville with seed {int}'> sim := CitySim scenario: #mineTown seed: seed ]
+  copper: price months: n [
+    <when: 'the copper price stays at {int} for {int} months'>
+    n timesRepeat: [(sim city world commodity: #copper) price: price. sim city resourceMonth: (sim city world resource: #mine)]
+  ]
+  mineState: aName [ <then: 'the mine is {word}'> (self expect: (sim city world resource: #mine) state) to equal: aName asSymbol ]
   firstRound [ <when: 'the first round is held'> [sim city campaign isNil or: [sim city campaign round = 0]] whileTrue: [sim step] ]
   merge [ <when: 'the mayor merges with the citizens'' list'> result := sim submit: #merge args: {(sim city campaign listKeyed: #citizens) id} ]
   noMerge [ <when: 'the mayor does not merge with the citizens'' list'> result := #none ]

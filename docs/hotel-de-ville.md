@@ -20,8 +20,8 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Council | the 15 members: role, majority or opposition, hamlet, relation to you, pet topic; forecast of the budget vote | — |
 | Indicators | what you know of population, pupils, cash, approval and roads: value, range, source, week measured and received; your sources and what you caught them at; what is said at the café (in a small town: the general manager's monthly notes) | order an audit of the indicator |
 | Town | tier and population, zoning plan, social housing and the quota, the local paper's line and headlines | revise the zoning plan, order social housing |
-| Economy | mid-size town: the credit rating and its margin, debt capacity and the finance alert, jobs and unemployment, the six sectors, housing by district (homes, price index, vacancy), the staff level and absenteeism, delegated services, the next visit of the audit chamber | set the staff level |
-| Country and world | the government and whether it is your party, national opinion and the next elections, the economic cycle, growth, inflation, unemployment, the policy rate and the rate of new loans, energy, the version of the country's rules, the mayors' association, bills and laws with their stage, the forced grouping (deal, competences, neighbours and what each thinks of it) | lobby on a bill, join or leave the association, add or remove a partner, change seats or competences |
+| Economy | mid-size town: the credit rating and its margin, debt capacity and the finance alert, jobs and unemployment, the six sectors, housing by district (homes, price index, vacancy), the staff level and absenteeism, delegated services, the next visit of the audit chamber; large city: the satellites (director, reported quality, subsidy, debt) and the consolidated debt, the neighbourhood councils' mood, the tram | set the staff level, appoint a satellite's director, consult a council, steer the tram |
+| Country and world | the government and whether it is your party, national opinion and the next elections, the economic cycle, growth, inflation, unemployment, the policy rate and the rate of new loans, energy, the version of the country's rules, the mayors' association, bills and laws with their stage, the forced grouping (deal, competences, neighbours and what each thinks of it); the world: climate, sanctions, commodity prices, the town's resources (state, jobs, price, the announced end of a mine) and the reconversion | lobby on a bill, join or leave the association, add or remove a partner, change seats or competences, choose a reconversion |
 | Politics | the council with each member's price, the coalition, the campaign and its lists, your promises, interest groups, the climate in town, known affairs, opinions by group and topic | pay a price, promise, merge with a list, answer an affair |
 | Org chart | the posts under the mayor, as a tree: holder, status, load, competence as you judge it, delegations; the union section; the legal number of cabinet collaborators | recruit on a vacant post, delegate on a held one, negotiate, appoint a collaborator |
 | Replay | after the game: readings that were notably wrong, false rumours, what was hidden and how you learnt it | — |
@@ -33,7 +33,9 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Ctrl-S (Partie → Enregistrer…) | save the game in a directory (one ObjectDB) |
 | Partie → Ouvrir… / Nouvelle partie | open a saved game / start again |
 | Partie → Bourg : nouvelle partie | start in Val-de-Serre, a commuter town of 1 950 inhabitants |
-| Partie → Ville moyenne : nouvelle partie | start in Sainte-Claire, a mid-size town of 28 000 inhabitants in a moving country |
+| Partie → Ville moyenne : nouvelle partie | start in Sainte-Claire, a mid-size town of 28 000 inhabitants |
+| Partie → Grande ville : nouvelle partie | start in Fonderange, an industrial city of 60 000 inhabitants with its satellites and the tram project |
+| Partie → Mine : nouvelle partie | start in Cuivreville, a mine town of 22 000 inhabitants whose copper price falls the second year |
 | Mairie → Voter le budget | put this year's budget to the council |
 | Mairie → Emprunter… | borrow: amount and years (the council votes) |
 | Mairie → Recruter… | fill a vacant post: contract (at once, 15 % dearer) or titular (after a competition) |
@@ -43,6 +45,9 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Mairie → Plan d'urbanisme… | small town: open land for building or protect it (council vote, 3 years, 2 slots) |
 | Mairie → Commander des logements sociaux… | small town: 10 to 300 homes at 1 500 € each, delivered in two years (council vote) |
 | Mairie → Fixer les effectifs… | mid-size town: staff level, 70 to 130 % of the needs |
+| Mairie → Tramway… | large city: launch the tram (council vote), provide a 10 % contingency, or abandon it (2 slots) |
+| Mairie → Quartiers : consulter un conseil… | large city: consult a district's neighbourhood council (1 slot) |
+| Mairie → Satellites : nommer un directeur… | large city: a professional or a loyal friend at the head of a satellite |
 | Politique → Promettre… | during the campaign: promise to act on a topic (up to 8) |
 | Politique → Fusionner avec une liste… | between the rounds: absorb a list above 5 % |
 | Politique → Négocier avec un élu… | pay a councillor's price: a delegation, or an equipment in his district (30 k€) |
@@ -57,6 +62,7 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Pays → Association des maires | join (dues of 0.10 € per inhabitant a year) or leave |
 | Pays → Intercommunalité : partenaires… / Sièges proposés… / Compétences transférées… / Taux harmonisé… | shape the grouping the law requires |
 | Pays → Proposer l'accord | the partners sign if the grouping is large enough and each of them accepts (2 slots) |
+| Pays → Reconversion… | a town with a mine: an industrial zone, heritage tourism or keeping the mine open (2 slots, once) |
 
 ## Rules of the village (step 1)
 
@@ -228,6 +234,57 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
   every competence. The grouping takes part of the general spending (6 % per competence) into the
   intercommunal line, with 2 % of overhead; a town without the majority of the seats loses its grip.
 
+## The large city (step 9)
+
+- From **50 000 inhabitants** (back under 45 000) the town is a large city: 18 slots of attention,
+  the directions of the mid-size town, and **satellites**: a development company, a housing office,
+  a water board, a transport company and a tourist office. Each has a director, a quality, a yearly
+  subsidy from the town and a debt of its own. You see the quality through the satellite's own
+  report: a loyal director flattens it by about 12 points and raises the risk of a scandal. An audit
+  (the yearly satellite-report event, 80 k€) corrects the reports and replaces a loyal director
+  caught with favours. The water board's quality feeds public health.
+- The rating reads the **guaranteed debt**: the town's debt plus a quarter of the satellites'.
+- **Neighbourhood councils** are mandatory: one per district, with a mood that fades a point a month.
+  Consulting one costs a slot and raises its mood by 20.
+- **The tram** (380 M€, eight years, two terms) goes through four phases: study (a year),
+  declaration of public utility (a year), works (six years), service. The transport company carries
+  70 % of the works on its own debt, the town pays 30 %. Each month of study or works may slip by
+  8 weeks: 4 % a month when every council was consulted before the declaration, 10 % otherwise,
+  2.5 points less with a 10 % contingency. **Legality control**: at the declaration, if the councils
+  were not all consulted, the prefect refers the project to the administrative court: six months of
+  suspension. Each slip adds 4 % to the forecast cost; a project 15 % over budget or nine months late
+  is **drifting** (transport opinion falls). In service, the tram improves roads, the town-centre
+  shops and transport opinion. **Abandoning** it loses what was spent and pays the contractors a
+  tenth of what remained.
+- **The industrial city** (Fonderange): 60 000 inhabitants in six districts, the factory closing
+  (industry at a health of 25), 95 M€ of debt, 135 M€ more in the satellites, a left-wing mayor, and
+  the tram project on the desk in the first week.
+
+## Resources and the world (step 10)
+
+- Every game has a **world**, stepped monthly on its own random stream: five commodities (copper,
+  energy, grain, timber, freight) whose price index walks with noise, a slow pull back toward 100 and
+  shocks; a **climate** that warms a point a year and makes summer droughts more frequent (4 % a
+  summer month at the start, one point more each year); rare **sanctions** (a year: freight −30 %,
+  energy +20 %). Two games with the same seed see the same prices.
+- **Resources** come from the scenario's geography (none in the village and the commuter town): a
+  mine, a port, water, energy, farmland, a forest. Each pays a royalty that follows its price and
+  gives jobs counted with the local sectors. A **mine** has a reserve that falls with extraction; the
+  Country and world screen announces its end as a range of years that narrows as it runs out. Below
+  its break-even price for six months, the company closes it; at the end of its reserve it is
+  exhausted. A drought lowers public health where the town draws water, costs the farmland its
+  royalty and hurts the forest.
+- **Reconversion**, once, when the mine closes or before: an **industrial zone** (6 M€; two years of
+  works, then about 1 200 industrial jobs over two years), **heritage tourism** (2 M€; from the sixth
+  month, about 430 tourism jobs over three years, and leisure), or **keeping the mine open** (the
+  town pays the company the gap to its break-even price; useless once the reserve is gone).
+- **The mine town** (Cuivreville): 22 000 inhabitants, a copper mine fifteen years from exhaustion
+  (1 400 jobs), water and a forest; the copper price falls by 45 % in the second year, which closes
+  the mine about six months later unless the town pays. Measured over four years after the closure
+  (seed 3): without a strategy, 14 % unemployment and a red finance alert; the industrial zone, 4 %
+  once its firms settle; tourism, 11 %; keeping the mine, 7 % and the largest population, as long as
+  the price comes back.
+
 ## Local politics (step 5)
 
 - **The election**: under 1 000 inhabitants, a vote for candidates (the village). From 1 000, a
@@ -355,6 +412,10 @@ can change):
   `CityTownPlan`, `CityMedia`, the `CommuterTown` scenario and its events).
 - Mid-size town and economy: `st/kernel/99-cityhalltowneconomy.st` (`MidTownTier`, `CityEconomy`, `CitySector`,
   `CityHousing`, `CityUtility`, `CityForecast`, the `MidTown` scenario and its events).
+- Large city: `st/kernel/99-cityhalltownlarge.st` (`LargeCityTier`, `CitySatellite`, `CityBigProject`, the
+  `IndustrialCity` scenario and its events).
+- World: `st/kernel/99-cityhalltownworld.st` (`CityWorld`, `CityCommodity`, `CityResource`, the `MineTown`
+  scenario).
 - Nation: `st/kernel/99-cityhallnation.st` (`CityNation`, `CityLaw`, `CityMerger`, `CityNeighbour`); the
   country's rules changed by laws are `CountryModel>>rule:`.
 - Village systems: `st/kernel/99-cityhallmodel.st`; events: `99-cityhallevents.st` (literal data
@@ -363,6 +424,6 @@ can change):
 - A scripted game: `(CitySim scenario: #dyingVillage seed: 7) run: 312 with: (CityBot named: #spender)`.
   Bots: `#idle`, `#austere`, `#spender`, `#clientelist`.
 - Tests: `tests/sunit/cityhall.st` (engine and village), `cityhallinfo.st`, `cityhallorg.st`, `cityhalltown.st`,
-  `cityhallpolitics.st`, `cityhalleconomy.st`, `cityhallnation.st` (one suite per area, each under 3
+  `cityhallpolitics.st`, `cityhalleconomy.st`, `cityhallnation.st`, `cityhalllarge.st`, `cityhallworld.st` (one suite per area, each under 3
   minutes), `tests/features/cityhall.feature`. Loop tests compare two copies of a town run by
   `CityForecast advance: aCity months: n`, one with a lever and one without.

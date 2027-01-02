@@ -290,7 +290,7 @@ Object subclass: CityScreens [
     self add: (self t: #'city.ui.rating' with: {#rating -> eco rating. #margin -> (City marginOf: eco rating).
       #years -> (ys isNil ifTrue: ['-'] ifFalse: [(ys // 10) printString , ',' , (ys \\ 10) printString]).
       #alert -> (self t: ('city.alert.' , city financeAlert) asSymbol)}).
-    self add: (self t: #'city.ui.jobs' with: {#jobs -> eco jobs. #unemployment -> city unemployment}).
+    self add: (self t: #'city.ui.jobs' with: {#jobs -> (eco jobs + city resourceJobs). #unemployment -> city unemployment}).
     self add: ''.
     eco sectors do: [:s |
       self add: '  ' , (CityFormat pad: (self t: ('city.sector.' , s key) asSymbol) to: 26)
@@ -306,7 +306,48 @@ Object subclass: CityScreens [
     eco utilities do: [:u |
       self add: '  ' , (self t: #'city.ui.utility' with: {#name -> (self t: ('city.utility.' , u key) asSymbol).
         #mode -> (self t: ('city.mode.' , u mode) asSymbol). #quality -> u perceived})].
-    self add: (self t: #'city.ui.nextAudit' with: {#year -> (city startYear + (eco auditNext // 52))})
+    self add: (self t: #'city.ui.nextAudit' with: {#year -> (city startYear + (eco auditNext // 52))}).
+    self largeSection
+  ]
+  "the large city: satellites, neighbourhood councils, the tram"
+  largeSection [
+    | eco t yn |
+    eco := city economy.
+    yn := [:b | self t: (b ifTrue: [#'city.ui.yes'] ifFalse: [#'city.ui.no'])].
+    eco satellites isEmpty ifFalse: [
+      self add: ''.
+      self add: (self t: #'city.ui.satellites' with: {#debt -> (CityFormat money: city consolidatedDebt)}).
+      eco satellites do: [:s |
+        self add: '  ' , (self t: #'city.ui.satellite' with: {#name -> (self t: ('city.sat.' , s key) asSymbol).
+          #director -> (self t: ('city.director.' , s director) asSymbol). #reported -> s reported.
+          #subsidy -> (CityFormat money: s subsidy). #debt -> (CityFormat money: s debt)}) action: {#director. s key}]].
+    eco councils isEmpty ifFalse: [
+      self add: (self t: #'city.ui.councils' with: {#mood -> city councilMood}).
+      city districts doWithIndex: [:d :i |
+        self add: '  ' , (self t: #'city.ui.councilLine' with: {#name -> d name. #mood -> (eco councils at: i)}) action: {#consult. d id}]].
+    t := eco tram.
+    t isNil ifTrue: [^self].
+    self add: (self t: #'city.ui.tram' with: {#phase -> (self t: ('city.phaseOf.' , t phase) asSymbol). #state -> (self t: ('city.tramState.' , t state) asSymbol).
+      #spent -> (CityFormat money: t spent). #budget -> (CityFormat money: t budget). #delay -> t delay.
+      #consulted -> (yn value: t consulted). #contingency -> (yn value: t contingency)}) action: #(#tram)
+  ]
+  "the world: prices, climate, the town's resources, reconversion"
+  worldSection [
+    | w |
+    w := city world.
+    self add: ''.
+    self add: (self t: #'city.ui.world' with: {#climate -> w climate. #sanctions -> (self t: (city week < w sanctionsUntil ifTrue: [#'city.ui.yes'] ifFalse: [#'city.ui.no']))}).
+    self add: (self t: #'city.ui.prices' with: {#list -> (w commodities inject: '' into: [:s :c |
+      (s isEmpty ifTrue: [''] ifFalse: [s , ', ']) , (self t: ('city.commodity.' , c key) asSymbol) , ' ' , c price printString])}).
+    w resources do: [:r | | e |
+      self add: '  ' , (self t: #'city.ui.resource' with: {#name -> (self t: ('city.resource.' , r key) asSymbol).
+        #state -> (self t: ('city.resourceState.' , r state) asSymbol). #jobs -> r jobs. #price -> (w price: r commodity)}).
+      e := city depletionEstimate: r.
+      (e notNil and: [r isActive]) ifTrue: [self add: '  ' , (self t: #'city.ui.reserve' with: {#low -> e first. #high -> (e at: 2)})]].
+    w resources isEmpty ifTrue: [^self].
+    w reconversion isNil
+      ifTrue: [self add: (self t: #'city.ui.noReconversion') action: #(#reconvert)]
+      ifFalse: [self add: (self t: #'city.ui.reconversion' with: {#strategy -> (self t: ('city.strategy.' , w reconversion) asSymbol)})]
   ]
   "--- the country and the world: government, cycle, rates, laws, the forced grouping"
   nationScreen [
@@ -332,6 +373,7 @@ Object subclass: CityScreens [
     n laws do: [:l |
       self add: '  ' , (self t: #'city.ui.law' with: {#law -> (self t: ('city.law.' , l key) asSymbol). #stage -> (self t: ('city.lawStage.' , l stage) asSymbol).
         #lobbying -> l lobbying}) action: (l canBeLobbied ifTrue: [{#lobby. l key}] ifFalse: [nil])].
+    city world isNil ifFalse: [self worldSection].
     m := n merger.
     m isNil ifTrue: [^self].
     self add: ''.
@@ -475,6 +517,12 @@ Application subclass: CityHallTool [
     act value: #staffing value: 'Fixer les effectifs…' value: 'Mairie' value: [:t | t askStaffing].
     act value: #newMid value: 'Ville moyenne : nouvelle partie' value: 'Partie' value: [:t | t newGame: t class defaultSeed scenario: #midTown].
     act value: #survey value: 'Sondage (15 k€)' value: 'Terrain' value: [:t | t submit: #survey args: #()].
+    act value: #newLarge value: 'Grande ville : nouvelle partie' value: 'Partie' value: [:t | t newGame: t class defaultSeed scenario: #industrialCity].
+    act value: #newMine value: 'Mine : nouvelle partie' value: 'Partie' value: [:t | t newGame: t class defaultSeed scenario: #mineTown].
+    act value: #tram value: 'Tramway…' value: 'Mairie' value: [:t | t askTram].
+    act value: #consult value: 'Quartiers : consulter un conseil…' value: 'Mairie' value: [:t | t askConsult].
+    act value: #director value: 'Satellites : nommer un directeur…' value: 'Mairie' value: [:t | t askDirector].
+    act value: #reconvert value: 'Reconversion…' value: 'Pays' value: [:t | t askReconvert].
     act value: #lobby value: 'Faire pression sur une loi…' value: 'Pays' value: [:t | t askLobby].
     act value: #association value: 'Association des maires' value: 'Pays' value: [:t | t act: (CityLine text: '' action: #(#association))].
     act value: #mergerPartner value: 'Intercommunalité : partenaires…' value: 'Pays' value: [:t | t askPartner].
@@ -571,6 +619,10 @@ Application subclass: CityHallTool [
     a first == #association ifTrue: [^self submit: #association args: {(self city nation notNil and: [self city nation association]) ifTrue: [#leave] ifFalse: [#join]}].
     a first == #mergerPartner ifTrue: [^self submit: #mergerPartner args: {a at: 2}].
     a first == #mergerSeats ifTrue: [^self askMergerSeats].
+    a first == #director ifTrue: [^self askDirectorFor: (a at: 2)].
+    a first == #consult ifTrue: [^self submit: #consult args: {a at: 2}].
+    a first == #tram ifTrue: [^self askTram].
+    a first == #reconvert ifTrue: [^self askReconvert].
     a first == #mergerCompetence ifTrue: [^self askMergerCompetence].
     a first == #cabinet ifTrue: [^self askRecruit: #cabinet].
     a first == #post ifTrue: [^((self city post: (a at: 2)) ifNil: [true] ifNotNil: [:p | p isVacant])
@@ -647,6 +699,26 @@ Application subclass: CityHallTool [
     desktop prompt: (CityText at: aKey) initial: aString then: [:s | | n |
       n := (s notEmpty and: [s size <= 6 and: [s allSatisfy: [:c | c isDigit]]]) ifTrue: [s asNumber] ifFalse: [nil].
       n isNil ifTrue: [status left: (CityText at: #'city.result.refused')] ifFalse: [aBlock value: n]]
+  ]
+  askTram [
+    self choose: (CityText at: #'city.ui.askTram') among: #(#launch #contingency #abandon) label: [:c | CityText at: ('city.tramChoice.' , c) asSymbol]
+      then: [:c | self submit: #tram args: {c}]
+  ]
+  askConsult [
+    self choose: (CityText at: #'city.ui.askDistrict') among: (self city districts collect: [:d | d id]) asArray
+      label: [:i | (self city districts detect: [:d | d id = i]) name] then: [:i | self submit: #consult args: {i}]
+  ]
+  askDirector [
+    self choose: (CityText at: #'city.ui.askSatellite') among: (self city satellites collect: [:s | s key]) asArray
+      label: [:k | CityText at: ('city.sat.' , k) asSymbol] then: [:k | self askDirectorFor: k]
+  ]
+  askDirectorFor: aKey [
+    self choose: (CityText at: #'city.ui.askProfile') among: #(#professional #loyal) label: [:p | CityText at: ('city.director.' , p) asSymbol]
+      then: [:p | self submit: #director args: {aKey. p}]
+  ]
+  askReconvert [
+    self choose: (CityText at: #'city.ui.askStrategy') among: CityWorld strategies label: [:s | CityText at: ('city.strategy.' , s) asSymbol]
+      then: [:s | self submit: #reconvert args: {s}]
   ]
   askStaffing [
     desktop prompt: (CityText at: #'city.ui.askStaffing') initial: '100' then: [:s | | n |
@@ -1166,6 +1238,8 @@ Object subclass: CityTexts [
     CityEventCatalog textEntries do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
     City economyTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
     City nationTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
+    City largeTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
+    City worldTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
     I18n register: #'app.cityhall' english: 'City Hall' french: 'Hôtel de Ville'.
     I18n register: #'app.category.games' english: 'Games' french: 'Jeux'.
     I18n register: #'city.menu.game' english: 'Game' french: 'Partie'.
@@ -1184,6 +1258,9 @@ Object subclass: CityTexts [
       #(#pressConference 'Press conference…' 'Conférence de presse…') #(#protect 'Place under protection…' 'Mettre sous protection…')
       #(#staffing 'Set staff levels…' 'Fixer les effectifs…') #(#newMid 'Mid-size town: new game' 'Ville moyenne : nouvelle partie')
       #(#survey 'Poll (15 k€)' 'Sondage (15 k€)')
+      #(#newLarge 'Large city: new game' 'Grande ville : nouvelle partie') #(#newMine 'Mine town: new game' 'Mine : nouvelle partie')
+      #(#tram 'Tram…' 'Tramway…') #(#consult 'Neighbourhoods: consult a council…' 'Quartiers : consulter un conseil…')
+      #(#director 'Satellites: appoint a director…' 'Satellites : nommer un directeur…') #(#reconvert 'Reconversion…' 'Reconversion…')
       #(#lobby 'Lobby on a law…' 'Faire pression sur une loi…') #(#association 'Mayors'' association' 'Association des maires')
       #(#mergerPartner 'Grouping: partners…' 'Intercommunalité : partenaires…') #(#mergerSeats 'Seats offered…' 'Sièges proposés…')
       #(#mergerCompetence 'Competences transferred…' 'Compétences transférées…') #(#mergerTax 'Harmonised rate…' 'Taux harmonisé…')
@@ -1200,6 +1277,6 @@ Eval [
   Application register: CityHallTool
 ]
 
-"requires: Application Array City CityError CityEventCatalog CityInfo CityMerger CityReplay CitySave CitySim CityText Command
+"requires: Application Array City CityError CityEventCatalog CityInfo CityMerger CityReplay CityWorld CitySave CitySim CityText Command
   Constraint Decision Delay Desktop Error Horizontal I18n ListView Object OrderedCollection RunError Sha256
   Smalltalk StatusBar String Utf8 Vertical WriteStream"

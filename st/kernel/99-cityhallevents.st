@@ -57,11 +57,14 @@ CityObject subclass: CityEventDef [
 Object subclass: CityEventCatalog [
   | events |
   "every event of every tier (dossiers are looked up here whatever the tier)"
-  CityEventCatalog class >> all [ ^self new setEvents: ((self villageData , self townData , self politicsData , self midData , self nationData) collect: [:a | CityEventDef fromLiteral: a]) ]
+  CityEventCatalog class >> all [ ^self new setEvents: ((self villageData , self townData , self politicsData , self midData , self nationData , self largeData) collect: [:a | CityEventDef fromLiteral: a]) ]
   CityEventCatalog class >> village [ ^self all ]
   "keys of the events drawn at random in a tier: the small town has its own and some of the village's"
   CityEventCatalog class >> keysFor: aTier [
     aTier == #smallTown ifTrue: [^(self townData collect: [:a | a first]) , self sharedKeys , (self politicsData collect: [:a | a first])].
+    aTier == #largeCity ifTrue: [
+      ^(self largeData collect: [:a | a first]) , (self midData collect: [:a | a first]) , (self townData collect: [:a | a first]) , self sharedKeys
+        , (self politicsData collect: [:a | a first])].
     aTier == #midTown ifTrue: [
       ^(self midData collect: [:a | a first]) , (self townData collect: [:a | a first]) , self sharedKeys , (self politicsData collect: [:a | a first])].
     ^self villageData collect: [:a | a first]
@@ -365,7 +368,7 @@ Object subclass: CityEventCatalog [
   CityEventCatalog class >> textEntries [
     | r |
     r := OrderedCollection new.
-    (self villageTexts , self townTexts , self politicsTexts , self midTexts , self nationTexts) do: [:t | | k |
+    (self villageTexts , self townTexts , self politicsTexts , self midTexts , self nationTexts , self largeTexts) do: [:t | | k |
       k := 'city.ev.' , (t at: 1).
       r add: {(k , '.title') asSymbol. t at: 3. t at: 2}; add: {(k , '.brief') asSymbol. t at: 5. t at: 4}.
       6 to: t size do: [:i | | o | o := t at: i. r add: {(k , '.' , o first) asSymbol. o at: 3. o at: 2}]].

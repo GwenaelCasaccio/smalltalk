@@ -586,6 +586,7 @@ City extend [
       (s at: 2) == #event ifTrue: [| def |
         def := aSim catalog at: (s at: 3).
         (def conditionsHold: self) ifTrue: [self openDossier: def sim: aSim]].
+      (s at: 2) == #priceShock ifTrue: [(world commodity: (s at: 3)) shock: (s at: 4)].
       (s at: 2) == #hire ifTrue: [| p | p := self post: (s at: 3). (p notNil and: [p isVacant]) ifTrue: [self fill: p status: #titular]].
       (s at: 2) == #delegate ifTrue: [self startDelegation: (s at: 3) to: (s at: 4) instruction: (s at: 5)].
       (s at: 2) == #dismissal ifTrue: [self endDismissal: (s at: 3)].
@@ -639,7 +640,8 @@ City extend [
     self drift: #commerce toward: (self population // 12 min: 70) random: r.
     self drift: #health toward: 30 random: r.
     self drift: #leisure toward: 30 + ((budget spendingOf: #subsidies) // 1000 min: 30) random: r.
-    economy isNil ifFalse: [self economyMonth: r]
+    economy isNil ifFalse: [self economyMonth: r].
+    self worldMonth
   ]
   drift: aService toward: target random: r [
     | v |
@@ -919,7 +921,8 @@ Object subclass: CityEffects [
        #(#skill #sym #int) #(#rate #sym #int) #(#spending #sym #int) #(#exodus #int)
        #(#manager #sym) #(#zoning #sym) #(#social #int)
        #(#affair #sym #int #sym) #(#fear #int) #(#protectWitnesses) #(#intimidate)
-       #(#pool #sym) #(#sectorHealth #sym #int) #(#staffing #int) #(#loan #sym #int #int))
+       #(#pool #sym) #(#sectorHealth #sym #int) #(#staffing #int) #(#loan #sym #int #int)
+       #(#tram #sym) #(#satelliteAudit))
   ]
   CityEffects class >> check: anEffect [ ^self check: anEffect against: self kinds ]
   "anArray has a known kind and arguments of the declared classes (bounded integers)"
@@ -966,6 +969,8 @@ Object subclass: CityEffects [
     k == #protectWitnesses ifTrue: [city protectWitnesses].
     k == #intimidate ifTrue: [city intimidateWitnesses].
     k == #pool ifTrue: [city delegatePool: (e at: 2)].
+    k == #tram ifTrue: [city tram: (e at: 2)].
+    k == #satelliteAudit ifTrue: [city satelliteAudit].
     k == #sectorHealth ifTrue: [city economy ifNotNil: [:x | (x sector: (e at: 2)) ifNotNil: [:s | s health: s health + (e at: 3)]]].
     k == #loan ifTrue: [city takeLoan: (e at: 3) years: (e at: 4) kind: (e at: 2)].
     k == #staffing ifTrue: [city economy ifNotNil: [:x | x staffing: ((x staffing + (e at: 2) max: 70) min: 130)]]
@@ -1014,11 +1019,13 @@ Object subclass: CityNames [
 
 "a scenario sets up a new city"
 Object subclass: CityScenario [
-  CityScenario class >> names [ ^#(#dyingVillage #commuterTown #midTown) ]
+  CityScenario class >> names [ ^#(#dyingVillage #commuterTown #midTown #industrialCity #mineTown) ]
   CityScenario class >> named: aSymbol [
     aSymbol == #dyingVillage ifTrue: [^DyingVillage new].
     aSymbol == #commuterTown ifTrue: [^CommuterTown new].
     aSymbol == #midTown ifTrue: [^MidTown new].
+    aSymbol == #industrialCity ifTrue: [^IndustrialCity new].
+    aSymbol == #mineTown ifTrue: [^MineTown new].
     ^CityError signal: 'city: unknown scenario ' , aSymbol printString
   ]
   setUp: aCity [ self subclassResponsibility ]
@@ -1061,6 +1068,8 @@ CityScenario subclass: DyingVillage [
     c info setUpVillage.
     "every game lives in a moving country (99-cityhallnation.st), on its own random stream"
     c startNationParty: self mayorParty neighbours: self neighbours.
+    "and in a world of prices and climate (99-cityhalltownworld.st), with its geography"
+    c startWorld: self resourcesSpec.
     self setUpStory: c.
     c note: #'city.note.welcome' args: {#city. c name. #population. c population}
   ]
@@ -1093,6 +1102,8 @@ CityScenario subclass: DyingVillage [
   ]
   "the mayor's party and the neighbouring towns: {name. inhabitants. business tax. relation. wants the presidency}"
   mayorParty [ ^#centre ]
+  "{key. commodity. reserve. extraction. jobs. royalty. break-even}: none in the village"
+  resourcesSpec [ ^#() ]
   neighbours [ ^#(#('Saint-Cirq' 900 1800 10 false) #('Lavergne' 4200 2000 0 true)) ]
   setUpPeople: c [
     | add member council roles |
@@ -1230,5 +1241,5 @@ CityBot subclass: ClientelistBot [
   ]
 ]
 
-"requires: Array City CityError CityObject CityText CommuterTown Decision MidTown Dictionary IdentityDictionary Object
+"requires: Array City CityError CityObject CityText CommuterTown Decision Dictionary IdentityDictionary IndustrialCity MidTown MineTown Object
   OrderedCollection"

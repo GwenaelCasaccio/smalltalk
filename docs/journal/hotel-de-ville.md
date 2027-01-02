@@ -355,3 +355,46 @@ replace defaults:
   to 3 %; the commuter town three laws and a wave of +1.
 - Tests: `cityhallnation.st` (the village in a moving country, the rural-schools pact only for
   small communes, the commuter town), the village screen checksums (desk and country screens).
+
+## Step 9 (#726): the large city
+
+- What: a fourth tier from 50 000 inhabitants (back under 45 000) with 18 slots of attention; five
+  satellites (`CitySatellite`: development company, housing office, water board, transport company,
+  tourist office) with a director, a quality seen through their own flattering reports, a subsidy
+  and a debt; mandatory neighbourhood councils with a mood; a multi-term project (`CityBigProject`)
+  for the tram, 380 M€ in four phases; the legality control (the prefect refers a declaration of
+  public utility taken without consulting every council: six months of suspension); the satellites'
+  audit event; the industrial-city scenario (Fonderange, 60 000 inhabitants, factory closing, heavy
+  debt). Decisions `#consult`, `#director`, `#tram`; effects `#tram`, `#satelliteAudit`.
+- Why: the plan's large city governs through satellites and long projects; the tram is the issue's
+  acceptance test ("can succeed, drift or be abandoned").
+- Tuning: the rating reads the town's debt plus a quarter of the satellites' (a full consolidation
+  put every large city at the worst rating); Fonderange's service fees were raised until its debt
+  capacity was about 13 years (alert, not red). Scenarios set the attention of their first week from
+  their tier (`info newWeek:` at the end of `setUpStory:`), since the village setup had given it 6.
+- Measured, seed 3: prepared (every council consulted, contingency), the tram runs after 130 months
+  with 16 weeks of delay and 8 % overrun, 357 M€ spent; unprepared, it is referred to the court and
+  drifting at the declaration after 30 months (50 weeks late, 24 % forecast overrun).
+- Tests: `tests/sunit/cityhalllarge.st` (16), Gherkin outline "the tram drifts when the
+  neighbourhood councils are ignored".
+
+## Step 10 (#727): resources and the world
+
+- What: `CityWorld` in every game, on its own `#world` stream: five commodities (`CityCommodity`, a
+  bounded walk with a pull toward 100 and shocks), a warming climate that makes summer droughts more
+  frequent, rare sanctions. `CityResource` from the scenario's geography (mine, port, water, energy,
+  farmland, forest): royalty following the price, jobs counted with the sectors, a reserve and an
+  announced end that narrows, closure after six months below break-even, exhaustion. Reconversion,
+  decision `#reconvert`: industrial zone, heritage tourism, or keeping the mine open with a subsidy.
+  The mine-town scenario (Cuivreville, 22 000 inhabitants, copper falling 45 % in week 60).
+- Why: geography that matters; the acceptance test is "a mine runs out or its price collapses, and
+  three reconversion strategies lead to distinct outcomes".
+- Design: the village and the commuter town get a world but no resources, so their games do not
+  change; the world's prices move for everybody with the same seed.
+- Measured, seed 3, four years after the closure: no strategy, 14 % unemployment, 13 M€ cash, red
+  finance alert; industrial zone, 4 % (industry base 900 → 2 000), 8 M€; heritage tourism, 11 %
+  (tourism base 300 → 696), 12 M€; keeping the mine, 7 %, 21 M€ and 24 750 inhabitants, because
+  the copper price came back above break-even and the subsidy stopped. Running the four branches
+  takes about 24 s on a loaded machine.
+- Tests: `tests/sunit/cityhallworld.st` (16), Gherkin outline "the copper mine closes when its price
+  stays below break-even".

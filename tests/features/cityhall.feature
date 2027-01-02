@@ -70,3 +70,25 @@ Feature: City Hall village finances
       | rate | alert |
       | 100  | watch |
       | 600  | alert |
+
+  Scenario Outline: The tram drifts when the neighbourhood councils are ignored
+    Given the industrial city of Fonderange with seed 3
+    And the council votes the tram
+    And the neighbourhood councils are <councils>
+    When the tram advances for 30 months
+    Then the tram is <state>
+
+    Examples:
+      | councils  | state    |
+      | consulted | running  |
+      | ignored   | drifting |
+
+  Scenario Outline: The copper mine closes when its price stays below break-even
+    Given the mine town of Cuivreville with seed 3
+    When the copper price stays at <price> for 6 months
+    Then the mine is <state>
+
+    Examples:
+      | price | state  |
+      | 50    | closed |
+      | 90    | active |

@@ -276,7 +276,8 @@ CityObject subclass: Decision [
       #(#zoning #sym) #(#socialHousing #int)
       #(#promise #sym) #(#merge #int) #(#bargain #int) #(#respond #int #sym) #(#protect #int) #(#pressConference #sym)
       #(#staffing #int) #(#survey)
-      #(#lobby #sym) #(#association #sym) #(#mergerPartner #int) #(#mergerSeats #int) #(#mergerCompetence #sym) #(#mergerTax #int) #(#mergerSign))
+      #(#lobby #sym) #(#association #sym) #(#mergerPartner #int) #(#mergerSeats #int) #(#mergerCompetence #sym) #(#mergerTax #int) #(#mergerSign)
+      #(#consult #int) #(#director #sym #sym) #(#tram #sym) #(#reconvert #sym))
   ]
   "attention slots a decision takes (step 2); setting a rate or a spending line is part of the budget work"
   Decision class >> costs [
@@ -284,7 +285,8 @@ CityObject subclass: Decision [
       #(#recruit 1) #(#delegate 1) #(#revoke 1) #(#dismiss 1) #(#negotiate 2) #(#zoning 2) #(#socialHousing 1)
       #(#promise 1) #(#merge 1) #(#bargain 1) #(#respond 1) #(#protect 1) #(#pressConference 2)
       #(#staffing 1) #(#survey 1)
-      #(#lobby 2) #(#association 1) #(#mergerPartner 1) #(#mergerSeats 1) #(#mergerCompetence 1) #(#mergerTax 1) #(#mergerSign 2))
+      #(#lobby 2) #(#association 1) #(#mergerPartner 1) #(#mergerSeats 1) #(#mergerCompetence 1) #(#mergerTax 1) #(#mergerSign 2)
+      #(#consult 1) #(#director 1) #(#tram 2) #(#reconvert 2))
   ]
   Decision class >> costOf: aKind [ ^(self costs detect: [:c | c first == aKind] ifNone: [#(#none 0)]) at: 2 ]
   cost [ ^self class costOf: kind ]
@@ -344,7 +346,7 @@ Object subclass: CityText [
 CityObject subclass: City [
   | name seed week startYear scenario options country randoms journal applied chronicle status
     nextId districts cohorts people posts council budget loans projects dossiers services flags
-    eventLog elections hints scandalRisk outcome scheduled census info facts union tier townPlan media groups campaign promises affairs fear coalition bargained economy nation |
+    eventLog elections hints scandalRisk outcome scheduled census info facts union tier townPlan media groups campaign promises affairs fear coalition bargained economy nation world |
   "census: population figures computed once per change of the cohorts (a cache, not state)"
   City class >> transientFields [ ^#(#census) ]
   City class >> seed: anInteger [ ^self new setSeed: anInteger ]
@@ -426,9 +428,10 @@ CityObject subclass: City [
     self check: ((options isKindOf: CityOptions) and: [country isKindOf: CountryModel]).
     self check: (applied isInteger and: [applied between: 0 and: journal size]).
     self check: ((info isKindOf: CityInfo) and: [(facts isKindOf: OrderedCollection) and: [union isKindOf: CityUnion]]).
-    self check: ((#(#village #smallTown #midTown) includes: tier) and: [(townPlan isKindOf: CityTownPlan) and: [media isKindOf: OrderedCollection]]).
+    self check: ((#(#village #smallTown #midTown #largeCity) includes: tier) and: [(townPlan isKindOf: CityTownPlan) and: [media isKindOf: OrderedCollection]]).
     self check: (economy isNil or: [economy isKindOf: CityEconomy]).
     self check: (nation isNil or: [nation isKindOf: CityNation]).
+    self check: (world isNil or: [world isKindOf: CityWorld]).
     self politicsLoaded
   ]
 ]
@@ -546,5 +549,5 @@ Object subclass: CitySave [
   ]
 ]
 
-"requires: Array CityEconomy CityEventCatalog CityInfo CityNation CityTownPlan CityUnion CityScenario Dictionary Error Fraction Fs I18n ObjectDB Object
+"requires: Array CityEconomy CityEventCatalog CityInfo CityNation CityTownPlan CityUnion CityScenario CityWorld Dictionary Error Fraction Fs I18n ObjectDB Object
   OrderedCollection Sha256 TranslationError Wire"

@@ -87,6 +87,10 @@ City extend [
     k == #mergerCompetence ifTrue: [^self mergerCompetence: (aDecision arg: 1)].
     k == #mergerTax ifTrue: [^self mergerTax: (aDecision arg: 1)].
     k == #mergerSign ifTrue: [^self mergerSign].
+    k == #consult ifTrue: [^self consult: (aDecision arg: 1)].
+    k == #director ifTrue: [^self appointDirector: (aDecision arg: 1) as: (aDecision arg: 2)].
+    k == #tram ifTrue: [^self tram: (aDecision arg: 1)].
+    k == #reconvert ifTrue: [^self reconvert: (aDecision arg: 1)].
     ^nil
   ]
   "--- hiring: a titular after a competition (always a professional), a contract agent at once and
