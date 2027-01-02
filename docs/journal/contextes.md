@@ -833,10 +833,12 @@ passes. One such temporary per send site took `jitcost` to 126 M instructions in
 in the return tail to 270 M. Such places use a declared local (`RV`).
 
 **The TLS test and small time slices.** `TlsStreamTest>>testReaderAndWriterInTwoProcesses` passes with
-this version. The fully inline one timed out at the test's slice of 2003. A probe of the same exchange
-hangs on master 8bc43e71 at a slice of 1606, which the suite does not try. In both cases the three
-processes are ready and hardly progress. The cause is not established: the likely one is that a
-slice this short is mostly spent switching processes. The test is therefore sensitive to timing.
+this version. The fully inline one timed out at the test's slice of 2003. The cause was found later
+(#777): when a process switch costs more instructions than the slice, the ready processes are switched
+without running a bytecode, a livelock. The exchange already stops making progress at a slice of 1800 on
+master a0f7751f. An earlier version of this entry said that master 8bc43e71 hangs at 1606: it was only
+slow, the probe gave up too early. The timeout of the fully inline variant is probably this livelock;
+that build was not analyzed.
 
 **Tests.** `70-fast-jit-sends`: the cost of a send and return and of a `^self` have bounds that master
 fails (653 and 245 with the loop, 625 and 180 allowed), an old receiver keeps the young values its
