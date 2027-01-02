@@ -42,6 +42,13 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
   en conservant la pile et le compte d'instructions.
 - **Compte exact** : à l'entrée d'un bloc de n instructions, le compte à rebours de la tranche est
   vérifié puis diminué de n d'un coup ; s'il ne suffit pas, l'interpréteur reprend la main.
+- **Checks once per loop iteration** (#759): a block's entry also checks the countdown, stack depth and
+  stack room of the blocks reached from it by forward jumps and fall-throughs of the region
+  (`Gen::plan_checks`), which are then entered after their own checks. A loop checks once, at its head
+  (the target of its back jump). If a check fails, the interpreter resumes at the start of that block,
+  so the slice ends or the error is raised at exactly the same instruction. Entries of a region, call
+  returns, helper continuations and back jumps always reach the checks; a target needing more than 256
+  instructions of countdown or 65,536 cells keeps its own.
 - **Gardes** : débordement, division par zéro, adresse hors de la mémoire, décalage invalide… rendent
   la main à l'interpréteur **avant** l'instruction, état exact : c'est lui qui signale l'erreur.
 - **Instructions rares** (appels système, terminal, interruptions) : exécutées par l'interpréteur
