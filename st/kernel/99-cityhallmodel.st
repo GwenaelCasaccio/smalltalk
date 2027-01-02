@@ -49,7 +49,7 @@ CityObject subclass: CityCohort [
 
 "a named character"
 CityObject subclass: CityPerson [
-  | id name role faction district competence loyalty ambition integrity relation topic majority |
+  | id name role faction district competence loyalty ambition integrity relation topic majority exposed |
   id [ ^id ]
   name [ ^name ]
   role [ ^role ]
@@ -73,13 +73,37 @@ CityObject subclass: CityPerson [
   ]
   competence: c loyalty: l ambition: a integrity: i topic: t [ competence := c. loyalty := l. ambition := a. integrity := i. topic := t ]
   isCouncillor [ ^#(#mayor #deputy #councillor) includes: role ]
+  loyalty: n [ loyalty := (n max: -100) min: 100 ]
+  integrity: n [ integrity := (n max: 0) min: 100 ]
+  ambition: n [ ambition := (n max: 0) min: 100 ]
+  "disloyal: filters what goes up, buries instructions (step 3)"
+  isDisloyal [ ^loyalty < -20 ]
+  "the player found out that this person hid things from him"
+  isExposed [ ^exposed == true ]
+  expose [ exposed := true ]
 ]
 
 "a post of the staff: role, holder (person id or nil), yearly cost"
 CityObject subclass: CityPost [
-  | id role holder salary status |
+  | id role holder salary status reportsTo topics impression until |
   CityPost class >> id: n role: r holder: p salary: s [ ^self new setId: n role: r holder: p salary: s ]
-  setId: n role: r holder: p salary: s [ id := n. role := r. holder := p. salary := s. status := #titular ]
+  setId: n role: r holder: p salary: s [
+    id := n. role := r. holder := p. salary := s. status := #titular. reportsTo := #mayor. topics := Dictionary new. impression := 50
+  ]
+  "the post above (a role, or #mayor): reports go up this chain (step 3)"
+  reportsTo [ ^reportsTo ]
+  reportsTo: aRole [ reportsTo := aRole ]
+  "delegations in force: topic (or #all) -> instruction (#cost, #calm, #election)"
+  topics [ ^topics ]
+  "the competence the mayor believes the holder has (what the hiring showed)"
+  impression [ ^impression ]
+  impression: n [ impression := (n max: 0) min: 100 ]
+  "the week the post ends (cabinet: with the term; nil: no end)"
+  until [ ^until ]
+  until: w [ until := w ]
+  isCabinet [ ^status == #cabinet ]
+  clearTopics [ topics := Dictionary new ]
+  instructionFor: aTopic [ ^topics at: aTopic ifAbsent: [topics at: #all ifAbsent: [nil]] ]
   id [ ^id ]
   role [ ^role ]
   holder [ ^holder ]
@@ -132,7 +156,7 @@ CityObject subclass: CityProject [
 
 "a dossier in the signature book"
 CityObject subclass: CityDossier [
-  | id event week deadline options default state choice |
+  | id event week deadline options default state choice delegate handleAt |
   CityDossier class >> id: n event: aDef week: w deadline: dl [ ^self new setId: n event: aDef week: w deadline: dl ]
   setId: n event: aDef week: w deadline: dl [
     id := n. event := aDef key. week := w. deadline := dl. options := aDef optionKeys. default := aDef default. state := #open
@@ -147,6 +171,10 @@ CityObject subclass: CityDossier [
   choice [ ^choice ]
   isOpen [ ^state == #open ]
   close: aSymbol choice: anOption [ state := aSymbol. choice := anOption ]
+  "the post the dossier is delegated to, and the week it will handle it (step 3)"
+  delegate [ ^delegate ]
+  handleAt [ ^handleAt ]
+  delegate: aRole at: w [ delegate := aRole. handleAt := w ]
   title [ ^CityText at: ('city.ev.' , event , '.title') asSymbol ]
   brief [ ^CityText at: ('city.ev.' , event , '.brief') asSymbol ]
   labelOf: anOption [ ^CityText at: ('city.ev.' , event , '.' , anOption) asSymbol ]
@@ -433,6 +461,11 @@ City extend [
   apply: aDecision sim: aSim [
     | k r |
     k := aDecision kind.
+    (self canAfford: aDecision cost) ifFalse: [
+      self note: #'city.note.noTime' args: {#what. k}.
+      ^#noTime].
+    r := self applyMore: aDecision sim: aSim.
+    r isNil ifFalse: [^self spent: aDecision result: r].
     r := #refused.
     k == #decide ifTrue: [r := self decide: (aDecision arg: 1) option: (aDecision arg: 2) sim: aSim].
     k == #setRate ifTrue: [r := self setRate: (aDecision arg: 1) to: (aDecision arg: 2)].
@@ -441,7 +474,13 @@ City extend [
     k == #borrow ifTrue: [r := self borrow: (aDecision arg: 1) years: (aDecision arg: 2)].
     k == #hire ifTrue: [r := self hire: (aDecision arg: 1) as: (aDecision arg: 2)].
     k == #note ifTrue: [self note: #'city.note.player' args: {#text. aDecision arg: 1}. r := #ok].
-    r == #refused ifTrue: [self note: #'city.note.refused' args: {#what. k}].
+    ^self spent: aDecision result: r
+  ]
+  "what a decision costs in attention is spent unless it was refused"
+  spent: aDecision result: r [
+    r == #refused
+      ifTrue: [self note: #'city.note.refused' args: {#what. aDecision kind}]
+      ifFalse: [info spend: aDecision cost].
     self checkHints.
     ^r
   ]
@@ -494,26 +533,9 @@ City extend [
     ^#ok
   ]
   "a contract agent arrives at once and costs more; a titular comes after the competition"
-  hire: aRole as: aStatus [
-    | p |
-    p := self post: aRole.
-    (p notNil and: [p isVacant and: [#(#contract #titular) includes: aStatus]]) ifFalse: [^#refused].
-    (scheduled anySatisfy: [:s | (s at: 2) == #hire and: [(s at: 3) == aRole]]) ifTrue: [^#refused].
-    aStatus == #contract ifTrue: [self fill: p status: #contract. ^#ok].
-    scheduled add: {week + (options delay: 12). #hire. aRole}.
-    self note: #'city.note.competition' args: {#role. CityText at: ('city.role.' , aRole) asSymbol}.
-    ^#ok
-  ]
-  fill: aPost status: aStatus [
-    | r person |
-    r := self random: #characters.
-    person := CityNames newPerson: self role: aPost role faction: #staff.
-    person competence: (aStatus == #contract ifTrue: [r between: 40 and: 70] ifFalse: [r between: 50 and: 85]).
-    people add: person.
-    aPost holder: person id; status: aStatus.
-    aStatus == #contract ifTrue: [aPost salary: aPost salary * 115 // 100].
-    self note: #'city.note.hired' args: {#name. person name. #role. CityText at: ('city.role.' , aPost role) asSymbol}
-  ]
+  "hire: a professional (recruit:status:profile: in 99-cityhallorg.st has the rules)"
+  hire: aRole as: aStatus [ ^self recruit: aRole status: aStatus profile: #professional ]
+  fill: aPost status: aStatus [ self fill: aPost status: aStatus profile: #professional ]
   vacate: aRole [
     | p who |
     p := self post: aRole.
@@ -521,6 +543,7 @@ City extend [
     who := self person: p holder.
     who isNil ifFalse: [who role: #former].
     p holder: nil.
+    p clearTopics.
     self note: #'city.note.vacant' args: {#role. CityText at: ('city.role.' , aRole) asSymbol}
   ]
   "--- the council: true when the majority of the members vote yes"
@@ -552,7 +575,10 @@ City extend [
       (s at: 2) == #event ifTrue: [| def |
         def := aSim catalog at: (s at: 3).
         (def conditionsHold: self) ifTrue: [self openDossier: def sim: aSim]].
-      (s at: 2) == #hire ifTrue: [| p | p := self post: (s at: 3). (p notNil and: [p isVacant]) ifTrue: [self fill: p status: #titular]]]
+      (s at: 2) == #hire ifTrue: [| p | p := self post: (s at: 3). (p notNil and: [p isVacant]) ifTrue: [self fill: p status: #titular]].
+      (s at: 2) == #delegate ifTrue: [self startDelegation: (s at: 3) to: (s at: 4) instruction: (s at: 5)].
+      (s at: 2) == #dismissal ifTrue: [self endDismissal: (s at: 3)].
+      (s at: 2) == #reveal ifTrue: [self reveal: (s at: 3) how: #audit]]
   ]
   nationPhase: aSim [
     "the national layer comes with step 7: here only the yearly revaluation of the tax bases"
@@ -565,7 +591,8 @@ City extend [
       (self holderOf: #clerk) isNil
         ifTrue: [self note: #'city.note.noClerk']
         ifFalse: [self submitBudgetBy: #clerk]].
-    self projectsWeek
+    self projectsWeek.
+    self staffWeek: aSim
   ]
   projectsWeek [
     projects do: [:p |
@@ -711,7 +738,7 @@ City extend [
       scandalRisk := scandalRisk // 2.
       self note: #'city.note.favouritism']
   ]
-  informationPhase: aSim [ "perceived indicators, sources and delays come with step 2" ]
+  informationPhase: aSim [ self informationWeek ]
   eventsPhase: aSim [
     | r defs weights i |
     self openDossiers do: [:d |
@@ -734,11 +761,13 @@ City extend [
     dossiers add: d.
     eventLog at: aDef key put: week.
     self note: #'city.note.dossier' args: {#title. d title}.
+    self delegateIfAsked: d topic: aDef topic.
     "closed dossiers are kept a year"
     dossiers := dossiers reject: [:x | x isOpen not and: [x week < (week - 52)]].
     ^d
   ]
   afterWeek: aSim [
+    info newWeek: self attentionCapacity.
     self checkHints.
     (status == #running and: [self population < 50]) ifTrue: [self endGame: #desert]
   ]
@@ -983,6 +1012,7 @@ CityScenario subclass: DyingVillage [
       do: [:p | c service: p first put: (p at: 2)].
     self setUpBudget: c.
     self setUpPeople: c.
+    c info setUpVillage.
     c hints add: (CityHint key: #signBook condition: #(#decided)); add: (CityHint key: #budget condition: #(#budgetVoted));
       add: (CityHint key: #school condition: #(#pupilsAtLeast 26)); add: (CityHint key: #project condition: #(#projectDone)).
     "the school threat arrives in the sixth week"
@@ -1019,10 +1049,15 @@ CityScenario subclass: DyingVillage [
     #(1 1 2 2 3 1 2) do: [:dist | member value: {#councillor. #majority. dist. 20. true}].
     #(1 1 3 2) do: [:dist | member value: {#councillor. #opposition. dist. -30. false}].
     c council: (CityCouncil new members: council asArray; seats: 15; yourself).
-    roles := #(#(#clerk 38000) #(#technician 32000) #(#roadworker 18000) #(#schoolAssistant 28000) #(#cook 26000)).
-    roles do: [:rs | | p |
+    "role, salary, the post above, competence, loyalty"
+    roles := #(#(#clerk 38000 #mayor 75 30) #(#technician 32000 #clerk 55 10) #(#roadworker 18000 #technician 50 20)
+      #(#schoolAssistant 28000 #clerk 60 25) #(#cook 26000 #clerk 55 15)).
+    roles do: [:rs | | p post |
       p := add value: (rs at: 1) value: #staff value: 1.
-      c posts add: (CityPost id: c newId role: (rs at: 1) holder: p id salary: (rs at: 2))].
+      p competence: (rs at: 4); loyalty: (rs at: 5).
+      post := CityPost id: c newId role: (rs at: 1) holder: p id salary: (rs at: 2).
+      post reportsTo: (rs at: 3); impression: (rs at: 4).
+      c posts add: post].
     #(#teacher #farmer #hunters #baker #cafe #newcomers #parents #retirees #correspondent #subprefect #banker #developer)
       do: [:role | add value: role value: #figure value: 1]
   ]
@@ -1046,15 +1081,30 @@ Object subclass: CityBot [
     ^(def options inject: nil into: [:best :o | (best isNil or: [(self score: (o at: 2) in: aCity) > (self score: (best at: 2) in: aCity)]) ifTrue: [o] ifFalse: [best]]) first
   ]
   score: effects in: aCity [ ^0 ]
-  answerDossiers: aCity sim: aSim into: r [ aCity openDossiers do: [:d | r add: (Decision kind: #decide args: {d id. self choose: d in: aCity sim: aSim})] ]
+  "as many dossiers as attention allows, keeping two slots for the budget in its week"
+  answerDossiers: aCity sim: aSim into: r [
+    | left |
+    left := aCity attentionLeft - ((self budgetWeek: aCity) ifTrue: [2] ifFalse: [0]).
+    aCity openDossiers do: [:d | left > 0 ifTrue: [
+      r add: (Decision kind: #decide args: {d id. self choose: d in: aCity sim: aSim}).
+      left := left - 1]]
+  ]
   budgetWeek: aCity [ ^aCity weekOfYear = 8 and: [aCity budget isVoted not] ]
+  "the share of the union's demand this bot offers (percent; 0: it does not answer)"
+  unionShare [ ^0 ]
+  answerUnion: aCity into: r [
+    (self unionShare > 0 and: [aCity union demand notNil and: [aCity attentionLeft >= 4]]) ifTrue: [
+      r add: (Decision kind: #negotiate args: {aCity union demand * self unionShare // 100})]
+  ]
 ]
 
 CityBot subclass: AusterityBot [
+  unionShare [ ^50 ]
   score: effects in: aCity [ ^(CityEffects costOf: effects) negated * 10 + (CityEffects opinionOf: effects) ]
   decisionsFor: c sim: aSim [
     | r |
     r := OrderedCollection new.
+    self answerUnion: c into: r.
     self answerDossiers: c sim: aSim into: r.
     (self budgetWeek: c) ifTrue: [
       c netSavings < 20000 ifTrue: [r add: (Decision kind: #setRate args: {#property. (c budget rateOf: #property) + 150 min: 6000})].
@@ -1065,10 +1115,12 @@ CityBot subclass: AusterityBot [
 ]
 
 CityBot subclass: SpenderBot [
+  unionShare [ ^100 ]
   score: effects in: aCity [ ^(CityEffects opinionOf: effects) * 1000 - (CityEffects costOf: effects) ]
   decisionsFor: c sim: aSim [
     | r |
     r := OrderedCollection new.
+    self answerUnion: c into: r.
     self answerDossiers: c sim: aSim into: r.
     (self budgetWeek: c) ifTrue: [
       r add: (Decision kind: #setSpending args: {#maintenance. (c budget spendingOf: #maintenance) * 115 // 100}).
@@ -1080,10 +1132,12 @@ CityBot subclass: SpenderBot [
 ]
 
 CityBot subclass: ClientelistBot [
+  unionShare [ ^100 ]
   score: effects in: aCity [ ^(CityEffects favourOf: effects) * 100 - ((CityEffects costOf: effects) // 100) ]
   decisionsFor: c sim: aSim [
     | r |
     r := OrderedCollection new.
+    self answerUnion: c into: r.
     self answerDossiers: c sim: aSim into: r.
     (self budgetWeek: c) ifTrue: [
       r add: (Decision kind: #setSpending args: {#subsidies. (c budget spendingOf: #subsidies) + 4000}).

@@ -182,7 +182,7 @@ Object subclass: CityObject [
  other countries are other instances"
 CityObject subclass: CountryModel [
   | name termYears seatTable listVoteFrom budgetDeadlineWeek goldenRule grantPerInhabitant grantBase
-    maxRates loanRateBp |
+    maxRates loanRateBp cabinetStep |
   CountryModel class >> generic [ ^self new setGeneric ]
   setGeneric [
     name := 'generic'.
@@ -199,7 +199,9 @@ CityObject subclass: CountryModel [
     "ceilings of the tax rates, in basis points"
     maxRates := Dictionary new.
     maxRates at: #property put: 6000; at: #secondHomes put: 6000; at: #business put: 5000.
-    loanRateBp := 400
+    loanRateBp := 400.
+    "one cabinet collaborator per 20 000 inhabitants started (one below 20 000)"
+    cabinetStep := 20000
   ]
   dataLoaded [ self check: (termYears isInteger and: [(termYears between: 1 and: 10) and: [seatTable isArray]]) ]
   name [ ^name ]
@@ -216,6 +218,7 @@ CityObject subclass: CountryModel [
   grantFor: population [ ^grantBase + (grantPerInhabitant * population) ]
   maxRate: aTax [ ^maxRates at: aTax ifAbsent: [0] ]
   loanRateBp [ ^loanRateBp ]
+  cabinetFor: population [ ^population // cabinetStep + 1 ]
 ]
 
 "settings of a game (the plan's open questions, as data)"
@@ -245,8 +248,17 @@ CityObject subclass: Decision [
   "kinds and the classes of their arguments (#int, #sym, #str)"
   Decision class >> signatures [
     ^#(#(#decide #int #sym) #(#setRate #sym #int) #(#setSpending #sym #int) #(#submitBudget)
-      #(#borrow #int #int) #(#hire #sym #sym) #(#note #str))
+      #(#borrow #int #int) #(#hire #sym #sym) #(#note #str)
+      #(#meet #sym) #(#visit #int) #(#audit #sym)
+      #(#recruit #sym #sym #sym) #(#delegate #sym #sym #sym) #(#revoke #sym) #(#dismiss #sym) #(#negotiate #int))
   ]
+  "attention slots a decision takes (step 2); setting a rate or a spending line is part of the budget work"
+  Decision class >> costs [
+    ^#(#(#decide 1) #(#submitBudget 2) #(#borrow 1) #(#hire 1) #(#meet 2) #(#visit 3) #(#audit 1)
+      #(#recruit 1) #(#delegate 1) #(#revoke 1) #(#dismiss 1) #(#negotiate 2))
+  ]
+  Decision class >> costOf: aKind [ ^(self costs detect: [:c | c first == aKind] ifNone: [#(#none 0)]) at: 2 ]
+  cost [ ^self class costOf: kind ]
   Decision class >> kind: aSymbol args: anArray [ ^self new setKind: aSymbol args: anArray ]
   Decision class >> kind: aSymbol [ ^self kind: aSymbol args: #() ]
   setKind: aSymbol args: anArray [
@@ -303,7 +315,7 @@ Object subclass: CityText [
 CityObject subclass: City [
   | name seed week startYear scenario options country randoms journal applied chronicle status
     nextId districts cohorts people posts council budget loans projects dossiers services flags
-    eventLog elections hints scandalRisk outcome scheduled census |
+    eventLog elections hints scandalRisk outcome scheduled census info facts union |
   "census: population figures computed once per change of the cohorts (a cache, not state)"
   City class >> transientFields [ ^#(#census) ]
   City class >> seed: anInteger [ ^self new setSeed: anInteger ]
@@ -327,7 +339,10 @@ CityObject subclass: City [
     dossiers := OrderedCollection new. elections := OrderedCollection new. hints := OrderedCollection new.
     services := Dictionary new. flags := Dictionary new. eventLog := Dictionary new.
     scheduled := OrderedCollection new.
-    scandalRisk := 0
+    scandalRisk := 0.
+    info := CityInfo new setUp.
+    facts := OrderedCollection new.
+    union := CityUnion new setUp
   ]
   name [ ^name ]
   name: aString [ name := aString ]
@@ -376,7 +391,8 @@ CityObject subclass: City [
     self check: ((journal isKindOf: OrderedCollection) and: [journal allSatisfy: [:d | d isKindOf: Decision]]).
     self check: ((randoms isKindOf: Dictionary) and: [randoms keys allSatisfy: [:k | k isSymbol and: [(randoms at: k) isKindOf: CityRandom]]]).
     self check: ((options isKindOf: CityOptions) and: [country isKindOf: CountryModel]).
-    self check: (applied isInteger and: [applied between: 0 and: journal size])
+    self check: (applied isInteger and: [applied between: 0 and: journal size]).
+    self check: ((info isKindOf: CityInfo) and: [(facts isKindOf: OrderedCollection) and: [union isKindOf: CityUnion]])
   ]
 ]
 
@@ -493,5 +509,5 @@ Object subclass: CitySave [
   ]
 ]
 
-"requires: Array CityEventCatalog CityScenario Dictionary Error Fraction Fs I18n ObjectDB Object
+"requires: Array CityEventCatalog CityInfo CityUnion CityScenario Dictionary Error Fraction Fs I18n ObjectDB Object
   OrderedCollection Sha256 TranslationError Wire"

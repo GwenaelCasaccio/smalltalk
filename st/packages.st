@@ -134,7 +134,7 @@
     #('99-sheetchart' '99-sheettool'))
   #('Hôtel de Ville' 'jeu de gestion politique d''une commune : moteur déterministe, modèle, événements'
     #('Noyau')
-    #('99-cityhall' '99-cityhallevents' '99-cityhallmodel'))
+    #('99-cityhall' '99-cityhallevents' '99-cityhallinfo' '99-cityhallmodel' '99-cityhallorg'))
   #('Hôtel de Ville-outils' 'outils du bureau : Hôtel de Ville'
     #('Bureau' 'Hôtel de Ville')
     #('99-cityhallui'))

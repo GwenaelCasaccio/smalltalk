@@ -18,6 +18,9 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Signature book | open dossiers: title, brief, options `a)`, `b)`…, deadline and default | choose an option by its letter |
 | Budget | operating section (revenue and expense lines), gross and net savings, golden rule, debt, years to repay, cash, works in progress, tax rates, past accounts | change a tax rate (in %) or a spending line (euros a year) |
 | Council | the 15 members: role, majority or opposition, hamlet, relation to you, pet topic; forecast of the budget vote | — |
+| Indicators | what you know of population, pupils, cash, approval and roads: value, range, source, week measured and received; your sources and what you caught them at; what is said at the café | order an audit of the indicator |
+| Org chart | the posts under the mayor, as a tree: holder, status, load, competence as you judge it, delegations; the union section; the legal number of cabinet collaborators | recruit on a vacant post, delegate on a held one, negotiate, appoint a collaborator |
+| Replay | after the game: readings that were notably wrong, false rumours, what was hidden and how you learnt it | — |
 
 | Key or menu | Action |
 |---|---|
@@ -28,6 +31,12 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Mairie → Voter le budget | put this year's budget to the council |
 | Mairie → Emprunter… | borrow: amount and years (the council votes) |
 | Mairie → Recruter… | fill a vacant post: contract (at once, 15 % dearer) or titular (after a competition) |
+| Mairie → Déléguer… | give a post the dossiers of a topic (or all), with an instruction |
+| Mairie → Licencier… | dismiss: a contract agent (three months' pay) or a collaborator at once; a titular only for a known fault, after a 26-week procedure |
+| Mairie → Négocier avec le syndicat… | answer the union's yearly demand with a pay rise (percent) |
+| Terrain → Rencontrer un groupe… | hear one population group (2 slots) |
+| Terrain → Visiter un hameau… | see the roads for yourself (3 slots) |
+| Terrain → Commander un audit… | the truth on an indicator in 6 weeks, for 3 000 € (1 slot) |
 
 ## Rules of the village (step 1)
 
@@ -59,6 +68,51 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
   integrity and facilities (each out of 20), judged by four observers.
 - **Staff**: a town clerk and four agents. Without a technician roads decay faster; without a clerk,
   nobody prepares the budget.
+
+## Information and attention (step 2)
+
+- **Attention**: 6 slots a week (8 with a competent cabinet collaborator). Deciding a dossier
+  costs 1, the budget 2, a loan, hiring, delegating or dismissing 1, a meeting 2, a visit 3, an
+  audit 1, negotiating 2; rates and spending lines are free. When the slots are spent, the rest
+  waits: unanswered dossiers take their default.
+- **Nothing is certain**: every figure comes from a source, late and with a range. The register
+  (the clerk, every quarter, 4 weeks late), the teacher (pupils, monthly, a little optimistic),
+  the accounts (the clerk), the café (your approval, every week, with a mood of its own), the
+  technician's report (the roads). The census gives the exact population once a year.
+- **Reports go up the chain**: a report passes through every post above its author. A disloyal
+  link hides bad news (it repeats the last good figure); an incompetent one widens the range. With
+  nobody in the reporting post there is no report.
+- **Sources earn a reputation**: an exact reading (census, audit, your visit) checks the last word
+  of the other sources on that indicator; the indicators screen then says "reliable", or
+  "optimistic by 3".
+- **Rumours**: the café says a topic is going badly; about a third of it is wrong.
+- **Replay**: at the end of the game, the replay screen shows what was notably wrong (the truth
+  outside the range by more than a set gap), the false rumours and the hidden facts.
+
+## The org chart (step 3)
+
+- **Posts** are held by people with a competence, a loyalty, an ambition and an integrity. You
+  see the competence as the hiring showed it (solid, average, weak), never the loyalty: you learn it
+  when they are caught.
+- **Load**: a base per post, plus 15 % per delegated dossier waiting and 20 % per vacant post below.
+  Above 100 % the union grows bitter.
+- **Delegation**: a post takes the dossiers of a topic (or all) with an instruction: *cost first*,
+  *no waves*, *whatever it takes before the election*. It comes into force after 4 weeks (8 when
+  the staff is angry). The delegate decides without costing you attention, a week or two after the
+  dossier opens; an incompetent one may choose badly; a disloyal one buries the dossier and lets
+  it expire.
+- **Hiring**: a *titular* comes after a 12-week competition, is always a professional and cannot
+  be dismissed without a fault you know of (then a 26-week procedure); a *contract* agent comes at
+  once, costs 15 % more and may leave for a better contract; a *cabinet* collaborator is appointed
+  freely, one per 20 000 inhabitants started, and leaves with the term.
+- **A friend or a professional**: on a contract or in the cabinet you may appoint someone you
+  trust: loyal, less competent, and people talk of favouritism.
+- **Hidden drifts**: when a disloyal reporter hides a decaying indicator, the fact is recorded
+  hidden. It breaks out by itself after 26 weeks (a scandal, opinion falls), or sooner and more
+  quietly when you visit or order an audit. The person is then known to have hidden things.
+- **The union**: the staff's section asks for a rise in week 40; answer by week 44 (at least half
+  the demand, or it is an insult). Ignored, the staff grows bitter, then strikes for two weeks:
+  canteen closed, streets not cleaned.
 
 ## Tutorial: The dying village
 
@@ -123,6 +177,9 @@ can change):
   the Wire bytes of `asData`), `CitySave write:to:` / `read:` (one ObjectDB per game).
 - Model state is a tree of plain data: references between model objects are ids. `CityData`
   encodes and decodes it; reading is bounded and raises only `CityError`.
+- Information and attention: `st/kernel/99-cityhallinfo.st` (`CityInfo`, `CitySource`, `CityReading`,
+  `CityRumour`, `CityReplay`); org chart, hidden facts and union: `99-cityhallorg.st` (`CityFact`,
+  `CityUnion`). Screens read only `city info`; the truth is for the engine, tests and the replay.
 - Village systems: `st/kernel/99-cityhallmodel.st`; events: `99-cityhallevents.st` (literal data
   checked against the closed vocabularies of `CityCondition` and `CityEffects`); screens and
   application: `99-cityhallui.st` (`CityScreens`, `CityHallTool`, texts in `CityTexts`).

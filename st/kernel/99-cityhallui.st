@@ -60,7 +60,7 @@ Object subclass: CityFormat [
 
 Object subclass: CityScreens [
   | city lines |
-  CityScreens class >> names [ ^#(#desk #book #budget #council) ]
+  CityScreens class >> names [ ^#(#desk #book #budget #council #dashboard #org #replay) ]
   CityScreens class >> of: aCity [ ^self new setCity: aCity ]
   CityScreens class >> lines: aScreen of: aCity [ ^(self of: aCity) render: aScreen ]
   "SHA-256 of the text of a screen"
@@ -92,8 +92,8 @@ Object subclass: CityScreens [
   deskScreen [
     | open next h b |
     self header.
-    self add: (self t: #'city.ui.population' with: {#population -> city population. #pupils -> city pupils}).
-    self add: (self t: #'city.ui.cash' with: {#cash -> (CityFormat money: city budget cash). #approval -> (CityFormat signed: city approval)}).
+    self add: (self t: #'city.ui.attention' with: {#left -> city attentionLeft. #capacity -> city info capacity}).
+    #(#population #pupils #cash #approval) do: [:i | self add: (self perceivedLine: i)].
     open := city openDossiers.
     next := open inject: nil into: [:m :d | (m isNil or: [d deadline < m]) ifTrue: [d deadline] ifFalse: [m]].
     self add: (open isEmpty
@@ -111,6 +111,24 @@ Object subclass: CityScreens [
     self add: (self t: #'city.ui.news').
     (city chronicle size > 8 ifTrue: [city chronicle copyFrom: city chronicle size - 7 to: city chronicle size] ifFalse: [city chronicle]) reverse do: [:n |
       self add: '  ' , (CityFormat pad: (self t: #'city.ui.weekShort' with: {#week -> (n week \\ 52 + 1)}) to: 9) , n text]
+  ]
+  "an indicator as the mayor knows it: value, range, source and dates"
+  perceivedLine: anIndicator [
+    | r |
+    r := city info latest: anIndicator.
+    r isNil ifTrue: [^(self t: ('city.indicator.' , anIndicator) asSymbol) , ' : ' , (self t: #'city.ui.unknown')].
+    ^self t: #'city.ui.perceived' with: {#indicator -> (self t: ('city.indicator.' , anIndicator) asSymbol).
+      #value -> (self format: r value of: anIndicator). #range -> (self rangeOf: r).
+      #source -> (self t: ('city.source.' , r source) asSymbol). #measured -> (r measured \\ 52 + 1). #received -> (r received \\ 52 + 1)}
+  ]
+  format: n of: anIndicator [
+    anIndicator == #cash ifTrue: [^CityFormat money: n].
+    anIndicator == #approval ifTrue: [^CityFormat signed: n].
+    ^n printString
+  ]
+  rangeOf: aReading [
+    aReading low = aReading high ifTrue: [^self t: #'city.ui.exact'].
+    ^self t: #'city.ui.range' with: {#low -> (self format: aReading low of: aReading indicator). #high -> (self format: aReading high of: aReading indicator)}
   ]
   outcomeLines [
     | e l |
@@ -196,6 +214,79 @@ Object subclass: CityScreens [
     self add: (self t: #'city.ui.budgetForecast' with: {#yes -> yes. #no -> (city council members size - yes)}).
     self add: (self t: #'city.ui.sessions')
   ]
+  "--- indicators and sources"
+  dashboardScreen [
+    self header.
+    self add: (self t: #'city.ui.indicators').
+    CityInfo indicators do: [:i | self add: '  ' , (self perceivedLine: i) action: {#audit. i}].
+    self add: ''.
+    self add: (self t: #'city.ui.sources').
+    city info sources do: [:src | src isExact ifFalse: [| b |
+      b := src knownBias.
+      self add: '  ' , (CityFormat pad: (self t: ('city.source.' , src key) asSymbol) to: 30)
+        , (b isNil
+          ifTrue: [self t: #'city.ui.unchecked']
+          ifFalse: [b = 0 ifTrue: [self t: #'city.ui.reliable'] ifFalse: [self t: (b > 0 ifTrue: [#'city.ui.optimistic'] ifFalse: [#'city.ui.pessimistic'])
+            with: {#gap -> (self format: b abs of: src indicator)}]])]].
+    self add: ''.
+    self add: (self t: #'city.ui.hearsay').
+    (city info rumours size > 5 ifTrue: [city info rumours copyFrom: city info rumours size - 4 to: city info rumours size] ifFalse: [city info rumours]) reverse do: [:r |
+      self add: '  ' , (CityFormat pad: (self t: #'city.ui.weekShort' with: {#week -> (r week \\ 52 + 1)}) to: 9)
+        , (self t: #'city.note.hearsay' with: {#topic -> (self t: ('city.topic.' , r topic) asSymbol)})]
+  ]
+  "--- the org chart"
+  orgScreen [
+    self header.
+    self add: (self t: #'city.ui.mayorLine' with: {#name -> (city mayor ifNil: ['?'] ifNotNil: [:p | p name])}).
+    self postsUnder: #mayor indent: 1.
+    self add: ''.
+    self add: (self t: #'city.ui.union' with: {#count -> (city posts reject: [:p | p isVacant or: [p isCabinet]]) size.
+      #mood -> (self t: (city union mood >= 60 ifTrue: [#'city.ui.moodCalm'] ifFalse: [city union mood >= 35 ifTrue: [#'city.ui.moodTense'] ifFalse: [#'city.ui.moodAngry']]))}).
+    city union demand isNil ifFalse: [self add: '  ' , (self t: #'city.ui.demand' with: {#percent -> (CityFormat percent: city union demand)}) action: #(#negotiate)].
+    city union isOnStrike ifTrue: [self add: '  ' , (self t: #'city.ui.onStrike')].
+    self add: ''.
+    self add: (self t: #'city.ui.cabinetRule' with: {#count -> (city country cabinetFor: city population)}) action: #(#cabinet)
+  ]
+  postsUnder: aRole indent: n [
+    (city postsUnder: aRole) do: [:p | | who line |
+      who := p isVacant ifTrue: [nil] ifFalse: [city person: p holder].
+      line := (String new: n * 2 withAll: $ ) , (self t: ('city.role.' , p role) asSymbol) , ' : '.
+      who isNil
+        ifTrue: [line := line , (self t: #'city.ui.vacant')]
+        ifFalse: [
+          line := line , who name , ' — ' , (self t: ('city.status.' , p status) asSymbol)
+            , ' — ' , (self t: #'city.ui.load' with: {#load -> (city loadOf: p)})
+            , ' — ' , (self t: #'city.ui.competence' with: {#word -> (self t: (p impression >= 70 ifTrue: [#'city.ui.strong'] ifFalse: [p impression >= 45 ifTrue: [#'city.ui.average'] ifFalse: [#'city.ui.weak']]))}).
+          who isExposed ifTrue: [line := line , ' — ' , (self t: #'city.ui.exposed')].
+          p topics isEmpty ifFalse: [
+            line := line , ' — ' , (self t: #'city.ui.delegates' with: {#list -> ((p topics keys asSortedCollection: [:a :b | a <= b]) asArray
+              inject: '' into: [:acc :k | (acc isEmpty ifTrue: [''] ifFalse: [acc , ', ']) , (city topicLabel: k) , ' (' , (self t: ('city.instruction.' , (p topics at: k)) asSymbol) , ')'])})]].
+      self add: line action: {#post. p role}.
+      self postsUnder: p role indent: n + 1]
+  ]
+  "--- after the game: what was seen and what was true"
+  replayScreen [
+    | gaps |
+    self header.
+    city isOver ifFalse: [^self add: (self t: #'city.ui.replayLater')].
+    self add: (self t: #'city.ui.replayTitle').
+    (CityReplay of: city) summary do: [:x |
+      self add: '  ' , (self t: #'city.ui.replaySummary' with: {#indicator -> (self t: ('city.indicator.' , x first) asSymbol).
+        #count -> (x at: 2). #gaps -> (x at: 3)})].
+    self add: ''.
+    gaps := (CityReplay of: city) gaps.
+    (gaps size > 30 ifTrue: [gaps copyFrom: gaps size - 29 to: gaps size] ifFalse: [gaps]) do: [:r |
+      self add: '  ' , (self t: #'city.ui.gap' with: {#year -> (city startYear + (r measured // 52)). #week -> (r measured \\ 52 + 1).
+        #indicator -> (self t: ('city.indicator.' , r indicator) asSymbol). #value -> (self format: r value of: r indicator).
+        #source -> (self t: ('city.source.' , r source) asSymbol). #truth -> (self format: r truth of: r indicator)})].
+    (CityReplay of: city) falseRumours do: [:r |
+      self add: '  ' , (self t: #'city.ui.falseRumour' with: {#year -> (city startYear + (r week // 52)). #week -> (r week \\ 52 + 1).
+        #topic -> (self t: ('city.topic.' , r topic) asSymbol)})].
+    city facts do: [:f |
+      self add: '  ' , (self t: #'city.ui.fact' with: {#role -> (self t: ('city.role.' , f role) asSymbol).
+        #indicator -> (self t: ('city.indicatorOf.' , f indicator) asSymbol). #since -> (f since \\ 52 + 1).
+        #how -> (self t: (f isHidden ifTrue: [#'city.ui.neverKnown'] ifFalse: [('city.how.' , f how) asSymbol]))})]
+  ]
 ]
 
 Application subclass: CityHallTool [
@@ -215,7 +306,13 @@ Application subclass: CityHallTool [
     act value: #loadGame value: 'Ouvrir…' value: 'Partie' value: [:t | t askLoad].
     act value: #submitBudget value: 'Voter le budget' value: 'Mairie' value: [:t | t submit: #submitBudget args: #()].
     act value: #borrow value: 'Emprunter…' value: 'Mairie' value: [:t | t askBorrow].
-    act value: #hire value: 'Recruter…' value: 'Mairie' value: [:t | t askHire]
+    act value: #hire value: 'Recruter…' value: 'Mairie' value: [:t | t askHire].
+    act value: #delegate value: 'Déléguer…' value: 'Mairie' value: [:t | t askDelegate].
+    act value: #dismiss value: 'Licencier…' value: 'Mairie' value: [:t | t askDismiss].
+    act value: #negotiate value: 'Négocier avec le syndicat…' value: 'Mairie' value: [:t | t askNegotiate].
+    act value: #meet value: 'Rencontrer un groupe…' value: 'Terrain' value: [:t | t askMeet].
+    act value: #visit value: 'Visiter un hameau…' value: 'Terrain' value: [:t | t askVisit].
+    act value: #audit value: 'Commander un audit…' value: 'Terrain' value: [:t | t askAudit]
   ]
   CityHallTool class >> defineKeys: k [
     super defineKeys: k.
@@ -281,7 +378,64 @@ Application subclass: CityHallTool [
     a isNil ifTrue: [^self].
     a first == #dossier ifTrue: [^self askOption: (a at: 2)].
     a first == #rate ifTrue: [^self askRate: (a at: 2)].
-    a first == #spending ifTrue: [^self askSpending: (a at: 2)]
+    a first == #spending ifTrue: [^self askSpending: (a at: 2)].
+    a first == #audit ifTrue: [^self submit: #audit args: {a at: 2}].
+    a first == #negotiate ifTrue: [^self askNegotiate].
+    a first == #cabinet ifTrue: [^self askRecruit: #cabinet].
+    a first == #post ifTrue: [^((self city post: (a at: 2)) ifNil: [true] ifNotNil: [:p | p isVacant])
+      ifTrue: [self askRecruit: (a at: 2)] ifFalse: [self askDelegateTo: (a at: 2)]]
+  ]
+  "letters of a list of choices: a, b, c…"
+  letters: n [ ^'abcdefghijklmnop' copyFrom: 1 to: n ]
+  choose: aTitle among: items label: aBlock then: doBlock [
+    | keys |
+    keys := self letters: items size.
+    desktop choose: aTitle , ' ' , ((1 to: items size) inject: '' into: [:acc :i |
+        acc , '(' , (String with: (keys at: i)) , ') ' , (aBlock value: (items at: i)) , ' '])
+      keys: keys then: [:ch | (keys includes: ch) ifTrue: [doBlock value: (items at: (keys indexOf: ch))]]
+  ]
+  askRecruit: aRole [
+    | statuses |
+    statuses := aRole == #cabinet ifTrue: [#(#cabinet)] ifFalse: [#(#titular #contract)].
+    self choose: (CityText at: #'city.ui.askStatus') among: statuses label: [:s | CityText at: ('city.status.' , s) asSymbol] then: [:st |
+      self choose: (CityText at: #'city.ui.askProfile') among: City profiles label: [:p | CityText at: ('city.profile.' , p) asSymbol]
+        then: [:pr | self submit: #recruit args: {aRole. st. pr}]]
+  ]
+  askDelegate [
+    | held |
+    held := self city posts reject: [:p | p isVacant].
+    held isEmpty ifTrue: [^self].
+    self choose: (CityText at: #'city.ui.askPost') among: (held collect: [:p | p role]) label: [:r | CityText at: ('city.role.' , r) asSymbol]
+      then: [:r | self askDelegateTo: r]
+  ]
+  askDelegateTo: aRole [
+    self choose: (CityText at: #'city.ui.askTopic') among: (#(#all) , City topics) label: [:t | CityText at: ('city.topic.' , t) asSymbol] then: [:t |
+      self choose: (CityText at: #'city.ui.askInstruction') among: City instructions label: [:i | CityText at: ('city.instruction.' , i) asSymbol]
+        then: [:i | self submit: #delegate args: {t. aRole. i}]]
+  ]
+  askDismiss [
+    | held |
+    held := self city posts reject: [:p | p isVacant].
+    held isEmpty ifTrue: [^self].
+    self choose: (CityText at: #'city.ui.askPost') among: (held collect: [:p | p role]) label: [:r | CityText at: ('city.role.' , r) asSymbol]
+      then: [:r | self submit: #dismiss args: {r}]
+  ]
+  askNegotiate [
+    desktop prompt: (CityText at: #'city.ui.askRaise') initial: (CityFormat percent: (self city union demand ifNil: [0])) then: [:s | | bp |
+      bp := CityFormat parsePercent: s.
+      bp isNil ifTrue: [status left: (CityText at: #'city.result.refused')] ifFalse: [self submit: #negotiate args: {bp}]]
+  ]
+  askMeet [
+    self choose: (CityText at: #'city.ui.askGroup') among: City segments label: [:g | CityText at: ('city.segment.' , g) asSymbol]
+      then: [:g | self submit: #meet args: {g}]
+  ]
+  askVisit [
+    self choose: (CityText at: #'city.ui.askDistrict') among: self city districts asArray label: [:d | d name]
+      then: [:d | self submit: #visit args: {d id}]
+  ]
+  askAudit [
+    self choose: (CityText at: #'city.ui.askIndicator') among: CityInfo indicators label: [:i | CityText at: ('city.indicator.' , i) asSymbol]
+      then: [:i | self submit: #audit args: {i}]
   ]
   askOption: anId [
     | d letters |
@@ -343,9 +497,114 @@ Object subclass: CityTexts [
       #(#'city.screen.book' 'Signature book' 'Parapheur')
       #(#'city.screen.budget' 'Budget' 'Budget')
       #(#'city.screen.council' 'Council' 'Conseil')
+      #(#'city.screen.dashboard' 'Indicators' 'Indicateurs')
+      #(#'city.screen.org' 'Org chart' 'Organigramme')
+      #(#'city.screen.replay' 'Replay' 'Rejeu')
+      #(#'city.ui.attention' 'Attention: {left} of {capacity} slots left this week' 'Attention : {left} créneaux sur {capacity} cette semaine')
+      #(#'city.ui.perceived' '{indicator}: {value} ({range}; {source}, measured week {measured}, received week {received})' '{indicator} : {value} ({range} ; {source}, mesuré semaine {measured}, reçu semaine {received})')
+      #(#'city.ui.unknown' 'no information yet' 'pas encore d''information')
+      #(#'city.ui.exact' 'exact' 'exact')
+      #(#'city.ui.range' 'between {low} and {high}' 'entre {low} et {high}')
+      #(#'city.ui.indicators' 'What you know (Enter: order an audit)' 'Ce que vous savez (Entrée : commander un audit)')
+      #(#'city.ui.sources' 'Your sources' 'Vos sources')
+      #(#'city.ui.unchecked' 'not checked yet' 'pas encore vérifiée')
+      #(#'city.ui.reliable' 'reliable' 'fiable')
+      #(#'city.ui.optimistic' 'optimistic by {gap}' 'optimiste de {gap}')
+      #(#'city.ui.pessimistic' 'pessimistic by {gap}' 'pessimiste de {gap}')
+      #(#'city.ui.hearsay' 'Heard lately' 'Entendu récemment')
+      #(#'city.ui.mayorLine' 'Mayor: {name}' 'Maire : {name}')
+      #(#'city.ui.vacant' 'vacant (Enter: recruit)' 'vacant (Entrée : recruter)')
+      #(#'city.ui.load' 'load {load} %' 'charge {load} %')
+      #(#'city.ui.competence' 'competence: {word}' 'compétence : {word}')
+      #(#'city.ui.strong' 'strong' 'solide')
+      #(#'city.ui.average' 'average' 'moyenne')
+      #(#'city.ui.weak' 'weak' 'faible')
+      #(#'city.ui.exposed' 'hid things from you' 'vous a caché des choses')
+      #(#'city.ui.delegates' 'handles {list}' 'traite {list}')
+      #(#'city.ui.union' 'Union section: {count} agents, mood {mood}' 'Section syndicale : {count} agents, climat {mood}')
+      #(#'city.ui.moodCalm' 'calm' 'calme')
+      #(#'city.ui.moodTense' 'tense' 'tendu')
+      #(#'city.ui.moodAngry' 'angry' 'en colère')
+      #(#'city.ui.demand' 'Demand: a {percent} rise before week 44 (Enter: negotiate)' 'Revendication : {percent} de hausse avant la semaine 44 (Entrée : négocier)')
+      #(#'city.ui.onStrike' 'The staff is on strike.' 'Le personnel est en grève.')
+      #(#'city.ui.cabinetRule' 'The law allows {count} cabinet collaborator(s) (Enter: appoint)' 'La loi permet {count} collaborateur(s) de cabinet (Entrée : nommer)')
+      #(#'city.ui.replayLater' 'The replay opens at the end of the game.' 'Le rejeu s''ouvre à la fin de la partie.')
+      #(#'city.ui.replayTitle' 'What you saw, and what was true' 'Ce que vous avez vu, et ce qui était vrai')
+      #(#'city.ui.replaySummary' '{indicator}: {count} readings, {gaps} notably wrong' '{indicator} : {count} relevés, {gaps} nettement faux')
+      #(#'city.ui.gap' '{week}/{year} — {indicator}: {value} according to {source}, in truth {truth}' 'semaine {week} de {year} — {indicator} : {value} selon {source}, en réalité {truth}')
+      #(#'city.ui.falseRumour' '{week}/{year} — false rumour about {topic}' 'semaine {week} de {year} — fausse rumeur sur {topic}')
+      #(#'city.ui.fact' 'Hidden by the {role} from week {since}: {indicator} ({how})' 'Caché par le poste « {role} » depuis la semaine {since} : {indicator} ({how})')
+      #(#'city.ui.neverKnown' 'you never knew' 'vous ne l''avez jamais su')
+      #(#'city.how.breakout' 'it broke out' 'l''affaire a éclaté')
+      #(#'city.how.visit' 'found on a visit' 'découvert lors d''une visite')
+      #(#'city.how.audit' 'found by an audit' 'découvert par un audit')
+      #(#'city.ui.askStatus' 'Status:' 'Statut :')
+      #(#'city.ui.askProfile' 'Whom?' 'Qui ?')
+      #(#'city.ui.askPost' 'Which post?' 'Quel poste ?')
+      #(#'city.ui.askTopic' 'Which dossiers?' 'Quels dossiers ?')
+      #(#'city.ui.askInstruction' 'Instruction:' 'Consigne :')
+      #(#'city.ui.askRaise' 'Pay rise offered to the staff (percent):' 'Hausse proposée au personnel (en %) :')
+      #(#'city.ui.askGroup' 'Meet which group?' 'Rencontrer quel groupe ?')
+      #(#'city.ui.askDistrict' 'Visit where?' 'Visiter où ?')
+      #(#'city.ui.askIndicator' 'Audit what?' 'Auditer quoi ?')
+      #(#'city.indicator.population' 'Population' 'Population')
+      #(#'city.indicator.pupils' 'Pupils' 'Élèves')
+      #(#'city.indicator.cash' 'Cash' 'Trésorerie')
+      #(#'city.indicator.approval' 'Approval of the mayor' 'Approbation du maire')
+      #(#'city.indicator.roads' 'State of the roads' 'État des routes')
+      #(#'city.indicatorOf.population' 'the population' 'la population')
+      #(#'city.indicatorOf.pupils' 'the number of pupils' 'le nombre d''élèves')
+      #(#'city.indicatorOf.cash' 'the cash' 'la trésorerie')
+      #(#'city.indicatorOf.approval' 'the approval of the mayor' 'l''approbation du maire')
+      #(#'city.indicatorOf.roads' 'the state of the roads' 'l''état des routes')
+      #(#'city.source.registry' 'the register (clerk)' 'le registre (secrétaire)')
+      #(#'city.source.teacher' 'the teacher' 'l''institutrice')
+      #(#'city.source.accounts' 'the accounts (clerk)' 'les comptes (secrétaire)')
+      #(#'city.source.cafe' 'the café' 'le café')
+      #(#'city.source.works' 'the technician''s report' 'le rapport du technicien')
+      #(#'city.source.census' 'the census' 'le recensement')
+      #(#'city.source.meeting' 'a meeting' 'une rencontre')
+      #(#'city.source.visit' 'your visit' 'votre visite')
+      #(#'city.source.audit' 'the audit' 'l''audit')
+      #(#'city.source.press' 'the newspaper' 'le journal')
+      #(#'city.segment.modestFamilies' 'modest families' 'familles modestes')
+      #(#'city.segment.wealthyFamilies' 'well-off families' 'familles aisées')
+      #(#'city.segment.youngWorkers' 'young workers' 'jeunes actifs')
+      #(#'city.segment.students' 'students' 'étudiants')
+      #(#'city.segment.executives' 'executives' 'cadres')
+      #(#'city.segment.modestRetirees' 'modest retirees' 'retraités modestes')
+      #(#'city.segment.wealthyRetirees' 'well-off retirees' 'retraités aisés')
+      #(#'city.segment.precarious' 'people in hardship' 'précaires')
+      #(#'city.instruction.cost' 'cost first' 'priorité au coût')
+      #(#'city.instruction.calm' 'no waves' 'pas de vague')
+      #(#'city.instruction.election' 'whatever it takes before the election' 'coûte que coûte avant l''élection')
+      #(#'city.status.titular' 'titular' 'titulaire')
+      #(#'city.status.contract' 'contract' 'contractuel')
+      #(#'city.status.cabinet' 'cabinet' 'cabinet')
+      #(#'city.profile.professional' 'a professional' 'un professionnel')
+      #(#'city.profile.loyal' 'someone you trust' 'un proche')
+      #(#'city.role.cabinet' 'cabinet collaborator' 'collaborateur de cabinet')
+      #(#'city.topic.all' 'all dossiers' 'tous les dossiers')
+      #(#'city.result.noTime' 'No attention left this week.' 'Plus de créneau cette semaine.')
+      #(#'city.note.noTime' 'No time left this week ({what}).' 'Plus le temps cette semaine ({what}).')
+      #(#'city.note.hearsay' 'At the café they say that {topic} is going badly.' 'Au café, on dit que ça va mal : {topic}.')
+      #(#'city.note.met' 'You met the {group}.' 'Vous avez rencontré les {group}.')
+      #(#'city.note.visited' 'You went to see {district}.' 'Vous êtes allé voir {district}.')
+      #(#'city.note.audit' 'Audit ordered on {indicator}: the answer in {weeks} weeks.' 'Audit commandé sur {indicator} : réponse dans {weeks} semaines.')
+      #(#'city.note.crony' '{name}, a friend of the mayor, becomes {role}.' '{name}, un proche du maire, devient {role}.')
+      #(#'city.note.tenured' 'The {role} is titular: no dismissal without a fault.' 'Le poste « {role} » est tenu par un titulaire : pas de licenciement sans faute.')
+      #(#'city.note.procedure' 'Dismissal procedure started against the {role}.' 'Procédure de licenciement engagée contre le titulaire du poste « {role} ».')
+      #(#'city.note.delegation' 'Delegation to the {role}: {topic}, {instruction} (in force in a few weeks).' 'Délégation au poste « {role} » : {topic}, {instruction} (en vigueur dans quelques semaines).')
+      #(#'city.note.delegated' '{name} decided: {title}: {choice}.' '{name} a tranché : {title} : {choice}.')
+      #(#'city.note.driftOut' 'Scandal: {indicator} had been going wrong for {weeks} weeks; the {role} hid it.' 'Scandale : {indicator} se dégradait depuis {weeks} semaines ; le poste « {role} » le cachait.')
+      #(#'city.note.driftFound' 'You found out that the {role} had hidden {indicator} from you for {weeks} weeks.' 'Vous découvrez que le poste « {role} » vous cachait {indicator} depuis {weeks} semaines.')
+      #(#'city.note.left' '{name} leaves for a better contract.' '{name} part pour un meilleur contrat.')
+      #(#'city.note.strike' 'The staff goes on strike: canteen closed, streets not cleaned.' 'Le personnel est en grève : cantine fermée, rues non nettoyées.')
+      #(#'city.note.strikeOver' 'The strike is over.' 'La grève est finie.')
+      #(#'city.note.unionDemand' 'The union asks for a {percent} pay rise.' 'Le syndicat demande {percent} de hausse des salaires.')
+      #(#'city.note.unionAngry' 'No answer to the union: the staff is bitter.' 'Pas de réponse au syndicat : le personnel est amer.')
+      #(#'city.note.agreement' 'Agreement with the union: {percent} pay rise.' 'Accord avec le syndicat : {percent} de hausse.')
       #(#'city.ui.header' '{city} — {month} {year}, week {week} (term {term}, year {termYear})' '{city} — {month} {year}, semaine {week} (mandat {term}, année {termYear})')
-      #(#'city.ui.population' 'Population: {population} inhabitants · {pupils} pupils at the school' 'Population : {population} habitants · {pupils} élèves à l''école')
-      #(#'city.ui.cash' 'Cash: {cash} · approval of the mayor: {approval}' 'Trésorerie : {cash} · approbation du maire : {approval}')
       #(#'city.ui.book' 'Signature book: {count} open dossiers (first deadline: week {week})' 'Parapheur : {count} dossiers ouverts (première échéance : semaine {week})')
       #(#'city.ui.bookEmpty' 'Signature book: nothing waiting' 'Parapheur : rien en attente')
       #(#'city.ui.budgetVoted' 'Budget {year}: voted' 'Budget {year} : voté')
@@ -499,9 +758,12 @@ Object subclass: CityTexts [
     I18n register: #'app.category.games' english: 'Games' french: 'Jeux'.
     I18n register: #'city.menu.game' english: 'Game' french: 'Partie'.
     I18n register: #'city.menu.townHall' english: 'Town hall' french: 'Mairie'.
+    I18n register: #'city.menu.field' english: 'Field' french: 'Terrain'.
     #(#(#nextWeek 'Next week' 'Semaine suivante') #(#nextMonth 'Four weeks' 'Quatre semaines') #(#newGame 'New game' 'Nouvelle partie')
       #(#saveGame 'Save…' 'Enregistrer…') #(#loadGame 'Open…' 'Ouvrir…') #(#submitBudget 'Vote the budget' 'Voter le budget')
-      #(#borrow 'Borrow…' 'Emprunter…') #(#hire 'Hire…' 'Recruter…'))
+      #(#borrow 'Borrow…' 'Emprunter…') #(#hire 'Hire…' 'Recruter…') #(#delegate 'Delegate…' 'Déléguer…')
+      #(#dismiss 'Dismiss…' 'Licencier…') #(#negotiate 'Negotiate with the union…' 'Négocier avec le syndicat…')
+      #(#meet 'Meet a group…' 'Rencontrer un groupe…') #(#visit 'Visit a hamlet…' 'Visiter un hameau…') #(#audit 'Order an audit…' 'Commander un audit…'))
       do: [:e | (I18n sources includesKey: (e at: 3)) ifFalse: [
         I18n register: ('city.action.' , (e at: 1)) asSymbol english: (e at: 2) french: (e at: 3)]]
   ]
@@ -513,6 +775,6 @@ Eval [
   Application register: CityHallTool
 ]
 
-"requires: Application Array City CityError CityEventCatalog CitySave CitySim CityText Command
+"requires: Application Array City CityError CityEventCatalog CityInfo CityReplay CitySave CitySim CityText Command
   Constraint Decision Delay Desktop Error Horizontal I18n ListView Object OrderedCollection RunError Sha256
   Smalltalk StatusBar String Utf8 Vertical WriteStream"

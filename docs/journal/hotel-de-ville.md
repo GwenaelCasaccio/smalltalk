@@ -106,3 +106,54 @@ replace defaults:
   simulated desktop), about 2 minutes with the ten-year double run; 5 scenarios in
   `tests/features/cityhall.feature` (budget calendar, borrowing). Steps 0 and 1 share the engine
   files and one kernel object, so they land in one commit.
+
+## Step 2 (#719): information and attention
+
+- **Perception apart from truth.** `CityInfo` (a field of `City`) holds sources, readings on their
+  way, the latest reading of each indicator and its history (260 readings at most), rumours and the
+  attention of the week. A `CityReading` keeps the value seen, its range, the weeks it was measured
+  and received, and the truth of the measuring week, for the replay only. Screens read `city info`;
+  `City>>truthOf:` is for the engine, tests and `CityReplay`.
+- **Sources as data** (`CityInfo class >> villageSources`): indicator, period, delay, width,
+  bias (hidden), reporting post. The café's bias walks by ±3 a month within ±10. Exact sources
+  (census, audit, visit, press) check the last word of the others on their indicator when they
+  arrive: that is the sources' reputation (`knownBias`).
+- **Reports go up the chain** of posts (`reportersOf:`): a disloyal link that has not been exposed
+  repeats the last good figure when the truth is bad news (`CityInfo class >> badBelowOf:`); the
+  reporter's competence scales the range. A vacant reporting post: no report.
+- **Attention**: `Decision class >> costs`; `City>>apply:sim:` refuses a decision that does not fit
+  (`#noTime`, recorded like any decision, so a replay refuses it again) and spends the cost unless
+  the decision was refused. Bots answer as many dossiers as the slots allow.
+- **Player actions**: meeting a group reads its approval as if it were the village's (a biased
+  sample, on purpose), a visit reads the roads exactly and reveals what was hidden about them, an
+  audit (3 000 €, 6 weeks) reads the truth and costs the audited reporters 10 loyalty.
+- **Replay**: a gap is notable when the truth is outside the range by at least a set amount per
+  indicator (30 inhabitants, 2 pupils, 10 000 €, 10 points of approval or of road state). Done
+  when: the three bots of the step 1 test (seed 7, one term) each get at least 3 notable gaps;
+  the spender gets 24 (café readings, the teacher's optimism, the lagging register).
+
+## Step 3 (#720): org chart
+
+- **Posts** got a reporting line, delegations (topic or `#all` → instruction), the competence the
+  mayor believes (`impression`, the truth ± 15 at hiring) and an end week (cabinet). Village chart:
+  clerk under the mayor; technician, school assistant and cook under the clerk; road worker under
+  the technician.
+- **Delegation** is adopted after 4 weeks (8 when the union mood is below 30): the scheduled entry
+  is plain data like the others. A dossier opened on a delegated topic gets its delegate and a
+  handling week (1 + load / 50); the delegate decides by its instruction (the bots' scoring:
+  cost first, or opinion first), picks at random with a chance of 3 ‰ per missing point of
+  competence, and a disloyal one lets the dossier expire.
+- **Hiring rules** (`recruit:status:profile:`): titular only as a professional after a competition,
+  contract at once (+15 %, 1 % a month of leaving), cabinet within `CountryModel>>cabinetFor:`
+  (one per 20 000 inhabitants started) until the end of the term. A friend: competence 30-60,
+  loyalty 50-90, favouritism risk +40. Dismissal: contract (three months' pay) and cabinet at once,
+  titular only with a revealed fact, after 26 weeks.
+- **Hidden facts** (`CityFact`, kept in `City>>facts`, to be extended by the corruption of step 5):
+  a masked report records a hidden drift for the post; it breaks out after 26 weeks (opinion −12 on
+  the topic, the person exposed, an exact press reading), or is found by a visit or an audit
+  (opinion −4). Done when: `testADisloyalDirectorHidesADriftThatBreaksOutSixMonthsLater` (seed 1,
+  technician at loyalty −50, no maintenance): the roads fall under 30 in week 32, the reports say 30
+  for 26 weeks, the scandal breaks out in week 58.
+- **The union** (`CityUnion`): a demand in week 40 (1-2 %, +1 % when the mood is low), an answer
+  by week 44; ignored, the mood drops by 20 and under 35 the staff strikes for two weeks. Bots
+  answer: the austere offers half, the spender and the clientelist all of it.

@@ -95,9 +95,9 @@ TestCase subclass: CityEngineTest [
   testTenYearsTwiceGiveTheSameFingerprint [
     <timeout: 900000>
     | a b |
-    "the spender keeps the town hall for a second term with this seed"
-    a := self sim. a run: 520 with: (CityBot named: #spender).
-    b := self sim. b run: 520 with: (CityBot named: #spender).
+    "the austere mayor keeps the town hall for a second term with this seed"
+    a := CitySim scenario: #dyingVillage seed: 7. a run: 520 with: (CityBot named: #austere).
+    b := CitySim scenario: #dyingVillage seed: 7. b run: 520 with: (CityBot named: #austere).
     (self expect: a city week) to equal: 520.
     (self expect: a city fingerprint) to equal: b city fingerprint.
     (self expect: (CitySim scenario: #dyingVillage seed: 12) city fingerprint = (CitySim scenario: #dyingVillage seed: 11) city fingerprint) to beFalse
@@ -355,7 +355,9 @@ TestCase subclass: CityVillageTest [
     s run: 320 with: (CityBot named: #spender).
     (self expect: s city isRunning) to beFalse.
     (self expect: (#(#completed #defeated) includes: s city outcome)) to beTrue.
-    (self expect: s city week) to equal: 312
+    (self expect: s city week) to equal: 312.
+    "the replay opens at the end of the game"
+    (self expect: (((CityScreens text: #replay of: s city) indexOfSubstring: 'ce qui était vrai') > 0)) to beTrue
   ]
   "done when (step 1): 3 bots get different, plausible results"
   testThreeBotsGetDifferentPlausibleResults [
@@ -369,6 +371,8 @@ TestCase subclass: CityVillageTest [
       (self expect: (c population between: 350 and: 900)) to beTrue.
       (self expect: (c budget cash between: -100000 and: 2000000)) to beTrue.
       (self expect: (c approval between: -60 and: 60)) to beTrue.
+      "done when (step 2): the replay shows at least 3 notable gaps between perceived and real values"
+      (self expect: (CityReplay of: c) gaps size) to beAtLeast: 3.
       {c fingerprint. c budget cash. c scandalRisk. c elections first share}].
     (self expect: (results collect: [:r | r first]) asSet size) to equal: 3.
     (self expect: (results collect: [:r | r at: 2]) asSet size) to equal: 3.
@@ -428,7 +432,7 @@ TestCase subclass: CityVillageTest [
        to equal: self class checksums]
       ensure: [I18n locale: before]
   ]
-  CityVillageTest class >> checksums [ ^#('8543bc0f7a7c' '3741fcef23fd' 'daf2b557399c' '53709f31ea96') ]
+  CityVillageTest class >> checksums [ ^#('a4cae8691be5' '3741fcef23fd' 'daf2b557399c' '53709f31ea96' 'dbbce805bed6' '8bf7835337df' '75160e2074e4') ]
   testTheBookListsOptionsWithLetters [
     | d lines |
     d := self open: #gite.
@@ -490,5 +494,239 @@ TestCase subclass: CityFormatTest [
     (self expect: (CityFormat money: 1234567)) to equal: '1 234 567 €'.
     (self expect: (CityFormat money: -950)) to equal: '-950 €'.
     (self expect: (CityFormat money: 0)) to equal: '0 €'
+  ]
+]
+
+TestCase subclass: CityInfoTest [
+  | sim city |
+  setUp [ sim := CitySim scenario: #dyingVillage seed: 3. city := sim city ]
+  indicators [ ^CityInfo indicators ]
+
+  testAttentionIsLimitedEachWeek [
+    (self expect: city attentionLeft) to equal: 6.
+    #(#modestFamilies #executives #students) do: [:g | (self expect: (sim submit: #meet args: {g})) to equal: #ok].
+    (self expect: city attentionLeft) to equal: 0.
+    (self expect: (sim submit: #meet args: #(#precarious))) to equal: #noTime.
+    "setting a rate is part of the budget work: it costs nothing"
+    (self expect: (sim submit: #setRate args: #(#property 2300))) to equal: #ok.
+    sim step.
+    (self expect: city attentionLeft) to equal: 6
+  ]
+  testNothingIsKnownBeforeTheSourcesReport [
+    self indicators do: [:i | (self expect: (city info latest: i)) to beNil]
+  ]
+  testReadingsArriveAfterTheirDelay [
+    | r |
+    sim run: 3.
+    r := city info latest: #pupils.
+    (self expect: r) not to beNil.
+    (self expect: r received - r measured) to equal: 1.
+    (self expect: r source) to equal: #teacher.
+    (self expect: (city info pending anySatisfy: [:x | x received > city week])) to beTrue
+  ]
+  "every indicator comes with a source and a range around the value"
+  testIndicatorsHaveASourceAndARange: anIndicator [
+    <data: #indicators>
+    | r |
+    sim run: 20.
+    r := city info latest: anIndicator.
+    (self expect: r) not to beNil.
+    (self expect: (r low <= r value and: [r value <= r high])) to beTrue.
+    (self expect: (city info source: r source)) not to beNil
+  ]
+  testTheDeskShowsWhatTheMayorKnows [
+    | r t |
+    sim run: 2.
+    (city info source: #cafe) bias: 9.
+    sim run: 1.
+    r := city info latest: #approval.
+    (self expect: r error) to beAtLeast: 9 - 6.
+    t := CityScreens text: #desk of: city.
+    (self expect: ((t indexOfSubstring: (CityFormat signed: r value)) > 0)) to beTrue
+  ]
+  testAMeetingHearsOneGroup [
+    | r |
+    (self expect: (sim submit: #meet args: #(#modestRetirees))) to equal: #ok.
+    sim step.
+    r := (city info history: #approval) detect: [:x | x source == #meeting].
+    (self expect: (r value - (city approvalOf: #modestRetirees)) abs) to beAtMost: 10.
+    (self expect: (sim submit: #meet args: #(#aliens))) to equal: #refused
+  ]
+  testAnAuditTellsTheTruthAndChecksTheSources [
+    <timeout: 300000>
+    | cash teacher |
+    sim run: 20.
+    cash := city budget cash.
+    (self expect: (sim submit: #audit args: #(#pupils))) to equal: #ok.
+    (self expect: city budget cash) to equal: cash - City auditCost.
+    sim run: 7.
+    teacher := city info source: #teacher.
+    (self expect: teacher checks) to beAtLeast: 1.
+    "the teacher is a little optimistic"
+    (self expect: teacher knownBias) to beAtLeast: 0.
+    (self expect: ((city info history: #pupils) anySatisfy: [:x | x source == #audit and: [x value = x truth]])) to beTrue.
+    (self expect: (sim submit: #audit args: #(#weather))) to equal: #refused
+  ]
+  testTheCafeSpreadsRumoursTrueAndFalse [
+    <timeout: 600000>
+    sim run: 156.
+    (self expect: city info rumours size) to beAtLeast: 5.
+    (self expect: (city info rumours anySatisfy: [:r | r isTrue])) to beTrue.
+    (self expect: (city info rumours anySatisfy: [:r | r isTrue not])) to beTrue
+  ]
+  testNoReportWithoutTheReporter [
+    <timeout: 300000>
+    city vacate: #technician.
+    sim run: 20.
+    (self expect: ((city info history: #roads) anySatisfy: [:r | r source == #works])) to beFalse
+  ]
+]
+
+TestCase subclass: CityOrgTest [
+  | sim city |
+  setUp [ sim := CitySim scenario: #dyingVillage seed: 1. city := sim city ]
+  "a disloyal technician, and no more maintenance: the roads decay"
+  drift [
+    (city holderOf: #technician) loyalty: -50.
+    sim submit: #setSpending args: #(#maintenance 0).
+    sim submit: #submitBudget args: #()
+  ]
+  badDecisions [
+    ^#(#(#delegate #nothing #clerk #cost) #(#delegate #school #nobody #cost) #(#delegate #school #clerk #bribe)
+       #(#recruit #technician #titular #friend) #(#recruit #cabinet #titular #professional) #(#dismiss #nobody)
+       #(#negotiate 200) #(#visit 99))
+  ]
+
+  "done when (step 3): a disloyal director hides a drift that breaks out 6 months later"
+  testADisloyalDirectorHidesADriftThatBreaksOutSixMonthsLater [
+    <timeout: 600000>
+    | f works out |
+    self drift.
+    [city facts isEmpty and: [city week < 80]] whileTrue: [sim step].
+    f := city facts first.
+    (self expect: f role) to equal: #technician.
+    (self expect: f indicator) to equal: #roads.
+    sim run: 26.
+    (self expect: f isHidden) to beFalse.
+    (self expect: f how) to equal: #breakout.
+    (self expect: f revealed - f since) to equal: 26.
+    "what the technician reported while he hid it: roads in a fair state, against the truth"
+    works := (city info history: #roads) select: [:r | r source == #works and: [r measured between: f since and: f revealed - 1]].
+    (self expect: works size) to beAtLeast: 4.
+    (self expect: (works allSatisfy: [:r | r value >= 30 and: [r truth < 30]])) to beTrue.
+    out := city chronicle detect: [:n | n key == #'city.note.driftOut'] ifNone: [nil].
+    (self expect: out week) to equal: f revealed.
+    (self expect: (city info latest: #roads) value) to equal: (city info latest: #roads) truth.
+    (self expect: (city holderOf: #technician) isExposed) to beTrue
+  ]
+  testAVisitFindsTheDriftSooner [
+    <timeout: 600000>
+    | f |
+    self drift.
+    [city facts isEmpty and: [city week < 80]] whileTrue: [sim step].
+    f := city facts first.
+    sim run: 4.
+    (self expect: (sim submit: #visit args: #(3))) to equal: #ok.
+    (self expect: f how) to equal: #visit.
+    (self expect: f revealed) to equal: city week.
+    (self expect: f revealed - f since) to beLessThan: 26.
+    (self expect: (city chronicle anySatisfy: [:n | n key == #'city.note.driftFound'])) to beTrue
+  ]
+  testAFriendIsNeverATitular [
+    | p |
+    city vacate: #technician.
+    (self expect: (sim submit: #recruit args: #(#technician #titular #loyal))) to equal: #refused.
+    (self expect: (sim submit: #recruit args: #(#technician #contract #loyal))) to equal: #ok.
+    p := city holderOf: #technician.
+    (self expect: p loyalty) to beAtLeast: 50.
+    (self expect: city scandalRisk) to equal: 40.
+    (self expect: (city post: #technician) status) to equal: #contract
+  ]
+  testTheCabinetIsCappedByLaw [
+    (self expect: (city country cabinetFor: city population)) to equal: 1.
+    (self expect: (sim submit: #recruit args: #(#cabinet #cabinet #professional))) to equal: #ok.
+    (self expect: (sim submit: #recruit args: #(#cabinet #cabinet #loyal))) to equal: #refused.
+    sim step.
+    (self expect: city info capacity) to beGreaterThan: 6.
+    "the cabinet leaves with the term"
+    (self expect: (city post: #cabinet) until) to equal: city country termWeeks - 1
+  ]
+  testATitularIsDismissedOnlyForAFault [
+    <timeout: 600000>
+    | f |
+    (self expect: (sim submit: #dismiss args: #(#cook))) to equal: #refused.
+    (self expect: (city chronicle anySatisfy: [:n | n key == #'city.note.tenured'])) to beTrue.
+    self drift.
+    [city facts isEmpty and: [city week < 80]] whileTrue: [sim step].
+    f := city facts first.
+    sim submit: #visit args: #(2).
+    (self expect: (sim submit: #dismiss args: #(#technician))) to equal: #ok.
+    sim run: 25.
+    (self expect: (city post: #technician) isVacant) to beFalse.
+    sim run: 2.
+    (self expect: (city post: #technician) isVacant) to beTrue
+  ]
+  testAContractAgentGoesAtOnce [
+    | cash salary |
+    city vacate: #cook.
+    sim submit: #hire args: #(#cook #contract).
+    salary := (city post: #cook) salary.
+    cash := city budget cash.
+    (self expect: (sim submit: #dismiss args: #(#cook))) to equal: #ok.
+    (self expect: (city post: #cook) isVacant) to beTrue.
+    (self expect: city budget cash) to equal: cash - (salary // 4)
+  ]
+  testADelegationIsAdoptedAfterSomeWeeks [
+    <timeout: 600000>
+    | before d |
+    (self expect: (sim submit: #delegate args: #(#all #clerk #cost))) to equal: #ok.
+    (self expect: (city post: #clerk) topics isEmpty) to beTrue.
+    sim run: 5.
+    (self expect: ((city post: #clerk) instructionFor: #school)) to equal: #cost.
+    before := city chronicle size.
+    d := city openDossier: (sim catalog at: #potholes) sim: sim.
+    (self expect: d delegate) to equal: #clerk.
+    sim run: 4.
+    (self expect: d isOpen) to beFalse.
+    (self expect: d state) to equal: #decided.
+    (self expect: (city chronicle anySatisfy: [:n | n key == #'city.note.delegated'])) to beTrue
+  ]
+  testADisloyalDelegateBuriesTheDossier [
+    <timeout: 600000>
+    | d |
+    (city holderOf: #clerk) loyalty: -60.
+    sim submit: #delegate args: #(#all #clerk #cost).
+    sim run: 5.
+    d := city openDossier: (sim catalog at: #potholes) sim: sim.
+    [d isOpen and: [city week < 60]] whileTrue: [sim step].
+    (self expect: d state) to equal: #expired
+  ]
+  testTheUnionStrikesWhenIgnored [
+    <timeout: 900000>
+    sim run: 100.
+    (self expect: (city chronicle anySatisfy: [:n | n key == #'city.note.unionAngry'])) to beTrue.
+    (self expect: (city chronicle anySatisfy: [:n | n key == #'city.note.strike'])) to beTrue
+  ]
+  testAnAgreementAvoidsTheStrike [
+    <timeout: 600000>
+    | salary |
+    sim run: 41.
+    salary := (city post: #clerk) salary.
+    (self expect: city union demand) not to beNil.
+    (self expect: (sim submit: #negotiate args: {city union demand})) to equal: #ok.
+    (self expect: (city post: #clerk) salary) to beGreaterThan: salary.
+    sim run: 8.
+    (self expect: (city chronicle anySatisfy: [:n | n key == #'city.note.unionAngry' or: [n key == #'city.note.strike']])) to beFalse
+  ]
+  testBadDecisionsAreRefused: anArray [
+    <data: #badDecisions>
+    (self expect: (sim submit: anArray first args: (anArray copyFrom: 2 to: anArray size))) to equal: #refused
+  ]
+  testTheOrgChartShowsTheChain [
+    | lines |
+    lines := CityScreens lines: #org of: city.
+    (self expect: (lines anySatisfy: [:l | (l text indexOfSubstring: '  secrétaire de mairie : ') = 1])) to beTrue.
+    (self expect: (lines anySatisfy: [:l | (l text indexOfSubstring: '    agent technique : ') = 1])) to beTrue.
+    (self expect: (lines anySatisfy: [:l | (l text indexOfSubstring: '      cantonnier : ') = 1])) to beTrue
   ]
 ]
