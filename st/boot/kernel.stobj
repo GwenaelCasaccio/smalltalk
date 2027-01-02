@@ -17854,7 +17854,7 @@ end
 sym do:
 end
 endclass
-file 82-categories.st 16983 749151089
+file 82-categories.st 17001 9169353
 class define CategoryError Error 14 -
 endclass
 class define ClassCategory Object 16 -
@@ -18097,13 +18097,13 @@ array 0
 end
 method c
 cm 0 0 5 0 kernelUnits SystemOrganizer 1 3
-src at 3370 7932
+src at 3370 7950
 lines 0 2 11 25
 temps
 code 07000e011a0109150f000d04020b001112
 cvar SystemOrganizer KernelUnits
 sym ==
-array 137
+array 138
 array 2
 str 31302d6f626a656374
 str 4e6f7961752d4f626a657473
@@ -18284,6 +18284,9 @@ str 436f64652d4368616e67656d656e7473
 array 2
 str 38392d6576616c686973746f7279
 str 4f7574696c732d576f726b7370616365
+array 2
+str 38392d6c6c6d
+str 4c6c6d
 array 2
 str 38392d67726570
 str 5368656c6c
@@ -18518,7 +18521,7 @@ str 4275726561752d506978656c73
 end
 method c
 cm 1 2 6 0 unitStem: SystemOrganizer 1 15
-src at 8003 8297
+src at 8021 8315
 lines 0 3 8 4 16 5 60 6 80 7 149 8
 temps aName s i
 code 05000f000009010d05011c010009020d050204021a0303152900050105021c040104051a0607142a0003153a00050204071a080109020d141000010d0501050204071a090005011c01000f0a0209010d05011c0100040b1a0303157900050105011c0100040c1a080105011c01000f0a02040d1a0e06147a00031593000501040705011c0100040b1a08010f0a020901149400010d05011112
@@ -18540,7 +18543,7 @@ sym =
 end
 method c
 cm 1 1 4 0 isKernelUnit: SystemOrganizer 1 4
-src at 8387 8527
+src at 8405 8545
 lines 0 3 9 4
 temps aName stem
 code 0005000f000109010d000f010017020f03011112
@@ -18560,7 +18563,7 @@ sym anySatisfy:
 end
 method c
 cm 1 2 6 0 categoryForUnit: SystemOrganizer 1 20
-src at 8735 9205
+src at 8753 9223
 lines 0 3 9 4 19 5 24 6 69 7 139 8 155 9
 temps aName stem i
 code 0005000f000109010d000f010017020f03010d040409020d050205011c05001a0604153200050105021c07010f080014330003154300050204041a090009020d141800010d050204041a0a03156f00050205011c05001a0604156b00050105021c0701040b1a0c06146c0003147000031589000501050204041a090005011c05000f0d020901148a00010d05010f0e00159900011101149a00010d070f050104041c07010f10000f11010501041205011c05000f0d020f13011112
@@ -18597,7 +18600,7 @@ sym ,
 end
 method i
 cm 0 0 3 0 init SystemOrganizer 0 3
-src at 9209 9331
+src at 9227 9349
 lines 0 1
 temps
 code 07000f01000a000d07000f01000a010d04020a020d030a040d07000f01000a050d12
@@ -18607,14 +18610,14 @@ int 0
 end
 method i
 cm 0 0 3 0 beLive SystemOrganizer 0 0
-src at 9427 9453
+src at 9445 9471
 lines 0 1
 temps
 code 020a040d12
 end
 method i
 cm 0 0 4 0 isLive SystemOrganizer 0 1
-src at 9456 9483
+src at 9474 9501
 lines 0 1
 temps
 code 0604021a00091112
@@ -18622,21 +18625,21 @@ sym ==
 end
 method i
 cm 0 0 3 -5 environment SystemOrganizer 0 0
-src at 9585 9613
+src at 9603 9631
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 3 -1003 environment: SystemOrganizer 0 0
-src at 9616 9675
+src at 9634 9693
 lines 0 1
 temps anEnvironment
 code 05000a030d12
 end
 method i
 cm 0 0 3 0 version SystemOrganizer 0 1
-src at 9746 9785
+src at 9764 9803
 lines 0 1
 temps
 code 000f00000d06021112
@@ -18644,7 +18647,7 @@ sym absorbLoaded
 end
 method i
 cm 0 0 4 0 changed SystemOrganizer 0 2
-src at 9788 9822
+src at 9806 9840
 lines 0 1
 temps
 code 060204001a01000a020d12
@@ -18653,7 +18656,7 @@ sym +
 end
 method i
 cm 1 0 5 0 unitOf: SystemOrganizer 0 4
-src at 10073 10152
+src at 10091 10170
 lines 0 1
 temps aName
 code 000f00000d060505000f010017020f03021112
@@ -18670,7 +18673,7 @@ sym at:ifAbsent:
 end
 method i
 cm 0 8 5 0 absorbLoaded SystemOrganizer 0 25
-src at 10155 10996
+src at 10173 11014
 lines 0 3 17 4 25 5 41 6 54 7 72 8 115 10 155 11 172 12 181 13 192 14 218 15 238 16
 temps a units i - n cat unit c
 code 0604021a0009150d00011410000011010d07010f020009000d05000f0300152700001101142800010d07040f050009010d040609020d05001c070009030d050205031a0804150c01050005021c09010f0a0009040d0500050204061a0b001c090109050d05000502040c1a0b001c090109060d0506011a0009168900060505040f0d010f0e00148a00031599000605050405061c0f02149a00010d0710050417110f120207130f140115fd000505011a000916c00000050405050f150214fa000506011a000916d600060105040f0d010f0e0014d7000315f9000501050617160f17020e011a000916f60009070d00050405070f150214fa000114fe00010d050204181a0b0009020d143e00010d12
@@ -18716,7 +18719,7 @@ int 3
 end
 method i
 cm 0 0 5 0 categories SystemOrganizer 0 6
-src at 11052 11165
+src at 11070 11183
 lines 0 2 5 3
 temps
 code 000f00000d06000f01000f02000e17030f04010d0f05001112
@@ -18737,7 +18740,7 @@ sym yourself
 end
 method i
 cm 0 0 4 0 categoryNames SystemOrganizer 0 3
-src at 11168 11225
+src at 11186 11243
 lines 0 1
 temps
 code 000f000017010f02011112
@@ -18754,7 +18757,7 @@ sym collect:
 end
 method i
 cm 0 0 3 0 size SystemOrganizer 0 2
-src at 11228 11272
+src at 11246 11290
 lines 0 1
 temps
 code 000f00000d06001c01001112
@@ -18763,7 +18766,7 @@ sym size
 end
 method i
 cm 1 0 4 0 includesCategory: SystemOrganizer 0 3
-src at 11275 11365
+src at 11293 11383
 lines 0 1
 temps aString
 code 000f00000d060005000f01000f02011112
@@ -18773,7 +18776,7 @@ sym includesKey:
 end
 method i
 cm 1 0 5 0 categoryNamed: SystemOrganizer 0 2
-src at 11368 11439
+src at 11386 11457
 lines 0 1
 temps aString
 code 00050017000f01021112
@@ -18788,7 +18791,7 @@ sym categoryNamed:ifAbsent:
 end
 method i
 cm 2 0 5 0 categoryNamed:ifAbsent: SystemOrganizer 0 5
-src at 11442 11607
+src at 11460 11625
 lines 0 2 5 3 26 4
 temps aString aBlock
 code 000f00000d0500011a010915180005010f02001101141900010d060005000f030005010f04021112
@@ -18800,7 +18803,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 1 5 0 checkName: SystemOrganizer 0 12
-src at 11610 11944
+src at 11628 11962
 lines 0 3 23 4 34 5 56 6 85 7
 temps aString s
 code 0500011a0009151500070104020f03011101141600010d05000f04000f050009010d05010f0600153600070104070f03011101143700010d050104080f09011553000701040a05010f0b010f03011101145400010d05011112
@@ -18819,7 +18822,7 @@ sym ,
 end
 method i
 cm 1 2 5 0 addCategory: SystemOrganizer 0 11
-src at 12000 12280
+src at 12018 12298
 lines 0 3 9 4 14 5 26 6 44 7 63 8 73 9 78 10
 temps aString s c
 code 0005000f000109010d000f01000d0600050117020f030209020d0502011a040915270001142b00050211010d070505010f06010e000f07010d0f080009020d0600050105021c09020d000f0a000d05021112
@@ -18843,7 +18846,7 @@ sym changed
 end
 method i
 cm 1 1 5 0 removeCategory: SystemOrganizer 0 14
-src at 12375 12724
+src at 12393 12742
 lines 0 3 9 4 40 5 75 6 86 7 93 8 98 9
 temps aString c
 code 0005000f000109010d0501011a01091526000702040305000f04000f05010f06011101142700010d05010f07001549000702040805010f09000f0501040a0f05010f06011101144a00010d060005010f09000f0b010d0501010f0c010d000f0d000d05011112
@@ -18864,7 +18867,7 @@ sym changed
 end
 method i
 cm 2 2 5 0 renameCategory:to: SystemOrganizer 0 17
-src at 12796 13254
+src at 12814 13272
 lines 0 3 9 4 40 5 49 6 71 7 105 8 116 9 124 10 134 11 139 12
 temps oldName newName c s
 code 0005000f000109020d0502011a01091526000702040305000f04000f05010f06011101142700010d0005010f070109030d050305020f08001a090615450005021101144600010d060005030f0a011567000702040b05030f0501040c0f05010f06011101146800010d060005020f08000f0d010d050205030f0e010d0600050305021c0f020d000f10000d05021112
@@ -18888,7 +18891,7 @@ sym changed
 end
 method i
 cm 1 0 4 0 nameOf: SystemOrganizer 0 7
-src at 13329 13587
+src at 13347 13605
 lines 0 2 32 3 60 4
 temps aClassOrName
 code 05000f000016100005000f010014110002151e0005000f02001101141f00010d050004030f0401153a0005000f03000f05000f02001101143b00010d05000f06000f02001112
@@ -18902,7 +18905,7 @@ sym categoryClassName
 end
 method i
 cm 2 0 5 0 classify:under: SystemOrganizer 0 3
-src at 13694 13828
+src at 13712 13846
 lines 0 2 5 3
 temps aClassOrName aString
 code 000f00000d000005000f010105010f02021112
@@ -18912,7 +18915,7 @@ sym basicClassify:under:
 end
 method i
 cm 2 2 5 0 basicClassify:under: SystemOrganizer 0 8
-src at 13831 14122
+src at 13849 14140
 lines 0 3 9 4 21 5 40 6 61 7 69 8 79 9 84 10
 temps aName aString c old
 code 0005010f000109020d0601050017010f020209030d050305021a030915260005021101142700010d0503011a030915350001143c00050305000f04010d050205000f05010d0601050005021c06020d000f07000d05021112
@@ -18933,7 +18936,7 @@ sym changed
 end
 method i
 cm 1 0 5 0 categoryOfClassNamed: SystemOrganizer 0 4
-src at 14200 14298
+src at 14218 14316
 lines 0 1
 temps aString
 code 000f00000d060105000f010017020f03021112
@@ -18950,7 +18953,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 0 5 0 categoryOf: SystemOrganizer 0 2
-src at 14301 14385
+src at 14319 14403
 lines 0 1
 temps aClassOrName
 code 000005000f00010f01011112
@@ -18959,7 +18962,7 @@ sym categoryOfClassNamed:
 end
 method i
 cm 1 1 5 0 forgetClassNamed: SystemOrganizer 0 8
-src at 14475 14725
+src at 14493 14743
 lines 0 3 5 4 20 5 37 6 48 7 59 8 64 9
 temps aString c
 code 000f00000d060105000f010017020f030209010d0501011a0409152300011101142400010d050105000f01000f05010d060105000f01000f06010d000f07000d05011112
@@ -18980,7 +18983,7 @@ sym changed
 end
 method i
 cm 1 1 4 0 classNamesIn: SystemOrganizer 0 6
-src at 14781 15002
+src at 14799 15020
 lines 0 3 24 4
 temps aCategoryOrName c
 code 050007000f0101150f0005001415000005000f020109010d0501011a03091526000404142b0005010f05001112
@@ -18993,7 +18996,7 @@ sym classNames
 end
 method i
 cm 1 1 4 0 classesIn: SystemOrganizer 0 6
-src at 15005 15361
+src at 15023 15379
 lines 0 3 8 4 14 8 20 9
 temps aCategoryOrName r
 code 07000f010009010d0005000f020117030f04010d05010f05001112
@@ -19026,7 +19029,7 @@ sym asArray
 end
 method i
 cm 1 0 5 0 printOn: SystemOrganizer 0 5
-src at 15364 15476
+src at 15382 15494
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06001c02000f03010d04040f01010d12
@@ -19040,7 +19043,7 @@ endclass
 class extend Behavior - 265 -
 method i
 cm 0 0 4 0 classCategory Behavior 0 4
-src at 15642 15726
+src at 15660 15744
 lines 0 1
 temps
 code 07000f0100000f02000f03011112
@@ -19051,7 +19054,7 @@ sym categoryOfClassNamed:
 end
 method i
 cm 0 0 3 0 categoryClassName Behavior 0 1
-src at 15872 15914
+src at 15890 15932
 lines 0 1
 temps
 code 000f00001112
@@ -19059,7 +19062,7 @@ sym persistentName
 end
 method i
 cm 0 0 4 0 persistentName Behavior 0 5
-src at 16048 16165
+src at 16066 16183
 lines 0 2 23 3
 temps
 code 0700011a0109151500000f02000f03001101141600010d0700000f04011112
@@ -19071,7 +19074,7 @@ sym persistentNameOf:
 end
 method i
 cm 0 1 5 0 category Behavior 0 3
-src at 16224 16280
+src at 16242 16298
 lines 0 1
 temps c
 code 000f00000e011a010916140009000d05000f02001112
@@ -19081,7 +19084,7 @@ sym name
 end
 method i
 cm 1 0 5 0 basicCategory: Behavior 0 4
-src at 16336 16432
+src at 16354 16450
 lines 0 1
 temps aString
 code 07000f0100000f020005000f03021112
@@ -19094,7 +19097,7 @@ endclass
 class extend Metaclass - 284 -
 method i
 cm 0 0 3 0 categoryClassName Metaclass 0 2
-src at 16455 16510
+src at 16473 16528
 lines 0 1
 temps
 code 000f00000f01001112
@@ -19104,7 +19107,7 @@ end
 endclass
 eval
 cm 0 0 5 0 doit UndefinedObject 0 10
-src at 16520 16748
+src at 16538 16766
 lines 0 287 13 289
 temps
 code 0700040107020f03001c04020d07050f0600011a0709152300070504080f09011424000111
@@ -227581,6 +227584,1262 @@ global Grep
 sym new
 sym at:put:
 end
+file 89-llm.st 14401 615475562
+class define LlmError Error 20 -
+endclass
+class define LlmTimeout LlmError 21 -
+endclass
+class define LlmRequest Object 23 -
+ivars system prompt model maxChars
+method c
+cm 0 0 3 -1000003 maxPromptChars LlmRequest 1 1
+src at 1789 1815
+lines 0 1
+temps
+code 04001112
+int 200000
+end
+method c
+cm 1 0 4 0 isModelName: LlmRequest 1 10
+src at 1897 2100
+lines 0 2 16 3 66 4
+temps m
+code 05000f0000150c0001140f000311010d05000f010016360005001c020004031a040316320005000f050004061a07061433000214370002154000031101144100010d050017080f09011112
+sym isString
+sym isEmpty
+sym size
+int 100
+sym >
+sym first
+char 45
+sym =
+block
+cm 1 0 4 0 . LlmRequest 1 4
+src -
+lines 0 4
+temps c
+code 05000f0000161e0005000f0100161a00040205000f0301141b0002141f000213
+sym isLetter
+sym isDigit
+str 2d2e5f
+sym includes:
+end
+sym allSatisfy:
+end
+method c
+cm 1 0 5 0 prompt: LlmRequest 1 2
+src at 2123 2175
+lines 0 1
+temps aString
+code 00040005000f01021112
+str 
+sym system:prompt:
+end
+method c
+cm 2 0 7 0 system:prompt: LlmRequest 1 3
+src at 2198 2280
+lines 0 1
+temps s p
+code 000f0000050005010104010f02041112
+sym new
+int 4000
+sym setSystem:prompt:model:maxChars:
+end
+method c
+cm 4 0 7 0 system:prompt:model:maxChars: LlmRequest 1 2
+src at 2303 2401
+lines 0 1
+temps s p m n
+code 000f000005000501050205030f01041112
+sym new
+sym setSystem:prompt:model:maxChars:
+end
+method i
+cm 4 0 5 0 setSystem:prompt:model:maxChars: LlmRequest 0 21
+src at 2404 2967
+lines 0 2 34 3 72 4 94 5 133 6 171 7
+temps s p m n
+code 05000f000015100005010f00001411000315180001142100070104020f030111010d05001c040005011c04001a050007060f07001a0804153e0001144700070104090f030111010d05010f0a00155c000701040b0f03011101145d00010d0502011a0c09167300001c0d0005020f0e0114740002157b00011484000701040f0f030111010d05030f10001599000503041104120f1302149a000315a1000114aa00070104140f030111010d05000a000d05010a010d05020a020d05030a030d12
+sym isString
+global LlmError
+str 6c6c6d3a207465787473206578706563746564
+sym signal:
+sym size
+sym +
+global LlmRequest
+sym maxPromptChars
+sym <=
+str 6c6c6d3a2070726f6d707420746f6f206c6f6e67
+sym isEmpty
+str 6c6c6d3a20656d7074792070726f6d7074
+sym ==
+sym class
+sym isModelName:
+str 6c6c6d3a20626164206d6f64656c206e616d65
+sym isInteger
+int 1
+int 100000
+sym between:and:
+str 6c6c6d3a2062616420616e7377657220626f756e64
+end
+method i
+cm 0 0 3 -2 system LlmRequest 0 0
+src at 2970 2988
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 prompt LlmRequest 0 0
+src at 2991 3009
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 model LlmRequest 0 0
+src at 3012 3028
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 maxChars LlmRequest 0 0
+src at 3031 3053
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 1 6 0 key LlmRequest 0 11
+src at 3056 3253
+lines 0 3 8 4 45 5
+temps d
+code 07000f010009000d05000e040206000f03020d0e040406010f03020d0e040506020f03020d040606030f03020d0707070805000f09010f0a011112
+global Dictionary
+sym new
+str 73797374656d
+sym at:put:
+str 70726f6d7074
+str 6d6f64656c
+str 6d61784368617273
+global Sha256
+global Json
+sym print:
+sym hexDigestOf:
+end
+method i
+cm 1 0 5 0 printOn: LlmRequest 0 5
+src at 3256 3353
+lines 0 1
+temps aStream
+code 05000e04000f01010d0e06011c02000f03010d04040f01010d12
+str 4c6c6d5265717565737428
+sym nextPutAll:
+sym size
+sym print:
+str 20636861727329
+end
+endclass
+class define LlmReply Object 56 -
+ivars text cached costUsd durationMs
+method c
+cm 4 0 7 0 text:cached:cost:duration: LlmReply 1 2
+src at 3442 3536
+lines 0 1
+temps t c u ms
+code 000f000005000501050205030f01041112
+sym new
+sym setText:cached:cost:duration:
+end
+method i
+cm 4 0 3 0 setText:cached:cost:duration: LlmReply 0 0
+src at 3539 3639
+lines 0 1
+temps t c u ms
+code 05000a000d05010a010d05020a020d05030a030d12
+end
+method i
+cm 0 0 3 -2 text LlmReply 0 0
+src at 3642 3656
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 isCached LlmReply 0 0
+src at 3659 3679
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 costUsd LlmReply 0 0
+src at 3736 3756
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 durationMs LlmReply 0 0
+src at 3759 3785
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 7 0 asCached LlmReply 0 3
+src at 3788 3860
+lines 0 1
+temps
+code 0700060002060204010f02041112
+global LlmReply
+int 0
+sym text:cached:cost:duration:
+end
+method i
+cm 1 0 5 0 printOn: LlmReply 0 6
+src at 3863 4004
+lines 0 1
+temps aStream
+code 05000e04000f01010d0e06001c02000f03010d0601151d000404141f0004050f01010d12
+str 4c6c6d5265706c7928
+sym nextPutAll:
+sym size
+sym print:
+str 2063686172732c2063616368656429
+str 20636861727329
+end
+endclass
+class define LlmCommand Object 69 -
+ivars argv format timeoutMs maxBytes
+method c
+cm 0 0 5 0 claude LlmCommand 1 3
+src at 4194 4358
+lines 0 2
+temps
+code 00040004010f02021112
+array 10
+str 636c61756465
+str 2d70
+str 2d2d6f75747075742d666f726d6174
+str 6a736f6e
+str 2d2d6d61782d7475726e73
+str 31
+str 2d2d746f6f6c73
+str 
+str 2d2d7374726963742d6d63702d636f6e666967
+str 2d2d6e6f2d73657373696f6e2d70657273697374656e6365
+sym json
+sym argv:format:
+end
+method c
+cm 2 0 5 0 argv:format: LlmCommand 1 2
+src at 4381 4457
+lines 0 1
+temps anArray aSymbol
+code 000f0000050005010f01021112
+sym new
+sym setArgv:format:
+end
+method i
+cm 2 0 4 0 setArgv:format: LlmCommand 0 12
+src at 4460 4813
+lines 0 2 48 3 72 4
+temps anArray aSymbol
+code 05000f0000151e0005000f0100151a00050017020f0301141b0003141f000315260001142f00070404050f060111010d040705010f0801153e0001144700070404090f060111010d05000a000d05010a010d040a0a020d040b0a030d12
+sym isArray
+sym notEmpty
+block
+cm 1 0 3 0 . LlmCommand 0 1
+src -
+lines 0 2
+temps a
+code 05000f000013
+sym isString
+end
+sym allSatisfy:
+global LlmError
+str 6c6c6d3a2062616420636f6d6d616e64
+sym signal:
+array 2
+sym json
+sym text
+sym includes:
+str 6c6c6d3a20626164206f757470757420666f726d6174
+int 120000
+int 1048576
+end
+method i
+cm 0 0 3 -2 argv LlmCommand 0 0
+src at 4816 4830
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 format LlmCommand 0 0
+src at 4833 4851
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 timeoutMs LlmCommand 0 0
+src at 4854 4878
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 1 0 5 0 timeoutMs: LlmCommand 0 7
+src at 4881 5008
+lines 0 1
+temps n
+code 05000f00001514000500040104020f030214150003151c0001142500070404050f060111010d05000a020d12
+sym isInteger
+int 1
+int 3600000
+sym between:and:
+global LlmError
+str 6c6c6d3a206261642074696d656f7574
+sym signal:
+end
+method i
+cm 0 0 3 -5 maxBytes LlmCommand 0 0
+src at 5011 5033
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 1 0 5 0 maxBytes: LlmCommand 0 7
+src at 5036 5167
+lines 0 1
+temps n
+code 05000f00001514000500040104020f030214150003151c0001142500070404050f060111010d05000a030d12
+sym isInteger
+int 1
+int 16777216
+sym between:and:
+global LlmError
+str 6c6c6d3a20626164206f757470757420626f756e64
+sym signal:
+end
+method i
+cm 1 1 5 0 argvFor: LlmCommand 0 11
+src at 5263 5550
+lines 0 3 10 4 20 5 54 6 91 7
+temps aRequest a
+code 070006000f010109010d060104021a030915590005000f0400011a03091524000114350005010e04050f06010d05000f04000f06010d05000f07000f08001545000114560005010e04090f06010d05000f07000f0601145a00010d05010f0a001112
+global OrderedCollection
+sym withAll:
+sym json
+sym ==
+sym model
+str 2d2d6d6f64656c
+sym add:
+sym system
+sym isEmpty
+str 2d2d73797374656d2d70726f6d7074
+sym asArray
+end
+method i
+cm 1 0 6 0 inputFor: LlmCommand 0 10
+src at 5654 5848
+lines 0 2 63 3
+temps aRequest
+code 060104001a010915150005000f02000f030014160003153d0005000f0200070407050f060007050f06000f07020f080105000f09000f08011101143e00010d05000f09001112
+sym text
+sym ==
+sym system
+sym notEmpty
+global String
+global Character
+sym lf
+sym with:with:
+sym ,
+sym prompt
+end
+method i
+cm 1 2 5 0 run: LlmCommand 0 8
+src at 5893 6179
+lines 0 3 12 4 20 5
+temps aRequest j out
+code 1700070117020f030209010d170417050f06010d0005020f07011112
+block
+cm 0 0 5 0 . LlmCommand 0 3
+src -
+lines 0 3
+temps
+code 0700000801000f01010f020113
+global Job
+sym argvFor:
+sym open:
+end
+global Error
+block
+cm 1 0 5 0 . LlmCommand 0 7
+src -
+lines 0 3
+temps e
+code 0700040106000f02000f030104040f030105000f05000f03010f06011b130113
+global LlmError
+str 6c6c6d3a2063616e6e6f7420737461727420
+sym first
+sym ,
+str 3a20
+sym messageText
+sym signal:
+end
+sym on:do:
+block
+cm 0 0 6 0 . LlmCommand 0 2
+src -
+lines 0 4
+temps
+code 00080101000801000f00010f01020c010213
+sym inputFor:
+sym collect:input:
+end
+block
+cm 0 0 4 0 . LlmCommand 0 2
+src -
+lines 0 4
+temps
+code 0801010e0f00000d0f010013
+sym kill
+sym forget
+end
+sym ensure:
+sym decode:
+end
+method i
+cm 2 1 6 0 collect:input: LlmCommand 0 36
+src at 6241 6973
+lines 0 3 10 4 16 5 29 6 37 7 77 8 107 9 138 10 168 11 231 12
+temps aJob aString end
+code 1700070117020f03020d05000f04000d07050f060006021a070009020d05000f080016880007050f060005021a0905154b00070a040b06020f0c000f0d01040e0f0d010f0f011101144c00010d05000f10001c110006031a1203156900071304140f0f011101146a00010d0500050207050f06001a150104160f170104180f19010f1a010d141d00010d05000f10001c110006031a120315a6000713041b0f0f01110114a700010d05000f1c00041d1a1e0615b9000114e6000713041f06000f20000f0d0104210f0d0105000f1c000f0c000f0d010005000f22000f23010f0d010f0f0111010d05000f10001112
+block
+cm 0 0 4 0 . LlmCommand 0 1
+src -
+lines 0 3
+temps
+code 0801000801010f000113
+sym write:
+end
+global Error
+block
+cm 1 0 3 0 . LlmCommand 0 0
+src -
+lines 0 3
+temps e
+code 0113
+end
+sym on:do:
+sym closeInput
+global Delay
+sym millisecondClock
+sym +
+sym isDone
+sym >=
+global LlmTimeout
+str 6c6c6d3a206e6f20616e7377657220616674657220
+sym printString
+sym ,
+str 206d73
+sym signal:
+sym output
+sym size
+sym >
+global LlmError
+str 6c6c6d3a20616e7377657220746f6f206c6f6e67
+sym -
+int 200
+sym min:
+int 1
+sym max:
+sym wait:
+str 6c6c6d3a20616e7377657220746f6f206c6f6e67
+sym status
+int 0
+sym =
+str 6c6c6d3a20
+sym first
+str 20657869746564207769746820
+sym errorOutput
+sym firstLineOf:
+end
+method i
+cm 1 1 7 0 firstLineOf: LlmCommand 0 12
+src at 6976 7167
+lines 0 3 17 4 25 5 42 6
+temps aString l
+code 05000f0000150f0004011101141000010d05000f020009010d05010f000015280004031101142900010d040405010f0500040605010f05001c070004080f09010f0a020f0b011112
+sym isEmpty
+str 
+sym splitLines
+str 
+str 3a20
+sym first
+int 1
+sym size
+int 200
+sym min:
+sym copyFrom:to:
+sym ,
+end
+method i
+cm 1 3 7 0 decode: LlmCommand 0 28
+src at 7170 7805
+lines 0 3 45 4 57 5 81 6 111 7 123 8 145 9 157 10
+temps aString v r c
+code 060104001a0109152b00070204030f04010e04050005000f06010f07020d0e0403010f07020d1101142c00010d17080709170a0f0b0209010d0501070c0f0d0115470001145000070e040f0f100111010d0501041117120f1302021a0109156d00070e04140f10011101146e00010d0501041517160f130209020d05020f170015870001149000070e04180f100111010d05010419171a0f130209030d070204030f04010e04050005020f06010f07020d0e04030503011a010916c50005030f1b0014c6000215ce00050314cf00010f07020d1112
+sym text
+sym ==
+global Array
+int 2
+sym basicNew:
+int 1
+sym trimmed:
+sym basicAt:put:
+block
+cm 0 0 4 0 . LlmCommand 0 2
+src -
+lines 0 4
+temps
+code 07000801000f010113
+global Json
+sym parse:
+end
+global JsonError
+block
+cm 1 0 4 0 . LlmCommand 0 3
+src -
+lines 0 4
+temps e
+code 070004010f02011b130113
+global LlmError
+str 6c6c6d3a20756e7265616461626c6520616e73776572
+sym signal:
+end
+sym on:do:
+global Dictionary
+sym isKindOf:
+global LlmError
+str 6c6c6d3a20756e7265616461626c6520616e73776572
+sym signal:
+str 69735f6572726f72
+block
+cm 0 0 3 0 . LlmCommand 0 0
+src -
+lines 0 6
+temps
+code 0313
+end
+sym at:ifAbsent:
+str 6c6c6d3a2074686520636f6d6d616e64207265706f7274656420616e206572726f72
+str 726573756c74
+block
+cm 0 0 3 0 . LlmCommand 0 0
+src -
+lines 0 7
+temps
+code 0113
+end
+sym isString
+str 6c6c6d3a20616e7377657220776974686f75742074657874
+str 746f74616c5f636f73745f757364
+block
+cm 0 0 3 0 . LlmCommand 0 0
+src -
+lines 0 9
+temps
+code 0113
+end
+sym isNumber
+end
+method i
+cm 1 1 5 0 trimmed: LlmCommand 0 8
+src at 7808 7966
+lines 0 3 8 4 50 5
+temps aString e
+code 05001c000009010d050104011a0203151f00050005011c03010f040014200003153000050104051a060109010d140800010d0500040505010f07021112
+sym size
+int 0
+sym >
+sym at:
+sym isSeparator
+int 1
+sym -
+sym copyFrom:to:
+end
+endclass
+class define LlmReplay Object 150 -
+ivars answers next requests
+method c
+cm 1 0 4 0 answers: LlmReplay 1 2
+src at 8233 8283
+lines 0 1
+temps anArray
+code 000f000005000f01011112
+sym new
+sym setAnswers:
+end
+method i
+cm 1 0 4 0 setAnswers: LlmReplay 0 9
+src at 8286 8511
+lines 0 2 36 3
+temps anArray
+code 05000f0000151200050017010f020114130003151a0001142300070304040f050111010d05000a000d04060a010d07070f08000a020d12
+sym notEmpty
+block
+cm 1 0 3 0 . LlmReplay 0 1
+src -
+lines 0 2
+temps a
+code 05000f000013
+sym isString
+end
+sym allSatisfy:
+global LlmError
+str 6c6c6d3a207265636f7264656420616e7377657273206578706563746564
+sym signal:
+int 1
+global OrderedCollection
+sym new
+end
+method i
+cm 0 0 3 0 requests LlmReplay 0 1
+src at 8514 8544
+lines 0 1
+temps
+code 06020f00001112
+sym asArray
+end
+method i
+cm 1 1 6 0 run: LlmReplay 0 10
+src at 8547 8687
+lines 0 3 8 4 26 5 36 6
+temps aRequest a
+code 060205000f00010d0600060106001c01000f02011c030109010d060104041a05000a010d070604070f08010e040405010f09020d0e0407010f09020d1112
+sym add:
+sym size
+sym min:
+sym at:
+int 1
+sym +
+global Array
+int 2
+sym basicNew:
+sym basicAt:put:
+end
+endclass
+class define LlmCache Object 167 -
+ivars db entries order limit
+method c
+cm 0 0 4 0 new LlmCache 1 3
+src at 8768 8804
+lines 0 1
+temps
+code 000f000004010f02011112
+sym basicNew
+int 500
+sym setLimit:
+end
+method c
+cm 1 0 4 0 limit: LlmCache 1 2
+src at 8825 8864
+lines 0 1
+temps n
+code 000f000005000f01011112
+sym basicNew
+sym setLimit:
+end
+method c
+cm 1 0 4 0 on: LlmCache 1 2
+src at 8925 8971
+lines 0 1
+temps anObjectDB
+code 000f000005000f01011112
+sym new
+sym setDb:
+end
+method i
+cm 1 0 5 0 setLimit: LlmCache 0 10
+src at 8974 9168
+lines 0 2 38 3
+temps n
+code 05000f00001514000500040104020f030214150003151c0001142500070404050f060111010d05000a030d07070f08000a010d07090f08000a020d12
+sym isInteger
+int 0
+int 100000
+sym between:and:
+global LlmError
+str 6c6c6d3a20626164206361636865206c696d6974
+sym signal:
+global Dictionary
+sym new
+global OrderedCollection
+end
+method i
+cm 1 0 4 0 setDb: LlmCache 0 2
+src at 9171 9314
+lines 0 2 5 3
+temps anObjectDB
+code 05000a000d060017000f01010d12
+block
+cm 0 0 5 0 . LlmCache 0 5
+src -
+lines 0 3
+temps
+code 060004000f0101150e0001141a000600040007020f03001c040213
+sym llmCache
+sym includesKey:
+global Dictionary
+sym new
+sym at:put:
+end
+sym transaction:
+end
+method i
+cm 0 0 3 -5 limit LlmCache 0 0
+src at 9317 9333
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 4 0 size LlmCache 0 4
+src at 9336 9412
+lines 0 1
+temps
+code 0600011a000915110006011c0100141b00060004021c03011c01001112
+sym ==
+sym size
+sym llmCache
+sym at:
+end
+method i
+cm 1 0 5 0 at: LlmCache 0 6
+src at 9415 9535
+lines 0 1
+temps aKey
+code 0600011a00091515000601050017010f0202142300060004031c0401050017050f02021112
+sym ==
+block
+cm 0 0 3 0 . LlmCache 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym llmCache
+sym at:
+block
+cm 0 0 3 0 . LlmCache 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+end
+method i
+cm 2 0 5 0 at:put: LlmCache 0 12
+src at 9538 9886
+lines 0 2 26 3 45 4 59 5 87 6 95 7 105 8
+temps aKey aString
+code 0600011a0009150d0001141900060017010f02010d050111010d060304031a0406152b0005011101142c00010d060105000f0501153b0001145e0006021c060006031a0705155500060106020f08000f0901145600010d060205000f0a010d0601050005011c0b020d05011112
+sym ==
+block
+cm 0 0 5 0 . LlmCache 0 3
+src -
+lines 0 2
+temps
+code 060004001c01010801000801011c020213
+sym llmCache
+sym at:
+sym at:put:
+end
+sym transaction:
+int 0
+sym =
+sym includesKey:
+sym size
+sym >=
+sym removeFirst
+sym removeKey:
+sym addLast:
+sym at:put:
+end
+method i
+cm 1 0 5 0 remove: LlmCache 0 7
+src at 9889 10104
+lines 0 2 23 3
+temps aKey
+code 0600011a0009150d0001141600060017010f020111010d060105000f0301153500060105000f04010d0602050017050f0602143600010d12
+sym ==
+block
+cm 0 0 5 0 . LlmCache 0 4
+src -
+lines 0 2
+temps
+code 060004001c010108010017020f030213
+sym llmCache
+sym at:
+block
+cm 0 0 3 0 . LlmCache 0 0
+src -
+lines 0 2
+temps
+code 0113
+end
+sym removeKey:ifAbsent:
+end
+sym transaction:
+sym includesKey:
+sym removeKey:
+block
+cm 0 0 3 0 . LlmCache 0 0
+src -
+lines 0 3
+temps
+code 0113
+end
+sym remove:ifAbsent:
+end
+method i
+cm 0 0 4 0 clear LlmCache 0 6
+src at 10107 10261
+lines 0 2 23 3
+temps
+code 0600011a0009150d0001141600060017010f020111010d07030f04000a010d07050f04000a020d12
+sym ==
+block
+cm 0 0 5 0 . LlmCache 0 4
+src -
+lines 0 2
+temps
+code 0600040007010f02001c030213
+sym llmCache
+global Dictionary
+sym new
+sym at:put:
+end
+sym transaction:
+global Dictionary
+sym new
+global OrderedCollection
+end
+endclass
+class define LlmEntry Object 203 -
+ivars time key model promptChars answerChars durationMs cached outcome prompt answer
+method c
+cm 2 0 5 0 time:request: LlmEntry 1 2
+src at 10398 10452
+lines 0 1
+temps t r
+code 000f0000050005010f01021112
+sym new
+sym setTime:request:
+end
+method i
+cm 2 0 4 0 setTime:request: LlmEntry 0 7
+src at 10455 10620
+lines 0 1
+temps t r
+code 05000a000d05010f00000a010d05010f01000a020d05010f02001c030005010f04001c03001a05000a030d030a060d04060a040d04060a050d12
+sym key
+sym model
+sym system
+sym size
+sym prompt
+sym +
+int 0
+end
+method i
+cm 0 0 3 -2 time LlmEntry 0 0
+src at 10623 10637
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 key LlmEntry 0 0
+src at 10640 10652
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 model LlmEntry 0 0
+src at 10655 10671
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 promptChars LlmEntry 0 0
+src at 10674 10702
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -6 answerChars LlmEntry 0 0
+src at 10705 10733
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 0 0 3 -7 durationMs LlmEntry 0 0
+src at 10736 10762
+lines 0 1
+temps
+code 06051112
+end
+method i
+cm 0 0 3 -8 isCached LlmEntry 0 0
+src at 10765 10785
+lines 0 1
+temps
+code 06061112
+end
+method i
+cm 0 0 3 -9 outcome LlmEntry 0 0
+src at 10826 10846
+lines 0 1
+temps
+code 06071112
+end
+method i
+cm 0 0 3 -10 prompt LlmEntry 0 0
+src at 10849 10867
+lines 0 1
+temps
+code 06081112
+end
+method i
+cm 0 0 3 -11 answer LlmEntry 0 0
+src at 10870 10888
+lines 0 1
+temps
+code 06091112
+end
+method i
+cm 4 0 3 0 setOutcome:answer:duration:cached: LlmEntry 0 1
+src at 10891 11021
+lines 0 1
+temps o a ms c
+code 05000a070d05011c00000a040d05010a090d05020a050d05030a060d12
+sym size
+end
+method i
+cm 2 0 3 0 setPrompt:answer: LlmEntry 0 0
+src at 11024 11075
+lines 0 1
+temps p a
+code 05000a080d05010a090d12
+end
+method i
+cm 1 0 7 0 printOn: LlmEntry 0 8
+src at 11078 11235
+lines 0 1
+temps aStream
+code 05000e04000f01010d0e06070e011a02091517000d04030f01010d0e0606152600040414280004050f01010d04060f07010d12
+str 4c6c6d456e74727928
+sym nextPutAll:
+sym ==
+str 3f
+str 20636163686564
+str 
+char 41
+sym nextPut:
+end
+endclass
+class define LlmJournal Object 223 -
+ivars entries limit journalChars
+method c
+cm 0 0 5 0 new LlmJournal 1 4
+src at 11324 11373
+lines 0 1
+temps
+code 000f0000040104020f03021112
+sym basicNew
+int 1000
+int 2000
+sym setLimit:chars:
+end
+method c
+cm 2 0 5 0 limit:chars: LlmJournal 1 2
+src at 11396 11453
+lines 0 1
+temps n c
+code 000f0000050005010f01021112
+sym basicNew
+sym setLimit:chars:
+end
+method i
+cm 2 0 4 0 setLimit:chars: LlmJournal 0 5
+src at 11456 11558
+lines 0 1
+temps n c
+code 050004000f01010a010d050104020f01010a020d07030f04000a000d12
+int 1
+sym max:
+int 0
+global OrderedCollection
+sym new
+end
+method i
+cm 0 0 3 0 entries LlmJournal 0 1
+src at 11561 11589
+lines 0 1
+temps
+code 06000f00001112
+sym asArray
+end
+method i
+cm 0 0 3 0 size LlmJournal 0 1
+src at 11592 11614
+lines 0 1
+temps
+code 06001c00001112
+sym size
+end
+method i
+cm 1 0 6 0 cut: LlmJournal 0 5
+src at 11617 11730
+lines 0 1
+temps aString
+code 0500011a0009150d0001141e000500040105001c020006020f03010f04021112
+sym ==
+int 1
+sym size
+sym min:
+sym copyFrom:to:
+end
+method i
+cm 1 0 4 0 add: LlmJournal 0 4
+src at 11733 11851
+lines 0 2 23 3 31 4
+temps anEntry
+code 06001c000006011a010515150006000f0200141600010d060005000f03010d05001112
+sym size
+sym >=
+sym removeFirst
+sym addLast:
+end
+method i
+cm 5 1 7 0 record:outcome:answer:duration:cached: LlmJournal 0 11
+src at 11854 12149
+lines 0 3 15 4 40 5 61 6
+temps aRequest o a ms c e
+code 070007010f020005000f030209050d0505050105020e011a04091520000d0405050305040f06040d05050005000f07000f08010005020f08010f09020d0005050f0a011112
+global LlmEntry
+global Delay
+sym millisecondClock
+sym time:request:
+sym ==
+str 
+sym setOutcome:answer:duration:cached:
+sym prompt
+sym cut:
+sym setPrompt:answer:
+sym add:
+end
+method i
+cm 0 0 4 0 calls LlmJournal 0 2
+src at 12203 12247
+lines 0 1
+temps
+code 060017000f01011112
+block
+cm 1 0 3 0 . LlmJournal 0 1
+src -
+lines 0 1
+temps e
+code 05000f000013
+sym isCached
+end
+sym reject:
+end
+method i
+cm 0 0 5 0 totalDurationMs LlmJournal 0 3
+src at 12250 12321
+lines 0 1
+temps
+code 0600040017010f02021112
+int 0
+block
+cm 2 0 4 0 . LlmJournal 0 2
+src -
+lines 0 1
+temps s e
+code 050005010f00001a010013
+sym durationMs
+sym +
+end
+sym inject:into:
+end
+endclass
+class define LlmOffline LlmError 248 -
+endclass
+class define LlmClient Object 250 -
+ivars command cache journal offline
+method c
+cm 1 0 6 0 command: LlmClient 1 4
+src at 12446 12550
+lines 0 1
+temps anLlmCommand
+code 000f0000050007010f000007020f00000f03031112
+sym new
+global LlmCache
+global LlmJournal
+sym setCommand:cache:journal:
+end
+method c
+cm 2 0 6 0 command:cache: LlmClient 1 3
+src at 12572 12684
+lines 0 1
+temps anLlmCommand aCache
+code 000f00000500050107010f00000f02031112
+sym new
+global LlmJournal
+sym setCommand:cache:journal:
+end
+method c
+cm 0 0 4 0 claude LlmClient 1 3
+src at 12706 12749
+lines 0 1
+temps
+code 0007000f01000f02011112
+global LlmCommand
+sym claude
+sym command:
+end
+method i
+cm 3 0 3 0 setCommand:cache:journal: LlmClient 0 0
+src at 12752 12846
+lines 0 1
+temps c k j
+code 05000a000d05010a010d05020a020d030a030d12
+end
+method i
+cm 0 0 3 -5 isOffline LlmClient 0 0
+src at 12931 12953
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 1 0 4 0 offline: LlmClient 0 1
+src at 12956 13005
+lines 0 1
+temps aBoolean
+code 0500021a00090a030d12
+sym ==
+end
+method i
+cm 1 0 4 0 forget: LlmClient 0 2
+src at 13068 13115
+lines 0 1
+temps aRequest
+code 060105000f00000f01010d12
+sym key
+sym remove:
+end
+method i
+cm 0 0 3 -2 command LlmClient 0 0
+src at 13118 13138
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 cache LlmClient 0 0
+src at 13141 13157
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 journal LlmClient 0 0
+src at 13160 13180
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 1 4 8 0 ask: LlmClient 0 27
+src at 13183 14216
+lines 0 3 13 4 26 5 41 6 55 7 60 8 74 9 88 10 96 11 98 12 100 14 108 15 137 16 150 17 173 18
+temps aRequest hit t0 r text
+code 060105000f00001c010109010d0501011a0209151a000114360006020500040305010404020f05050d07060501020104040f070411010d0603155600060205000408010404030f05050d0709040a0f0b011101145700010d070c0f0d0009020d170e070f17100f110209030d05030f1200041305030f12001c140005000f15000f16010f170209040d060105000f000005041c18020d0602050004030504070c0f0d0005021a1901030f05050d07060504030503041a1c0101070c0f0d0005021a19010f07041112
+sym key
+sym at:
+sym ==
+sym ok
+int 0
+sym record:outcome:answer:duration:cached:
+global LlmReply
+sym text:cached:cost:duration:
+sym offline
+global LlmOffline
+str 6c6c6d3a206f66666c696e652c20616e642074686520616e73776572206973206e6f7420696e20746865206361636865
+sym signal:
+global Delay
+sym millisecondClock
+block
+cm 0 0 4 0 . LlmClient 0 1
+src -
+lines 0 11
+temps
+code 06000801000f000113
+sym run:
+end
+global LlmError
+block
+cm 1 0 8 0 . LlmClient 0 9
+src -
+lines 0 13 39 14
+temps e
+code 0602080100050007000f0101151400040214160004030107040f05000801021a0601030f07050d05000f080013
+global LlmTimeout
+sym isKindOf:
+sym timeout
+sym error
+global Delay
+sym millisecondClock
+sym -
+sym record:outcome:answer:duration:cached:
+sym pass
+end
+sym on:do:
+sym first
+int 1
+sym size
+sym maxChars
+sym min:
+sym copyFrom:to:
+sym at:put:
+sym -
+int 2
+end
+method i
+cm 1 0 5 0 askPrompt: LlmClient 0 4
+src at 14219 14288
+lines 0 1
+temps aString
+code 00070005000f01010f02010f03001112
+global LlmRequest
+sym prompt:
+sym ask:
+sym text
+end
+endclass
 file 89-netwatch.st 5528 828926823
 class define NetEvent Object 21 -
 ivars kind source detail time
@@ -424312,6 +425571,751 @@ sym signal:
 sym totalDegree
 sym maxDegree
 str 6361733a2064656772656520746f6f2068696768
+end
+endclass
+file 99-learnexplain.st 10570 96556045
+class define ExplanationError LearnError 15 -
+endclass
+class define Explanation Object 17 -
+ivars steps answer source
+method c
+cm 0 0 3 -1000003 maxSteps Explanation 1 1
+src at 1329 1345
+lines 0 1
+temps
+code 04001112
+int 12
+end
+method c
+cm 0 0 3 -1000003 maxText Explanation 1 1
+src at 1369 1385
+lines 0 1
+temps
+code 04001112
+int 600
+end
+method c
+cm 0 0 3 -1000003 maxCalc Explanation 1 1
+src at 1409 1425
+lines 0 1
+temps
+code 04001112
+int 200
+end
+method c
+cm 1 2 6 0 fromJson: Explanation 1 29
+src at 1532 2765
+lines 0 3 12 4 36 5 48 6 93 7 95 12 103 13 132 14
+temps aString v steps
+code 1700070117020f030209010d050107040f0501151a0001142300070604070f080111010d05010409170a0f0b0209020d0502070c0f0501154b0005021c0d00040e000f0f000f1002144c000315530001145c00070604110f080111010d050217120f130109020d0501041417150f0b020f1600157a0001148300070604170f080111010d000f180005020f19000501041a1c1b0105000f1c031112
+block
+cm 0 0 5 0 . Explanation 1 3
+src -
+lines 0 3
+temps
+code 0700000801000f01010f020113
+global Json
+sym jsonPartOf:
+sym parse:
+end
+global JsonError
+block
+cm 1 0 4 0 . Explanation 1 3
+src -
+lines 0 3
+temps e
+code 070004010f02011b130113
+global ExplanationError
+str 6578706c616e6174696f6e3a206e6f74204a534f4e
+sym signal:
+end
+sym on:do:
+global Dictionary
+sym isKindOf:
+global ExplanationError
+str 6578706c616e6174696f6e3a20616e206f626a656374206578706563746564
+sym signal:
+str 7374657073
+block
+cm 0 0 3 0 . Explanation 1 0
+src -
+lines 0 5
+temps
+code 0113
+end
+sym at:ifAbsent:
+global SequenceableCollection
+sym size
+int 1
+sym maxSteps
+sym between:and:
+str 6578706c616e6174696f6e3a203120746f203132207374657073206578706563746564
+block
+cm 1 2 7 0 . Explanation 1 25
+src -
+lines 0 8 25 9 49 10 93 11 148 12
+temps s t c
+code 050007000f0101150e0001141800070204030f04011b13010d0500040517060f070209010d0500040817090f070209020d05010f0a00154a0005011c0b00040c000f0d000f0e02144b000315520001145c000702040f0f04011b13010d0502011a100916810005020f0a00157d0005021c0b00000f11001a1204147e00031482000215890001149300070204130f04011b13010d071404150f16010e040c05010f17020d0e04150502011a100916b80005020f180014b9000215c0000114c20005020f17020d13
+global Dictionary
+sym isKindOf:
+global ExplanationError
+str 6578706c616e6174696f6e3a2061207374657020697320616e206f626a656374
+sym signal:
+str 74657874
+block
+cm 0 0 3 0 . Explanation 1 0
+src -
+lines 0 9
+temps
+code 0113
+end
+sym at:ifAbsent:
+str 63616c63
+block
+cm 0 0 3 0 . Explanation 1 0
+src -
+lines 0 9
+temps
+code 0113
+end
+sym isString
+sym size
+int 1
+sym maxText
+sym between:and:
+str 6578706c616e6174696f6e3a20612073746570206e6565647320612074657874
+sym ==
+sym maxCalc
+sym <=
+str 6578706c616e6174696f6e3a206261642063616c63756c6174696f6e
+global Array
+int 2
+sym basicNew:
+sym basicAt:put:
+sym isEmpty
+end
+sym collect:
+str 616e73776572
+block
+cm 0 0 3 0 . Explanation 1 0
+src -
+lines 0 13
+temps
+code 0113
+end
+sym isString
+str 6578706c616e6174696f6e3a20616e20616e73776572206578706563746564
+sym new
+sym asArray
+str 616e73776572
+sym at:
+sym setSteps:answer:source:
+end
+method c
+cm 1 2 5 0 jsonPartOf: Explanation 1 11
+src at 2878 3111
+lines 0 3 10 4 18 5 62 6 95 7
+temps aString a b
+code 050004000f010109010d05001c020009020d050204031a0403152b00050005021c050104061a0707142c0003153c00050204081a090109020d141200010d050104031a0403155200050205011a040314530003155a0001145e00050011010d0500050105020f0a021112
+char 123
+sym indexOf:
+sym size
+int 0
+sym >
+sym at:
+char 125
+sym ~=
+int 1
+sym -
+sym copyFrom:to:
+end
+method i
+cm 3 0 3 0 setSteps:answer:source: Explanation 0 0
+src at 3114 3186
+lines 0 1
+temps s a t
+code 05000a000d05010a010d05020a020d12
+end
+method i
+cm 0 0 3 -2 steps Explanation 0 0
+src at 3223 3239
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 answer Explanation 0 0
+src at 3242 3260
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 source Explanation 0 0
+src at 3263 3281
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 4 0 calculations Explanation 0 5
+src at 3284 3365
+lines 0 1
+temps
+code 060017000f010117020f03010f04001112
+block
+cm 1 0 3 0 . Explanation 0 1
+src -
+lines 0 1
+temps s
+code 05000f000013
+sym last
+end
+sym collect:
+block
+cm 1 0 4 0 . Explanation 0 1
+src -
+lines 0 1
+temps c
+code 0500011a000913
+sym ==
+end
+sym reject:
+sym asArray
+end
+method i
+cm 1 1 5 0 problemFor: Explanation 0 14
+src at 3488 3898
+lines 0 2 10 3 28 5 48 4 75 6
+temps anItem v
+code 000f000017010f02010d1703070417050f06020e011a0709152d000d040806010f0901040a0f09011101144a0009010d05010f0b00153c0001144a00040c06010f0901040d0f090111010d011112
+sym calculations
+block
+cm 1 0 5 0 . Explanation 0 4
+src -
+lines 0 2
+temps c
+code 0005000801000f000215100001141f00040105000f020104030f02011b130113
+sym calculation:isRightFor:
+str 4c652063616c63756c20c2ab20
+sym ,
+str 20c2bb2065737420666175782e
+end
+sym do:
+block
+cm 0 0 4 0 . Explanation 0 1
+src -
+lines 0 3
+temps
+code 08010006010f000113
+sym correct:
+end
+global Error
+block
+cm 1 0 3 0 . Explanation 0 0
+src -
+lines 0 3
+temps e
+code 0113
+end
+sym on:do:
+sym ==
+str 4c612072c3a9706f6e73652066696e616c6520c2ab20
+sym ,
+str 20c2bb2065737420696c6c697369626c652e
+sym isCorrect
+str 4c612072c3a9706f6e73652066696e616c6520c2ab20
+str 20c2bb206e2765737420706173206c612072c3a9706f6e736520617474656e6475652e
+end
+method i
+cm 2 1 5 0 calculation:isRightFor: Explanation 0 12
+src at 3901 4272
+lines 0 3 12 4 28 5 48 6 69 7
+temps c anItem e
+code 1700070117020f030209020d05020f040015180001141b000311010d1705070117060f0302152e00021101142f00010d05010f070004081a0909154100011444000311010d170a0701170b0f03021112
+block
+cm 0 0 4 0 . Explanation 0 2
+src -
+lines 0 3
+temps
+code 07000801000f010113
+global Cas
+sym parse:
+end
+global CasError
+block
+cm 1 0 3 0 . Explanation 0 0
+src -
+lines 0 3
+temps x
+code 031b130113
+end
+sym on:do:
+sym isEquation
+block
+cm 0 0 5 0 . Explanation 0 4
+src -
+lines 0 5
+temps
+code 07000801020f01000801020f02000f030213
+global Cas
+sym left
+sym right
+sym equivalent:to:
+end
+block
+cm 1 0 3 0 . Explanation 0 0
+src -
+lines 0 5
+temps x
+code 0313
+end
+sym form
+sym solution
+sym ==
+block
+cm 0 0 6 0 . Explanation 0 4
+src -
+lines 0 7
+temps
+code 070008010207000801010f01000f02010f030213
+global Cas
+sym task
+sym parse:
+sym equation:equivalentTo:
+end
+block
+cm 1 0 3 0 . Explanation 0 0
+src -
+lines 0 7
+temps x
+code 0313
+end
+end
+method i
+cm 0 0 4 0 lines Explanation 0 3
+src at 4301 4410
+lines 0 1
+temps
+code 060017000f01010f02001112
+block
+cm 1 0 4 0 . Explanation 0 5
+src -
+lines 0 1
+temps s
+code 05000f0000011a010915140005000f020014260005000f020004030f040105000f00000f040113
+sym last
+sym ==
+sym first
+str 202020
+sym ,
+end
+sym collect:
+sym asArray
+end
+endclass
+class define Explainer Object 74 -
+ivars client graph maxAttempts attempts
+method c
+cm 2 0 5 0 client:graph: Explainer 1 2
+src at 4504 4598
+lines 0 1
+temps anLlmClientOrNil aGraph
+code 000f0000050005010f01021112
+sym new
+sym setClient:graph:
+end
+method i
+cm 2 0 3 0 setClient:graph: Explainer 0 3
+src at 4601 4703
+lines 0 1
+temps c g
+code 05000a000d05010a010d04000a020d07010f02000a030d12
+int 3
+global OrderedCollection
+sym new
+end
+method i
+cm 0 0 3 -4 maxAttempts Explainer 0 0
+src at 4706 4734
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 1 0 4 0 maxAttempts: Explainer 0 4
+src at 4737 4788
+lines 0 1
+temps n
+code 050004000f010104020f03010a020d12
+int 1
+sym max:
+int 5
+sym min:
+end
+method i
+cm 0 0 3 0 attempts Explainer 0 1
+src at 4875 4905
+lines 0 1
+temps
+code 06030f00001112
+sym asArray
+end
+method i
+cm 0 0 4 0 system Explainer 0 6
+src at 4908 5461
+lines 0 2 2 3 7 4 12 5 17 6
+temps
+code 040004010f020104030f020104040f020104050f02011112
+str 547520657320756e2070726f66657373657572206465206d617468c3a96d61746971756573206269656e7665696c6c616e74206574207269676f75726575782c206465206e697665617520756e69766572736974616972652c20717569206578706c6971756520c3a020756e20c3a96cc3a8766520646520636f6c6cc3a867652e20
+str 52c3a9706f6e647320756e697175656d656e742070617220756e206f626a6574204a534f4e203a207b227374657073223a205b7b2274657874223a2022e280a6222c202263616c63223a2022e280a6227d5d2c2022616e73776572223a2022e280a6227d2e20
+sym ,
+str 417520706c757320313220c3a974617065732c2063686163756e6520636f757274652e202263616c63222028666163756c7461746966292065737420756e2063616c63756c20657861637420c3a96372697420636f6d6d6520756e6520c3a967616c6974c3a92076726169652c20
+str 61766563202a206f7520696d706c69636974652c202f2c205e2c2073717274282029203a20706172206578656d706c652022322878202b203129203d203278202b203222206f752022335e32202b20345e32203d203235222e20
+str 22616e737765722220657374206c612072c3a9706f6e73652066696e616c652c2064616e73206c61206dc3aa6d6520c3a9637269747572652e
+end
+method i
+cm 2 3 7 0 promptFor:response: Explainer 0 22
+src at 5464 6100
+lines 0 3 13 4 26 5 56 6 79 7 110 8 129 9 161 10 169 11
+temps anItem aString n s m
+code 060105000f00001c010109020d070207030f04000f050109030d05030e04060f07010d0e05020f08000f07010d0e04090f07010d0f0a000d05030e040b0f07010d0e05000f0c000f07010d0f0a000d05030e040d0f07010d0e05010e011a0e091566000d040f0f07010d0f0a000d00050005010f10020e011a0e0916a00009040d05030e04110f07010d0e050205040f12010f07010d0e04130f07010d0f0a000d050304140f07010d05030f15001112
+sym notion
+sym at:
+global WriteStream
+global String
+sym new
+sym on:
+str 4e6f74696f6e203a20
+sym nextPutAll:
+sym name
+str 2e
+sym nl
+str 4578657263696365203a20
+sym statement
+str 52c3a9706f6e7365206465206c27c3a96cc3a87665203a20
+sym ==
+str 287061732064652072c3a9706f6e736529
+sym misconceptionOf:response:
+str 436f6e667573696f6e2070726f6261626c65203a20
+sym describeMisconception:
+str 2e
+str 4578706c697175652070617320c3a02070617320636f6d6d656e742074726f75766572206c6120626f6e6e652072c3a9706f6e73652e
+sym contents
+end
+method i
+cm 2 0 5 0 misconceptionOf:response: Explainer 0 5
+src at 6103 6256
+lines 0 2 17 3
+temps anItem aString
+code 0501011a0009150f00011101141000010d1701070217030f04021112
+sym ==
+block
+cm 0 0 4 0 . Explainer 0 2
+src -
+lines 0 3
+temps
+code 0801000801010f00010f010013
+sym correct:
+sym misconception
+end
+global Error
+block
+cm 1 0 3 0 . Explainer 0 0
+src -
+lines 0 3
+temps e
+code 0113
+end
+sym on:do:
+end
+method i
+cm 2 8 7 0 explain:response: Explainer 0 36
+src at 6337 7396
+lines 0 3 11 4 16 5 45 6 60 7 77 8 81 10 89 11 101 12 125 13 134 14 182 15 191 16 240 17 248 18 296 19
+temps anItem aString base prompt i - req text ex problem
+code 00050005010f000209020d050209030d0600011a010915260000050005010f02021101142700010d040309040d060209050d050405051a04041526010705000f060005030104070f080409060d1709070a170b0f0c0209070d170d070e170f0f0c0209080d0508011a01091573000410147a00050805000f110109090d0509011a010915bd000603071204130f14010e040305060f15020d0e041605070f15020d0e041704180f15020d0e0413010f15020d0f19010d0508110114be00010d0603071204130f14010e040305060f15020d0e041605070f15020d0e0417041a0f15020d0e041305090f15020d0f19010d060005060f1b010d0502071c071d0f1e000f1f010f200104210f200105090f200104220f200109030d050404031a230009040d143200010d00050005010f02021112
+sym promptFor:response:
+sym ==
+sym builtIn:response:
+int 1
+sym <=
+global LlmRequest
+sym system
+int 6000
+sym system:prompt:model:maxChars:
+block
+cm 0 0 4 0 . Explainer 0 2
+src -
+lines 0 8
+temps
+code 06000801060f00010f010013
+sym ask:
+sym text
+end
+global LlmError
+block
+cm 1 0 7 0 . Explainer 0 11
+src -
+lines 0 9 52 10
+temps e
+code 0603070004010f02010e04030801060f04020d0e0405010f04020d0e040604070f04020d0e040105000f08000f04020d0f09010d000801000801010f0a021b130113
+global Array
+int 4
+sym basicNew:
+int 1
+sym basicAt:put:
+int 2
+int 3
+sym failed
+sym messageText
+sym add:
+sym builtIn:response:
+end
+sym on:do:
+block
+cm 0 0 4 0 . Explainer 0 2
+src -
+lines 0 11
+temps
+code 07000801070f010113
+global Explanation
+sym fromJson:
+end
+global ExplanationError
+block
+cm 1 0 3 0 . Explainer 0 0
+src -
+lines 0 11
+temps e
+code 0113
+end
+str 4c612072c3a9706f6e7365206e65207375697420706173206c6520666f726d6174204a534f4e2064656d616e64c3a92e
+sym problemFor:
+global Array
+int 4
+sym basicNew:
+sym basicAt:put:
+int 2
+int 3
+sym accepted
+sym add:
+sym rejected
+sym forget:
+global String
+global Character
+sym lf
+sym with:
+sym ,
+str 54612072c3a9706f6e7365207072c3a963c3a964656e7465206120c3a974c3a9207265667573c3a965203a20
+str 205265636f6d6d656e63652e
+sym +
+end
+method i
+cm 2 3 9 0 builtIn:response: Explainer 0 22
+src at 7493 7918
+lines 0 3 13 4 21 5 32 6 90 7 133 8
+temps anItem aString steps m n
+code 060105000f00001c010109040d07020f030009020d00050005010f040209030d0503011a0509152d00011459000502070604070f08010e0409040a050405030f0b010f0c01040d0f0c010f0e020d0e0407010f0e020d0f0f010d0502070604070f08010e0409041005000f11000f0c0104120f0c010f0e020d0e0407010f0e020d0f0f010d07130f030005020f140005000f1100010f15031112
+sym notion
+sym at:
+global OrderedCollection
+sym new
+sym misconceptionOf:response:
+sym ==
+global Array
+int 2
+sym basicNew:
+int 1
+str 417474656e74696f6e203a20
+sym describeMisconception:
+sym ,
+str 2e
+sym basicAt:put:
+sym add:
+str 52c3a9706f6e736520617474656e647565203a20
+sym answer
+str 2e
+global Explanation
+sym asArray
+sym setSteps:answer:source:
+end
+endclass
+class define FreeAnswerAnalysis Object 138 -
+ivars verdict misconception feedback
+method c
+cm 0 0 3 -1000003 verdicts FreeAnswerAnalysis 1 1
+src at 8027 8068
+lines 0 1
+temps
+code 04001112
+array 3
+sym correct
+sym partial
+sym wrong
+end
+method c
+cm 2 5 7 0 fromJson:notion: FreeAnswerAnalysis 1 32
+src at 8182 9142
+lines 0 3 12 4 36 5 48 6 89 7 101 8 156 9 168 10 212 11
+temps aString aNotion v verdict m f x
+code 1700070117020f030209020d050207040f0501151a0001142300070604070f080111010d05020409170a0f0b0209030d05030f0c00154700000f0d0005030f0e000f0f0114480003154f0001145800070604100f080111010d0502041117120f0b0209040d0504011a1309168a0005040f0c0015860005010f140005040f0e000f0f0114870003148b000215920001149b00070604150f080111010d0502041617170f0b0209050d05050f0c0015c20005051c18000419071a0f1b000f1c0214c3000315ca000114d3000706041d0f080111010d000f1e0005030f0e0005040e011a130916ef0009060d05060f0e0005050f1f031112
+block
+cm 0 0 5 0 . FreeAnswerAnalysis 1 4
+src -
+lines 0 3
+temps
+code 070007010801000f02010f030113
+global Json
+global Explanation
+sym jsonPartOf:
+sym parse:
+end
+global JsonError
+block
+cm 1 0 4 0 . FreeAnswerAnalysis 1 3
+src -
+lines 0 3
+temps e
+code 070004010f02011b130113
+global ExplanationError
+str 616e616c797369733a206e6f74204a534f4e
+sym signal:
+end
+sym on:do:
+global Dictionary
+sym isKindOf:
+global ExplanationError
+str 616e616c797369733a20616e206f626a656374206578706563746564
+sym signal:
+str 76657264696374
+block
+cm 0 0 3 0 . FreeAnswerAnalysis 1 0
+src -
+lines 0 5
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym isString
+sym verdicts
+sym asSymbol
+sym includes:
+str 616e616c797369733a20756e6b6e6f776e2076657264696374
+str 6d6973636f6e63657074696f6e
+block
+cm 0 0 3 0 . FreeAnswerAnalysis 1 0
+src -
+lines 0 7
+temps
+code 0113
+end
+sym ==
+sym misconceptionIds
+str 616e616c797369733a20756e6b6e6f776e206d6973636f6e63657074696f6e
+str 666565646261636b
+block
+cm 0 0 3 0 . FreeAnswerAnalysis 1 0
+src -
+lines 0 9
+temps
+code 0113
+end
+sym size
+int 1
+global Explanation
+sym maxText
+sym between:and:
+str 616e616c797369733a206120666565646261636b206578706563746564
+sym new
+sym setVerdict:misconception:feedback:
+end
+method i
+cm 3 0 3 0 setVerdict:misconception:feedback: FreeAnswerAnalysis 0 0
+src at 9145 9239
+lines 0 1
+temps v m f
+code 05000a000d05010a010d05020a020d12
+end
+method i
+cm 0 0 3 -2 verdict FreeAnswerAnalysis 0 0
+src at 9242 9262
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 misconception FreeAnswerAnalysis 0 0
+src at 9265 9297
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 feedback FreeAnswerAnalysis 0 0
+src at 9300 9322
+lines 0 1
+temps
+code 06021112
+end
+method c
+cm 4 2 7 0 of:question:notion:client: FreeAnswerAnalysis 1 26
+src at 9448 10393
+lines 0 3 17 4 30 5 74 6 92 7 98 8 109 9 111 10 113 11 127 12
+temps anAnswer aQuestion aNotion aClient s req
+code 0503011a0009150f00011101141000010d070107020f03000f040109040d05040e04050f06010d0e05020f07000f06010d0e0f08000d0e04090f06010d0e05010f06010d0e0f08000d0e040a0f06010d0e05000f06010d0e0f08000d040b0f06010d05020f0c00170d0f0e010d070f041005040f11000104120f130409050d1714071507160f170117180f19021112
+sym ==
+global WriteStream
+global String
+sym new
+sym on:
+str 4e6f74696f6e203a20
+sym nextPutAll:
+sym name
+sym nl
+str 5175657374696f6e203a20
+str 52c3a9706f6e7365206465206c27c3a96cc3a87665203a20
+str 436f6e667573696f6e7320636f6e6e75657320286964656e74696669616e747329203a20
+sym misconceptions
+block
+cm 1 0 5 0 . FreeAnswerAnalysis 1 5
+src -
+lines 0 8
+temps m
+code 0801040e05000f00000f01010d0e04020f01010d0e05000f03000f01010d04040f010113
+sym first
+sym nextPutAll:
+str 2028
+sym last
+str 2920
+end
+sym do:
+global LlmRequest
+str 547520c3a976616c756573206c612072c3a9706f6e7365206c69627265206427756e20c3a96cc3a876652e2052c3a9706f6e647320756e697175656d656e742070617220756e206f626a6574204a534f4e203a207b2276657264696374223a2022636f727265637422207c20227061727469616c22207c202277726f6e67222c20226d6973636f6e63657074696f6e223a20756e206964656e74696669616e74206465206c61206c69737465206f75206e756c6c2c2022666565646261636b223a2022756e65206f752064657578207068726173657320706f7572206c27c3a96cc3a87665227d2e
+sym contents
+int 2000
+sym system:prompt:model:maxChars:
+block
+cm 0 0 5 0 . FreeAnswerAnalysis 1 3
+src -
+lines 0 12
+temps
+code 000801030801050f00010f01000801020f020213
+sym ask:
+sym text
+sym fromJson:notion:
+end
+global LearnError
+global LlmError
+sym ,
+block
+cm 1 0 3 0 . FreeAnswerAnalysis 1 0
+src -
+lines 0 12
+temps e
+code 0113
+end
+sym on:do:
 end
 endclass
 file 99-learnfigures.st 6156 827265741

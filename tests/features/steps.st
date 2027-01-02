@@ -16,7 +16,7 @@ StepDefinitions subclass: DateSteps [
 
 "Apprendre (tests/features/learn.feature)"
 StepDefinitions subclass: LearnSteps [
-  | graph item verdict figure |
+  | graph item verdict figure explainer explanation answers |
   mathsGraph [ <given: 'the maths knowledge graph'> graph := KnowledgeGraph maths ]
   atLeast: n [ <then: 'it has at least {int} notions'> (self expect: graph size >= n) to beTrue ]
   notion: a needs: b and: c [
@@ -48,4 +48,18 @@ StepDefinitions subclass: LearnSteps [
   move: p x: x y: y [ <when: 'I move {string} to {int}, {int}'> figure move: p asSymbol x: x y: y ]
   point: p x: x y: y [ <then: '{string} is at {int}, {int}'> (self expect: (figure positionOf: p asSymbol)) to equal: {x. y} ]
   consistent [ <then: 'every constraint of the figure holds'> (self expect: figure violations) to equal: #() ]
+  explanation: c1 then: c2 [
+    <given: 'a model that first explains {string} then {string}'>
+    answers := {c1. c2} collect: [:c | | d st |
+      st := Dictionary new. st at: 'text' put: 'On développe.'; at: 'calc' put: c.
+      d := Dictionary new. d at: 'steps' put: {st}; at: 'answer' put: item answer.
+      Json print: d]
+  ]
+  askExplanation [
+    <when: 'I ask for an explanation'>
+    explainer := Explainer client: (LlmClient command: (LlmReplay answers: answers)) graph: KnowledgeGraph maths.
+    explanation := explainer explain: item response: nil
+  ]
+  outcomes: s [ <then: 'the explanations are {string}'> (self expect: (explainer attempts collect: [:a | (a at: 3) asString]) asArray) to equal: s substrings asArray ]
+  shown: c [ <then: 'the explanation shown computes {string}'> (self expect: explanation calculations) to equal: {c} ]
 ]

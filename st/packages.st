@@ -132,12 +132,15 @@
   #('Tableur-outils' 'outils du bureau : tableur'
     #('Bureau' 'Système' 'Tableur')
     #('99-sheetchart' '99-sheettool'))
+  #('Llm' 'language model behind a local command (the Claude CLI): requests, cache, journal'
+    #('Base objet' 'Noyau' 'Système' 'Types')
+    #('89-llm'))
   #('Vectoriel' 'vector drawings: scenes, SVG, raster, Braille console, native view'
     #('Bureau' 'Noyau')
     #('93-vector' '93-vectorfigure'))
   #('Apprendre' 'adaptive learning: knowledge graph, learners, exercises, computer algebra'
-    #('Bureau' 'Noyau' 'Vectoriel')
-    #('99-learn' '99-learncas' '99-learnfigures' '99-learnmastery' '99-learnmaths'))
+    #('Bureau' 'Llm' 'Noyau' 'Vectoriel')
+    #('99-learn' '99-learncas' '99-learnexplain' '99-learnfigures' '99-learnmastery' '99-learnmaths'))
   #('Apprendre-outils' 'outils du bureau : Apprendre'
     #('Apprendre' 'Bureau')
     #('99-learnapp'))

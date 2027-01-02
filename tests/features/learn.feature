@@ -37,3 +37,10 @@ Feature: Apprendre, exercises checked by computer algebra
     When I move "C" to 60, 30
     Then "I" is at 85, 55
     And every constraint of the figure holds
+
+  Scenario: An explanation with a wrong calculation is rejected and asked again
+    Given the exercise "2(x + 3)" to expand and reduce
+    And a model that first explains "2(x + 3) = 2x + 7" then "2(x + 3) = 2x + 6"
+    When I ask for an explanation
+    Then the explanations are "rejected accepted"
+    And the explanation shown computes "2(x + 3) = 2x + 6"

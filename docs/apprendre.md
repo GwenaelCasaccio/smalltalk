@@ -243,3 +243,51 @@ GeoView on: f.                          "drag with the mouse; Space and the arro
 - Coordinates are exact integers and fractions, so the constraints hold exactly after any move.
 - A move that would leave a construction without meaning (parallel lines, two equal points) is
   refused with `GeoError`, and nothing changes.
+
+## Language model
+
+Apprendre asks a language model for explanations and for readings of free answers. The model is a
+local command: by default the **Claude CLI** in print mode. The system holds no network code and no
+key for it.
+
+```smalltalk
+c := LlmClient claude.                          "claude -p --output-format json, one turn, no tools"
+c := LlmClient command: (LlmCommand argv: #('my-model' '--json') format: #json).
+(c ask: (LlmRequest system: 'Tu es…' prompt: 'Explique…' model: nil maxChars: 4000)) text.
+c offline: true.                                "only the cache answers"
+c journal entries.                              "one LlmEntry per call"
+```
+
+`st/kernel/89-llm.st` (package *Llm*) is generic, and City Hall's advisers can use it too.
+
+How a call runs:
+- The prompt goes to the command on standard input, never on the command line.
+- A call has a timeout (`timeoutMs:`, 120 s by default) and a bound on what it reads (`maxBytes:`,
+  1 MB). Past either, the program is killed and `LlmError` is raised (`LlmTimeout` for the time).
+- The model name is checked, so it can never be taken as an option of the command.
+- The answer is cut to the request's `maxChars`.
+- Only the calling process waits; the rest of the system goes on.
+
+Cache, journal and tests:
+- Answers are cached by the request's key (SHA-256 of the system text, prompt, model and bound). The
+  cache lives in memory, or in an ObjectDB with `LlmCache on: db`, which outlives the session.
+- Offline, only the cache answers. A request it does not hold raises `LlmOffline`.
+- The journal keeps, for each call, the time, key, sizes, duration, whether it was cached, the
+  outcome, and the texts cut to 2,000 characters.
+- In tests, `LlmReplay answers: #(…)` stands in for the command: it answers recorded texts in turn.
+
+### Checked explanations
+
+`Explainer client: c graph: g` explains an exercise and the learner's answer.
+- The model must answer in JSON: `{"steps": [{"text": …, "calc": …}], "answer": …}`.
+- Every `calc` must be a true equality, checked by `Cas`. For an equation exercise, a step may
+  instead be an equation with the same solution as the exercise.
+- The final answer must be the expected one.
+- A rejected explanation is dropped from the cache and asked for again, with the reason, at most 3
+  times.
+- Without a checked explanation (no model, offline, a failing command, or three refusals), the
+  built-in explanation is shown: the misconception the answer reveals and the expected answer.
+
+`FreeAnswerAnalysis of: answer question: q notion: n client: c` reads a free answer. It accepts only
+a known verdict (`correct`, `partial`, `wrong`), a misconception of the notion or none, and a short
+feedback. Anything else gives nil.
