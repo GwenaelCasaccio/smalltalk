@@ -564,7 +564,9 @@ Il n'y a plus de texte intermédiaire. Le module `SysRtAsm` (texte Lisp lu, pli�
   (`ST_JIT_EMIT=3`, job `jit`) vérifie chaque LIR ; si une LIR est refusée, elle l'écrit puis s'arrête.
   Hors voie 3, une LIR refusée laisse la méthode à l'interpréteur (`stjit-asm-refused`).
 - **Étage 2** : chaque bloc et chaque point de reprise a son étiquette. Un saut avant est un `jump`.
-  Un saut arrière range `ip-sp` et ouvre la fenêtre d'interruption. Le cache de la pile garde une valeur
+  A back jump opens the interrupt window; it stores `ip-pc` and `ip-sp` only when an interrupt is
+  pending. An integer `+` or `-` writes its result straight to the register of its cell, and an
+  overflow branches straight to the send (#760). Le cache de la pile garde une valeur
   poussée comme opérande jusqu'à ce qu'elle soit rangée. Dans une méthode à boucle, les temporaires
   chauds sont en registre, écrits aussi en mémoire et relus après chaque envoi.
 - **Inline parts of sends and returns (#756)**: a send whose site has an inline cache tests the cache

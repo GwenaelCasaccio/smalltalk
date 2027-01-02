@@ -10839,17 +10839,16 @@ Object subclass: SysRuntime [
     self le: 8 d: -1 a: (self li: 1).
     ^self lplace: ok
   ]
-  "saut vers t (depuis pc, profondeur d) ; un saut arrière range ip-sp et ouvre la fenêtre
-   d''interruption"
+  "jump to t (from pc, depth d); a back jump opens the interrupt window, and stores ip-pc and ip-sp
+   only when an interrupt is pending (#760)"
   SysRtJit class >> slGoto: t from: pc d: d [
     | go w |
     t > pc ifTrue: [^self ljump: (self slLab: t)].
-    self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''ip-sp'')) b: (self li: SBase + d).
     go := self llab.
     w := self lreg.
     self le: 15 d: w.
     self le: 11 d: -1 a: (self lr: w) b: (self ll: go).
-    self le: 6 d: -1 a: (self lg: (Lisp addressOf: ''ip-pc'')) b: (self li: t).
+    self slSync: t d: d.
     self le: 13 d: -1.
     self le: 14 d: -1.
     self slRetIf: (self lbin: 28 a: (self lg: (Lisp addressOf: ''ip-ctx'')) b: (self lr: RC0) d: -1).
@@ -11181,6 +11180,16 @@ Object subclass: SysRuntime [
     s < 0 ifTrue: [^0].
     ^self le: 11 d: -1 a: (self lbin: 27 a: (self lload: (self lr: RIb) off: (32 * s) + 8 d: -1) b: (self lr: REj) d: -1) b: (self ll: slow)
   ]
+  "end of an arithmetic operation without jump: the send (at slow), then the joint (at done) with the
+   result in the register of its cell, or in the cell"
+  SysRtJit class >> slArithSlow: slow done: done op: op x: x d: d next: next [
+    self lplace: slow.
+    self slSpillAb: d.
+    op = self opIntArith ifTrue: [self slIntSlow: x next: next d: d] ifFalse: [self slSendVia: 0 x: x argc: 1 super: 0 next: next d: d. self slReloadResult: d - 2].
+    self lplace: done.
+    (d - 2) < SRN ifTrue: [^self sjSet: d - 2 k: self slReg x: (self slSr: d - 2)].
+    ^self sjSet: d - 2 k: (Lisp at: ''sk-mem'') x: 0
+  ]
   "opération arithmétique ou comparaison y (SEND_ARITH, INT_ARITH) : en ligne sur deux SmallInteger,
    sinon l''envoi ; une comparaison suivie d''un saut conditionnel saute directement"
   SysRtJit class >> slArith: op pc: pc d: d next: next e: e [
@@ -11218,10 +11227,27 @@ Object subclass: SysRuntime [
     done := self llab.
     lz := self llab.
     lf := fl ifTrue: [self llab] ifFalse: [lz].
+    "(+ and - of integers: the overflow goes straight to the send and the result straight to its
+      register, #760; A and B are still in theirs, a register is written only without overflow)"
+    y < 2 ifTrue: [
+      fl ifFalse: [lf := slow].
+      t := (d - 2) < SRN ifTrue: [self slSr: d - 2] ifFalse: [RV].
+      self slInts: y d: d else: lf.
+      y = 0
+        ifTrue: [self le: 35 d: t a: (self slB1: d) b: OA c: (self ll: slow)]
+        ifFalse: [self le: 36 d: t a: (self lpre: OA) b: (self slB1: d) c: (self ll: slow)].
+      (d - 2) < SRN ifFalse: [self slPut: d - 2 w: (self lr: RV)].
+      self ljump: done.
+      fl ifTrue: [
+        self lplace: lf.
+        self slFloatGate: next else: slow.
+        self slFloat: y.
+        self le: 11 d: -1 a: (self lr: RV) b: (self ll: slow).
+        (d - 2) < SRN ifTrue: [self le: 1 d: t a: (self lr: RV)] ifFalse: [self slPut: d - 2 w: (self lr: RV)].
+        self ljump: done].
+      ^self slArithSlow: slow done: done op: op x: x d: d next: next].
     self le: 1 d: RV a: (self li: 0).
     self slInts: y d: d else: lf.
-    y = 0 ifTrue: [self lovf: 35 d: RV a: (self slB1: d) b: OA else: (self li: 0)].
-    y = 1 ifTrue: [self lovf: 36 d: RV a: (self lpre: OA) b: (self slB1: d) else: (self li: 0)].
     y = 8 ifTrue: [
       t := self lbin: 25 a: OA b: (self li: 1) d: -1.
       self lovf: 37 d: RMul a: t b: (self slB1: d) else: (self li: 1).
@@ -11244,12 +11270,7 @@ Object subclass: SysRuntime [
       self slFloatGate: next else: slow.
       self slFloat: y.
       self ljump: lz].
-    self lplace: slow.
-    self slSpillAb: d.
-    op = self opIntArith ifTrue: [self slIntSlow: x next: next d: d] ifFalse: [self slSendVia: 0 x: x argc: 1 super: 0 next: next d: d. self slReloadResult: d - 2].
-    self lplace: done.
-    (d - 2) < SRN ifTrue: [^self sjSet: d - 2 k: self slReg x: (self slSr: d - 2)].
-    ^self sjSet: d - 2 k: (Lisp at: ''sk-mem'') x: 0
+    ^self slArithSlow: slow done: done op: op x: x d: d next: next
   ]
   "écriture d''une variable d''instance du receveur : objet gelé, l''interpréteur lève l''erreur ; surveillé
    (base objet), barrier-hit! d''abord"

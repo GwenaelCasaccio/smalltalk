@@ -3092,3 +3092,24 @@ Translations test the inline cache of a send inline, answer `^self` and getters 
 other hits to the three-argument `stjit-send-hit!`, and return to a translated sender inline. Details,
 measurements and the fully inline variant that was measured and not kept:
 [contextes.md, step 3c](contextes.md).
+
+## Fewer VM instructions in counted loops (#760, 2027-01-02)
+
+An empty translated loop cost 41 VM instructions per turn. Two sources of waste are removed in `SysRtJit`:
+- `slArith:`: an integer `+` or `-` wrote 0 in `RV`, then the result or 0 on overflow, tested `RV`, then copied it to the register of the cell. The result now goes straight to that register and the overflow branches straight to the send. The operands are intact on that path: the register is written only without overflow.
+- `slGoto:from:d:`: a back jump stored `ip-sp` at every turn. `ip-pc` and `ip-sp` are now stored only when an interrupt is pending, as `slWindow:d:` already did.
+
+Measured at `--st-jit 1`, base = #775, per turn (native: `perf stat`, median of 7, warm native cache, n = 1,000 and 10,000):
+
+| | VM instructions | native instructions |
+|---|---:|---:|
+| `1 to: n do: [:i \| ]` | 41 → 31 | 189 → 156 |
+| `[i < n] whileTrue: [i := i + 1]` | 41 → 31 | 192 → 153 |
+
+`bench/realtime/jitcost.st`: translation 89.5 M → 88.6 M instructions, added code 264,658 → 262,678. Benches (VM instructions): loop -2.8 %, ocollection -2.0 %, gc -1.2 %, pixels -0.7 %, floats -0.7 %, strings and dictionary -0.5 %, collection -0.3 %, editor +0.5 %, dbcodec +0.65 %; accessors, blocks, dbtree, desktop, fib, numbers, stcompile within 0.1 %.
+
+Not done, two other points of the ticket:
+- **Storing `i` in the context only on exits** (5 VM instructions of the 31). The memory of a context is read by everything that can run in between: a send and what it calls (`thisContext`, debugger), the collector, a process switch, deoptimization, a return from an escaped context. Each of those exits would have to store the dirty temporaries, which needs a dataflow analysis and adds code to every slow path.
+- **Checking the tag of `n` once and `i` once** (about 6 to 8 VM instructions). The integer path and the send path join after each operation, so the fact is lost there; keeping it means two copies of the loop.
+
+Test: `tests/stl/43-stjit-addloop.st` (cost bound, which the base fails at 40 and 41; same results as the interpreter at the SmallInteger bounds, on floats, fractions and large integers, with operands that are results, on a stack deeper than 16 cells; another process served during a translated loop).
