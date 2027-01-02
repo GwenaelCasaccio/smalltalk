@@ -47,3 +47,26 @@ Feature: City Hall village finances
       | merges         | result |
       | merges         | wins   |
       | does not merge | loses  |
+
+  Scenario Outline: Opening land for building brings housing prices down
+    Given the mid-size town of Sainte-Claire with seed 3
+    And the zoning plan is <zoning>
+    When the local economy runs for 48 months
+    Then the housing price index is <side> <n>
+
+    Examples:
+      | zoning | side  | n   |
+      | dense  | below | 90  |
+      | green  | above | 100 |
+
+  Scenario Outline: A rate rise puts an indebted town on alert
+    Given the mid-size town of Sainte-Claire with seed 3
+    And the town borrows 12000000 euros at a variable rate
+    When the central bank sets its rate at <rate> basis points
+    And the local economy runs for 12 months
+    Then the finance alert is <alert>
+
+    Examples:
+      | rate | alert |
+      | 100  | watch |
+      | 600  | alert |

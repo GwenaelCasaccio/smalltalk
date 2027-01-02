@@ -116,7 +116,7 @@ CityObject subclass: CityPost [
 ]
 
 CityObject subclass: CityLoan [
-  | id principal remaining rateBp years |
+  | id principal remaining rateBp years kind margin since |
   CityLoan class >> id: n principal: p remaining: r rateBp: bp years: y [ ^self new setId: n principal: p remaining: r rateBp: bp years: y ]
   setId: n principal: p remaining: r rateBp: bp years: y [ id := n. principal := p. remaining := r. rateBp := bp. years := y ]
   remaining [ ^remaining ]
@@ -126,6 +126,13 @@ CityObject subclass: CityLoan [
   annualCapital [ ^(principal // years) min: remaining ]
   annualInterest [ ^remaining * rateBp // 10000 ]
   repay [ remaining := remaining - self annualCapital ]
+  "#fixed (the default), #variable (the national rate plus a margin, revised yearly) or #structured
+   (a low rate for three years, then indexed on a currency)"
+  kind [ ^kind ifNil: [#fixed] ]
+  kind: aSymbol margin: bp since: aWeek [ kind := aSymbol. margin := bp. since := aWeek ]
+  margin [ ^margin ifNil: [0] ]
+  since [ ^since ifNil: [0] ]
+  rateBp: bp [ rateBp := (bp max: 0) min: 3000 ]
 ]
 
 "an investment: net cost paid week by week, a service raised when done"
@@ -435,8 +442,8 @@ City extend [
   debt [ ^loans inject: 0 into: [:s :l | s + l remaining] ]
   capitalDue [ ^loans inject: 0 into: [:s :l | s + l annualCapital] ]
   interestDue [ ^loans inject: 0 into: [:s :l | s + l annualInterest] ]
-  staffCost [ ^posts inject: 0 into: [:s :p | p isVacant ifTrue: [s] ifFalse: [s + p salary]] ]
-  taxRevenue: aTax [ ^(budget basePerInhabitant: aTax) * self population * (budget rateOf: aTax) // 10000 ]
+  staffCost [ ^(posts inject: 0 into: [:s :p | p isVacant ifTrue: [s] ifFalse: [s + p salary]]) + (economy isNil ifTrue: [0] ifFalse: [economy staffCost]) ]
+  taxRevenue: aTax [ (self isAbolished: aTax) ifTrue: [^0]. ^(budget basePerInhabitant: aTax) * self population * (budget rateOf: aTax) // 10000 ]
   canteenRevenue [ ^self pupils * 7 // 10 * 140 * (budget fees at: #canteen ifAbsent: [0]) // 100 ]
   recurringOf: aKind [
     ^budget recurring inject: 0 into: [:s :r | ((r at: 1) == aKind and: [(r at: 4) >= self year]) ifTrue: [s + (r at: 3)] ifFalse: [s]]
@@ -500,7 +507,7 @@ City extend [
     ^#ok
   ]
   setRate: aTax to: bp [
-    ((City taxes includes: aTax) and: [bp between: 0 and: (country maxRate: aTax)]) ifFalse: [^#refused].
+    ((City taxes includes: aTax) and: [(bp between: 0 and: (country maxRate: aTax)) and: [(self isAbolished: aTax) not]]) ifFalse: [^#refused].
     budget isVoted ifTrue: [self note: #'city.note.ratesVoted'. ^#refused].
     budget rate: aTax put: bp.
     ^#ok
@@ -527,8 +534,10 @@ City extend [
   borrow: amount years: y [
     | rate |
     ((amount between: 10000 and: 2000000) and: [y between: 5 and: 30]) ifFalse: [^#refused].
+    ((country rule: #debtLimit) notNil and: [self debtYears isNil or: [self debtYears > (country rule: #debtLimit)]]) ifTrue: [
+      self note: #'city.note.debtLimit'. ^#refused].
     (self vote: #taxes stake: -10 about: (CityText at: #'city.topic.loan')) ifFalse: [^#rejected].
-    rate := country loanRateBp + ((self debtYears isNil or: [self debtYears > 120]) ifTrue: [150] ifFalse: [0]).
+    rate := self newLoanRate.
     loans add: (CityLoan id: self newId principal: amount remaining: amount rateBp: rate years: y).
     budget addCash: amount.
     self note: #'city.note.loan' args: {#amount. amount. #years. y. #rate. rate}.
@@ -586,7 +595,8 @@ City extend [
       (s at: 2) == #socialDone ifTrue: [townPlan addSocialUnits: (s at: 3). self note: #'city.note.socialDone' args: {#count. s at: 3}]]
   ]
   nationPhase: aSim [
-    "the national layer comes with step 7: here only the yearly revaluation of the tax bases"
+    "a town in a moving country (step 7, 99-cityhallnation.st); otherwise the yearly revaluation of the tax bases"
+    nation isNil ifFalse: [^self nationMonth: aSim].
     self isYearStart ifTrue: [
       City taxes do: [:t | budget base: t perInhabitant: (budget basePerInhabitant: t) * 101 // 100]]
   ]
@@ -628,7 +638,8 @@ City extend [
     self drift: #cleanliness toward: 35 + (tech isNil ifTrue: [0] ifFalse: [tech competence // 3]) random: r.
     self drift: #commerce toward: (self population // 12 min: 70) random: r.
     self drift: #health toward: 30 random: r.
-    self drift: #leisure toward: 30 + ((budget spendingOf: #subsidies) // 1000 min: 30) random: r
+    self drift: #leisure toward: 30 + ((budget spendingOf: #subsidies) // 1000 min: 30) random: r.
+    economy isNil ifFalse: [self economyMonth: r]
   ]
   drift: aService toward: target random: r [
     | v |
@@ -647,8 +658,9 @@ City extend [
     base isInteger ifFalse: [base := 0].
     attr := Dictionary new.
     City segments do: [:s | attr at: s put: (self attractivenessFor: s targets: t)].
+    City segments do: [:s | attr at: s put: (attr at: s) // 30 + (self economyPullFor: s)].
     cohorts do: [:c | | rate |
-      rate := base + ((attr at: c segment) // 30).
+      rate := base + (attr at: c segment).
       c size: c size + (r round: c size * rate over: 1000)].
     self isYearStart ifTrue: [self ageCohorts: r].
     self changed
@@ -699,11 +711,13 @@ City extend [
     | acc |
     week = 0 ifTrue: [^self].
     loans do: [:l | l repay].
+    self repriceLoans.
     loans := loans reject: [:l | l remaining <= 0].
     acc := CityAccount year: self year - 1 revenue: (budget ytdOf: #revenue) expenses: (budget ytdOf: #expenses)
       capital: (budget ytdOf: #capital) investment: (budget ytdOf: #investment) debt: self debt cash: budget cash.
     budget accounts add: acc.
     budget resetYtd.
+    self rateDebt.
     budget voted: false; submitted: false.
     budget recurring: (budget recurring select: [:x | (x at: 4) >= self year]).
     acc keepsGoldenRule
@@ -903,7 +917,8 @@ Object subclass: CityEffects [
        #(#chain #sym #int) #(#flag #sym) #(#unflag #sym) #(#vacancy #sym) #(#risk #int) #(#council)
        #(#skill #sym #int) #(#rate #sym #int) #(#spending #sym #int) #(#exodus #int)
        #(#manager #sym) #(#zoning #sym) #(#social #int)
-       #(#affair #sym #int #sym) #(#fear #int) #(#protectWitnesses) #(#intimidate))
+       #(#affair #sym #int #sym) #(#fear #int) #(#protectWitnesses) #(#intimidate)
+       #(#pool #sym) #(#sectorHealth #sym #int) #(#staffing #int) #(#loan #sym #int #int))
   ]
   CityEffects class >> check: anEffect [ ^self check: anEffect against: self kinds ]
   "anArray has a known kind and arguments of the declared classes (bounded integers)"
@@ -926,7 +941,7 @@ Object subclass: CityEffects [
     k == #cash ifTrue: [city budget addCash: (e at: 2). (e at: 2) < 0 ifTrue: [city budget addYtd: #investment amount: (e at: 2) negated]].
     k == #project ifTrue: [
       city projects add: (CityProject id: city newId key: (e at: 2) cost: (e at: 3) subsidy: (e at: 3) * (e at: 4) // 100
-        weeks: (city options delay: (e at: 5)) service: (e at: 6) delta: (e at: 7)).
+        weeks: (city options delay: (e at: 5)) + city tenderWeeks service: (e at: 6) delta: (e at: 7)).
       city note: #'city.note.projectStarted' args: {#project. CityText at: ('city.project.' , (e at: 2)) asSymbol}].
     k == #yearly ifTrue: [city budget recurring add: {e at: 2. e at: 3. e at: 4. city year + (e at: 5) - 1}].
     k == #opinion ifTrue: [city opinion: (e at: 2) by: (e at: 3) for: (e at: 4)].
@@ -948,7 +963,11 @@ Object subclass: CityEffects [
     k == #affair ifTrue: [city createAffair: (e at: 2) gravity: (e at: 3) target: (e at: 4)].
     k == #fear ifTrue: [city fear: city fear + (e at: 2)].
     k == #protectWitnesses ifTrue: [city protectWitnesses].
-    k == #intimidate ifTrue: [city intimidateWitnesses]
+    k == #intimidate ifTrue: [city intimidateWitnesses].
+    k == #pool ifTrue: [city delegatePool: (e at: 2)].
+    k == #sectorHealth ifTrue: [city economy ifNotNil: [:x | (x sector: (e at: 2)) ifNotNil: [:s | s health: s health + (e at: 3)]]].
+    k == #loan ifTrue: [city takeLoan: (e at: 3) years: (e at: 4) kind: (e at: 2)].
+    k == #staffing ifTrue: [city economy ifNotNil: [:x | x staffing: ((x staffing + (e at: 2) max: 70) min: 130)]]
   ]
   "cost of effects in euros over a term (for bots and the signature book)"
   CityEffects class >> costOf: effects [
@@ -994,10 +1013,11 @@ Object subclass: CityNames [
 
 "a scenario sets up a new city"
 Object subclass: CityScenario [
-  CityScenario class >> names [ ^#(#dyingVillage #commuterTown) ]
+  CityScenario class >> names [ ^#(#dyingVillage #commuterTown #midTown) ]
   CityScenario class >> named: aSymbol [
     aSymbol == #dyingVillage ifTrue: [^DyingVillage new].
     aSymbol == #commuterTown ifTrue: [^CommuterTown new].
+    aSymbol == #midTown ifTrue: [^MidTown new].
     ^CityError signal: 'city: unknown scenario ' , aSymbol printString
   ]
   setUp: aCity [ self subclassResponsibility ]
@@ -1199,5 +1219,5 @@ CityBot subclass: ClientelistBot [
   ]
 ]
 
-"requires: Array City CityError CityObject CityText CommuterTown Decision Dictionary IdentityDictionary Object
+"requires: Array City CityError CityObject CityText CommuterTown Decision MidTown Dictionary IdentityDictionary Object
   OrderedCollection"

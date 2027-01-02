@@ -20,6 +20,8 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Council | the 15 members: role, majority or opposition, hamlet, relation to you, pet topic; forecast of the budget vote | — |
 | Indicators | what you know of population, pupils, cash, approval and roads: value, range, source, week measured and received; your sources and what you caught them at; what is said at the café (in a small town: the general manager's monthly notes) | order an audit of the indicator |
 | Town | tier and population, zoning plan, social housing and the quota, the local paper's line and headlines | revise the zoning plan, order social housing |
+| Economy | mid-size town: the credit rating and its margin, debt capacity and the finance alert, jobs and unemployment, the six sectors, housing by district (homes, price index, vacancy), the staff level and absenteeism, delegated services, the next visit of the audit chamber | set the staff level |
+| Country and world | the government and whether it is your party, national opinion and the next elections, the economic cycle, growth, inflation, unemployment, the policy rate and the rate of new loans, energy, the version of the country's rules, the mayors' association, bills and laws with their stage, the forced grouping (deal, competences, neighbours and what each thinks of it) | lobby on a bill, join or leave the association, add or remove a partner, change seats or competences |
 | Politics | the council with each member's price, the coalition, the campaign and its lists, your promises, interest groups, the climate in town, known affairs, opinions by group and topic | pay a price, promise, merge with a list, answer an affair |
 | Org chart | the posts under the mayor, as a tree: holder, status, load, competence as you judge it, delegations; the union section; the legal number of cabinet collaborators | recruit on a vacant post, delegate on a held one, negotiate, appoint a collaborator |
 | Replay | after the game: readings that were notably wrong, false rumours, what was hidden and how you learnt it | — |
@@ -31,6 +33,7 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Ctrl-S (Partie → Enregistrer…) | save the game in a directory (one ObjectDB) |
 | Partie → Ouvrir… / Nouvelle partie | open a saved game / start again |
 | Partie → Bourg : nouvelle partie | start in Val-de-Serre, a commuter town of 1 950 inhabitants |
+| Partie → Ville moyenne : nouvelle partie | start in Sainte-Claire, a mid-size town of 28 000 inhabitants in a moving country |
 | Mairie → Voter le budget | put this year's budget to the council |
 | Mairie → Emprunter… | borrow: amount and years (the council votes) |
 | Mairie → Recruter… | fill a vacant post: contract (at once, 15 % dearer) or titular (after a competition) |
@@ -39,6 +42,7 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Mairie → Négocier avec le syndicat… | answer the union's yearly demand with a pay rise (percent) |
 | Mairie → Plan d'urbanisme… | small town: open land for building or protect it (council vote, 3 years, 2 slots) |
 | Mairie → Commander des logements sociaux… | small town: 10 to 300 homes at 1 500 € each, delivered in two years (council vote) |
+| Mairie → Fixer les effectifs… | mid-size town: staff level, 70 to 130 % of the needs |
 | Politique → Promettre… | during the campaign: promise to act on a topic (up to 8) |
 | Politique → Fusionner avec une liste… | between the rounds: absorb a list above 5 % |
 | Politique → Négocier avec un élu… | pay a councillor's price: a delegation, or an equipment in his district (30 k€) |
@@ -48,6 +52,11 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Terrain → Rencontrer un groupe… | hear one population group (2 slots) |
 | Terrain → Visiter un hameau… | see the roads for yourself (3 slots) |
 | Terrain → Commander un audit… | the truth on an indicator in 6 weeks, for 3 000 € (1 slot) |
+| Terrain → Sondage (15 k€) | mid-size town: the approval within 2 points, in 3 weeks |
+| Pays → Faire pression sur une loi… | lobby on an announced bill or one in debate (2 slots); the association doubles it, a minister from the town triples it |
+| Pays → Association des maires | join (dues of 0.10 € per inhabitant a year) or leave |
+| Pays → Intercommunalité : partenaires… / Sièges proposés… / Compétences transférées… / Taux harmonisé… | shape the grouping the law requires |
+| Pays → Proposer l'accord | the partners sign if the grouping is large enough and each of them accepts (2 slots) |
 
 ## Rules of the village (step 1)
 
@@ -147,6 +156,74 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
   estate on farmland, the nursery, the station car park, the manager and the first deputy at odds…)
   and 20 shared with the village.
 
+## The mid-size town and the local economy (step 6)
+
+- **The mid-size town** (*ville moyenne*) starts at 10 000 inhabitants (back to a small town under
+  9 000). The hall gets three deputy managers (resources, technical services, population) over ten
+  directions, and a head of the mayor's office. The finance, works and education directions report
+  every quarter, late, through their chain (a disloyal link still hides bad news). Attention grows
+  to 14 slots. A commissioned poll gives the approval within 2 points in 3 weeks.
+- **Economy** (`CityEconomy`), from the mid-size town on:
+  - six sectors (town-centre shops, out-of-town retail, crafts and building, industry, services,
+    tourism) whose health follows the business tax, roads, cleanliness, safety, leisure, building
+    permits and the national economy; their jobs make the business base and unemployment;
+  - housing by district: homes, a price index and vacancy. Permits add homes (1 % a year, 3 % with
+    land open for building, 0.3 % when it is protected); vacancy follows what is built against the
+    pressure of demand; prices follow vacancy, and the property base follows prices;
+  - migration by segment: dear housing pushes modest households out and draws the wealthy in; a
+    property tax above 25 % drives out the mobile; new homes bring families; unemployment makes
+    people leave;
+  - the staff as a whole: a level below the needs raises the load, then absenteeism, and the
+    services slip; pupils beyond the school seats bring prefabricated classrooms.
+- **Public procurement**: works in a mid-size town go through a tender, 3 to 9 months more.
+- **Delegated services**: the pool can be run directly (900 k€ a year), by a local public company
+  (750 k€, seen as it is) or by a 12-year concession (600 k€, whose real quality slips faster than
+  people see).
+- **The regional audit chamber** visits about every five years: a fair, critical or severe report
+  on the debt capacity and the delegated services; it sets the perceived quality back to the truth
+  and makes hidden affairs likelier to come out.
+- **Credit rating**, once a year from the debt capacity: AAA to B, a margin of 30 to 250 basis
+  points over the national rate on new loans. Loans are fixed, variable (the national rate plus the
+  margin, revised) or structured (a low rate for three years, then indexed on a currency). The
+  finance alert: watched above 10 years of savings to repay the debt, alert above 12, red above 15.
+- **Sainte-Claire**, the mid-size scenario: 28 000 inhabitants in six districts, 35 seats, 480
+  agents, a debt of 24 M€, a country that moves (step 7).
+- **The loops** of the plan are built in: the town centre (clean and busy streets draw shops and
+  raise prices, which push modest households out), the tax spiral, debt and rating, densification
+  (homes, families, pupils, prefabricated classrooms), organisation (staff, absence, services) and
+  information (the directions' reports).
+- The finance director's projection, `city forecast: months`, runs the economy alone on a copy.
+
+## The nation (step 7)
+
+- The mid-size town lives in a country that moves (`CityNation`, stepped every month on its own
+  random stream): the government and its party, national opinion, an economic cycle (expansion,
+  overheating, recession, recovery) with growth, inflation and unemployment, a central bank that
+  steers the policy rate toward 2 % inflation (25 basis points a month at most) and sets the rate of
+  new and variable loans (policy rate + 2.5 points + the town's margin), an energy price. The
+  village and the commuter town, tutorials, live in a country that does not move.
+- **Inflation**, every January: salaries, maintenance and general spending (plus energy) rise with
+  it; tax bases at half its pace.
+- **Laws** follow a calendar: announced (8 weeks), debate (12, the window for lobbying), vote,
+  decrees (12, or 6 months more when lobbying won an amendment), in force. A bill passes with a
+  chance that falls with lobbying and rises with national opinion; an amended law compensates 20
+  points more. Each law in force gives the country's rules (`CountryModel`) a new version. The 15
+  laws: decentralisation (30 agents and the roads, with a compensation), the forced grouping, early
+  childhood care, the business tax replaced by a share of VAT that follows growth, the staff
+  statute, office-holding limits, a spending cap (+1.2 % a year, a fine of half the excess), a grant
+  cut, a social housing quota at 25 %, a municipal police, the renovation of public buildings, rural
+  revival, a participatory budget, a debt rule (no new loan above 15 years) and the school week.
+- **National elections** every five years: an unpopular government is likely to fall. A mayor of
+  the government's party pays for its unpopularity at the local election; a mayor of the opposition
+  gains a little. A former deputy may become minister while the party governs.
+- **The forced grouping**: the law requires a grouping of at least 40 000 inhabitants. Sainte-Claire
+  can join Villeneuve-sur-Serre (46 000, which wants the presidency) or gather the three small
+  neighbours (13 500). Each partner weighs its seats against its share of the population, the gap
+  between the harmonised business tax and its own, and whether economic development is pooled. After
+  18 months without an agreement the prefect imposes the big neighbour, with seats by population and
+  every competence. The grouping takes part of the general spending (6 % per competence) into the
+  intercommunal line, with 2 % of overhead; a town without the majority of the seats loses its grip.
+
 ## Local politics (step 5)
 
 - **The election**: under 1 000 inhabitants, a vote for candidates (the village). From 1 000, a
@@ -212,6 +289,7 @@ first project.
 |---|---|---|
 | `termYears:` (on `CountryModel`) | length of a term | 6 |
 | `socialHousingFrom:` (on `CountryModel`) | population from which the social-housing quota applies | 3 500 |
+| `loanRateBp:` (on `CountryModel`) | the national rate of new loans (the central bank moves it in a moving country) | 400, or the policy rate + 250 |
 | `realism:` | `#faithful` (real procedures and delays), `#simplified` (delays halved) | `#faithful` |
 | `terms:` | 1 to 6 | 2 (12 years) |
 | `darkTimes:` | regime change and war in full (later steps) | off |
@@ -230,7 +308,8 @@ can change):
 - Role: the player is the mayor.
 - Tone: serious, with light irony.
 - Map: none to build; the town is a district graph, watched and never built.
-- National simulation: coarse-grained (step 7).
+- National simulation: coarse-grained (step 7), in the scenarios that carry it; the tutorials keep
+  a still country so that their lessons do not depend on the national weather.
 - War and authoritarian regimes: distant by default; in full only behind an explicit option and
   dedicated scenarios (step 13).
 - **Corruption** (user decision): beyond favouritism and clientelism, organised crime, racketeering,
@@ -270,9 +349,16 @@ can change):
   fear; the corruption and crime events).
 - Small town: `st/kernel/99-cityhalltown.st` (`CityTier`, `VillageTier`, `SmallTownTier`,
   `CityTownPlan`, `CityMedia`, the `CommuterTown` scenario and its events).
+- Mid-size town and economy: `st/kernel/99-cityhalltowneconomy.st` (`MidTownTier`, `CityEconomy`, `CitySector`,
+  `CityHousing`, `CityUtility`, `CityForecast`, the `MidTown` scenario and its events).
+- Nation: `st/kernel/99-cityhallnation.st` (`CityNation`, `CityLaw`, `CityMerger`, `CityNeighbour`); the
+  country's rules changed by laws are `CountryModel>>rule:`.
 - Village systems: `st/kernel/99-cityhallmodel.st`; events: `99-cityhallevents.st` (literal data
   checked against the closed vocabularies of `CityCondition` and `CityEffects`); screens and
   application: `99-cityhallui.st` (`CityScreens`, `CityHallTool`, texts in `CityTexts`).
 - A scripted game: `(CitySim scenario: #dyingVillage seed: 7) run: 312 with: (CityBot named: #spender)`.
   Bots: `#idle`, `#austere`, `#spender`, `#clientelist`.
-- Tests: `tests/sunit/cityhall.st`, `tests/features/cityhall.feature`.
+- Tests: `tests/sunit/cityhall.st` (engine and village), `cityhallinfo.st`, `cityhallorg.st`, `cityhalltown.st`,
+  `cityhallpolitics.st`, `cityhalleconomy.st`, `cityhallnation.st` (one suite per area, each under 3
+  minutes), `tests/features/cityhall.feature`. Loop tests compare two copies of a town run by
+  `CityForecast advance: aCity months: n`, one with a lever and one without.

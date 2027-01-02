@@ -227,7 +227,7 @@ City extend [
     | r noise gb mine theirs cit lists total |
     r := self random: #politics.
     noise := r between: -3 and: 3.
-    gb := self groupBonus.
+    gb := self groupBonus + self nationalWave.
     mine := 0. theirs := 0. cit := 0.
     cohorts do: [:c | | v m t citizensList |
       v := c size * (City turnoutOf: c band) // 100.

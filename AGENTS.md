@@ -323,7 +323,7 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
 ## Kernel Smalltalk (`st/kernel/*.st`)
 - **Files and syntax**:
   - loaded in alphabetical order after the runtime; GNU class syntax (`Object subclass: Foo [ | a | m [ ] Foo class >> n [ ] Var := expr. ]`, `Foo extend [ ]`, `Eval [ ]`);
-  - methods are looked up at run time: a file may use classes loaded after it, but an `Eval` or a class-variable initializer may not;
+  - methods are looked up at run time: a file may use classes loaded after it, but an `Eval`, a class-variable initializer or a subclass definition (its superclass, an `extend`) may not. The harnesses reload changed files over the booted kernel and hide this: only `st/boot/regen.sh` fails;
   - a new kernel file gets its category from `SystemOrganizer class >> kernelUnits` (`82-categories.st`).
 - **Free names**: every kernel file ends with `"requires: …"`, its exact free names. `tests/sunit/kernelunits.st` checks it and its message gives the list to write.
   - Brace arrays `{…}` need `Array`.

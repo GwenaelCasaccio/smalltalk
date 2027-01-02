@@ -428,7 +428,7 @@ TestCase subclass: CityVillageTest [
        to equal: self class checksums]
       ensure: [I18n locale: before]
   ]
-  CityVillageTest class >> checksums [ ^#('a4cae8691be5' '3741fcef23fd' 'daf2b557399c' '53709f31ea96' 'dbbce805bed6' '8bf7835337df' '45d628f79105' '21ebe93a26d1' '75160e2074e4') ]
+  CityVillageTest class >> checksums [ ^#('a4cae8691be5' '3741fcef23fd' 'daf2b557399c' '53709f31ea96' 'dbbce805bed6' '8bf7835337df' '45d628f79105' 'bc71fa1dfe27' 'c3c417956d18' '21ebe93a26d1' '75160e2074e4') ]
   testTheBookListsOptionsWithLetters [
     | d lines |
     d := self open: #gite.

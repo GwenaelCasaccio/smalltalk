@@ -27,6 +27,16 @@ StepDefinitions subclass: CityHallSteps [
     sim := CitySim scenario: #commuterTown seed: seed.
     sim city country termYears: 1
   ]
+  midTown: seed [ <given: 'the mid-size town of Sainte-Claire with seed {int}'> sim := CitySim scenario: #midTown seed: seed ]
+  zoning: aName [ <given: 'the zoning plan is {word}'> sim city townPlan zoning: aName asSymbol ]
+  economyMonths: n [ <when: 'the local economy runs for {int} months'> CityForecast advance: sim city months: n ]
+  price: side index: n [
+    <then: 'the housing price index is {word} {int}'>
+    side = 'below' ifTrue: [(self expect: sim city economy priceIndex) to beLessThan: n] ifFalse: [(self expect: sim city economy priceIndex) to beGreaterThan: n]
+  ]
+  variable: amount [ <given: 'the town borrows {int} euros at a variable rate'> sim city takeLoan: amount years: 15 kind: #variable ]
+  policyRate: bp [ <when: 'the central bank sets its rate at {int} basis points'> sim city raisePolicyRateTo: bp ]
+  alert: aName [ <then: 'the finance alert is {word}'> (self expect: sim city financeAlert) to equal: aName asSymbol ]
   firstRound [ <when: 'the first round is held'> [sim city campaign isNil or: [sim city campaign round = 0]] whileTrue: [sim step] ]
   merge [ <when: 'the mayor merges with the citizens'' list'> result := sim submit: #merge args: {(sim city campaign listKeyed: #citizens) id} ]
   noMerge [ <when: 'the mayor does not merge with the citizens'' list'> result := #none ]

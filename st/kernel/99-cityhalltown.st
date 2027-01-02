@@ -8,7 +8,11 @@
 
 "a tier of towns: a strategy object, chosen by the city's tier key"
 Object subclass: CityTier [
-  CityTier class >> named: aSymbol [ aSymbol == #smallTown ifTrue: [^SmallTownTier new]. ^VillageTier new ]
+  CityTier class >> named: aSymbol [
+    aSymbol == #smallTown ifTrue: [^SmallTownTier new].
+    aSymbol == #midTown ifTrue: [^MidTownTier new].
+    ^VillageTier new
+  ]
   key [ ^self subclassResponsibility ]
   "attention slots a week"
   attention [ ^6 ]
@@ -36,6 +40,8 @@ CityTier subclass: SmallTownTier [
   "a margin below 2 000, so that the town does not go back and forth"
   downAt [ ^1800 ]
   previous [ ^#village ]
+  upAt [ ^10000 ]
+  next [ ^#midTown ]
   enter: aCity sim: aSim [
     aCity buildTownHall.
     aCity openDossier: (aSim catalog at: #townThreshold) sim: aSim.
@@ -83,13 +89,13 @@ City extend [
     t := self tierObject.
     (t upAt notNil and: [self population >= t upAt]) ifTrue: [
       tier := t next.
-      self note: #'city.note.tierUp' args: {#tier. CityText at: ('city.tier.' , tier) asSymbol. #population. self population}.
+      self note: (tier == #midTown ifTrue: [#'city.note.tierUpMid'] ifFalse: [#'city.note.tierUp']) args: {#tier. CityText at: ('city.tier.' , tier) asSymbol. #population. self population}.
       ^self tierObject enter: self sim: aSim].
     (t downAt notNil and: [self population < t downAt]) ifTrue: [
       tier := t previous.
       self note: #'city.note.tierDown' args: {#tier. CityText at: ('city.tier.' , tier) asSymbol. #population. self population}].
-    (tier == #smallTown and: [self isYearStart]) ifTrue: [self socialHousingYear].
-    tier == #smallTown ifTrue: [self managerNote]
+    (tier ~~ #village and: [self isYearStart]) ifTrue: [self socialHousingYear].
+    tier ~~ #village ifTrue: [self managerNote]
   ]
   "the general manager and three departments; the staff moves under them"
   buildTownHall [
@@ -452,5 +458,5 @@ CityEventCatalog extend [
   ]
 ]
 
-"requires: Array City CityEventCatalog CityHint CityInfo CityLoan CityObject CityPost CityText DyingVillage Object
+"requires: Array City CityEventCatalog CityHint CityInfo CityLoan CityObject CityPost CityText DyingVillage MidTownTier Object
   OrderedCollection"

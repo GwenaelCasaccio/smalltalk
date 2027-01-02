@@ -78,6 +78,15 @@ City extend [
     k == #respond ifTrue: [^self respond: (aDecision arg: 1) with: (aDecision arg: 2)].
     k == #protect ifTrue: [^self protect: (aDecision arg: 1)].
     k == #pressConference ifTrue: [^self pressConference: (aDecision arg: 1)].
+    k == #staffing ifTrue: [^self setStaffing: (aDecision arg: 1)].
+    k == #survey ifTrue: [^self survey].
+    k == #lobby ifTrue: [^self lobby: (aDecision arg: 1)].
+    k == #association ifTrue: [^self association: (aDecision arg: 1)].
+    k == #mergerPartner ifTrue: [^self mergerPartner: (aDecision arg: 1)].
+    k == #mergerSeats ifTrue: [^self mergerSeats: (aDecision arg: 1)].
+    k == #mergerCompetence ifTrue: [^self mergerCompetence: (aDecision arg: 1)].
+    k == #mergerTax ifTrue: [^self mergerTax: (aDecision arg: 1)].
+    k == #mergerSign ifTrue: [^self mergerSign].
     ^nil
   ]
   "--- hiring: a titular after a competition (always a professional), a contract agent at once and

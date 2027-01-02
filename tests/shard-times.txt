@@ -89,6 +89,8 @@
 163.9 sunit/initdefinite.st
 163.1 sunit/wmhostile.st
 154.9 stl/93-model.st
+150.0 sunit/cityhalleconomy.st
+150.0 sunit/cityhallnation.st
 147.1 sunit/imagemigrate.st
 141.4 sunit/filemanager.st
 137.4 sunit/fileops.st

@@ -182,7 +182,7 @@ Object subclass: CityObject [
  other countries are other instances"
 CityObject subclass: CountryModel [
   | name termYears seatTable listVoteFrom budgetDeadlineWeek goldenRule grantPerInhabitant grantBase
-    maxRates loanRateBp cabinetStep socialHousingFrom socialHousingPct socialPenalty |
+    maxRates loanRateBp cabinetStep socialHousingFrom socialHousingPct socialPenalty rules |
   CountryModel class >> generic [ ^self new setGeneric ]
   setGeneric [
     name := 'generic'.
@@ -219,14 +219,27 @@ CityObject subclass: CountryModel [
   usesListVote: population [ ^population >= listVoteFrom ]
   budgetDeadlineWeek [ ^budgetDeadlineWeek ]
   goldenRule [ ^goldenRule ]
-  grantFor: population [ ^grantBase + (grantPerInhabitant * population) ]
+  grantFor: population [
+    | g |
+    g := grantBase + (grantPerInhabitant * population).
+    (self rule: #grantPct) ifNotNil: [:p | g := g * (100 + p) // 100].
+    ((self rule: #ruralGrant) notNil and: [population < 3500]) ifTrue: [g := g * (100 + (self rule: #ruralGrant)) // 100].
+    ^g
+  ]
+  "rules changed by national laws (step 7): nil until a law sets them"
+  rule: aKey [ ^rules isNil ifTrue: [nil] ifFalse: [rules at: aKey ifAbsent: [nil]] ]
+  rule: aKey put: aValue [ rules isNil ifTrue: [rules := Dictionary new]. rules at: aKey put: aValue ]
+  "the version of the country's rules: one more for every law in force"
+  version [ ^(self rule: #version) ifNil: [1] ]
   maxRate: aTax [ ^maxRates at: aTax ifAbsent: [0] ]
   loanRateBp [ ^loanRateBp ]
+  loanRateBp: bp [ (bp isInteger and: [bp between: 0 and: 3000]) ifFalse: [^CityError signal: 'city: bad rate']. loanRateBp := bp ]
   cabinetFor: population [ ^population // cabinetStep + 1 ]
   termYears: n [ (n isInteger and: [n between: 1 and: 10]) ifFalse: [^CityError signal: 'city: 1 to 10 years']. termYears := n ]
   socialHousingFrom [ ^socialHousingFrom ]
   socialHousingFrom: n [ (n isInteger and: [n >= 0]) ifFalse: [^CityError signal: 'city: bad population']. socialHousingFrom := n ]
   socialHousingPct [ ^socialHousingPct ]
+  socialHousingPct: n [ (n isInteger and: [n between: 0 and: 100]) ifFalse: [^CityError signal: 'city: bad share']. socialHousingPct := n ]
   socialPenalty [ ^socialPenalty ]
 ]
 
@@ -261,13 +274,17 @@ CityObject subclass: Decision [
       #(#meet #sym) #(#visit #int) #(#audit #sym)
       #(#recruit #sym #sym #sym) #(#delegate #sym #sym #sym) #(#revoke #sym) #(#dismiss #sym) #(#negotiate #int)
       #(#zoning #sym) #(#socialHousing #int)
-      #(#promise #sym) #(#merge #int) #(#bargain #int) #(#respond #int #sym) #(#protect #int) #(#pressConference #sym))
+      #(#promise #sym) #(#merge #int) #(#bargain #int) #(#respond #int #sym) #(#protect #int) #(#pressConference #sym)
+      #(#staffing #int) #(#survey)
+      #(#lobby #sym) #(#association #sym) #(#mergerPartner #int) #(#mergerSeats #int) #(#mergerCompetence #sym) #(#mergerTax #int) #(#mergerSign))
   ]
   "attention slots a decision takes (step 2); setting a rate or a spending line is part of the budget work"
   Decision class >> costs [
     ^#(#(#decide 1) #(#submitBudget 2) #(#borrow 1) #(#hire 1) #(#meet 2) #(#visit 3) #(#audit 1)
       #(#recruit 1) #(#delegate 1) #(#revoke 1) #(#dismiss 1) #(#negotiate 2) #(#zoning 2) #(#socialHousing 1)
-      #(#promise 1) #(#merge 1) #(#bargain 1) #(#respond 1) #(#protect 1) #(#pressConference 2))
+      #(#promise 1) #(#merge 1) #(#bargain 1) #(#respond 1) #(#protect 1) #(#pressConference 2)
+      #(#staffing 1) #(#survey 1)
+      #(#lobby 2) #(#association 1) #(#mergerPartner 1) #(#mergerSeats 1) #(#mergerCompetence 1) #(#mergerTax 1) #(#mergerSign 2))
   ]
   Decision class >> costOf: aKind [ ^(self costs detect: [:c | c first == aKind] ifNone: [#(#none 0)]) at: 2 ]
   cost [ ^self class costOf: kind ]
@@ -327,7 +344,7 @@ Object subclass: CityText [
 CityObject subclass: City [
   | name seed week startYear scenario options country randoms journal applied chronicle status
     nextId districts cohorts people posts council budget loans projects dossiers services flags
-    eventLog elections hints scandalRisk outcome scheduled census info facts union tier townPlan media groups campaign promises affairs fear coalition bargained |
+    eventLog elections hints scandalRisk outcome scheduled census info facts union tier townPlan media groups campaign promises affairs fear coalition bargained economy nation |
   "census: population figures computed once per change of the cohorts (a cache, not state)"
   City class >> transientFields [ ^#(#census) ]
   City class >> seed: anInteger [ ^self new setSeed: anInteger ]
@@ -409,7 +426,9 @@ CityObject subclass: City [
     self check: ((options isKindOf: CityOptions) and: [country isKindOf: CountryModel]).
     self check: (applied isInteger and: [applied between: 0 and: journal size]).
     self check: ((info isKindOf: CityInfo) and: [(facts isKindOf: OrderedCollection) and: [union isKindOf: CityUnion]]).
-    self check: ((#(#village #smallTown) includes: tier) and: [(townPlan isKindOf: CityTownPlan) and: [media isKindOf: OrderedCollection]]).
+    self check: ((#(#village #smallTown #midTown) includes: tier) and: [(townPlan isKindOf: CityTownPlan) and: [media isKindOf: OrderedCollection]]).
+    self check: (economy isNil or: [economy isKindOf: CityEconomy]).
+    self check: (nation isNil or: [nation isKindOf: CityNation]).
     self politicsLoaded
   ]
 ]
@@ -527,5 +546,5 @@ Object subclass: CitySave [
   ]
 ]
 
-"requires: Array CityEventCatalog CityInfo CityTownPlan CityUnion CityScenario Dictionary Error Fraction Fs I18n ObjectDB Object
+"requires: Array CityEconomy CityEventCatalog CityInfo CityNation CityTownPlan CityUnion CityScenario Dictionary Error Fraction Fs I18n ObjectDB Object
   OrderedCollection Sha256 TranslationError Wire"

@@ -240,3 +240,98 @@ replace defaults:
   racket reported and ignored, fear and witnesses, protection, the bots, bad decisions, the
   screens, replay) and a Gherkin scenario.
 
+
+## Test suites split by area
+
+- The single `tests/sunit/cityhall.st` had grown to about 7 minutes, over the local limit and a
+  heavy CI shard. It is now one suite per area: `cityhall.st` (engine, village, tool, formats),
+  `cityhallinfo.st`, `cityhallorg.st`, `cityhalltown.st`, `cityhallpolitics.st`, then
+  `cityhalleconomy.st` and `cityhallnation.st` for steps 6 and 7. Measured on a loaded machine:
+  147 s, 20 s, 17 s, 26 s and 31 s. Two long simulations of the base suite were shortened (the term
+  test is folded into the one-term game; the replay test plays 52 weeks instead of 104); each
+  done-when keeps one long end-to-end test. The new suites have lines in `tests/shard-times.txt`.
+
+## Step 6 (#723): the mid-size town and the local economy
+
+- **Tier**: `MidTownTier` (`99-cityhalltowneconomy.st`) from 10 000 inhabitants, back under 9 000;
+  attention 14; `enter:sim:` builds the town hall, then `buildDirections` (three deputy managers,
+  ten directions, a head of the mayor's office, all titular professionals) and the economy, and
+  opens `midThreshold`. The small town's yearly social-housing check and the manager's notes now
+  run in every tier above the village.
+- **CityEconomy** (plain data, a new `economy` field of `City`, nil below the tier, so village and
+  small-town games draw nothing new): six `CitySector`s (jobs = base × health / 50, health moving a
+  sixth of the way to a target each month), `CityHousing` per district (stock, price index 40-300,
+  vacancy in ‰), the staff as an aggregate (agents, salary, staffing 70-130 %, absenteeism),
+  `CityUtility` (mode `#direct`, `#company`, `#concession`; real and perceived quality), rating,
+  the next visit of the audit chamber, reference bases and school seats. `economyMonth:` runs at
+  the end of the economy phase on the `#economy` stream; the demography phase adds
+  `economyPullFor:` to each segment's migration rate.
+- **Housing**: permits a year of 10 ‰ of the stock (30 dense, 3 protected); vacancy moves a quarter
+  of the way toward 60 − 2 × pressure + (rate − 10); prices by (60 − vacancy) / 6 000 a month;
+  pressure = average attractiveness / 2 + (jobs / actives − 100 %) / 2; actives = 80 % of the
+  adults of working age. Unemployment = (actives − jobs) / actives + 3 points.
+- **Loans**: `CityLoan` got `kind`, `margin` and `since` (nil means fixed, so old data reads the
+  same); `repriceLoans` at the year's close (variable: national rate + margin; structured: 1.5 %
+  for three years, then 1.5 % + 0.6 points per point of a currency index that walks on the
+  `#economy` stream, drawn only when such a loan exists). The rating (AAA-B at 5, 8, 10, 12, 15
+  years of savings) is set at the close; `newLoanRate` adds its margin. The village keeps its rule
+  (+1.5 points above 12 years).
+- **Tenders**: a `#project` effect adds `tenderWeeks` (13-39 on `#economy`, 0 below the tier).
+- **CityForecast** runs decisions, nation, organisation, economy, demography and finances on a copy
+  (or on the city itself with `advance:months:`), with the budget voted, and records 14 series per
+  month. 12 years of Sainte-Claire take about 7 s outside the harness.
+- **Scenario** `MidTown` (Sainte-Claire): 28 000 inhabitants, six districts, 35 seats, 480 agents,
+  9 500-10 000 jobs, a debt of 24 M€ (rating A), 1 950 social homes. 12 new events (the pool's
+  management, a pedestrian centre, a State call for projects, working time, a canteen strike, a
+  mall next door, the factory's expansion, a structured loan, open data, the school extension).
+- **Loops** (measured on seed 3): town centre (cleanliness 95 and roads 80 for 3 years: centre
+  shops healthier, prices higher, fewer modest families); tax spiral (property tax 34 % for 4
+  years: fewer mobile households, revenue +41 % at most); debt (30 M€ more: rating down, dearer
+  loans, finance alert); densification (dense against protected for 4 years: 13 731 against 12 320
+  homes, price index 83 against 103, more pupils, a lower school service); organisation (staff at
+  75 %: more absence, dirtier streets, cheaper); information (the finance report arrives 6 weeks
+  after its measure).
+- Done when: the loop tests and `testTwelveYearsOfTheEconomy` (a steady mayor who raises the
+  property tax when the savings get thin: the game runs 12 years; the rate moved, because
+  inflation's scissors open once the nation is there) and a Gherkin outline (dense: price index
+  under 90; protected: above 100).
+
+## Step 7 (#724): the nation
+
+- **CityNation** (`99-cityhallnation.st`, a new `nation` field of `City`, created only by scenarios
+  that carry it, the mid-size town for now): the village and commuter-town tutorials keep a still
+  country, so their games, fingerprints and tuned outcomes are unchanged. `nationPhase:` dispatches
+  to `nationMonth:` when there is a nation, on the new `#nation` stream.
+- Cycle lengths: expansion 24-48 months, overheating 6-12, recession 9-18, recovery 12-24; growth
+  and inflation move a quarter of the way to the phase's target each month (20, 30, −10, 10 ‰;
+  200, 450, 100, 150 bp). The central bank aims at 100 + 2 × (inflation − 200) bp, at most 25 bp a
+  month; the national loan rate is the policy rate + 250 bp, and variable loans are repriced at
+  once. National elections every 260 weeks (the first between weeks 52 and 260); an unpopular
+  government falls with a chance of 50 − opinion %. The wave on the mayor's list: opinion / 5 when
+  aligned and unpopular, +2 for an opposition mayor.
+- **Laws**: `CityLaw` data {key, weight, effects}, effects from a closed vocabulary checked by
+  `CityLaw checkCatalog`. A bill is proposed with a chance of 1 in 12 a month while fewer than two
+  are pending. Vote: passes below 75 + opinion / 4 − 4 × lobbying (20-95). The country's rules
+  changed by laws live in `CountryModel>>rule:` (a dictionary, nil until a law sets one), with a
+  version; `grantFor:` reads the grant cut and rural revival, `taxRevenue:` and `setRate:to:` the
+  abolished taxes, `borrow:years:` the debt rule.
+- **Forced grouping**: `CityMerger` and `CityNeighbour` (four neighbours given by the scenario);
+  acceptance = relation + (offered − fair seats) / 10 − tax gap / 50 − 5 without economic
+  development − 40 for the big neighbour when the town keeps half the seats. Seed 3, the three small
+  neighbours, 55 % of the seats, 18 % tax and economic development: 15, 0 and 1, signed. Imposed
+  after 78 weeks: the big neighbour, 38 % of the seats, five competences.
+- Decisions: `#lobby`, `#association`, `#mergerPartner`, `#mergerSeats`, `#mergerCompetence`,
+  `#mergerTax`, `#mergerSign`. Screen `#nation` (Country and world), menu *Pays*.
+- **Rate rise** (seed 3, 12 M€ more at a variable rate, one year): policy rate kept at 1 %, debt
+  capacity 11.1 years (watched); raised to 6 %, 14.6 years (alert).
+- Done when: `testANegotiatedGrouping`, `testTheStateImposesAfterEighteenMonths` and the Gherkin
+  outline "A rate rise puts an indebted town on alert".
+- Tests: `CityNationTest` (the moving and the still country, the 15 laws in force one by one, the
+  calendar, lobbying with the association and a minister, amendments, the abolished tax, the debt
+  rule, the spending cap, elections and the wave, inflation, the central bank, the rate rise, the
+  grouping signed, refused, too small, imposed, bad decisions, 12 years of the country).
+- Pitfall met on the way: the economy file was first named `99-cityhalleconomy.st`, which sorts
+  before the files that define its superclasses (`CityTier`, `DyingVillage`) and `CityEventCatalog`.
+  The harnesses reload changed files over the booted kernel, where those classes already exist, so
+  every test passed; `st/boot/regen.sh` loads the files in order from scratch and failed. The file
+  is now `99-cityhalltowneconomy.st`, and the rule is in AGENTS.md.
