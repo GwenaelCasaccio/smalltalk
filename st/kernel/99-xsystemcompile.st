@@ -400,6 +400,9 @@ Object subclass: SysCompiler [
           (g notNil and: [(callees includes: g) not]) ifTrue: [callees add: g]]].
       tag == #block ifTrue: [(t at: 2) do: [:a | (blockArgs includes: a) ifFalse: [blockArgs add: a]]].
       (tag == #assign and: [(t at: 2) first == #local]) ifTrue: [assigned add: ((t at: 2) at: 2)]].
+    "(#704) a dispatch function also calls the bytecode handlers of its module"
+    (f hasPragma: #opDispatch) ifTrue: [
+      f module functions do: [:g | (g opcodes notEmpty and: [(callees includes: g) not]) ifTrue: [callees add: g]]].
     ^{calls. globals. callees. blockArgs. assigned. n. uses}
   ]
   "t := argument (instruction du niveau principal), l'argument n'étant lu nulle part ailleurs et t
@@ -499,6 +502,10 @@ Object subclass: SysCompiler [
     s := WriteStream on: String new.
     s nextPutAll: (program sourceOfFunction: f).
     ((self scanOf: f) at: 3) do: [:g | (g isExpand or: [self canInline: g]) ifTrue: [s nextPutAll: (program sourceOfFunction: g)]].
+    "(#704) a dispatch function depends on which functions handle which bytecodes"
+    (f hasPragma: #opDispatch) ifTrue: [
+      ((f module functions values select: [:g | g opcodes notEmpty]) asSortedCollection: [:a :b | a selector <= b selector])
+        do: [:g | s nextPutAll: g selector; print: g opcodes]].
     ^s contents
   ]
   sizeOf: instrs [ ^(instrs reject: [:i | i first == #label or: [i first == #line]]) size ]
@@ -1005,15 +1012,61 @@ Object subclass: SysCompiler [
     self emit: #jump with: lTop.
     self place: lEnd
   ]
+  "(#704) the dispatch function of a module (<opDispatch>): its caseOf:otherwise: gets a case for each
+   bytecode k that a function of the module handles (<op: k>) and that no written case takes, sorted by
+   bytecode. The case is the otherwise block, whose dispatch through the table
+   (fn := Memory at: table + (index * 8). fn value) becomes the index expression, for its effect, and a
+   direct Call of the handler: a jump of the jump table and a Call instead of a CallIndirect. The
+   handler is always called, never inlined, so profiles and backtraces still name it and a live runtime
+   update of it (its entry becomes a jump) is followed without recompiling the dispatch function"
+  opHandlersFor: t keyed: keyed [
+    | r |
+    r := OrderedCollection new.
+    ((t at: 2) == #caseOf:otherwise: and: [self current hasPragma: #opDispatch]) ifFalse: [^r].
+    self current module functions do: [:g |
+      g opcodes do: [:k | ((keyed includesKey: k) or: [r anySatisfy: [:a | a key = k]]) ifFalse: [r add: k -> g]]].
+    ^(r asSortedCollection: [:a :b | a key <= b key]) asArray
+  ]
+  "the bytecode read by fn := Memory at: table + (index * 8): the index expression (it reads the
+   bytecode and moves past it), or the whole expression when it has another shape"
+  opIndexOf: e [
+    | sum prod |
+    (e first == #send and: [(e at: 2) == #at: and: [(e at: 3) first == #builtin and: [((e at: 3) at: 2) == #Memory]]]) ifFalse: [^e].
+    sum := (e at: 4) first.
+    (sum first == #send and: [(sum at: 2) == #+]) ifFalse: [^e].
+    prod := (sum at: 4) first.
+    (prod first == #send and: [(prod at: 2) == #* and: [(prod at: 4) first first == #lit and: [((prod at: 4) first at: 2) = 8]]]) ifFalse: [^e].
+    ^prod at: 3
+  ]
+  opArm: b handler: g value: needValue [
+    | ss i |
+    ss := b at: 3.
+    i := (1 to: ss size) detect: [:k | | st |
+        st := ss at: k.
+        k > 1 and: [st first == #send and: [(st at: 2) == #value and: [(st at: 3) first == #local and: [(st at: 4) isEmpty and: [
+          (ss at: k - 1) first == #assign and: [((ss at: k - 1) at: 2) first == #local and: [(((ss at: k - 1) at: 2) at: 2) = ((st at: 3) at: 2)]]]]]]]]
+      ifNone: [^SysCompileError new signal: self current selector , ' : <opDispatch> without fn := … fn value in its otherwise block'].
+    1 to: ss size do: [:k | | st |
+      st := ss at: k.
+      self noteLine: st last.
+      k = (i - 1)
+        ifTrue: [self effect: (self opIndexOf: (st at: 3))]
+        ifFalse: [k = i
+          ifTrue: [self emit: #call with: (self callNameOf: g) with: 0; emit: #pop]
+          ifFalse: [(k = ss size and: [needValue]) ifTrue: [self value: st] ifFalse: [self effect: st]]]]
+  ]
   "table de sauts : la valeur, une case par clé de 0 au maximum, le défaut, puis les cas"
   caseOf: t value: v [
-    | cases keyed n lEnd lDef labels |
+    | cases keyed n lEnd lDef labels ops opLabels |
     cases := (t at: 4) first at: 2.
     keyed := Dictionary new.
     labels := cases collect: [:c | self newLabel].
     cases doWithIndex: [:c :k | | key |
       key := ((c at: 3) at: 3) first at: 2.
       key isArray ifTrue: [key do: [:x | keyed at: x put: (labels at: k)]] ifFalse: [keyed at: key put: (labels at: k)]].
+    ops := self opHandlersFor: t keyed: keyed.
+    opLabels := ops collect: [:a | self newLabel].
+    ops doWithIndex: [:a :k | keyed at: a key put: (opLabels at: k)].
     n := (keyed keys inject: 0 into: [:m :x | m max: x]) + 1.
     lEnd := self newLabel. lDef := self newLabel.
     self value: (t at: 3).
@@ -1027,6 +1080,10 @@ Object subclass: SysCompiler [
       self emit: #jump with: lEnd.
       self place: (labels at: k).
       self block: (c at: 4) first value: v].
+    ops doWithIndex: [:a :k |
+      self emit: #jump with: lEnd.
+      self place: (opLabels at: k).
+      self opArm: ((t at: 4) at: 2) handler: a value value: v].
     self place: lEnd
   ]
   "a op b : résultat et drapeau ; drapeau levé : le repli"
@@ -1349,8 +1406,11 @@ Object subclass: SysCompiler [
     (#(#print: #putChar: #flush #enableInterrupts #disableInterrupts #raise: #interruptKey: #quantum:) includes: sel) ifTrue: [
       ^self void: [self emit: (#(#print: #print #putChar: #putChar #flush #flush #enableInterrupts #sti #disableInterrupts #cli
           #raise: #raise #interruptKey: #setIrqKey #quantum: #setQuantum) at: (#(#print: #putChar: #flush #enableInterrupts #disableInterrupts #raise: #interruptKey: #quantum:) indexOf: sel) * 2)] value: v].
-    ^self result: [self emit: (#(#clock #clock #idle: #idle #idleQuiet: #idleQuiet #inputReady #inputReady #readKey #readKey #terminalSize #termSize)
-      at: (#(#clock #idle: #idleQuiet: #inputReady #readKey #terminalSize) indexOf: sel) * 2)] value: v
+    "interruptWanted: IrqWanted, 1 when a Sti now would deliver an interrupt (the interpreter tests it
+     before opening an interrupt window, #694)"
+    ^self result: [self emit: (#(#clock #clock #idle: #idle #idleQuiet: #idleQuiet #inputReady #inputReady #readKey #readKey #terminalSize #termSize
+        #interruptWanted #irqWanted)
+      at: (#(#clock #idle: #idleQuiet: #inputReady #readKey #terminalSize #interruptWanted) indexOf: sel) * 2)] value: v
   ]
   "Float subtract: a from: b = b - a ; les autres dans l'ordre écrit"
   float: t value: v [

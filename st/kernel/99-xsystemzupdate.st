@@ -15,7 +15,7 @@
    u := RuntimeUpdate module: #SysRtGc method: 'gcFoo: n [ ... ]'.
    u validateAndApply"
 Object subclass: SysRuntimePatch [
-  | moduleName methodSource source function |
+  | moduleName methodSource source function inliners |
   SysRuntimePatch class >> module: aSymbol method: aString [ ^self new setModule: aSymbol method: aString ]
   "l'en-tête d'une méthode : ce qui précède son premier crochet"
   SysRuntimePatch class >> headerOf: aString [
@@ -46,15 +46,22 @@ Object subclass: SysRuntimePatch [
     f lispName isNil ifTrue: [^SysCompileError new signal: self printString , ' n''a pas de nom Lisp (fonction inlinée : changer ses appelantes)'].
     ^(src copyFrom: 1 to: f node start) , methodSource , (src copyFrom: f node stop + 1 to: src size)
   ]
+  "(#704) the selectors of the functions of the module, with a Lisp name, that inline the replaced
+   one (through other inlined functions too): the patch recompiles them and forwards their entries,
+   or they would keep the old body"
+  inliners [ ^inliners ifNil: [#()] ]
   "le module réduit à la méthode et aux fonctions qu'elle atteint"
   source [
-    | src p m keep header cuts |
+    | src p m keep header cuts c |
     source notNil ifTrue: [^source].
     src := self replacedSource.
     p := SysAnalyzer analyze: src.
     m := p moduleNamed: moduleName.
     (m functionAt: self selector) lispName isNil ifTrue: [^SysCompileError new signal: 'le nouveau texte de ' , self printString , ' doit garder son pragma <lisp:>'].
-    keep := SysCompiler new reachableFrom: (m functionAt: self selector) in: m program: p.
+    c := SysCompiler new.
+    inliners := ((c inlinersOf: (m functionAt: self selector) in: m program: p) collect: [:g | g selector]) asArray.
+    keep := c reachableFrom: (m functionAt: self selector) in: m program: p.
+    inliners do: [:sel | (c reachableFrom: (m functionAt: sel) in: m program: p) do: [:g | (keep includes: g) ifFalse: [keep add: g]]].
     header := moduleName , ' class >> '.
     cuts := ((m functions values reject: [:f | keep includes: f]) collect: [:f | | start |
       start := f node start - header size.
@@ -72,6 +79,9 @@ Object subclass: SysRuntimePatch [
     u := c load: self source named: 'runtime-update ' , self printString.
     function := (c loadedModules at: moduleName) functionAt: self selector.
     c forward: function entry: (u entryOf: (c lispName: function)).
+    self inliners do: [:sel | | g |
+      g := (c loadedModules at: moduleName) functionAt: sel.
+      c forward: g entry: (u entryOf: (c lispName: g))].
     ^function
   ]
   function [ ^function ]
@@ -81,6 +91,21 @@ SysCompiler extend [
   "les fonctions du module m atteintes depuis f par ses appels (f comprise), et ses constantes et
    expansions (l'analyse les plie en littéraux : l'arbre ne les appelle pas, le texte si) ; aProgram :
    le programme analysé (avec les modules inclus, dont les fonctions ne sont pas gardées)"
+  "(#704) the functions of m with a Lisp name whose code inlines f: through inlined or expanded
+   calls, directly or through other inlined functions"
+  inlinersOf: f in: m program: aProgram [
+    | r |
+    program := aProgram.
+    r := OrderedCollection new.
+    m functions do: [:g | | seen todo |
+      (g ~~ f and: [g lispName notNil]) ifTrue: [
+        seen := Set new. todo := OrderedCollection with: g.
+        [todo isEmpty] whileFalse: [
+          ((self scanOf: todo removeFirst) at: 3) do: [:h |
+            (h module == m and: [(seen includes: h) not and: [h isExpand or: [self canInline: h]]]) ifTrue: [seen add: h. todo add: h]]].
+        (seen includes: f) ifTrue: [r add: g]]].
+    ^(r asSortedCollection: [:a :b | a selector <= b selector]) asArray
+  ]
   reachableFrom: f in: m program: aProgram [
     | seen todo |
     program := aProgram.

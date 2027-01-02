@@ -258,6 +258,7 @@ Le noyau compte 235 fichiers. L'objet fait 8,2 Mo (1,8 Mo compressé). Sa produc
 | `<noCollect>`, `<oopResult>` (rend un `Oop`), `<barrier>`, `<staleOk>`, `<indirectSafe>` | déclarations des points sûrs, des racines et de la barrière | `gc-no-collect`, `oop-result`, `gc-barrier`, `gc-stale-ok`, `gc-indirect-safe` |
 | `<args:returns:>`, `<arg:type:>`, `<returns:>`, `<var:type:>` | types (voir plus bas) | aucun : le Lisp n'a qu'un type |
 | `<lisp: 'nom'>` | la fonction Lisp que celle-ci remplace (réglage par module) | |
+| `<op: k>` (several allowed), `<opDispatch>` | (#704) bytecode handler and dispatch function: in the `caseOf:otherwise:` of an `<opDispatch>` function, each bytecode `k` without a written case but with a handler of the module gets a case of its own. That case is the `otherwise` block with its table dispatch (`fn := Memory at: table + (index * 8). fn value`) replaced by the index expression, run for its effect, and a direct `Call` of the handler (never inlined: profiles and backtraces name it, and a live update of it is followed) | |
 
 Ces déclarations sont vérifiées comme des effets par les types (section suivante).
 

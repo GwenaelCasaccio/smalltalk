@@ -204,6 +204,38 @@ SysModule subclass: SysCtl [
   ]
 
   "--- redéfinition, incrémental"
+  "(#704) <opDispatch>: a bytecode with a handler (<op: k>) and no written case gets a case that calls
+   it directly (the table still says fallback for every index); the index expression still runs;
+   without the pragma the otherwise block dispatches through the table"
+  opdSource: name dispatch: aBoolean [
+    ^'SysModule subclass: ' , name , ' [
+  Table := 0.
+  Last := 0.
+  Reads := 0.
+  ' , name , ' class >> h3 [ <op: 3> Last := 30 ]
+  ' , name , ' class >> h5 [ <op: 5> <op: 6> Last := 50 ]
+  ' , name , ' class >> fallback [ Last := -1 ]
+  ' , name , ' class >> read: x [ Reads := Reads + 1. ^x ]
+  ' , name , ' class >> setUp [ | i | Table := Lisp call: ''xmalloc'' with: 64. i := 0. [i < 8] whileTrue: [Memory at: Table + (i * 8) put: #fallback. i := i + 1]. ^0 ]
+  ' , name , ' class >> reads [ ^Reads ]
+  ' , name , ' class >> run: x [
+    ' , (aBoolean ifTrue: ['<opDispatch>'] ifFalse: ['']) , '
+    | fn |
+    x caseOf: {[0] -> [Last := 0]. [6] -> [Last := 60]} otherwise: [fn := Memory at: Table + ((self read: x) * 8). fn value].
+    ^Last
+  ]
+]'
+  ]
+  testOpDispatchCallsHandlersDirectly [
+    SysCompiler load: (self opdSource: 'SysOpd' dispatch: true) named: 'test-opd'.
+    SysCompiler load: (self opdSource: 'SysOpdTable' dispatch: false) named: 'test-opd-table'.
+    Lisp call: 'SysOpd>>setUp' with: #().
+    Lisp call: 'SysOpdTable>>setUp' with: #().
+    (self expect: (#(0 3 4 5 6 7) collect: [:x | Lisp call: 'SysOpd>>run:' with: x])) to equal: #(0 30 -1 50 60 -1).
+    (self expect: (Lisp call: 'SysOpd>>reads' with: #())) to equal: 4.
+    (self expect: (#(0 3 4 5 6 7) collect: [:x | Lisp call: 'SysOpdTable>>run:' with: x])) to equal: #(0 -1 -1 -1 60 -1).
+    (self expect: (Lisp call: 'SysOpdTable>>reads' with: #())) to equal: 4
+  ]
   testRedefinitionRedirectsTheOldEntry [
     | old |
     SysCompiler load: 'SysModule subclass: SysRedef [ SysRedef class >> f: x [ ^x + 1 ] ]' named: 'test-redef-1'.
