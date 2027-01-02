@@ -135,6 +135,12 @@ const OFF_CODE_LEN: i32 = 96;
 const OFF_STI_CLI: i32 = 104;
 const OFF_BULK: i32 = 112;
 const OFF_IRQ_WANTED: i32 = 120;
+const OFF_VM: i32 = 80;
+// fields of `Vm` read in line by `IrqWanted` (#761); they are part of `code_desc`, so a cache of
+// native code made by a build with another layout is not reused
+const OFF_VM_PENDING: i32 = core::mem::offset_of!(Vm, pending) as i32;
+const OFF_VM_HANDLED: i32 = core::mem::offset_of!(Vm, handled) as i32;
+const OFF_VM_IRQ_KEY: i32 = core::mem::offset_of!(Vm, irq_key) as i32;
 // disposition de `JitCtx` vue par le code produit
 const _: () = {
     use core::mem::offset_of;
@@ -149,7 +155,7 @@ const _: () = {
     assert!(offset_of!(JitCtx, table) == OFF_TABLE as usize);
     assert!(offset_of!(JitCtx, table_len) == OFF_TABLE_LEN as usize);
     assert!(offset_of!(JitCtx, depth) == OFF_DEPTH as usize);
-    assert!(offset_of!(JitCtx, vm) == 80);
+    assert!(offset_of!(JitCtx, vm) == OFF_VM as usize);
     assert!(offset_of!(JitCtx, step_fn) == OFF_STEP as usize);
     assert!(offset_of!(JitCtx, code_len) == OFF_CODE_LEN as usize);
     assert!(core::mem::size_of::<NativeEntry>() == 24);
@@ -1785,7 +1791,12 @@ fn code_desc() -> Option<String> {
     } else {
         "host".into()
     };
-    Some(format!("{} | {} | {} | {target}", isa.triple(), isa.flags(), isa_flags.join(" ")))
+    Some(format!(
+        "{} | {} | {} | {target} | vm-irq {OFF_VM_PENDING} {OFF_VM_HANDLED} {OFF_VM_IRQ_KEY}",
+        isa.triple(),
+        isa.flags(),
+        isa_flags.join(" ")
+    ))
 }
 
 fn new_module() -> Option<CodeModule> {
@@ -2579,9 +2590,20 @@ impl<'a, 'b> Gen<'a, 'b> {
                 self.push(fp);
             }
             IrqWanted => {
-                // sondage d'un point sûr : un appel sans effet sur la pile ni le compte à rebours
+                // poll at a safe point, with no effect on the stack or the countdown (#761): in line,
+                // `pending & handled != 0` read from the VM; the helper (`Vm::irq_wanted`, which also
+                // polls the interrupt key) only on the rare path where a key is armed
                 self.room(1, ip);
                 let f = self.flags;
+                let vm = self.b.ins().load(self.ptr, f, self.ctxp, OFF_VM);
+                let key = self.b.ins().load(types::I64, f, vm, OFF_VM_IRQ_KEY);
+                let cold = self.b.create_block();
+                let inline = self.b.create_block();
+                let join = self.b.create_block();
+                self.b.append_block_param(join, types::I64);
+                self.b.set_cold_block(cold);
+                self.b.ins().brif(key, cold, &[], inline, &[]);
+                self.b.switch_to_block(cold);
                 let fptr = self.b.ins().load(self.ptr, f, self.ctxp, OFF_IRQ_WANTED);
                 let mut sig = cranelift_codegen::ir::Signature::new(self.b.func.signature.call_conv);
                 sig.params.push(AbiParam::new(self.ptr));
@@ -2589,6 +2611,16 @@ impl<'a, 'b> Gen<'a, 'b> {
                 let sigref = self.b.import_signature(sig);
                 let inst = self.b.ins().call_indirect(sigref, fptr, &[self.ctxp]);
                 let w = self.b.inst_results(inst)[0];
+                self.b.ins().jump(join, &[w.into()]);
+                self.b.switch_to_block(inline);
+                let pending = self.b.ins().load(types::I64, f, vm, OFF_VM_PENDING);
+                let handled = self.b.ins().load(types::I64, f, vm, OFF_VM_HANDLED);
+                let both = self.b.ins().band(pending, handled);
+                let c = self.b.ins().icmp_imm(IntCC::NotEqual, both, 0);
+                let w = self.bool64(c);
+                self.b.ins().jump(join, &[w.into()]);
+                self.b.switch_to_block(join);
+                let w = self.b.block_params(join)[0];
                 self.push(w);
             }
             Add | Sub | Mul => {

@@ -2,6 +2,16 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+## Interrupt poll in line in the Cranelift VM JIT (#761, January 2027)
+
+**What.** `IrqWanted` in Cranelift-translated VM code no longer calls `jit_irq_wanted` on every poll. The native code reads `Vm::irq_key` through `JitCtx::vm` and, when no interrupt key is armed, computes `pending & handled != 0` in line from the two `Vm` fields. The helper (`Vm::irq_wanted`, which also polls the key every 512 calls) is called only on a cold path when a key is armed (`SetIrqKey`, the terminal's Ctrl-C). The answer is the helper's: `irq_wanted` reads only VM state (signals and notifications from other threads reach `pending` by the slow path), so delivery points and instruction counts are unchanged. The field offsets (`offset_of!(Vm, …)`) are part of `code_desc`, the key of the in-memory native cache (bare metal). The on-disk cache is already keyed by the executable's fingerprint, so code made by a build with another `Vm` layout is never reused. The WASM JIT is unchanged.
+
+**Why.** The empty-loop study measured about 16 native instructions per poll: 10 in the helper's body and about 6 at the call site. Translated loops and the sends of translated code poll at every iteration.
+
+**Measurements** (master a0f5cae1 against this branch; native instructions per iteration, `perf stat -e instructions:u` with `ST_NO_WARMUP=1 VM_VIRTUAL_CLOCK=1 VM_JIT_SYNC=1`, `--st-jit 1`, median of 9 runs at n = 1,000 and 10,000): `1 to: n do: [:i | ]` 190 → 183, `[i < n] whileTrue: [i := i + 1]` 184 → 172. Run-to-run noise is about ±65 K instructions per process, so about ±7 per iteration. Whole `st bench/fib.st`, `loop` and `blocks` processes run about 1.7 M native instructions fewer each. VM instruction counts are unchanged (the same with `VM_JIT=0`).
+
+**Tests.** `tests/jit.rs`, `the_jit_preserves_state_when_branching_out_of_a_region`: new oracle cases (interpreter against native code, regions of 1 and 2,000 instructions): a poll with nothing pending, a pending handled interrupt polled and then polled again after its delivery by `Sti`, a pending interrupt without a handler, and a poll with an interrupt key armed (cold path). The cases fail if the in-line test is wrong (checked with `bor` in place of `band`). Also run: the whole `tests/jit.rs` and the `tls` suite. `TlsStreamTest>>testReaderAndWriterInTwoProcesses` times out locally under `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` on master as well as on this branch, so it is not caused by this change.
+
 ## Correction des sorties de région (décembre 2026)
 
 `Gen::target_block` construisait immédiatement un bloc de sortie alors que le bloc appelant
