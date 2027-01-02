@@ -13,6 +13,8 @@ User decisions (2027-01-02), recorded in the epic:
 - grades are shown;
 - offline, the app runs from a cache of generated content;
 - `LlmClient` is shared with City Hall (#734).
+- The application calls the Claude CLI only when the user turns it on (decision of 2027-01-02). By
+  default the teacher keeps its built-in lines.
 
 Workflow: the whole epic is one draft PR on branch `apprendre`, with one commit per step. CI does not
 run while the PR is a draft.
@@ -427,3 +429,111 @@ Tests:
   - reports in memory and in an ObjectDB.
 - `tests/sunit/learnapp.st`: a report in one click after the verdict.
 - `tests/features/learn.feature`: the done-when of steps 6 and 7 as scenarios (a leaky model).
+
+## Language model setting (user decision of 2027-01-02)
+
+The application no longer builds a model client by itself. `LearnSettings` is the persisted
+preference.
+- `useModel` is false by default. `command` is `claude`, `model` empty, `timeoutSeconds` 120.
+- It is kept in the learner store's database under `#learnSettings`, as a Dictionary of plain
+  values, so it needs no class of its own in the database.
+- Setters check the value (a command name without spaces or a leading dash, a model name with the
+  client's own check, a timeout of 5 to 3,600 s) and save.
+- `client` builds one `LlmClient` while the setting does not change, so its cache is reused; nil
+  while off.
+- `LearnTool>>tutorClient` takes a client set by hand first (tests), else the setting's.
+- In the app: Ctrl-P or the menu **Réglages**. The screen lists the state, the three values and the
+  fallback rule.
+- The fallback already existed: on `LlmError` the tutor answers nil and the dialogue uses its
+  built-in line.
+
+Tests (`tests/sunit/learnapp.st`): off by default (screen checksum), kept in a store, bad values
+refused, and a missing command (`no-such-claude`, ENOENT in MemFs) that falls back on the built-in
+hint.
+
+## Step 8: physics (#747)
+
+Design:
+- Units are data, not classes: a symbol maps to a factor and six exponents. Prefixes apply only to
+  units that take them (`unprefixed` lists the others; `mmin` is refused).
+- Numbers are read exactly, as fractions. Significant figures are counted from the writing, and
+  `format:sig:` rounds exactly.
+- Simulations use fourth-order Runge-Kutta at a fixed step, so the same parameters give the same
+  run (no wall clock, no floating-point accumulation over variable steps).
+  - `timeWhen:` first overshot the event by up to one step, so the 45 m and 80 m free falls failed
+    against the formula. It now rewinds and interpolates the state inside the step, so the speed at
+    the ground is right too.
+- The free-fall question is the simulation itself: the expected time is `timeToGround` of the run,
+  and the test checks that it agrees with `sqrt(2h/g)`.
+- Answer order: unit presence, dimension, prefix errors, distractors, unit asked, significant
+  figures.
+  - A less precise answer that is right at its own precision (`2 s` for 2.02 s) is a form error
+    (significant figures), not a wrong value.
+  - This needs the number as written, so `Quantity` keeps the unit's factor.
+- `InclineSetting` is checked by running the simulation with the learner's angle. The expected
+  angle comes from 18 steps of bisection with a 0.05 s step.
+
+Pitfalls met:
+- In a literal array `#(981/100)` is three elements (981, `#/`, 100). Fractions go in brace
+  arrays.
+- Superscript minus signs must be replaced before `²` (`⁻²` contains `²` as bytes).
+- Large values with 3 significant figures need scientific notation (`1,23 × 10^3`), or the
+  significant figures of the written answer are wrong.
+
+Tests (`tests/sunit/learnphysics.st`, 51 tests):
+- **done when**: a free-fall simulation is the question, and its result is checked with units (seconds,
+  milliseconds, missing unit, wrong dimension, wrong prefix, significant figures).
+- Units, numbers and formats (parameterized), quantities.
+- Simulations against closed forms (free fall, pendulum at small angles, RC), drag, determinism,
+  the incline, refraction and total reflection, bad parameters.
+- Table and plot checksums, the circuit checksum, the measurement text.
+- Every generator accepts its own answer and replays from its seed.
+- `tests/features/learn.feature`: the free-fall scenario.
+
+## Step 9: chemistry (#748)
+
+Design:
+- `ChemEquation>>balance` builds the conservation matrix (one row per element, and one for the
+  charge, with products negated). It reduces it exactly over fractions.
+  - A one-dimensional null space with all components of one sign gives the balance: scale to
+    integers, divide by the gcd.
+  - No free column, several free columns, or mixed signs raise `LearnError` with the reason.
+- The corpus (`ChemCorpus`) writes the expected coefficients from closed forms, independent of the
+  solver:
+  - alkanes `CnH2n+2`: 2, 3n+1, 2n, 2n+2, reduced;
+  - oxides from the valence;
+  - metals with HCl;
+  - neutralisations from the acid's and base's charges;
+  - forty-odd classics written by hand, including redox and ionic equations.
+  It has more than 200 reactions, with no duplicate.
+- `ChemFormula` bounds its input (100 characters, depth 4, counts up to 999) and raises only
+  `LearnError`.
+- `ChemFormula>>sameAs:` compares the counts element by element: `Dictionary =` is identity.
+- The titration solves the charge balance. For a strong acid it is a quadratic in [H⁺], written to
+  avoid cancellation on both sides of the equivalence. For a weak acid it is 60 bisection steps on
+  the pH, so the result is the same every time.
+- Safety is a filter, not a promise of the model:
+  - `ChemSafety` refuses texts that pair an action (mix, heat, pour, breathe…) with a hazardous
+    product, unless they speak of the virtual laboratory.
+  - It refuses any action at home.
+  - The teacher applies it to every model reply, in all subjects, before the solution guard.
+- The application's laboratory screen plays the titration: pours of 5 mL, 1 mL or one drop, the
+  colour of the indicator, and the curve in the figure pane.
+
+Tests (`tests/sunit/learnchemistry.st`, 39 tests):
+- **done when**: the 200 reactions of the corpus each get exactly their expected coefficients, which
+  balance them.
+- Charges are conserved; impossible and ambiguous reactions are refused.
+- Formulas (parameterized), bad formulas, exact molar masses, the periodic table and its checksum.
+- The progress table.
+- Valences and molecule drawings (checksums), the set-up drawing.
+- The titration: the jump at equivalence, the half-equivalence at the pKa, played by pouring,
+  deterministic (curve checksum), bad parameters.
+- Safety: dangerous texts are refused, virtual work is allowed, and the teacher drops a dangerous
+  model reply.
+- Balancing answers and the generators (own answer, replay), forgotten indices.
+
+Other tests:
+- `tests/sunit/learnapp.st`: **the virtual titration is playable** from the application (Ctrl-L,
+  pours, colour, curve, screen checksum, start again).
+- `tests/features/learn.feature`: a balance with its answers, and a titration played drop by drop.

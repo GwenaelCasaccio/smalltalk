@@ -180,8 +180,77 @@ Object subclass: LearnScreens [
   ]
 ]
 
+"the app's preference for the language model: off by default (the built-in teacher lines and
+ explanations); when on, the Claude CLI at the command path, with an optional model and a timeout.
+ Kept in the learner store's database (key #learnSettings), else in memory."
+Object subclass: LearnSettings [
+  | useModel command model timeoutSeconds db client |
+  LearnSettings class >> new [ ^self basicNew setDb: nil ]
+  "the settings kept in a LearnerStore (nil: in memory)"
+  LearnSettings class >> for: aStoreOrNil [ ^self basicNew setDb: (aStoreOrNil isNil ifTrue: [nil] ifFalse: [aStoreOrNil db]) ]
+  LearnSettings class >> maxCommand [ ^200 ]
+  setDb: anObjectDB [
+    | d |
+    db := anObjectDB. useModel := false. command := 'claude'. model := nil. timeoutSeconds := 120.
+    db isNil ifTrue: [^self].
+    d := (db includesKey: #learnSettings) ifTrue: [db at: #learnSettings] ifFalse: [nil].
+    (d isKindOf: Dictionary) ifFalse: [^self].
+    "stored values are checked again: a bad one keeps the default"
+    (d at: 'useModel' ifAbsent: [nil]) == true ifTrue: [useModel := true].
+    [self command: (d at: 'command' ifAbsent: ['claude'])] on: LearnError do: [:e | nil].
+    [self model: (d at: 'model' ifAbsent: [nil])] on: LearnError do: [:e | nil].
+    [self timeoutSeconds: (d at: 'timeout' ifAbsent: [120])] on: LearnError do: [:e | nil]
+  ]
+  useModel [ ^useModel ]
+  useModel: aBoolean [ useModel := aBoolean == true. self save ]
+  command [ ^command ]
+  "a program name or path: not empty, no space, not an option"
+  command: aString [
+    ((aString isString and: [aString size between: 1 and: LearnSettings maxCommand])
+      and: [aString first ~= $- and: [(aString anySatisfy: [:c | c isSeparator]) not]]) ifFalse: [^LearnError signal: 'learn: bad command'].
+    command := aString copy. self save
+  ]
+  "the model name, or nil for the command's default"
+  model [ ^model ]
+  model: aStringOrNil [
+    (aStringOrNil isNil or: [aStringOrNil isEmpty]) ifTrue: [model := nil. ^self save].
+    (LlmRequest isModelName: aStringOrNil) ifFalse: [^LearnError signal: 'learn: bad model name'].
+    model := aStringOrNil copy. self save
+  ]
+  timeoutSeconds [ ^timeoutSeconds ]
+  timeoutSeconds: n [
+    (n isInteger and: [n between: 5 and: 3600]) ifFalse: [^LearnError signal: 'learn: bad timeout'].
+    timeoutSeconds := n. self save
+  ]
+  save [
+    | d |
+    client := nil.
+    db isNil ifTrue: [^self].
+    d := Dictionary new.
+    d at: 'useModel' put: useModel; at: 'command' put: command; at: 'timeout' put: timeoutSeconds.
+    model isNil ifFalse: [d at: 'model' put: model].
+    db transaction: [db at: #learnSettings put: d]
+  ]
+  "the Claude CLI at the command path with the model as an option"
+  llmCommand [
+    | argv c |
+    argv := OrderedCollection new.
+    argv add: command; addAll: (LlmCommand claude argv copyFrom: 2 to: LlmCommand claude argv size).
+    model isNil ifFalse: [argv add: '--model'; add: model].
+    c := LlmCommand argv: argv asArray format: #json.
+    c timeoutMs: timeoutSeconds * 1000.
+    ^c
+  ]
+  "an LlmClient when the model is on, else nil (the built-in lines)"
+  client [
+    useModel ifFalse: [^nil].
+    client isNil ifTrue: [client := LlmClient command: self llmCommand].
+    ^client
+  ]
+]
+
 Application subclass: LearnTool [
-  | store learner graph session screens view figure status screen day dialogue client reports |
+  | store learner graph session screens view figure status screen day dialogue client reports settings lab |
   LearnTool class >> appName [ ^'Apprendre' ]
   LearnTool class >> appInitial [ ^$K ]
   LearnTool class >> appDescription [ ^'apprentissage adaptatif : maths, séances, carte des notions' ]
@@ -192,13 +261,17 @@ Application subclass: LearnTool [
     act := [:name :label :blk | (a name: name label: label do: blk) category: 'Séance'; yourself].
     act value: #startSession value: 'Commencer une séance' value: [:t | t startSession].
     act value: #stopSession value: 'Terminer la séance' value: [:t | t stopSession].
-    act value: #showMap value: 'Carte des notions' value: [:t | t showScreen: #map]
+    act value: #showMap value: 'Carte des notions' value: [:t | t showScreen: #map].
+    act value: #showLab value: 'Laboratoire virtuel : titrage' value: [:t | t showLab].
+    (a name: #showSettings label: 'Professeur : modèle de langage…' do: [:t | t showSettings]) category: 'Réglages'
   ]
   LearnTool class >> defineKeys: k [
     super defineKeys: k.
     k bind: 'Ctrl-S' to: #startSession.
     k bind: 'Ctrl-T' to: #stopSession.
-    k bind: 'Ctrl-M' to: #showMap
+    k bind: 'Ctrl-M' to: #showMap.
+    k bind: 'Ctrl-P' to: #showSettings.
+    k bind: 'Ctrl-L' to: #showLab
   ]
   "the default learner: a local one, kept in memory until a store is given"
   start [ self openOn: (Learner id: 'local' name: 'Élève') store: nil day: 0 ]
@@ -206,6 +279,7 @@ Application subclass: LearnTool [
   openOn: aLearner store: aStoreOrNil day: anInteger [
     | h v right |
     learner := aLearner. store := aStoreOrNil. day := anInteger. session := nil.
+    settings := LearnSettings for: aStoreOrNil.
     graph isNil ifTrue: [graph := KnowledgeGraph maths].
     view isNil ifTrue: [
       screens := ListView new.
@@ -236,8 +310,12 @@ Application subclass: LearnTool [
   dialogue [ ^dialogue ]
   "reports of errors (ReportBox): in the store's database when there is a store"
   reports [ ^reports ifNil: [reports := store isNil ifTrue: [ReportBox new] ifFalse: [ReportBox on: store db]] ]
-  "the language model of the teacher (an LlmClient), or nil for the built-in teacher"
+  "the language model of the teacher (an LlmClient), or nil for the built-in teacher; set, it
+   replaces the one of the settings (tests)"
   client: anLlmClientOrNil [ client := anLlmClientOrNil ]
+  settings [ ^settings ]
+  "the client of the teacher: the one set, else the settings' one (nil when the model is off)"
+  tutorClient [ ^client ifNil: [settings client] ]
   screen [ ^screen ]
   view [ ^view ]
   "the figure pane: the scene of the current item on the session screen; no room taken without one"
@@ -272,7 +350,15 @@ Application subclass: LearnTool [
     a first == #next ifTrue: [^self nextItem].
     a first == #tutor ifTrue: [^self openTutor].
     a first == #say ifTrue: [^self askTutor].
-    a first == #report ifTrue: [^self askReport]
+    a first == #report ifTrue: [^self askReport].
+    a first == #home ifTrue: [^self showScreen: #home].
+    a first == #pour ifTrue: [^self pour: a last].
+    a first == #refill ifTrue: [self lab refill. ^self showLab].
+    a first == #otherAcid ifTrue: [lab := self lab isWeak ifTrue: [self strongTitration] ifFalse: [self weakTitration]. ^self showLab].
+    a first == #toggleModel ifTrue: [settings useModel: settings useModel not. ^self showSettings].
+    a first == #editCommand ifTrue: [^self edit: #command: text: #'learn.settings.askCommand' initial: settings command].
+    a first == #editModel ifTrue: [^self edit: #model: text: #'learn.settings.askModel' initial: (settings model ifNil: [''])].
+    a first == #editTimeout ifTrue: [^self edit: #timeoutSeconds: text: #'learn.settings.askTimeout' initial: settings timeoutSeconds printString]
   ]
   startSession [
     session := LearnSession learner: learner store: store graph: graph day: day.
@@ -294,6 +380,59 @@ Application subclass: LearnTool [
     self showScreen: #session.
     self askAnswer
   ]
+  "the settings of the teacher's language model, in the main list"
+  showSettings [
+    | t lines |
+    screen := #settings.
+    t := [:k | I18n text: k].
+    lines := OrderedCollection new.
+    lines add: (LearnLine text: (t value: #'learn.settings.title')); add: (LearnLine text: '').
+    lines add: (LearnLine text: (t value: (settings useModel ifTrue: [#'learn.settings.on'] ifFalse: [#'learn.settings.off']))).
+    lines add: (LearnLine text: (t value: (settings useModel ifTrue: [#'learn.settings.turnOff'] ifFalse: [#'learn.settings.turnOn'])) action: #(#toggleModel)).
+    lines add: (LearnLine text: (I18n text: #'learn.settings.command' arguments: {#command -> settings command}) action: #(#editCommand)).
+    lines add: (LearnLine text: (I18n text: #'learn.settings.model' arguments: {#model -> (settings model ifNil: [t value: #'learn.settings.defaultModel'])}) action: #(#editModel)).
+    lines add: (LearnLine text: (I18n text: #'learn.settings.timeout' arguments: {#seconds -> settings timeoutSeconds}) action: #(#editTimeout)).
+    lines add: (LearnLine text: ''); add: (LearnLine text: (t value: #'learn.settings.fallback')).
+    lines add: (LearnLine text: ''); add: (LearnLine text: (t value: #'learn.settings.back') action: #(#home)).
+    view items: lines asArray.
+    self showFigure: nil.
+    view selectSilently: 4
+  ]
+  "the virtual laboratory: a titration played by pouring the base drop by drop"
+  lab [ ^lab ifNil: [lab := self strongTitration] ]
+  strongTitration [ ^Titration strongAcid: 1/10 volume: 20 base: 1/10 ]
+  weakTitration [ ^Titration weakAcid: 1/10 pKa: 476/100 volume: 20 base: 1/10 ]
+  pour: v [
+    [self lab add: v] on: LearnError do: [:e | status left: (I18n text: #'learn.lab.empty')].
+    self showLab
+  ]
+  showLab [
+    | t c lines |
+    screen := #lab.
+    t := self lab. c := t colour.
+    lines := OrderedCollection new.
+    lines add: (LearnLine text: t title); add: (LearnLine text: LabSetup notice); add: (LearnLine text: '').
+    lines add: (LearnLine text: (I18n text: #'learn.lab.state' arguments: {#volume -> (Units format: t added sig: 3). #ph -> (Units format: t pH sig: 3)})).
+    lines add: (LearnLine text: (I18n text: #'learn.lab.indicator' arguments: {#name -> t indicatorName. #colour -> c first})).
+    lines add: (LearnLine text: '').
+    {#'learn.lab.pour5' -> 5. #'learn.lab.pour1' -> 1. #'learn.lab.pour01' -> (1/10)} do: [:p |
+      lines add: (LearnLine text: (I18n text: p key) action: {#pour. p value})].
+    lines add: (LearnLine text: (I18n text: #'learn.lab.refill') action: #(#refill)).
+    lines add: (LearnLine text: (I18n text: (t isWeak ifTrue: [#'learn.lab.strong'] ifFalse: [#'learn.lab.weak'])) action: #(#otherAcid)).
+    lines add: (LearnLine text: (I18n text: #'learn.settings.back') action: #(#home)).
+    view items: lines asArray.
+    self showFigure: t scene.
+    view selectSilently: 8
+  ]
+  "asks a new value; a bad one is refused with a message and the old value kept"
+  edit: aSetter text: aKey initial: aString [
+    desktop prompt: (I18n text: aKey) initial: aString
+      then: [:s | | v |
+        v := aSetter == #timeoutSeconds: ifTrue: [(s notEmpty and: [s allSatisfy: [:c | c isDigit]]) ifTrue: [s asNumber] ifFalse: [nil]] ifFalse: [s].
+        [settings perform: aSetter with: v] on: LearnError do: [:e | status left: (I18n text: #'learn.settings.refused')].
+        self showSettings]
+      else: [self showSettings]
+  ]
   "one-click report of an error in the current exercise: the text is optional"
   askReport [
     | it |
@@ -307,7 +446,7 @@ Application subclass: LearnTool [
   "the teacher on the current question; typing ? as an answer opens it"
   openTutor [
     (session isNil or: [session isOver or: [session feedback notNil]]) ifTrue: [^self].
-    dialogue := (Tutor forLearner: learner client: client graph: graph) dialogueOn: session item.
+    dialogue := (Tutor forLearner: learner client: self tutorClient graph: graph) dialogueOn: session item.
     dialogue open.
     self showTutor.
     self askTutor
@@ -355,6 +494,30 @@ LearnTexts class extend [
        #(#'learn.ui.yourAnswer' 'Your answer (? for the teacher):' 'Ta réponse (? pour le professeur) :')
        #(#'learn.ui.askTutor' '▶ Ask the teacher (type ?)' '▶ Demander au professeur (tape ?)')
        #(#'learn.ui.you' 'You' 'Toi')
+       #(#'learn.lab.state' 'Base poured: {volume} mL — pH = {ph}' 'Soude versée : {volume} mL — pH = {ph}')
+       #(#'learn.lab.indicator' 'Indicator ({name}): {colour}' 'Indicateur ({name}) : {colour}')
+       #(#'learn.lab.pour5' '▶ Pour 5 mL' '▶ Verser 5 mL')
+       #(#'learn.lab.pour1' '▶ Pour 1 mL' '▶ Verser 1 mL')
+       #(#'learn.lab.pour01' '▶ Pour one drop (0.1 mL)' '▶ Verser une goutte (0,1 mL)')
+       #(#'learn.lab.refill' '▶ Start again' '▶ Recommencer')
+       #(#'learn.lab.weak' '▶ Titrate a weak acid (ethanoic acid)' '▶ Titrer un acide faible (acide éthanoïque)')
+       #(#'learn.lab.strong' '▶ Titrate a strong acid (hydrochloric acid)' '▶ Titrer un acide fort (acide chlorhydrique)')
+       #(#'learn.lab.empty' 'The burette is empty: start again.' 'La burette est vide : recommence.')
+       #(#'learn.settings.title' 'Virtual teacher: language model' 'Professeur virtuel : modèle de langage')
+       #(#'learn.settings.off' 'Off: the teacher uses its built-in lines and explanations.' 'Désactivé : le professeur utilise ses réponses et explications intégrées.')
+       #(#'learn.settings.on' 'On: the teacher calls the Claude CLI.' 'Activé : le professeur appelle la CLI de Claude.')
+       #(#'learn.settings.turnOn' '▶ Turn the language model on' '▶ Activer le modèle de langage')
+       #(#'learn.settings.turnOff' '▶ Turn the language model off' '▶ Désactiver le modèle de langage')
+       #(#'learn.settings.command' '▶ Command: {command}' '▶ Commande : {command}')
+       #(#'learn.settings.model' '▶ Model: {model}' '▶ Modèle : {model}')
+       #(#'learn.settings.defaultModel' '(the command''s default)' '(celui de la commande)')
+       #(#'learn.settings.timeout' '▶ Timeout: {seconds} s' '▶ Délai : {seconds} s')
+       #(#'learn.settings.fallback' 'If the command is missing, fails or is too slow, the teacher goes back to its built-in lines.' 'Si la commande est absente, échoue ou tarde trop, le professeur reprend ses réponses intégrées.')
+       #(#'learn.settings.back' '▶ Back to the home screen' '▶ Retour à l''accueil')
+       #(#'learn.settings.askCommand' 'Command (name or path of the Claude CLI):' 'Commande (nom ou chemin de la CLI de Claude) :')
+       #(#'learn.settings.askModel' 'Model (empty: the command''s default):' 'Modèle (vide : celui de la commande) :')
+       #(#'learn.settings.askTimeout' 'Timeout in seconds (5 to 3600):' 'Délai en secondes (5 à 3600) :')
+       #(#'learn.settings.refused' 'Value refused: the previous one is kept.' 'Valeur refusée : la précédente est gardée.')
        #(#'learn.ui.report' '▶ Report an error in this exercise' '▶ Signaler une erreur dans cet exercice')
        #(#'learn.ui.reportWhat' 'What is wrong? (optional)' 'Qu''est-ce qui ne va pas ? (facultatif)')
        #(#'learn.ui.reported' 'Thank you: the report will be reviewed.' 'Merci : le signalement sera relu.')
@@ -388,5 +551,5 @@ Eval [
   Application register: LearnTool
 ]
 
-"requires: Application Array Attempt Constraint Horizontal I18n KnowledgeGraph LearnError LearnTexts ContentReport Learner ListView ReportBox Tutor
-  Notion Object OrderedCollection SessionPlanner Sha256 StatusBar String VecView Vertical WriteStream"
+"requires: Application Array Attempt Constraint Horizontal I18n KnowledgeGraph LabSetup LearnError LearnTexts ContentReport Dictionary Learner LlmClient LlmCommand LlmRequest ListView ReportBox Tutor
+  Notion Object OrderedCollection SessionPlanner Sha256 StatusBar String Titration Units VecView Vertical WriteStream"

@@ -1,7 +1,8 @@
 # Apprendre, an adaptive learning platform
 
 Apprendre (epic #753) is a learning environment for every age, in mathematics, physics, chemistry
-and history. A language model (the Claude CLI, in a later step) explains and adapts. Code checks every
+and history. A language model (the Claude CLI, off by default: see [the setting](#turning-the-language-model-on))
+explains and adapts. Code checks every
 computable result: the computer algebra `Cas` judges maths answers.
 
 The code is in `st/kernel/99-learn*.st` (package *Apprendre*). The design notes and history are in
@@ -279,6 +280,25 @@ Cache, journal and tests:
   outcome, and the texts cut to 2,000 characters.
 - In tests, `LlmReplay answers: #(…)` stands in for the command: it answers recorded texts in turn.
 
+### Turning the language model on
+
+The application does **not** call the model by default: the teacher uses its built-in lines and
+explanations, with no model client. The setting is a persisted preference (`LearnSettings`):
+- Menu **Réglages › Professeur : modèle de langage…** (Ctrl-P) opens it in the main list.
+- One line turns the model on or off. Others set the command (name or path of the Claude CLI,
+  `claude` by default), the model (empty: the command's default) and the timeout (5 to 3,600 s,
+  120 by default). A bad value is refused and the previous one kept.
+- With a learner store, the setting is kept in its database (key `#learnSettings`), so it outlives
+  the session. Without one it lasts until the application closes.
+- When it is on and the command is missing, fails or times out, the teacher falls back on its
+  built-in lines for that turn (`Tutor>>replyTo:about:` answers nil on `LlmError`).
+
+```smalltalk
+s := LearnSettings for: store.
+s useModel: true; command: '/usr/local/bin/claude'; model: 'claude-opus-5-5'; timeoutSeconds: 60.
+s client.       "an LlmClient on that command, or nil while the model is off"
+```
+
 ### Checked explanations
 
 `Explainer client: c graph: g` explains an exercise and the learner's answer.
@@ -383,3 +403,90 @@ Item statistics and reports:
 - `ContentReport item: it text: t learner: id day: d` (or `lesson:`) is the one-click report of an
   error. `ReportBox` keeps reports in memory or in an ObjectDB. A report on a lesson makes it
   provisional again.
+
+## Physics
+
+`st/kernel/99-learnphysics.st` holds the physics: units, simulations, measurements, circuits and
+questions whose answers are quantities.
+
+Units and quantities:
+- `Units parseUnit: 'km/h'` answers the factor to SI and the dimensions over (m kg s A K mol). It
+  reads prefixes (G M k c m µ n p), products (`N.m`, `m·s⁻²`), powers, `/`, and a few named units (N,
+  J, W, V, Ω, F, Hz, Pa, min, h, L, °).
+- `Units parseNumber:` reads a French or English decimal, with `× 10^n` or `e`, exactly, and counts
+  its significant figures. `Units format: x sig: n` writes one back (scientific notation past 1,000).
+- `Quantity parse: '2,02 s'` gives the value in SI, the dimensions, the significant figures and the
+  unit as written. Bad input raises `LearnError`.
+
+Simulations are deterministic: a fixed step and fourth-order Runge-Kutta, so the same parameters
+always give the same numbers.
+- `FreeFallSim` (optional linear drag), `InclinedPlaneSim` (friction; no motion when static),
+  `PendulumSim` (large angles), `RCCircuitSim`, and `Refraction` (Snell-Descartes, total reflection).
+- `timeWhen:` stops at an event (the ground, a distance, a voltage) and interpolates inside the last
+  step.
+- `samples` and `lines:units:every:` give the table of a run; `PhysicsFigures plot:…` draws it.
+
+Other parts:
+- `Measurement`: mean, standard deviation and type A uncertainty of a series, written as
+  `(11,00 ± 0,71) s`.
+- `CircuitDiagram series:` draws a series circuit (battery, switch, resistor, lamp, capacitor,
+  ammeter, motor).
+- The physics notions (`KnowledgeGraph physics`): units, Ohm's law, free fall, kinetic energy,
+  significant figures, measurement uncertainty, inclined plane, pendulum, refraction, RC circuit.
+
+Questions (`PhysicsGenerator`, `PhysicsItem`). The **free fall** question is a simulation: the
+expected time is the simulation's. An answer is judged in this order:
+1. unreadable text;
+2. a missing unit (a form error);
+3. another dimension (misconception `unit-dimension`);
+4. a value off by 1,000, 3.6 or 60 (misconception `unit-prefix`);
+5. the generator's distractors;
+6. the unit asked for, if any;
+7. the significant figures (one more or one less is accepted).
+
+Any correct unit is accepted: `2020 ms` is as right as `2,02 s`. `InclineSetting` asks for a setting
+(an angle); the answer is checked by running the simulation with it.
+
+## Chemistry
+
+`st/kernel/99-learnchemistry.st` holds the chemistry:
+- `PeriodicTable`: the elements of periods 1 to 4 and the usual heavier ones, with exact molar
+  masses, and the table as a vector scene.
+- `ChemFormula parse:` reads groups, hydrates and charges (`Ca(OH)2`, `CuSO4·5H2O`, `SO4^2-`,
+  `Na+`). It gives the composition, the exact molar mass and the Hill writing.
+- `ChemEquation parse: 'CH4 + O2 -> CO2 + H2O'` accepts `->`, `→` or `=`, and keeps the written
+  coefficients (`given`).
+  - `balance` solves the conservation of the elements and of the charge exactly: Gauss-Jordan
+    elimination over fractions, then the smallest positive integers. An impossible or ambiguous
+    reaction raises `LearnError`.
+  - `progressTable:` gives the progress table: x max, the limiting reagent, the final amounts.
+- `ChemCorpus all`: more than 200 reactions with their expected coefficients, written without the
+  solver. The series are combustions, oxides, metals with an acid, neutralisations, and classic and
+  ionic reactions.
+- `Molecule`: structural formulas checked against the valences, drawn with single, double and
+  triple bonds. The library has twelve small molecules.
+- `LabSetup`: the titration and filtration set-ups, drawn.
+
+The virtual laboratory:
+- `Titration strongAcid:volume:base:` or `weakAcid:pKa:volume:base:`: the pH comes from the charge
+  balance, exact for a strong acid and by bisection for a weak one. The indicator is bromothymol
+  blue or phenolphthalein.
+- In the application, **Séance › Laboratoire virtuel : titrage** (Ctrl-L) plays it. Pour 5 mL, 1 mL
+  or one drop, watch the pH, the indicator's colour and the curve, start again, or switch to a weak
+  acid.
+
+Safety: no dangerous real manipulation is ever suggested.
+- Every set-up says it is virtual.
+- `ChemSafety isSafe:` refuses a text that asks to mix, heat, pour or breathe a hazardous product,
+  or to do anything at home.
+- The teacher drops such a reply of the model (kept in `rejected`) and says it only suggests virtual
+  experiments.
+
+Questions:
+- `ChemGenerator`: molar mass, stoichiometry, and titration concentration. Their answers are
+  quantities, judged like physics answers. The misconceptions are forgotten indices, forgotten
+  coefficients, and the inverted relation at equivalence.
+- `BalanceItem`: the answer is the list of coefficients or the balanced equation.
+  - Changing a formula is the misconception `balance-subscripts`.
+  - A multiple of the balance is a form error.
+  - An equation that is not balanced is `balance-partial`.

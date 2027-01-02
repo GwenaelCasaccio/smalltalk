@@ -291,6 +291,10 @@ Object subclass: TutorDialogue [
     | r |
     r := tutor replyTo: aString about: item.
     r isNil ifTrue: [^self tutorSays: (self t: #'learn.tutor.noModel') kind: #reply].
+    "never a dangerous real manipulation (ChemSafety, 99-learnchemistry.st)"
+    (ChemSafety isSafe: r first) ifFalse: [
+      rejected add: r first.
+      ^self tutorSays: (self t: #'learn.tutor.safety') kind: #reply].
     (solutionGiven not and: [SolutionGuard text: r first reveals: item]) ifTrue: [
       rejected add: r first.
       ^self tutorSays: (self t: #'learn.tutor.keepSearching') kind: #reply].
@@ -388,5 +392,5 @@ LearnTexts class extend [
 
 Eval [ LearnTexts installTutor ]
 
-"requires: Array Character Dictionary Error ExerciseGenerator Explainer Explanation I18n Json JsonError LearnError LearnTexts LlmError
+"requires: ChemSafety Array Character Dictionary Error ExerciseGenerator Explainer Explanation I18n Json JsonError LearnError LearnTexts LlmError
   LlmRequest Object OrderedCollection String VecCircle VecLine VecPolyline VecRect VecScene VecStyle WriteStream"

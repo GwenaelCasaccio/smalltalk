@@ -58,3 +58,34 @@ Feature: Apprendre, exercises checked by computer algebra
   Scenario: A generated 4e test has a fully recomputed answer key
     When I generate a brevet test of level "4e" with seed 11
     Then every answer of its key is recomputed
+
+  Scenario: A free-fall simulation is a question checked with units
+    Given a ball dropped from 20 m
+    When I answer "2,02 s"
+    Then the verdict is correct
+    When I answer "2,02"
+    Then the verdict is wrongForm
+    When I answer "2020 ms"
+    Then the verdict is correct
+    When I answer "2,02 m"
+    Then the misconception is "unit-dimension"
+
+  Scenario: A reaction is balanced with the smallest integers
+    Given the reaction "C3H8 + O2 -> CO2 + H2O" to balance
+    Then its balance is "C3H8 + 5 O2 → 3 CO2 + 4 H2O"
+    When I answer "C3H8 + 5 O2 -> 3 CO2 + 4 H2O"
+    Then the verdict is correct
+    When I answer "2 10 6 8"
+    Then the verdict is wrongForm
+    When I answer "C3H8 + O10 -> CO2 + H2O"
+    Then the misconception is "balance-subscripts"
+
+  Scenario: A virtual titration is played drop by drop
+    Given a virtual titration of 20 mL of hydrochloric acid
+    When I pour 10 mL of sodium hydroxide
+    Then the indicator is jaune
+    When I pour 10 mL of sodium hydroxide
+    Then the indicator is vert
+    When I pour 5 mL of sodium hydroxide
+    Then the indicator is bleu
+    And the pH is above 12

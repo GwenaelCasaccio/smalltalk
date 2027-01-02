@@ -16,7 +16,7 @@ StepDefinitions subclass: DateSteps [
 
 "Apprendre (tests/features/learn.feature)"
 StepDefinitions subclass: LearnSteps [
-  | graph item verdict figure explainer explanation answers dialogue turns exam |
+  | graph item verdict figure explainer explanation answers dialogue turns exam titration |
   mathsGraph [ <given: 'the maths knowledge graph'> graph := KnowledgeGraph maths ]
   atLeast: n [ <then: 'it has at least {int} notions'> (self expect: graph size >= n) to beTrue ]
   notion: a needs: b and: c [
@@ -79,4 +79,15 @@ StepDefinitions subclass: LearnSteps [
   ]
   exam: f level: l seed: n [ <when: 'I generate a {word} test of level {string} with seed {int}'> exam := Exam format: f asSymbol level: l asSymbol graph: KnowledgeGraph maths seed: n ]
   recomputed [ <then: 'every answer of its key is recomputed'> (self expect: exam answerKey notEmpty) to beTrue. (self expect: exam recompute) to equal: #() ]
+  drop: h [
+    <given: 'a ball dropped from {int} m'>
+    item := PhysicsItem notion: #'free-fall' kind: #'free-fall-time' seed: 0 statement: 'Chute de ' , h printString , ' m'
+      expected: (FreeFallSim height: h speed: 0 g: PhysicsGenerator g) timeToGround unit: 's' sigFigs: 3 distractors: #()
+  ]
+  balance: e [ <given: 'the reaction {string} to balance'> item := BalanceItem seed: 0 text: e ]
+  balanced: s [ <then: 'its balance is {string}'> (self expect: item equation balancedText) to equal: s ]
+  titrate [ <given: 'a virtual titration of 20 mL of hydrochloric acid'> titration := Titration strongAcid: 1/10 volume: 20 base: 1/10 ]
+  pour: v [ <when: 'I pour {int} mL of sodium hydroxide'> titration add: v ]
+  colour: c [ <then: 'the indicator is {word}'> (self expect: titration colour first) to equal: c ]
+  pHAbove: n [ <then: 'the pH is above {int}'> (self expect: titration pH > n) to beTrue ]
 ]

@@ -173,6 +173,75 @@ TestCase subclass: LearnToolTest [
     (self expect: app reports reports first seed) to equal: it seed.
     (self expect: app reports reports first text) to equal: 'ambigu'
   ]
+  "the language model is off by default, turned on from the settings, kept in the store"
+  testTheLanguageModelIsOffByDefault [
+    (self expect: app settings useModel) to beFalse.
+    (self expect: app tutorClient) to beNil.
+    desktop handleEvent: (self ctrl: $p).
+    (self expect: app screen) to equal: #settings.
+    (self expect: ((LearnScreens text: app view items) indexOfSubstring: 'Désactivé')) to beGreaterThan: 0.
+    (self expect: ((LearnScreens checksumOf: app view items) copyFrom: 1 to: 12)) to equal: self class settingsChecksum
+  ]
+  testSettingsAreKeptInTheStore [
+    | store l |
+    store := LearnerStore on: 'learn-settings'.
+    [l := store add: (Learner id: 'ada' name: 'Ada').
+     app openOn: l store: store day: 1.
+     app act: (LearnLine text: '' action: #(#toggleModel)).
+     (self expect: app settings useModel) to beTrue.
+     (self expect: app tutorClient notNil) to beTrue.
+     app settings command: '/opt/claude/bin/claude'; model: 'claude-opus-5-5'; timeoutSeconds: 30.
+     (self expect: app tutorClient command argv first) to equal: '/opt/claude/bin/claude'.
+     (self expect: (LearnSettings for: store) useModel) to beTrue.
+     (self expect: (LearnSettings for: store) model) to equal: 'claude-opus-5-5'.
+     (self expect: (LearnSettings for: store) llmCommand timeoutMs) to equal: 30000.
+     (self expect: ((LearnSettings for: store) llmCommand argv includes: '--model')) to beTrue]
+      ensure: [store close]
+  ]
+  testBadSettingsAreRefused [
+    | s |
+    s := LearnSettings new.
+    (self expect: [s command: '-rf']) to raise: LearnError.
+    (self expect: [s command: 'a b']) to raise: LearnError.
+    (self expect: [s model: '--help']) to raise: LearnError.
+    (self expect: [s timeoutSeconds: 0]) to raise: LearnError.
+    (self expect: s command) to equal: 'claude'.
+    s model: ''.
+    (self expect: s model) to beNil
+  ]
+  "on, with a command that is missing: the teacher falls back on its built-in lines"
+  testAMissingCommandFallsBackOnTheBuiltInLines [
+    | turns |
+    app settings useModel: true; command: 'no-such-claude'.
+    desktop handleEvent: (self ctrl: $s).
+    self type: '?'.
+    desktop handleEvent: Key enter.
+    (self expect: app dialogue notNil) to beTrue.
+    turns := app dialogue say: 'pourquoi ?'.
+    (self expect: turns first kind) to equal: #reply.
+    (self expect: (turns first text includesSubstring: 'indice')) to beTrue
+  ]
+  "the virtual titration is played from the application: drops, pH, indicator and curve"
+  testTheVirtualTitrationIsPlayable [
+    | before |
+    desktop handleEvent: (self ctrl: $l).
+    (self expect: app screen) to equal: #lab.
+    (self expect: ((LearnScreens text: app view items) indexOfSubstring: 'virtuelle')) to beGreaterThan: 0.
+    before := app lab pH.
+    app act: (LearnLine text: '' action: {#pour. 5}).
+    app act: (LearnLine text: '' action: {#pour. 5}).
+    app act: (LearnLine text: '' action: {#pour. 5}).
+    (self expect: app lab pH > before) to beTrue.
+    (self expect: app lab colour first) to equal: 'jaune'.
+    6 timesRepeat: [app act: (LearnLine text: '' action: {#pour. 1})].
+    (self expect: app lab colour first) to equal: 'bleu'.
+    (self expect: app figure scene notNil) to beTrue.
+    (self expect: ((LearnScreens checksumOf: app view items) copyFrom: 1 to: 12)) to equal: self class labChecksum.
+    app act: (LearnLine text: '' action: #(#refill)).
+    (self expect: app lab added) to equal: 0
+  ]
+  LearnToolTest class >> labChecksum [ ^'f146d903ed4f' ]
+  LearnToolTest class >> settingsChecksum [ ^'1ee09f61fe35' ]
   LearnToolTest class >> tutorChecksum [ ^'783a23ef1a27' ]
   testTheMapIsReachable [
     desktop handleEvent: (self ctrl: $m).
@@ -182,4 +251,4 @@ TestCase subclass: LearnToolTest [
 ]
 
 "requires: Array Character Desktop I18n Key KnowledgeGraph LearnError LearnScreens LearnSession LearnTool
-  Learner LearnerStore Screen String TestCase"
+  Learner LearnerStore LearnLine LearnSettings Screen String TestCase"
