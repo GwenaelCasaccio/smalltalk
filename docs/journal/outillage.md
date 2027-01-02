@@ -207,3 +207,17 @@ any kernel or runtime change moves the instruction count between two events, and
     `88-vatnavigation` (yield until the process waits, not once), `89-replica-digest` (s2's eval is
     sent once s1's result is back, so the reflector orders s1's add first; a fixed 300 ms raced
     the two links).
+
+## FFI job: Xvfb no longer resets between two GTK tests (#779, 2027-01-02)
+
+**What.** The `ffi` job of `ci.yml` starts Xvfb with `-noreset`.
+
+**Why.** Each test of `ffi/tests/gtk.st` starts its own helper, which is often the only client of the
+display. By default an X server resets when its last client leaves; on a loaded runner the next
+helper could then fail with `Failed to open display` and exit 1, which the test reports as
+`rpc: the other end is gone (call)`.
+
+**Measured.** In one CI job under CPU load (6 busy loops), the suite alternated between two Xvfb
+servers, otherwise started with the same options: 26 failures in 200 runs on the default one, all
+with that message, and none in 200 with `-noreset`. On an idle runner the default server gave none in
+300 runs.
