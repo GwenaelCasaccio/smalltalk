@@ -21,6 +21,13 @@ Object subclass: RpcClosedWhileTested [
   woken [ ^woken == true ]
 ]
 
+"a handler whose work dies of the given error"
+Object subclass: RpcRaisingHandler [
+  | toRaise |
+  error: anError [ toRaise := anError ]
+  rpcRequest: aMethod arguments: args [ ^RpcDied text: toRaise summary report: (toRaise messageText copyFrom: toRaise summary size + 1 to: toRaise messageText size) ]
+]
+
 TestCase subclass: RpcTransportTest [
   "the channel wakes the waiter it tested, not nil (doesNotUnderstand: wake from VmWorld>>kill)"
   testRpcArrivedWhileTheWaiterCloses [
@@ -49,6 +56,68 @@ TestCase subclass: RpcTransportTest [
     ch := RpcChannel on: (RpcStreamTransport on: (JobByteStream on: job)) handler: RpcSideHandler new.
     job closeInput.
     (self expect: [ch call: 'add' arguments: #(1 1)]) to raise: RpcDied
+  ]
+  "RpcDied says how the channel ended: the reason, then the program's status and stderr"
+  deathOf: argv during: aBlock [
+    | job ch |
+    job := Job open: argv.
+    ch := RpcChannel on: (RpcStreamTransport on: (JobByteStream on: job)) handler: RpcSideHandler new.
+    aBlock value: job value: ch.
+    ^[ch call: 'never' arguments: #(). nil] on: RpcDied do: [:e | e]
+  ]
+  waitClosed: aChannel [ [aChannel isClosed] whileFalse: [(Delay forMilliseconds: 5) wait] ]
+  testDeathShowsTheStderrAndStatusOfTheProgram [
+    | e |
+    e := self deathOf: #('warn' 'cannot open display') during: [:job :ch | self waitClosed: ch].
+    (self expect: e messageText) to equal: 'rpc: channel closed - end of stream; program exit 3, stderr: cannot open display'.
+    (self expect: e summary) to equal: 'rpc: channel closed'
+  ]
+  "the write meets the closed input first"
+  testDeathByAFailedWrite [
+    | e |
+    e := self deathOf: #('warn' 'no display') during: [:job :ch | job wait].
+    (self expect: e messageText) to startWith: 'rpc: the other end is gone (warn no display: input is closed) - '.
+    "(the reader may have noted the end of the stream before)"
+    (self expect: ((e messageText includesSubstring: ' - write failed; ') or: [e messageText includesSubstring: ' - end of stream; '])) to beTrue.
+    (self expect: e messageText) to endWith: '; program exit 3, stderr: no display'
+  ]
+  testDeathOfAKilledProgram [
+    | e |
+    e := self deathOf: #('sleep' '100') during: [:job :ch | [(Delay forMilliseconds: 20) wait. job kill] fork].
+    (self expect: e messageText) to startWith: 'rpc: the other end is gone (never) - end of stream; program exit '.
+    (self expect: e messageText) to endWith: ', nothing on stderr'
+  ]
+  testDeathByAnInvalidFrame [
+    | e |
+    "(hell: a length over the limit of a frame)"
+    e := self deathOf: #('follow' 'hello') during: [:job :ch | ].
+    (self expect: (e messageText includesSubstring: ' - invalid frame: wire: frame too large; program ')) to beTrue.
+    (self expect: e messageText) to endWith: ', nothing on stderr'
+  ]
+  testDeathReportIsBoundedAndPrintable [
+    | e long |
+    long := (String new: 5000 withAll: $a) , (String with: (Character value: 27)) , 'end'.
+    e := self deathOf: {'warn'. long} during: [:job :ch | job wait].
+    (self expect: e messageText size) to beLessThan: 1500.
+    (self expect: e messageText) to endWith: 'a?end'.
+    (self expect: (RpcChannel printable: '' last: 10)) to equal: ''.
+    (self expect: (RpcChannel printable: 'ab
+c
+' last: 10)) to equal: 'ab | c'
+  ]
+  "closed on this side: no report; the peer of a handler whose own channel died gets the summary only"
+  testDeathReportStaysHere [
+    | e pair server client inner |
+    e := self deathOf: #('cat') during: [:job :ch | ch close].
+    (self expect: e messageText) to equal: 'rpc: channel closed'.
+    inner := self deathOf: #('warn' 'secret') during: [:job :ch | job wait].
+    (self expect: inner messageText) to endWith: 'secret'.
+    pair := RpcMemoryTransport pair.
+    server := RpcChannel on: (pair at: 1) handler: (RpcRaisingHandler new error: inner; yourself).
+    client := RpcChannel on: (pair at: 2) handler: nil.
+    e := [client call: 'x' arguments: #(). nil] on: RpcError do: [:x | x].
+    (self expect: e messageText) to equal: inner summary.
+    server close
   ]
   testSockets [
     | srv server client done sch cch |

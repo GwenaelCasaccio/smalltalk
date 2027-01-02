@@ -27,7 +27,15 @@
  la fin ; ne bloque que le processus qui lit) et close. RpcMemoryTransport pair : deux bouts dans
  la même VM (tests, déterministe)."
 Error subclass: RpcError [ ]
-RpcError subclass: RpcDied [ ]
+"the channel is dead: what was being done, then how the channel ended (endReport of the channel: end
+ of stream or invalid message, exit status and stderr of a helper program). summary: the first part
+ alone, the only one sent to another peer"
+RpcError subclass: RpcDied [
+  | summary |
+  RpcDied class >> text: aString report: aReport [ ^self new setSummary: aString; signal: aString , aReport ]
+  setSummary: aString [ summary := aString ]
+  summary [ ^summary ifNil: [self messageText] ]
+]
 RpcError subclass: RpcTimeout [ ]
 
 "un appel en attente de sa réponse"
@@ -48,7 +56,7 @@ Object subclass: RpcPending [
 ]
 
 Object subclass: RpcChannel [
-  | transport handler pending nextId lock reader closed notes signatures typed |
+  | transport handler pending nextId lock reader closed notes signatures typed endReason |
   RpcChannel class >> on: aTransport handler: anObject [ ^self basicNew setTransport: aTransport handler: anObject ]
   setTransport: aTransport handler: anObject [
     transport := aTransport.
@@ -63,6 +71,32 @@ Object subclass: RpcChannel [
   ]
   transport [ ^transport ]
   isClosed [ ^closed ]
+  "why the channel closed (the first reason noted stands), nil while it is open"
+  endReason [ ^endReason ]
+  noteEnd: aString [ endReason isNil ifTrue: [endReason := aString] ]
+  "how the channel ended, for the text of RpcDied: the reason, then what the transport knows of the
+   other end; empty when this side closed it. A report that fails says so, it never hides RpcDied"
+  endReport [
+    (endReason isNil or: [endReason isEmpty]) ifTrue: [^''].
+    ^' - ' , (RpcChannel printable: endReason last: 200) ,
+      ((transport respondsTo: #endReport)
+        ifTrue: [[transport endReport] on: Error do: [:e | '; no report: ' , (e messageText ifNil: [e class name])]]
+        ifFalse: [''])
+  ]
+  "untrusted text on one line: at most the last n characters, the others than printable ASCII shown as
+   '?', line ends as ' | '"
+  RpcChannel class >> printable: aString last: n [
+    | out s |
+    s := aString size > n ifTrue: [aString copyFrom: aString size - n + 1 to: aString size] ifFalse: [aString].
+    out := WriteStream on: (String new: s size + 8).
+    aString size > n ifTrue: [out nextPutAll: '...'].
+    s doWithIndex: [:c :i | | v |
+      v := c value.
+      v = 10
+        ifTrue: [i < s size ifTrue: [out nextPutAll: ' | ']]
+        ifFalse: [out nextPut: ((v between: 32 and: 126) ifTrue: [c] ifFalse: [Character value: 63])]].
+    ^out contents
+  ]
   "--- appels"
   call: aMethod arguments: anArray [ ^self call: aMethod arguments: anArray timeoutMs: nil ]
   call: aMethod arguments: anArray timeoutMs: ms [
@@ -71,7 +105,7 @@ Object subclass: RpcChannel [
     sig isNil ifFalse: [typed checkCall: aMethod asString arguments: anArray signature: sig].
     p := RpcPending new.
     lock critical: [
-      closed ifTrue: [^RpcDied new signal: 'rpc: channel closed'].
+      closed ifTrue: [^RpcDied text: 'rpc: channel closed' report: self endReport].
       nextId := nextId + 1 \\ 1073741824.
       id := nextId.
       pending at: id put: p].
@@ -80,7 +114,7 @@ Object subclass: RpcChannel [
     (p waitMs: ms) ifFalse: [
       lock critical: [pending removeKey: id ifAbsent: [nil]].
       ^RpcTimeout new signal: 'rpc: no answer to ' , aMethod asString , ' after ' , ms printString , ' ms'].
-    p isDied ifTrue: [^RpcDied new signal: 'rpc: the other end is gone (' , aMethod asString , ')'].
+    p isDied ifTrue: [^RpcDied text: 'rpc: the other end is gone (' , aMethod asString , ')' report: self endReport].
     p error isNil ifFalse: [^RpcError new signal: p error].
     sig isNil ifFalse: [^typed checkCall: aMethod asString result: p value signature: sig].
     ^p value
@@ -95,7 +129,7 @@ Object subclass: RpcChannel [
   signatureOf: aMethod [ ^signatures isNil ifTrue: [nil] ifFalse: [signatures at: aMethod asString ifAbsent: [nil]] ]
   typedBoundary [ ^typed ]
   notify: aMethod arguments: anArray [
-    closed ifTrue: [^RpcDied new signal: 'rpc: channel closed'].
+    closed ifTrue: [^RpcDied text: 'rpc: channel closed' report: self endReport].
     self send: {2. aMethod asString. anArray asArray}
   ]
   "codé d'abord (une valeur que Wire ne code pas : WireError), puis envoyé (le transport refuse :
@@ -103,9 +137,12 @@ Object subclass: RpcChannel [
   send: anArray [
     | bytes |
     bytes := Wire encode: anArray.
-    [transport send: bytes] on: Error do: [:e |
+    [transport send: bytes] on: Error do: [:e | | t |
+      "(the text of a closed job holds its command line: bounded too)"
+      t := RpcChannel printable: (e messageText ifNil: [e class name]) last: 200.
+      self noteEnd: 'write failed'.
       self close.
-      ^RpcDied new signal: 'rpc: the other end is gone (' , (e messageText ifNil: [e class name]) , ')']
+      ^RpcDied text: 'rpc: the other end is gone (' , t , ')' report: self endReport]
   ]
   "--- fermeture : les appels en attente lèvent RpcDied"
   close [
@@ -113,6 +150,7 @@ Object subclass: RpcChannel [
     lock critical: [
       closed ifTrue: [^self].
       closed := true.
+      self noteEnd: ''.
       waiting := pending values.
       pending := Dictionary new].
     waiting do: [:p | p die].
@@ -125,11 +163,17 @@ Object subclass: RpcChannel [
   readLoop [
     | bytes msg |
     [closed] whileFalse: [
-      bytes := [transport receive] on: Error do: [:e | nil].
-      bytes isNil ifTrue: [^self close].
-      msg := [Wire decode: bytes] on: WireError do: [:e | nil].
-      (self isValid: msg) ifFalse: [^self close].
+      bytes := [transport receive] on: Error do: [:e | self noteEnd: 'read failed: ' , (e messageText ifNil: [e class name]). nil].
+      bytes isNil ifTrue: [self noteEnd: self streamEnd. ^self close].
+      msg := [Wire decode: bytes] on: WireError do: [:e | self noteEnd: 'invalid message: ' , e messageText. nil].
+      (self isValid: msg) ifFalse: [self noteEnd: 'invalid message: unknown form'. ^self close].
       self dispatch: msg]
+  ]
+  "the transport answered nil: its invalid frame if it noted one, else the end of the stream"
+  streamEnd [
+    | t |
+    t := (transport respondsTo: #invalidFrame) ifTrue: [transport invalidFrame] ifFalse: [nil].
+    ^t isNil ifTrue: ['end of stream'] ifFalse: ['invalid frame: ' , t]
   ]
   "forme d'un message reçu (octets non fiables)"
   isValid: msg [
@@ -175,7 +219,7 @@ Object subclass: RpcChannel [
           ifFalse: [
             typed checkCall: (msg at: 3) arguments: (msg at: 4) signature: sig.
             typed checkCall: (msg at: 3) result: (handler rpcRequest: (msg at: 3) arguments: (msg at: 4)) signature: sig]]
-      on: Error do: [:e | err := e messageText ifNil: [e class name]. nil].
+      on: Error do: [:e | err := ((e isKindOf: RpcDied) ifTrue: [e summary] ifFalse: [e messageText]) ifNil: [e class name]. nil].
     reply := [Wire encode: {1. msg at: 2. err. result}]
       on: Error do: [:e | Wire encode: {1. msg at: 2. 'rpc: result cannot be sent: ' , e messageText. nil}].
     closed ifFalse: [[transport send: reply] on: Error do: [:e | nil]]
@@ -213,7 +257,7 @@ Object subclass: RpcMemoryTransport [
 "messages entiers sur un flot d'octets (socket, tubes d'un programme) : trames de Framing
  (longueur sur 4 octets puis contenu, au plus Framing limit) ; une trame invalide = la fin"
 Object subclass: RpcStreamTransport [
-  | stream |
+  | stream invalidFrame |
   RpcStreamTransport class >> on: aByteStream [ ^self basicNew setStream: aByteStream ]
   "connexion à une adresse (Socket connectAddress:options:), attendue au plus ms ; NetError sinon"
   RpcStreamTransport class >> connectAddress: anAddress options: opts timeoutMs: ms [
@@ -222,7 +266,10 @@ Object subclass: RpcStreamTransport [
   setStream: aByteStream [ stream := aByteStream ]
   stream [ ^stream ]
   send: aString [ Framing send: aString on: stream ]
-  receive [ ^[Framing receiveFrom: stream] on: WireError do: [:e | nil] ]
+  receive [ ^[Framing receiveFrom: stream] on: WireError do: [:e | invalidFrame := e messageText. nil] ]
+  "text of the WireError that ended receive, nil if none"
+  invalidFrame [ ^invalidFrame ]
+  endReport [ ^(stream respondsTo: #endReport) ifTrue: [stream endReport] ifFalse: [''] ]
   close [ stream close ]
 ]
 
@@ -244,6 +291,12 @@ Object subclass: JobByteStream [
   ]
   send: aString [ job write: aString ]
   close [ [job closeInput] on: Error do: [:e | nil] ]
+  "the program, for the text of RpcDied: its state now (without waiting) and the end of its stderr"
+  endReport [
+    | err |
+    err := job errorOutput.
+    ^'; program ' , job statusString , (err isEmpty ifTrue: [', nothing on stderr'] ifFalse: [', stderr: ' , (RpcChannel printable: err last: 1000)])
+  ]
 ]
 
 "le lien d'une VM enfant (VmChannel id: n, côté parent) ou avec le parent (id: 0, côté enfant) :
@@ -278,5 +331,5 @@ Object subclass: RpcVmTransport [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Dictionary Error Framing Job Object Semaphore SharedQueue Socket TypedBoundary VmChannel Wire
-  WireError"
+"requires: Array Character Dictionary Error Framing Job Object Semaphore SharedQueue Socket String TypedBoundary VmChannel Wire
+  WireError WriteStream"

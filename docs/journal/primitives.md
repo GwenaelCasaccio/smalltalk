@@ -578,3 +578,19 @@ Fix: `rpcArrived` reads the waiter once (waking a closed transport only signals 
 Regression test `RpcTransportTest>>testRpcArrivedWhileTheWaiterCloses` (`tests/sunit/rpctransports.st`):
 a waiter whose `isNil` clears the channel's waiter plays the reader's preemption deterministically;
 without the fix it fails with the same `doesNotUnderstand: wake`.
+
+## `RpcDied` tells how the channel ended (2027-01-02)
+
+A CI run failed once in `FfiGtkTest>>setUp` with only "rpc: the other end is gone (call)": nothing in the
+log told whether the helper had exited or had sent a damaged frame. `RpcStreamTransport>>receive` dropped
+the text of the `WireError`, and the helper's stderr and exit status stayed in its `Job`.
+
+`RpcChannel` now keeps the first reason noted for its end (`endReason`), and the text of `RpcDied` adds it,
+with the status and the end of the stderr of a helper program (`JobByteStream>>endReport`). Every FFI and
+display suite gets it, as does any user of the channel. Sizes are bounded (200 and 1,000 characters) and
+other characters than printable ASCII are replaced. The report is not sent to peers: a handler that fails
+because its own channel died answers `summary`. Nothing is retried and the class raised is unchanged.
+
+Tests: `RpcTransportTest` (`tests/sunit/rpctransports.st`): a program that fails with a message, a killed
+one, an invalid frame, the bounds, what a peer receives; `testAssistantKilled` (`ffi/tests/assistant.st`)
+on the real helper.
