@@ -180,7 +180,7 @@ Object subclass: LearnScreens [
 ]
 
 Application subclass: LearnTool [
-  | store learner graph session screens view status screen day |
+  | store learner graph session screens view figure status screen day |
   LearnTool class >> appName [ ^'Apprendre' ]
   LearnTool class >> appInitial [ ^$K ]
   LearnTool class >> appDescription [ ^'apprentissage adaptatif : maths, séances, carte des notions' ]
@@ -203,7 +203,7 @@ Application subclass: LearnTool [
   start [ self openOn: (Learner id: 'local' name: 'Élève') store: nil day: 0 ]
   "the window is made once; openOn:store:day: again changes the learner"
   openOn: aLearner store: aStoreOrNil day: anInteger [
-    | h v |
+    | h v right |
     learner := aLearner. store := aStoreOrNil. day := anInteger. session := nil.
     graph isNil ifTrue: [graph := KnowledgeGraph maths].
     view isNil ifTrue: [
@@ -213,10 +213,14 @@ Application subclass: LearnTool [
       screens onSelect: [:s | self show: s].
       view := ListView new.
       view onOpen: [:line | self act: line].
+      figure := VecView new.
       status := StatusBar new.
+      right := Vertical new.
+      right add: view size: (Constraint fr: 1).
+      right add: figure size: (Constraint fixed: 0).
       h := Horizontal new.
       h add: screens size: (Constraint fixed: 18).
-      h add: view size: (Constraint fr: 1).
+      h add: right size: (Constraint fr: 1).
       v := Vertical new.
       v add: h size: (Constraint fr: 1).
       v add: status size: (Constraint fixed: 1).
@@ -229,12 +233,24 @@ Application subclass: LearnTool [
   session [ ^session ]
   screen [ ^screen ]
   view [ ^view ]
+  "the figure pane: the scene of the current item on the session screen; no room taken without one"
+  figure [ ^figure ]
+  showFigure: aSceneOrNil [
+    | h |
+    figure scene: aSceneOrNil.
+    h := aSceneOrNil isNil ifTrue: [0] ifFalse: [12].
+    figure layoutSize value = h ifTrue: [^self].
+    figure layoutSize: (Constraint fixed: h).
+    figure parent isNil ifFalse: [figure parent layout. figure parent invalidate]
+  ]
   day [ ^day ]
   day: anInteger [ day := anInteger ]
   lines: aScreen [ ^(LearnScreens learner: learner graph: graph session: session) render: aScreen ]
   show: aScreen [
     screen := aScreen.
     view items: (self lines: aScreen).
+    self showFigure: ((aScreen == #session and: [session notNil and: [session isOver not and: [session item notNil]]])
+      ifTrue: [session item figure] ifFalse: [nil]).
     view selectSilently: (((1 to: view items size) detect: [:i | (view items at: i) action notNil] ifNone: [1]) max: 1).
     status left: (I18n text: #'learn.ui.status' arguments: {#name -> learner name. #day -> day})
   ]
@@ -314,4 +330,4 @@ Eval [
 ]
 
 "requires: Application Array Attempt Constraint Horizontal I18n KnowledgeGraph LearnError LearnTexts Learner ListView
-  Notion Object OrderedCollection SessionPlanner Sha256 StatusBar String Vertical WriteStream"
+  Notion Object OrderedCollection SessionPlanner Sha256 StatusBar String VecView Vertical WriteStream"

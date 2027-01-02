@@ -178,3 +178,68 @@ s := LearnSession learner: l store: store graph: KnowledgeGraph maths day: today
 [s isOver] whileFalse: [s answer: (self ask: s item statement). s next].
 s grade.
 ```
+
+## Figures
+
+Some exercises come with a figure (`Item>>figure`, a `VecScene`, or nil):
+
+| Exercise | Figure |
+|---|---|
+| Pythagoras | the triangle, right-angled at A and drawn to scale, with the known lengths and `?` on the one asked |
+| Image by an affine function | the axes and the line of f, with the abscissa asked marked (not its image) |
+| Sum of fractions | one bar per fraction, cut into its denominator (proper fractions only) |
+| Percentages | grids of 10 × 10 squares, with p squares shaded |
+
+`MathsFigures` builds them. A figure never shows the answer.
+
+In the application, the figure pane under the session lines shows the current question's figure.
+At the terminal it is drawn with Braille dots; in the native GUI, in pixels.
+
+### The vector engine (package *Vectoriel*)
+
+`st/kernel/93-vector.st` is generic: City Hall (epic #734) can use it too.
+
+```smalltalk
+s := VecScene width: 100 height: 60.                  "units, y downwards as in SVG"
+s add: (VecPolyline points: #(10 50 90 50 10 10) closed: true)
+  style: (VecStyle stroke: 0 width: 2 fill: 16rFFE0A0).
+s add: (VecCircle cx: 70 cy: 20 r: 8) style: (VecStyle stroke: 16r2050C0 width: 1.5).
+s add: (VecText x: 45 y: 58 text: 'AB' size: 8).
+s svg.                                  "SVG text, numbers rounded to hundredths"
+s fingerprint.                          "SHA-256 of the SVG text"
+s formWidth: 400 height: 240.           "a Form, rasterised in Smalltalk, cached"
+s brailleColumns: 40 rows: 10.          "console lines, 2 × 4 dots per cell"
+VecView on: s.                          "a view: pixels in the native GUI, Braille at the terminal"
+```
+
+- Shapes: `VecLine`, `VecPolyline` (open or closed), `VecCircle`, `VecRect`, `VecText`, `VecGroup`.
+- Colours are `16rRRGGBB` integers, nil for none.
+- A scene is bounded data: 5,000 shapes at most, coordinates within ±10⁶, and texts of 200
+  characters at most. A bad scene raises `VectorError`.
+
+### Geometry figures with constraints
+
+`GeoFigure` (`st/kernel/93-vectorfigure.st`) works like dynamic geometry software. Each element is
+defined from earlier ones:
+
+```smalltalk
+f := GeoFigure width: 120 height: 90.
+f point: #A x: 10 y: 80; point: #B x: 110 y: 80; point: #C x: 40 y: 10.
+f segment: #AB from: #A to: #B; segment: #BC from: #B to: #C; segment: #CA from: #C to: #A.
+f midpoint: #I of: #B and: #C.          "I midpoint of [BC]"
+f segment: #AI from: #A to: #I.
+f foot: #H from: #C to: #AB.            "foot of the altitude from C"
+f pointOn: #P segment: #AB at: 1/4.     "P slides on [AB]"
+f move: #C x: 60 y: 30.                 "I, H and the segments follow"
+f violations.                           "#(): every constraint holds"
+GeoView on: f.                          "drag with the mouse; Space and the arrows with the keyboard"
+```
+
+- Element kinds:
+  - free points, the only ones that move freely;
+  - points on a segment, which slide along it;
+  - midpoints, intersections of two lines, feet of perpendiculars;
+  - segments, lines through two points, and circles given by their centre and one point on them.
+- Coordinates are exact integers and fractions, so the constraints hold exactly after any move.
+- A move that would leave a construction without meaning (parallel lines, two equal points) is
+  refused with `GeoError`, and nothing changes.

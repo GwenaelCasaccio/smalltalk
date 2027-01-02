@@ -338,6 +338,7 @@ ExerciseGenerator subclass: FractionSumGenerator [
       distractors: {
         {#'add-denominators'. '(' , a printString , op , c printString , ')/' , (b + d) printString}.
         {#'keep-one-denominator'. '(' , a printString , op , c printString , ')/' , (b max: d) printString}}
+      figure: ((a <= b and: [c <= d]) ifTrue: [MathsFigures fractionBars: {{a. b}. {c. d}}] ifFalse: [nil])
   ]
 ]
 
@@ -521,7 +522,8 @@ ExerciseGenerator subclass: PythagorasGenerator [
           statement: 'ABC est rectangle en A, avec AB = ' , a printString , ' cm et AC = ' , b printString , ' cm. Calculer BC (valeur exacte, en cm).'
           task: 'sqrt(' , a printString , '^2 + ' , b printString , '^2)'
           answer: (Cas canonical: 'sqrt(' , (a * a + (b * b)) printString , ')')
-          distractors: {{#'add-lengths'. (a + b) printString}}]
+          distractors: {{#'add-lengths'. (a + b) printString}}
+          figure: (MathsFigures rightTriangleAB: a ac: b bc: nil)]
       ifFalse: [
         h := (a max: b) + (r between: 1 and: 6).
         ^self item: s
@@ -529,7 +531,8 @@ ExerciseGenerator subclass: PythagorasGenerator [
           task: 'sqrt(' , h printString , '^2 - ' , a printString , '^2)'
           answer: (Cas canonical: 'sqrt(' , (h * h - (a * a)) printString , ')')
           distractors: {{#'hypotenuse-as-leg'. Cas canonical: 'sqrt(' , (h * h + (a * a)) printString , ')'}.
-            {#'add-lengths'. (h - a) printString}}]
+            {#'add-lengths'. (h - a) printString}}
+          figure: (MathsFigures rightTriangleAB: a ac: nil bc: h)]
   ]
   "the square of the answer is the sum or difference of the squares"
   verify: anItem [
@@ -554,6 +557,7 @@ ExerciseGenerator subclass: PercentageGenerator [
       task: t
       answer: (LearnText number: p * n / 100)
       distractors: {{#'divide-by-rate'. LearnText number: n / p}. {#'percent-as-unit'. LearnText number: n - p}}
+      figure: (MathsFigures percentBar: p)
   ]
 ]
 
@@ -569,6 +573,7 @@ ExerciseGenerator subclass: AffineImageGenerator [
       task: (LearnText factor: a) , ' × ' , (LearnText factor: k) , ' + ' , (LearnText factor: b)
       answer: (LearnText number: a * k + b)
       distractors: {{#'forget-constant'. LearnText number: a * k}. {#'slope-intercept-swap'. LearnText number: b * k + a}}
+      figure: (MathsFigures affineGraphA: a b: b mark: k)
   ]
 ]
 
@@ -596,4 +601,4 @@ ExerciseGenerator subclass: WeightedMeanGenerator [
   ]
 ]
 
-"requires: Array Cas Dictionary ExerciseGenerator LearnText Object"
+"requires: Array Cas Dictionary ExerciseGenerator LearnText MathsFigures Object"

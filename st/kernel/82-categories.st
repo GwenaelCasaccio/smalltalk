@@ -73,7 +73,7 @@ Object subclass: SystemOrganizer [
       #('89-grep' 'Shell') #('89-vatnode' 'Distribution') #('89-netwatch' 'Distribution') #('89-captrace' 'Distribution') #('89-replica' 'Répliques') #('89-reflector' 'Répliques') #('89-vat' 'Vats') #('89-domain' 'Vats') #('90-terminal' 'Terminal') #('91-keys' 'Bureau-Actions')
       #('91-display' 'Bureau-Pixels') #('91-fonts' 'Bureau-Pixels') #('91-icons' 'Bureau-Pixels') #('91-pixels' 'Bureau-Pixels') #('91-raster' 'Bureau-Pixels') #('91-theme' 'Bureau-Pixels') #('91-widgetlook' 'Bureau-Pixels')
       #('91-screen' 'Bureau-Écran') #('91-textbuffer' 'Texte-Tampons') #('92-' 'Bureau-Composants')
-      #('93-dialogs' 'Bureau-Dialogues') #('93-filedialog' 'Bureau-Dialogues') #('93-i18nui' 'Bureau-Traductions') #('93-desktop' 'Bureau')
+      #('93-dialogs' 'Bureau-Dialogues') #('93-filedialog' 'Bureau-Dialogues') #('93-i18nui' 'Bureau-Traductions') #('93-vector' 'Bureau-Vectoriel') #('93-desktop' 'Bureau')
       #('93-mirror' 'Code-Miroirs') #('93-model' 'Code-Modèles') #('94-browser' 'Outils-Navigateur') #('94-classversions' 'Code-Changements')
       #('94-filemanager' 'Outils-Fichiers') #('94-filewatcher' 'Outils-Fichiers') #('94-iojobstool' 'Outils-Fichiers') #('94-shelltool' 'Outils-Shell') #('94-typestools' 'Types-Outils') #('94-tools' 'Outils')
       #('95-codenav' 'Outils-Navigateur') #('95-evalhistory' 'Outils-Workspace') #('95-profiletool' 'Outils-Profileur') #('95-shell' 'Shell') #('95-wm' 'Window manager') #('95-wl' 'Wayland compositor')

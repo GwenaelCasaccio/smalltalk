@@ -16,7 +16,7 @@ StepDefinitions subclass: DateSteps [
 
 "Apprendre (tests/features/learn.feature)"
 StepDefinitions subclass: LearnSteps [
-  | graph item verdict |
+  | graph item verdict figure |
   mathsGraph [ <given: 'the maths knowledge graph'> graph := KnowledgeGraph maths ]
   atLeast: n [ <then: 'it has at least {int} notions'> (self expect: graph size >= n) to beTrue ]
   notion: a needs: b and: c [
@@ -39,4 +39,13 @@ StepDefinitions subclass: LearnSteps [
   answer: s [ <when: 'I answer {string}'> verdict := item correct: s ]
   verdictIs: s [ <then: 'the verdict is {word}'> (self expect: verdict verdict) to equal: s asSymbol ]
   misconception: s [ <then: 'the misconception is {string}'> (self expect: verdict misconception) to equal: s asSymbol ]
+  triangle [
+    <given: 'a triangle ABC with I the midpoint of [BC]'>
+    figure := GeoFigure width: 120 height: 90.
+    figure point: #A x: 10 y: 80; point: #B x: 110 y: 80; point: #C x: 40 y: 10; midpoint: #I of: #B and: #C.
+    figure segment: #BC from: #B to: #C
+  ]
+  move: p x: x y: y [ <when: 'I move {string} to {int}, {int}'> figure move: p asSymbol x: x y: y ]
+  point: p x: x y: y [ <then: '{string} is at {int}, {int}'> (self expect: (figure positionOf: p asSymbol)) to equal: {x. y} ]
+  consistent [ <then: 'every constraint of the figure holds'> (self expect: figure violations) to equal: #() ]
 ]

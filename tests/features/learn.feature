@@ -31,3 +31,9 @@ Feature: Apprendre, exercises checked by computer algebra
     When I answer "2/5"
     Then the verdict is wrong
     And the misconception is "add-denominators"
+
+  Scenario: A geometry figure keeps its constraints when a point is moved
+    Given a triangle ABC with I the midpoint of [BC]
+    When I move "C" to 60, 30
+    Then "I" is at 85, 55
+    And every constraint of the figure holds

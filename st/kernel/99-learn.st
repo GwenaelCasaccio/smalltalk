@@ -302,7 +302,7 @@ Object subclass: Verdict [
 ]
 
 Object subclass: Item [
-  | notion kind seed statement task answer form distractors |
+  | notion kind seed statement task answer form distractors figure |
   "#any: the value only; #simplified: an integer, a decimal or an irreducible fraction;
    #reduced: expanded and reduced; #expanded; #factored; #solution: the value of the unknown
    (x = v or v), simplified"
@@ -327,6 +327,9 @@ Object subclass: Item [
   form [ ^form ]
   "#(#(misconception 'wrong answer')…)"
   distractors [ ^distractors ]
+  "a VecScene that illustrates the statement, or nil (MathsFigures)"
+  figure [ ^figure ]
+  figure: aScene [ figure := aScene ]
   generator [ ^ExerciseGenerator forKind: kind ]
   "the same exercise, made again from its seed"
   replay [ ^self generator itemFor: seed ]
@@ -391,6 +394,9 @@ Object subclass: ExerciseGenerator [
   item: aSeed statement: text task: t answer: a distractors: d [
     ^Item notion: self notion kind: self kind seed: aSeed statement: text task: t answer: a form: self form
       distractors: (self keepDistractors: d answer: a)
+  ]
+  item: aSeed statement: text task: t answer: a distractors: d figure: aScene [
+    ^(self item: aSeed statement: text task: t answer: a distractors: d) figure: aScene; yourself
   ]
   "distractors that are readable and really wrong, once each"
   keepDistractors: d answer: a [

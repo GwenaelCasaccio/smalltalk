@@ -17854,7 +17854,7 @@ end
 sym do:
 end
 endclass
-file 82-categories.st 16949 568755255
+file 82-categories.st 16983 749151089
 class define CategoryError Error 14 -
 endclass
 class define ClassCategory Object 16 -
@@ -18097,13 +18097,13 @@ array 0
 end
 method c
 cm 0 0 5 0 kernelUnits SystemOrganizer 1 3
-src at 3370 7898
+src at 3370 7932
 lines 0 2 11 25
 temps
 code 07000e011a0109150f000d04020b001112
 cvar SystemOrganizer KernelUnits
 sym ==
-array 136
+array 137
 array 2
 str 31302d6f626a656374
 str 4e6f7961752d4f626a657473
@@ -18354,6 +18354,9 @@ array 2
 str 39332d6931386e7569
 str 4275726561752d54726164756374696f6e73
 array 2
+str 39332d766563746f72
+str 4275726561752d566563746f7269656c
+array 2
 str 39332d6465736b746f70
 str 427572656175
 array 2
@@ -18515,7 +18518,7 @@ str 4275726561752d506978656c73
 end
 method c
 cm 1 2 6 0 unitStem: SystemOrganizer 1 15
-src at 7969 8263
+src at 8003 8297
 lines 0 3 8 4 16 5 60 6 80 7 149 8
 temps aName s i
 code 05000f000009010d05011c010009020d050204021a0303152900050105021c040104051a0607142a0003153a00050204071a080109020d141000010d0501050204071a090005011c01000f0a0209010d05011c0100040b1a0303157900050105011c0100040c1a080105011c01000f0a02040d1a0e06147a00031593000501040705011c0100040b1a08010f0a020901149400010d05011112
@@ -18537,7 +18540,7 @@ sym =
 end
 method c
 cm 1 1 4 0 isKernelUnit: SystemOrganizer 1 4
-src at 8353 8493
+src at 8387 8527
 lines 0 3 9 4
 temps aName stem
 code 0005000f000109010d000f010017020f03011112
@@ -18557,7 +18560,7 @@ sym anySatisfy:
 end
 method c
 cm 1 2 6 0 categoryForUnit: SystemOrganizer 1 20
-src at 8701 9171
+src at 8735 9205
 lines 0 3 9 4 19 5 24 6 69 7 139 8 155 9
 temps aName stem i
 code 0005000f000109010d000f010017020f03010d040409020d050205011c05001a0604153200050105021c07010f080014330003154300050204041a090009020d141800010d050204041a0a03156f00050205011c05001a0604156b00050105021c0701040b1a0c06146c0003147000031589000501050204041a090005011c05000f0d020901148a00010d05010f0e00159900011101149a00010d070f050104041c07010f10000f11010501041205011c05000f0d020f13011112
@@ -18594,7 +18597,7 @@ sym ,
 end
 method i
 cm 0 0 3 0 init SystemOrganizer 0 3
-src at 9175 9297
+src at 9209 9331
 lines 0 1
 temps
 code 07000f01000a000d07000f01000a010d04020a020d030a040d07000f01000a050d12
@@ -18604,14 +18607,14 @@ int 0
 end
 method i
 cm 0 0 3 0 beLive SystemOrganizer 0 0
-src at 9393 9419
+src at 9427 9453
 lines 0 1
 temps
 code 020a040d12
 end
 method i
 cm 0 0 4 0 isLive SystemOrganizer 0 1
-src at 9422 9449
+src at 9456 9483
 lines 0 1
 temps
 code 0604021a00091112
@@ -18619,21 +18622,21 @@ sym ==
 end
 method i
 cm 0 0 3 -5 environment SystemOrganizer 0 0
-src at 9551 9579
+src at 9585 9613
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 3 -1003 environment: SystemOrganizer 0 0
-src at 9582 9641
+src at 9616 9675
 lines 0 1
 temps anEnvironment
 code 05000a030d12
 end
 method i
 cm 0 0 3 0 version SystemOrganizer 0 1
-src at 9712 9751
+src at 9746 9785
 lines 0 1
 temps
 code 000f00000d06021112
@@ -18641,7 +18644,7 @@ sym absorbLoaded
 end
 method i
 cm 0 0 4 0 changed SystemOrganizer 0 2
-src at 9754 9788
+src at 9788 9822
 lines 0 1
 temps
 code 060204001a01000a020d12
@@ -18650,7 +18653,7 @@ sym +
 end
 method i
 cm 1 0 5 0 unitOf: SystemOrganizer 0 4
-src at 10039 10118
+src at 10073 10152
 lines 0 1
 temps aName
 code 000f00000d060505000f010017020f03021112
@@ -18667,7 +18670,7 @@ sym at:ifAbsent:
 end
 method i
 cm 0 8 5 0 absorbLoaded SystemOrganizer 0 25
-src at 10121 10962
+src at 10155 10996
 lines 0 3 17 4 25 5 41 6 54 7 72 8 115 10 155 11 172 12 181 13 192 14 218 15 238 16
 temps a units i - n cat unit c
 code 0604021a0009150d00011410000011010d07010f020009000d05000f0300152700001101142800010d07040f050009010d040609020d05001c070009030d050205031a0804150c01050005021c09010f0a0009040d0500050204061a0b001c090109050d05000502040c1a0b001c090109060d0506011a0009168900060505040f0d010f0e00148a00031599000605050405061c0f02149a00010d0710050417110f120207130f140115fd000505011a000916c00000050405050f150214fa000506011a000916d600060105040f0d010f0e0014d7000315f9000501050617160f17020e011a000916f60009070d00050405070f150214fa000114fe00010d050204181a0b0009020d143e00010d12
@@ -18713,7 +18716,7 @@ int 3
 end
 method i
 cm 0 0 5 0 categories SystemOrganizer 0 6
-src at 11018 11131
+src at 11052 11165
 lines 0 2 5 3
 temps
 code 000f00000d06000f01000f02000e17030f04010d0f05001112
@@ -18734,7 +18737,7 @@ sym yourself
 end
 method i
 cm 0 0 4 0 categoryNames SystemOrganizer 0 3
-src at 11134 11191
+src at 11168 11225
 lines 0 1
 temps
 code 000f000017010f02011112
@@ -18751,7 +18754,7 @@ sym collect:
 end
 method i
 cm 0 0 3 0 size SystemOrganizer 0 2
-src at 11194 11238
+src at 11228 11272
 lines 0 1
 temps
 code 000f00000d06001c01001112
@@ -18760,7 +18763,7 @@ sym size
 end
 method i
 cm 1 0 4 0 includesCategory: SystemOrganizer 0 3
-src at 11241 11331
+src at 11275 11365
 lines 0 1
 temps aString
 code 000f00000d060005000f01000f02011112
@@ -18770,7 +18773,7 @@ sym includesKey:
 end
 method i
 cm 1 0 5 0 categoryNamed: SystemOrganizer 0 2
-src at 11334 11405
+src at 11368 11439
 lines 0 1
 temps aString
 code 00050017000f01021112
@@ -18785,7 +18788,7 @@ sym categoryNamed:ifAbsent:
 end
 method i
 cm 2 0 5 0 categoryNamed:ifAbsent: SystemOrganizer 0 5
-src at 11408 11573
+src at 11442 11607
 lines 0 2 5 3 26 4
 temps aString aBlock
 code 000f00000d0500011a010915180005010f02001101141900010d060005000f030005010f04021112
@@ -18797,7 +18800,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 1 5 0 checkName: SystemOrganizer 0 12
-src at 11576 11910
+src at 11610 11944
 lines 0 3 23 4 34 5 56 6 85 7
 temps aString s
 code 0500011a0009151500070104020f03011101141600010d05000f04000f050009010d05010f0600153600070104070f03011101143700010d050104080f09011553000701040a05010f0b010f03011101145400010d05011112
@@ -18816,7 +18819,7 @@ sym ,
 end
 method i
 cm 1 2 5 0 addCategory: SystemOrganizer 0 11
-src at 11966 12246
+src at 12000 12280
 lines 0 3 9 4 14 5 26 6 44 7 63 8 73 9 78 10
 temps aString s c
 code 0005000f000109010d000f01000d0600050117020f030209020d0502011a040915270001142b00050211010d070505010f06010e000f07010d0f080009020d0600050105021c09020d000f0a000d05021112
@@ -18840,7 +18843,7 @@ sym changed
 end
 method i
 cm 1 1 5 0 removeCategory: SystemOrganizer 0 14
-src at 12341 12690
+src at 12375 12724
 lines 0 3 9 4 40 5 75 6 86 7 93 8 98 9
 temps aString c
 code 0005000f000109010d0501011a01091526000702040305000f04000f05010f06011101142700010d05010f07001549000702040805010f09000f0501040a0f05010f06011101144a00010d060005010f09000f0b010d0501010f0c010d000f0d000d05011112
@@ -18861,7 +18864,7 @@ sym changed
 end
 method i
 cm 2 2 5 0 renameCategory:to: SystemOrganizer 0 17
-src at 12762 13220
+src at 12796 13254
 lines 0 3 9 4 40 5 49 6 71 7 105 8 116 9 124 10 134 11 139 12
 temps oldName newName c s
 code 0005000f000109020d0502011a01091526000702040305000f04000f05010f06011101142700010d0005010f070109030d050305020f08001a090615450005021101144600010d060005030f0a011567000702040b05030f0501040c0f05010f06011101146800010d060005020f08000f0d010d050205030f0e010d0600050305021c0f020d000f10000d05021112
@@ -18885,7 +18888,7 @@ sym changed
 end
 method i
 cm 1 0 4 0 nameOf: SystemOrganizer 0 7
-src at 13295 13553
+src at 13329 13587
 lines 0 2 32 3 60 4
 temps aClassOrName
 code 05000f000016100005000f010014110002151e0005000f02001101141f00010d050004030f0401153a0005000f03000f05000f02001101143b00010d05000f06000f02001112
@@ -18899,7 +18902,7 @@ sym categoryClassName
 end
 method i
 cm 2 0 5 0 classify:under: SystemOrganizer 0 3
-src at 13660 13794
+src at 13694 13828
 lines 0 2 5 3
 temps aClassOrName aString
 code 000f00000d000005000f010105010f02021112
@@ -18909,7 +18912,7 @@ sym basicClassify:under:
 end
 method i
 cm 2 2 5 0 basicClassify:under: SystemOrganizer 0 8
-src at 13797 14088
+src at 13831 14122
 lines 0 3 9 4 21 5 40 6 61 7 69 8 79 9 84 10
 temps aName aString c old
 code 0005010f000109020d0601050017010f020209030d050305021a030915260005021101142700010d0503011a030915350001143c00050305000f04010d050205000f05010d0601050005021c06020d000f07000d05021112
@@ -18930,7 +18933,7 @@ sym changed
 end
 method i
 cm 1 0 5 0 categoryOfClassNamed: SystemOrganizer 0 4
-src at 14166 14264
+src at 14200 14298
 lines 0 1
 temps aString
 code 000f00000d060105000f010017020f03021112
@@ -18947,7 +18950,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 0 5 0 categoryOf: SystemOrganizer 0 2
-src at 14267 14351
+src at 14301 14385
 lines 0 1
 temps aClassOrName
 code 000005000f00010f01011112
@@ -18956,7 +18959,7 @@ sym categoryOfClassNamed:
 end
 method i
 cm 1 1 5 0 forgetClassNamed: SystemOrganizer 0 8
-src at 14441 14691
+src at 14475 14725
 lines 0 3 5 4 20 5 37 6 48 7 59 8 64 9
 temps aString c
 code 000f00000d060105000f010017020f030209010d0501011a0409152300011101142400010d050105000f01000f05010d060105000f01000f06010d000f07000d05011112
@@ -18977,7 +18980,7 @@ sym changed
 end
 method i
 cm 1 1 4 0 classNamesIn: SystemOrganizer 0 6
-src at 14747 14968
+src at 14781 15002
 lines 0 3 24 4
 temps aCategoryOrName c
 code 050007000f0101150f0005001415000005000f020109010d0501011a03091526000404142b0005010f05001112
@@ -18990,7 +18993,7 @@ sym classNames
 end
 method i
 cm 1 1 4 0 classesIn: SystemOrganizer 0 6
-src at 14971 15327
+src at 15005 15361
 lines 0 3 8 4 14 8 20 9
 temps aCategoryOrName r
 code 07000f010009010d0005000f020117030f04010d05010f05001112
@@ -19023,7 +19026,7 @@ sym asArray
 end
 method i
 cm 1 0 5 0 printOn: SystemOrganizer 0 5
-src at 15330 15442
+src at 15364 15476
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06001c02000f03010d04040f01010d12
@@ -19037,7 +19040,7 @@ endclass
 class extend Behavior - 265 -
 method i
 cm 0 0 4 0 classCategory Behavior 0 4
-src at 15608 15692
+src at 15642 15726
 lines 0 1
 temps
 code 07000f0100000f02000f03011112
@@ -19048,7 +19051,7 @@ sym categoryOfClassNamed:
 end
 method i
 cm 0 0 3 0 categoryClassName Behavior 0 1
-src at 15838 15880
+src at 15872 15914
 lines 0 1
 temps
 code 000f00001112
@@ -19056,7 +19059,7 @@ sym persistentName
 end
 method i
 cm 0 0 4 0 persistentName Behavior 0 5
-src at 16014 16131
+src at 16048 16165
 lines 0 2 23 3
 temps
 code 0700011a0109151500000f02000f03001101141600010d0700000f04011112
@@ -19068,7 +19071,7 @@ sym persistentNameOf:
 end
 method i
 cm 0 1 5 0 category Behavior 0 3
-src at 16190 16246
+src at 16224 16280
 lines 0 1
 temps c
 code 000f00000e011a010916140009000d05000f02001112
@@ -19078,7 +19081,7 @@ sym name
 end
 method i
 cm 1 0 5 0 basicCategory: Behavior 0 4
-src at 16302 16398
+src at 16336 16432
 lines 0 1
 temps aString
 code 07000f0100000f020005000f03021112
@@ -19091,7 +19094,7 @@ endclass
 class extend Metaclass - 284 -
 method i
 cm 0 0 3 0 categoryClassName Metaclass 0 2
-src at 16421 16476
+src at 16455 16510
 lines 0 1
 temps
 code 000f00000f01001112
@@ -19101,7 +19104,7 @@ end
 endclass
 eval
 cm 0 0 5 0 doit UndefinedObject 0 10
-src at 16486 16714
+src at 16520 16748
 lines 0 287 13 289
 temps
 code 0700040107020f03001c04020d07050f0600011a0709152300070504080f09011424000111
@@ -315478,6 +315481,2585 @@ sym leave
 sym stopProcess
 end
 endclass
+file 93-vector.st 17247 212684847
+class define VectorError Error 18 -
+endclass
+class define VecStyle Object 20 -
+ivars stroke width fill
+method c
+cm 2 0 6 0 stroke:width: VecStyle 1 2
+src at 1536 1600
+lines 0 1
+temps c w
+code 000f000005000501010f01031112
+sym new
+sym setStroke:width:fill:
+end
+method c
+cm 1 0 6 0 fill: VecStyle 1 3
+src at 1621 1674
+lines 0 1
+temps c
+code 000f000001040105000f02031112
+sym new
+int 0
+sym setStroke:width:fill:
+end
+method c
+cm 3 0 6 0 stroke:width:fill: VecStyle 1 2
+src at 1695 1765
+lines 0 1
+temps c w f
+code 000f00000500050105020f01031112
+sym new
+sym setStroke:width:fill:
+end
+method c
+cm 0 0 5 0 default VecStyle 1 3
+src at 1786 1822
+lines 0 1
+temps
+code 00040004010f02021112
+int 0
+int 1
+sym stroke:width:
+end
+method i
+cm 3 0 5 0 setStroke:width:fill: VecStyle 0 14
+src at 1825 2241
+lines 0 2 51 3 102 4 152 5
+temps c w f
+code 0500011a000916210005000f0100151d000500040204030f0402141e00031422000215290001143200070504060f070111010d0502011a000916540005020f01001550000502040204030f04021451000314550002155c0001146500070504080f070111010d05010f0900158600050104021a0a051582000501040b1a0c041483000314870003158e00011497000705040d0f070111010d05000a000d05010a010d05020a020d12
+sym ==
+sym isInteger
+int 0
+int 16777215
+sym between:and:
+global VectorError
+str 766563746f723a2062616420636f6c6f7572
+sym signal:
+str 766563746f723a2062616420636f6c6f7572
+sym isNumber
+sym >=
+int 100
+sym <=
+str 766563746f723a20626164207769647468
+end
+method i
+cm 0 0 3 -2 stroke VecStyle 0 0
+src at 2244 2262
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 width VecStyle 0 0
+src at 2265 2281
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 fill VecStyle 0 0
+src at 2284 2298
+lines 0 1
+temps
+code 06021112
+end
+endclass
+class define VecShape Object 37 -
+ivars style
+method i
+cm 0 0 5 0 style VecShape 0 3
+src at 2344 2386
+lines 0 1
+temps
+code 06000e011a00091510000d07010f02001112
+sym ==
+global VecStyle
+sym default
+end
+method i
+cm 1 0 3 -1000 style: VecShape 0 0
+src at 2389 2422
+lines 0 1
+temps aStyle
+code 05000a000d12
+end
+method i
+cm 1 0 4 0 flattenInto: VecShape 0 1
+src at 2466 2516
+lines 0 1
+temps aCollection
+code 0500000f00010d12
+sym add:
+end
+method i
+cm 1 0 4 0 checkNumber: VecShape 0 7
+src at 2519 2631
+lines 0 1
+temps n
+code 05000f000015150005000f010004021a030414160003151d0001142600070404050f060111010d12
+sym isNumber
+sym abs
+int 1000000
+sym <=
+global VectorError
+str 766563746f723a2062616420636f6f7264696e617465
+sym signal:
+end
+method i
+cm 1 0 3 0 printSvgOn: VecShape 0 1
+src at 2634 2685
+lines 0 1
+temps aStream
+code 000f00000d12
+sym subclassResponsibility
+end
+method i
+cm 2 0 3 0 addToPath:scale: VecShape 0 1
+src at 2688 2745
+lines 0 1
+temps aPath s
+code 000f00000d12
+sym subclassResponsibility
+end
+method i
+cm 0 0 3 -1000002 isText VecShape 0 0
+src at 2748 2765
+lines 0 1
+temps
+code 031112
+end
+endclass
+class define VecLine VecShape 49 -
+ivars x1 y1 x2 y2
+method c
+cm 4 0 7 0 x1:y1:x2:y2: VecLine 1 2
+src at 2835 2899
+lines 0 1
+temps a b c d
+code 000f000005000501050205030f01041112
+sym new
+sym setX1:y1:x2:y2:
+end
+method i
+cm 4 0 6 0 setX1:y1:x2:y2: VecLine 0 9
+src at 2902 3012
+lines 0 1
+temps a b c d
+code 070004010f02010e040305000f04020d0e040505010f04020d0e040605020f04020d0e040105030f04020d17070f08010d05000a010d05010a020d05020a030d05030a040d12
+global Array
+int 4
+sym basicNew:
+int 1
+sym basicAt:put:
+int 2
+int 3
+block
+cm 1 0 4 0 . VecLine 0 1
+src -
+lines 0 1
+temps n
+code 0005000f000113
+sym checkNumber:
+end
+sym do:
+end
+method i
+cm 0 0 3 -3 x1 VecLine 0 0
+src at 3015 3025
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 y1 VecLine 0 0
+src at 3026 3036
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 x2 VecLine 0 0
+src at 3037 3047
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -6 y2 VecLine 0 0
+src at 3048 3058
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 1 0 6 0 printSvgOn: VecLine 0 12
+src at 3061 3358
+lines 0 1 41 2
+temps s
+code 05000e04000f01010d0e070206010f03010f01010d0e04040f01010d0e070206020f03010f01010d0e04050f01010d0e070206030f03010f01010d0e04060f01010d0e070206040f03010f01010d0e04070f08010d0e0702000f09000f0a010f01010d040b0f01010d12
+str 3c6c696e652078313d22
+sym nextPutAll:
+global VecSvg
+sym n:
+str 222079313d22
+str 222078323d22
+str 222079323d22
+char 34
+sym nextPut:
+sym style
+sym style:
+str 2f3e
+end
+method i
+cm 2 0 9 0 strokeInto:scale: VecLine 0 7
+src at 3361 3536
+lines 0 2 32 3
+temps aPath s
+code 060106031a0006151400060206041a000614150003151e00001101141f00010d0500060105011a0108060205011a0108060305011a0108060405011a0108000f02000f030005011a010804040f05010f06050d12
+sym =
+sym *
+sym style
+sym width
+int 1
+sym max:
+sym lineFromX:y:toX:y:width:
+end
+method i
+cm 2 0 2 -1 fillInto:scale: VecLine 0 0
+src at 3539 3567
+lines
+temps aPath s
+code 12
+end
+endclass
+class define VecPolyline VecShape 63 -
+ivars points closed
+method c
+cm 2 0 5 0 points:closed: VecPolyline 1 2
+src at 3684 3766
+lines 0 1
+temps anArray aBoolean
+code 000f0000050005010f01021112
+sym new
+sym setPoints:closed:
+end
+method i
+cm 2 0 5 0 setPoints:closed: VecPolyline 0 12
+src at 3769 4047
+lines 0 2 56 3 64 4
+temps anArray aBoolean
+code 05000f000015260005001c01000f020015220005001c0100040304040f05021423000314270003152e0001143700070604070f080111010d050017090f0a010d05000a010d0501021a0b090a020d12
+sym isArray
+sym size
+sym even
+int 4
+int 20000
+sym between:and:
+global VectorError
+str 766563746f723a2062616420706f696e7473
+sym signal:
+block
+cm 1 0 4 0 . VecPolyline 0 1
+src -
+lines 0 3
+temps n
+code 0005000f000113
+sym checkNumber:
+end
+sym do:
+sym ==
+end
+method i
+cm 0 0 3 -3 points VecPolyline 0 0
+src at 4050 4068
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 closed VecPolyline 0 0
+src at 4071 4089
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 1 2 7 0 printSvgOn: VecPolyline 0 19
+src at 4092 4440
+lines 0 2 23 3 123 4
+temps s i
+code 05000602150c000400140e0004010f02010d040309010d06011c040009020d050105021a0504157900050104031a0603153b0005000f0700143c00010d05000e0708060105011c09010f0a010f02010d0e040b0f0c010d07080601050104031a0d001c09010f0a010f02010d0501040e1a0d0009010d141f00010d05000e040f0f0c010d0e0708000f10000f11010f02010d04120f02010d12
+str 3c706f6c79676f6e20706f696e74733d22
+str 3c706f6c796c696e6520706f696e74733d22
+sym nextPutAll:
+int 1
+sym size
+sym <=
+sym >
+sym space
+global VecSvg
+sym at:
+sym n:
+char 44
+sym nextPut:
+sym +
+int 2
+char 34
+sym style
+sym style:
+str 2f3e
+end
+method i
+cm 2 9 8 0 strokeInto:scale: VecPolyline 0 15
+src at 4443 4853
+lines 0 3 20 4 38 5 68 6 83 7 153 8
+temps aPath s n w i - j a b c d
+code 000f00000f010005011a020804030f040109030d06011c050004061c070109020d040309040d06021530000502143700050204031a080109050d050405051a090415e600050405021c0a0104031a0b0009060d0601050404061a020804031a08011c0c0109070d0601050404061a02081c0c0109080d0601050604061a020804031a08011c0c0109090d0601050604061a02081c0c01090a0d050705091a0d0615ad000508050a1a0d0614ae000315b5000114d8000500050705011a0208050805011a0208050905011a0208050a05011a020805030f0e050d050404031a0b0009040d143a00010d12
+sym style
+sym width
+sym *
+int 1
+sym max:
+sym size
+int 2
+sym //
+sym -
+sym <=
+sym \\
+sym +
+sym at:
+sym =
+sym lineFromX:y:toX:y:width:
+end
+method i
+cm 2 2 7 0 fillInto:scale: VecPolyline 0 11
+src at 4856 5090
+lines 0 2 13 3 48 4 116 5
+temps aPath s i
+code 060215090001140c000011010d0500060104001c010105011a0208060104031c010105011a02080f04020d040509020d06011c060009030d050205031a07041572000500060105021c010105011a02080601050204001a08001c010105011a02080f09020d050204031a080009020d143800010d05000f0a000d12
+int 1
+sym at:
+sym *
+int 2
+sym moveTo:y:
+int 3
+sym size
+sym <=
+sym +
+sym lineTo:y:
+sym close
+end
+endclass
+class define VecCircle VecShape 96 -
+ivars cx cy r
+method c
+cm 3 0 6 0 cx:cy:r: VecCircle 1 2
+src at 5160 5220
+lines 0 1
+temps x y radius
+code 000f00000500050105020f01031112
+sym new
+sym setCx:cy:r:
+end
+method i
+cm 3 0 6 0 setCx:cy:r: VecCircle 0 13
+src at 5223 5397
+lines 0 1
+temps x y radius
+code 070004010f02010e040305000f04020d0e040505010f04020d0e040105020f04020d17060f07010d050204081a0902153e00070a040b0f0c011101143f00010d05000a010d05010a020d05020a030d12
+global Array
+int 3
+sym basicNew:
+int 1
+sym basicAt:put:
+int 2
+block
+cm 1 0 4 0 . VecCircle 0 1
+src -
+lines 0 1
+temps n
+code 0005000f000113
+sym checkNumber:
+end
+sym do:
+int 0
+sym <
+global VectorError
+str 766563746f723a206e6567617469766520726164697573
+sym signal:
+end
+method i
+cm 0 0 3 -3 cx VecCircle 0 0
+src at 5400 5410
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 cy VecCircle 0 0
+src at 5411 5421
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 r VecCircle 0 0
+src at 5422 5430
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 1 0 6 0 printSvgOn: VecCircle 0 11
+src at 5433 5680
+lines 0 1 41 2
+temps s
+code 05000e04000f01010d0e070206010f03010f01010d0e04040f01010d0e070206020f03010f01010d0e04050f01010d0e070206030f03010f01010d0e04060f07010d0e0702000f08000f09010f01010d040a0f01010d12
+str 3c636972636c652063783d22
+sym nextPutAll:
+global VecSvg
+sym n:
+str 222063793d22
+str 2220723d22
+char 34
+sym nextPut:
+sym style
+sym style:
+str 2f3e
+end
+method i
+cm 2 3 8 0 strokeInto:scale: VecCircle 0 13
+src at 5683 6010
+lines 0 3 20 4 65 5 109 6
+temps aPath s w ro ri
+code 000f00000f010005011a020804030f040109020d060305011a0208050204050f06011a070009030d060305011a0208050204050f06011a080104090f040109040d0500060105011a020805031a0801060205011a020805031a0801050304051a0208050304051a02080f0a040d050404091a0b0315a6000500060105011a020805041a0801060205011a020805041a0801050404051a0208050404051a0208020f0c0514a700010d12
+sym style
+sym width
+sym *
+int 1
+sym max:
+int 2
+sym /
+sym +
+sym -
+int 0
+sym ellipseX:y:width:height:
+sym >
+sym ellipseX:y:width:height:reverse:
+end
+method i
+cm 2 0 8 0 fillInto:scale: VecCircle 0 6
+src at 6013 6137
+lines 0 1
+temps aPath s
+code 060304001a01031542000500060106031a020105011a0308060206031a020105011a0308060304041a030805011a0308060304041a030805011a03080f0504144300010d12
+int 0
+sym >
+sym -
+sym *
+int 2
+sym ellipseX:y:width:height:
+end
+endclass
+class define VecRect VecShape 113 -
+ivars x y w h
+method c
+cm 4 0 7 0 x:y:width:height: VecRect 1 2
+src at 6203 6277
+lines 0 1
+temps a b c d
+code 000f000005000501050205030f01041112
+sym new
+sym setX:y:width:height:
+end
+method i
+cm 4 0 6 0 setX:y:width:height: VecRect 0 14
+src at 6280 6467
+lines 0 1
+temps a b c d
+code 070004010f02010e040305000f04020d0e040505010f04020d0e040605020f04020d0e040105030f04020d17070f08010d050204091a0a02164500050304091a0a0214460002155500070b040c0f0d011101145600010d05000a010d05010a020d05020a030d05030a040d12
+global Array
+int 4
+sym basicNew:
+int 1
+sym basicAt:put:
+int 2
+int 3
+block
+cm 1 0 4 0 . VecRect 0 1
+src -
+lines 0 1
+temps n
+code 0005000f000113
+sym checkNumber:
+end
+sym do:
+int 0
+sym <
+global VectorError
+str 766563746f723a206e656761746976652073697a65
+sym signal:
+end
+method i
+cm 1 0 6 0 printSvgOn: VecRect 0 12
+src at 6470 6768
+lines 0 1 41 2
+temps s
+code 05000e04000f01010d0e070206010f03010f01010d0e04040f01010d0e070206020f03010f01010d0e04050f01010d0e070206030f03010f01010d0e04060f01010d0e070206040f03010f01010d0e04070f08010d0e0702000f09000f0a010f01010d040b0f01010d12
+str 3c7265637420783d22
+sym nextPutAll:
+global VecSvg
+sym n:
+str 2220793d22
+str 222077696474683d22
+str 22206865696768743d22
+char 34
+sym nextPut:
+sym style
+sym style:
+str 2f3e
+end
+method i
+cm 2 1 8 0 strokeInto:scale: VecRect 0 12
+src at 6771 7079
+lines 0 3 20 4 84 5
+temps aPath s t
+code 000f00000f010005011a020804030f040109020d0500060105011a0208050204050f06011a0701060205011a0208050204050f06011a0701060305011a020805021a0800060405011a020805021a08000f09040d060305011a020805021a0a03157200060405011a020805021a0a031473000315b9000500060105011a0208050204050f06011a0800060205011a0208050204050f06011a0800060305011a020805021a0701060405011a020805021a0701020f0b0514ba00010d12
+sym style
+sym width
+sym *
+int 1
+sym max:
+int 2
+sym /
+sym -
+sym +
+sym rectX:y:width:height:
+sym >
+sym rectX:y:width:height:reverse:
+end
+method i
+cm 2 0 8 0 fillInto:scale: VecRect 0 2
+src at 7082 7165
+lines 0 1
+temps aPath s
+code 0500060105011a0008060205011a0008060305011a0008060405011a00080f01040d12
+sym *
+sym rectX:y:width:height:
+end
+endclass
+class define VecText VecShape 129 -
+ivars x y text size
+method c
+cm 4 0 7 0 x:y:text:size: VecText 1 2
+src at 7300 7380
+lines 0 1
+temps a b aString n
+code 000f000005000501050205030f01041112
+sym new
+sym setX:y:text:size:
+end
+method i
+cm 4 0 6 0 setX:y:text:size: VecText 0 15
+src at 7383 7618
+lines 0 2 40 3 79 4
+temps a b aString n
+code 070004010f02010e040305000f04020d0e040505010f04020d0e040105030f04020d17060f07010d05020f0800153d0005021c0900040a1a0b04143e000315450001144e00070c040d0f0e0111010d05000a010d05010a020d05020a030d05030a040d12
+global Array
+int 3
+sym basicNew:
+int 1
+sym basicAt:put:
+int 2
+block
+cm 1 0 4 0 . VecText 0 1
+src -
+lines 0 2
+temps k
+code 0005000f000113
+sym checkNumber:
+end
+sym do:
+sym isString
+sym size
+int 200
+sym <=
+global VectorError
+str 766563746f723a206261642074657874
+sym signal:
+end
+method i
+cm 0 0 3 -3 x VecText 0 0
+src at 7621 7629
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 y VecText 0 0
+src at 7630 7638
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 text VecText 0 0
+src at 7639 7653
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -6 size VecText 0 0
+src at 7654 7668
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 0 0 3 -1000001 isText VecText 0 0
+src at 7671 7687
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 1 0 8 0 printSvgOn: VecText 0 15
+src at 7690 8036
+lines 0 1 41 2 102 3
+temps s
+code 05000e04000f01010d0e070206010f03010f01010d0e04040f01010d0e070206020f03010f01010d0e04050f01010d0e070206040f03010f01010d0e04060f01010d0e0702000f07000f08000e011a09091557000d040a0f0b010f01010d0e040c0f01010d0e070206030f0d010f01010d040e0f01010d12
+str 3c7465787420783d22
+sym nextPutAll:
+global VecSvg
+sym n:
+str 2220793d22
+str 2220666f6e742d73697a653d22
+str 222066696c6c3d22
+sym style
+sym stroke
+sym ==
+int 0
+sym colour:
+str 223e
+sym escape:
+str 3c2f746578743e
+end
+method i
+cm 2 0 2 -1 strokeInto:scale: VecText 0 0
+src at 8039 8069
+lines
+temps aPath s
+code 12
+end
+method i
+cm 2 0 2 -1 fillInto:scale: VecText 0 0
+src at 8072 8100
+lines
+temps aPath s
+code 12
+end
+endclass
+class define VecGroup VecShape 146 -
+ivars shapes
+method c
+cm 1 0 4 0 shapes: VecGroup 1 2
+src at 8167 8223
+lines 0 1
+temps aCollection
+code 000f000005000f01011112
+sym new
+sym setShapes:
+end
+method i
+cm 1 0 3 0 setShapes: VecGroup 0 1
+src at 8226 8282
+lines 0 1
+temps aCollection
+code 05000f00000a010d12
+sym asArray
+end
+method i
+cm 0 0 3 -3 shapes VecGroup 0 0
+src at 8285 8303
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 1 0 4 0 flattenInto: VecGroup 0 2
+src at 8306 8379
+lines 0 1
+temps aCollection
+code 060117000f01010d12
+block
+cm 1 0 4 0 . VecGroup 0 1
+src -
+lines 0 1
+temps x
+code 05000801000f000113
+sym flattenInto:
+end
+sym do:
+end
+method i
+cm 1 0 4 0 printSvgOn: VecGroup 0 5
+src at 8382 8476
+lines 0 1
+temps s
+code 050004000f01010d060117020f03010d050004040f01010d12
+str 3c673e
+sym nextPutAll:
+block
+cm 1 0 4 0 . VecGroup 0 1
+src -
+lines 0 1
+temps x
+code 05000801000f000113
+sym printSvgOn:
+end
+sym do:
+str 3c2f673e
+end
+endclass
+class define VecScene Object 155 -
+ivars width height background shapes
+method c
+cm 0 0 3 -1000003 maxShapes VecScene 1 1
+src at 8565 8584
+lines 0 1
+temps
+code 04001112
+int 5000
+end
+method c
+cm 2 0 5 0 width:height: VecScene 1 2
+src at 8605 8659
+lines 0 1
+temps w h
+code 000f0000050005010f01021112
+sym new
+sym setWidth:height:
+end
+method i
+cm 2 0 4 0 setWidth:height: VecScene 0 11
+src at 8662 8934
+lines 0 2 90 3
+temps w h
+code 05000f0000152000050004011a0203151c00050004031a0404141d00031421000315480005010f0000154400050104011a0203154000050104031a040414410003144500031449000315500001145900070504060f070111010d05000a000d05010a010d04080a020d07090f0a000a030d12
+sym isNumber
+int 0
+sym >
+int 100000
+sym <=
+global VectorError
+str 766563746f723a20626164207363656e652073697a65
+sym signal:
+int 16777215
+global OrderedCollection
+sym new
+end
+method i
+cm 0 0 3 -2 width VecScene 0 0
+src at 8937 8953
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 height VecScene 0 0
+src at 8956 8974
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 background VecScene 0 0
+src at 8977 9003
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 1 0 5 0 background: VecScene 0 7
+src at 9006 9142
+lines 0 1
+temps c
+code 05000f00001514000500040104020f030214150003151c0001142500070404050f060111010d05000a020d12
+sym isInteger
+int 0
+int 16777215
+sym between:and:
+global VectorError
+str 766563746f723a2062616420636f6c6f7572
+sym signal:
+end
+method i
+cm 0 0 3 0 shapes VecScene 0 1
+src at 9145 9171
+lines 0 1
+temps
+code 06030f00001112
+sym asArray
+end
+method i
+cm 1 0 4 0 add: VecScene 0 8
+src at 9174 9319
+lines 0 2 30 3
+temps aShape
+code 06031c000007010f02001a0305151c00070404050f06011101141d00010d060305000f07010d05001112
+sym size
+global VecScene
+sym maxShapes
+sym >=
+global VectorError
+str 766563746f723a20746f6f206d616e7920736861706573
+sym signal:
+sym add:
+end
+method i
+cm 2 0 4 0 add:style: VecScene 0 2
+src at 9322 9391
+lines 0 1
+temps aShape aStyle
+code 050005010f00010d0005000f01011112
+sym style:
+sym add:
+end
+method i
+cm 0 1 4 0 flat VecScene 0 4
+src at 9446 9535
+lines 0 1
+temps out
+code 07000f010009000d060317020f03010d05001112
+global OrderedCollection
+sym new
+block
+cm 1 0 4 0 . VecScene 0 1
+src -
+lines 0 1
+temps x
+code 05000801000f000113
+sym flattenInto:
+end
+sym do:
+end
+method i
+cm 0 0 4 0 svg VecScene 0 2
+src at 9538 9562
+lines 0 1
+temps
+code 0700000f01011112
+global VecSvg
+sym of:
+end
+method i
+cm 0 0 4 0 fingerprint VecScene 0 3
+src at 9565 9610
+lines 0 1
+temps
+code 0700000f01000f02011112
+global Sha256
+sym svg
+sym hexDigestOf:
+end
+method i
+cm 2 0 6 0 formWidth:height: VecScene 0 2
+src at 9658 9725
+lines 0 1
+temps w h
+code 070000050005010f01031112
+global VecRaster
+sym form:width:height:
+end
+method i
+cm 2 0 6 0 brailleColumns:rows: VecScene 0 2
+src at 9728 9800
+lines 0 1
+temps c r
+code 070000050005010f01031112
+global VecBraille
+sym lines:columns:rows:
+end
+endclass
+class define VecSvg Object 182 -
+method c
+cm 1 3 5 0 n: VecSvg 1 17
+src at 9898 10249
+lines 0 3 13 4 33 5 41 6 54 7 83 8
+temps x k s sign
+code 050004001a01080f020009010d050104031a0402151c000405141e00040609030d05010f070009010d050104001c08010f090009020d050104001c0a0104031a0b06155100050305020f0c011101145200010d050305020f0c01040d0f0c01050104001c0a01040e1a0402157300040f14750004100f0c01050104001c0a01040e1c0a0104031a0b06159e00050104001c0a01040e1c08010f090014a800050104001c0a010f09000f0c011112
+int 100
+sym *
+sym rounded
+int 0
+sym <
+str 2d
+str 
+sym abs
+sym //
+sym printString
+sym \\
+sym =
+sym ,
+str 2e
+int 10
+str 30
+str 
+end
+method c
+cm 1 0 7 0 colour: VecSvg 1 7
+src at 10268 10347
+lines 0 2
+temps c
+code 040005000401040204030f04030f05000f06011112
+str 23
+int 16
+char 48
+int 6
+sym printString:paddedWith:to:
+sym asLowercase
+sym ,
+end
+method c
+cm 1 0 5 0 style: VecSvg 1 13
+src at 10366 10627
+lines 0 2 48 3
+temps aStyle
+code 040005000f0100011a02091513000403141c000005000f01000f04010f050104060f05010005000f07000f08010f050104090f050105000f0a00011a0209154600040b144f000005000f0a000f04010f0501040c0f05011112
+str 207374726f6b653d22
+sym stroke
+sym ==
+str 6e6f6e65
+sym colour:
+sym ,
+str 22207374726f6b652d77696474683d22
+sym width
+sym n:
+str 222066696c6c3d22
+sym fill
+str 6e6f6e65
+str 22
+end
+method c
+cm 1 1 4 0 escape: VecSvg 1 7
+src at 10646 10999
+lines 0 3 13 4 15 8 21 9
+temps aString s
+code 070007010f02000f030109010d050017040f05010d05010f06001112
+global WriteStream
+global String
+sym new
+sym on:
+block
+cm 1 0 4 0 . VecSvg 1 11
+src -
+lines 0 5 21 6 42 7 63 8
+temps ch
+code 050004001a010615150008010104020f0301145c00050004041a0106152a0008010104050f0301145c00050004061a0106153f0008010104070f0301145c00050004081a010615540008010104090f0301145c0008010105000f0a0113
+char 60
+sym =
+str 266c743b
+sym nextPutAll:
+char 62
+str 2667743b
+char 38
+str 26616d703b
+char 34
+str 2671756f743b
+sym nextPut:
+end
+sym do:
+sym contents
+end
+method c
+cm 1 1 6 0 of: VecSvg 1 20
+src at 11018 11470
+lines 0 3 13 4 61 5 90 6 101 7 109 8
+temps aScene s
+code 070007010f02000f030109010d05010e04040f05010d0e0005000f06000f07010f05010d0e0f08000d0e0005000f09000f07010f05010d040a0f05010d05010e040b0f05010d0e0005000f0c000f0d010f05010d040e0f05010d05000f0f0017100f11010d050104120f05010d05010f13001112
+global WriteStream
+global String
+sym new
+sym on:
+str 3c73766720786d6c6e733d22687474703a2f2f7777772e77332e6f72672f323030302f737667222076696577426f783d2230203020
+sym nextPutAll:
+sym width
+sym n:
+sym space
+sym height
+str 223e
+str 3c726563742077696474683d223130302522206865696768743d2231303025222066696c6c3d22
+sym background
+sym colour:
+str 222f3e
+sym shapes
+block
+cm 1 0 4 0 . VecSvg 1 1
+src -
+lines 0 6
+temps x
+code 05000801010f000113
+sym printSvgOn:
+end
+sym do:
+str 3c2f7376673e
+sym contents
+end
+endclass
+class define VecRaster Object 221 -
+method c
+cm 0 0 3 -1000003 maxPixels VecRaster 1 1
+src at 11524 11546
+lines 0 1
+temps
+code 04001112
+int 4194304
+end
+method c
+cm 3 0 7 0 form:width:height: VecRaster 1 21
+src at 11568 11874
+lines 0 2 83 3
+temps aScene w h
+code 05010f000015410005020f0000153d00050104011a0203153900050204011a0203153500050105021a0308000f04001a050414360003143a0003143e00031442000315490001145200070604070f080111010d07090f0a00070b040c0f0d010e040e05000f0f000f10020d0e041105010f10020d0e040c05020f10020d041217130f14031112
+sym isInteger
+int 0
+sym >
+sym *
+sym maxPixels
+sym <=
+global VectorError
+str 766563746f723a20626164207261737465722073697a65
+sym signal:
+global Color
+sym caches
+global Array
+int 3
+sym basicNew:
+int 1
+sym fingerprint
+sym basicAt:put:
+int 2
+sym vectors
+block
+cm 0 0 6 0 . VecRaster 1 1
+src -
+lines 0 3
+temps
+code 000801000801010801020f000313
+sym render:width:height:
+end
+sym at:in:ifAbsentPut:
+end
+method c
+cm 3 2 6 0 render:width:height: VecRaster 1 10
+src at 11991 12573
+lines 0 3 17 4 43 5 48 10 54 11
+temps aScene w h form s
+code 07000501050205000f01000f020309030d050105000f03000f0401050205000f05000f04010f060109040d05000f070017080f09010d05031112
+global Form
+sym background
+sym width:height:color:
+sym width
+sym /
+sym height
+sym min:
+sym flat
+block
+cm 1 0 7 0 . VecRaster 1 10
+src -
+lines 0 6 8 7 29 9 66 10
+temps shape
+code 05000f0000151d000005000801030801040801000f01000f020414660005000f03000f0400011a05091530000114410000170608010305000f03000f04000f07030d05000f03000f0800011a05091555000114660000170908010305000f03000f08000f070313
+sym isText
+sym background
+sym text:on:scale:paper:
+sym style
+sym fill
+sym ==
+block
+cm 1 0 5 0 . VecRaster 1 1
+src -
+lines 0 9
+temps p
+code 08010005000802040f000213
+sym fillInto:scale:
+end
+sym paint:on:color:
+sym stroke
+block
+cm 1 0 5 0 . VecRaster 1 1
+src -
+lines 0 10
+temps p
+code 08010005000802040f000213
+sym strokeInto:scale:
+end
+end
+sym do:
+end
+method c
+cm 3 7 9 0 paint:on:color: VecRaster 1 26
+src at 12595 13234
+lines 0 3 8 4 16 5 32 7 40 8 57 9 101 10 153 11 185 12 230 13
+temps aBlock aForm c p cov b x0 y0 x1 y1
+code 07000f010009030d050005030f02010d05030f0300151e00001101141f00010d05030f040009050d0505011a0509153700001101143800010d05050f06000f070004081a0901040a0f0b0109060d0505040c1c0d010f070004081a0901040a0f0b0109070d0505040e1c0d010f0f0004081a100005010f11000f120109080d050504131c0d010f0f0004081a100005010f14000f120109090d050605081a150215ad00050705091a150214ae000315b5000114b8000011010d0716050304080408040a05061a0901040a05071a09010f1704050805061a0901050905071a09010f180309040d050405010506050705020f19040d12
+global Path
+sym new
+sym value:
+sym isEmpty
+sym bounds
+sym ==
+sym first
+sym floor
+int 1
+sym -
+int 0
+sym max:
+int 2
+sym at:
+int 3
+sym ceiling
+sym +
+sym width
+sym min:
+int 4
+sym height
+sym <
+global Rasterizer
+sym scaleX:y:translateX:y:
+sym coverageOf:width:height:
+sym blendOn:atX:y:color:
+end
+method c
+cm 4 5 5 0 text:on:scale:paper: VecRaster 1 20
+src at 13343 13878
+lines 0 3 16 4 36 5 48 6 80 7 102 8 112 10
+temps aText aForm s paper px font x base ink
+code 05001c000005021a01080f020009040d0504040304040f0502152000011423000011010d1706070717080f090209050d05000f0a0005021a01080f020009060d05000f0b0005021a01080f020009070d05000f0c000f0d000e011a0e091563000d040f09080d050505000f10000f110017120f13020d12
+sym size
+sym *
+sym rounded
+int 4
+int 256
+sym between:and:
+block
+cm 0 0 5 0 . VecRaster 1 3
+src -
+lines 0 5
+temps
+code 070004010801040f020213
+global Fonts
+sym sans
+sym named:size:
+end
+global Error
+block
+cm 1 0 3 0 . VecRaster 1 0
+src -
+lines 0 5
+temps e
+code 001b130113
+end
+sym on:do:
+sym x
+sym y
+sym style
+sym stroke
+sym ==
+int 0
+sym text
+sym codePoints
+block
+cm 2 1 7 0 . VecRaster 1 8
+src -
+lines 0 9 11 10
+temps g gx gl
+code 08010505000f000109020d05020f01001517000114430005020f020008010108010605010f03001a040005020f05001a040008010705020f06001a04000801080f070413
+sym glyph:
+sym isBlank
+sym coverage
+sym rounded
+sym +
+sym left
+sym top
+sym blendOn:atX:y:color:
+end
+sym layout:do:
+end
+endclass
+class define VecBraille Object 269 -
+method c
+cm 0 0 3 -1000003 dotBits VecBraille 1 1
+src at 14024 14072
+lines 0 1
+temps
+code 04001112
+array 4
+array 2
+int 1
+int 8
+array 2
+int 2
+int 16
+array 2
+int 4
+int 32
+array 2
+int 64
+int 128
+end
+method c
+cm 3 9 8 0 lines:columns:rows: VecBraille 1 36
+src at 14095 15176
+lines 0 3 66 4 89 5 109 6 164 7 185 8 205 9 220 10 306 11 352 12 357 15 363 16
+temps aScene c r form cells s py - px - row k
+code 05010f000015300005020f0000152c000501040104020f03021528000502040104040f030214290003142d00031431000315380001144100070504060f070111010d000500050104081a09080502040a1a09080f0b0309030d040105020f0c01170d0f0e0109040d040f09060d0502040a1a090804011a100109070d050605071a1104153001040f09080d050104081a090804011a100109090d050805091a1104152101000503050805060f120205000f13000f140215120105040506040a1c150104011a16001c1701090a0d050804081c150104011a1600090b0d050a050b050a050b1c1701000f18000506040a1c190104011a16001c1701050804081c190104011a16001c17011a16001c1a02141301010d050804011a160009080d149a00010d050604011a160009060d147c00010d05000f1b00041c1a0908050104081a09080f1d0105000f1e00041c1a09080502040a1a09080f1d010f1f0109050d05000f200017210f22010d050417230f0e011112
+sym isInteger
+int 1
+int 400
+sym between:and:
+int 200
+global VectorError
+str 766563746f723a2062616420636f6e736f6c652073697a65
+sym signal:
+int 2
+sym *
+int 4
+sym monochrome:width:height:
+sym to:
+block
+cm 1 0 5 0 . VecBraille 1 3
+src -
+lines 0 5
+temps y
+code 070008010104010f020213
+global Array
+int 10240
+sym new:withAll:
+end
+sym collect:
+int 0
+sym -
+sym <=
+sym pixelAtX:y:
+sym background
+sym isInk:background:
+sym //
+sym +
+sym at:
+sym dotBits
+sym \\
+sym at:put:
+sym width
+float 3FF0000000000000
+sym /
+sym height
+sym max:
+sym flat
+block
+cm 1 2 5 0 . VecBraille 1 14
+src -
+lines 0 12 8 13 57 14 70 15
+temps t x y
+code 05000f0000155a0005000f01000801050f020104030f02010f040004051a060009010d05000f07000801050f020104080f02010f040009020d050204050801020f090215560005000f0a000f0b00170c0f0d0114570001145b000113
+sym isText
+sym x
+sym /
+int 2
+sym rounded
+int 1
+sym +
+sym y
+int 4
+sym between:and:
+sym text
+sym codePoints
+block
+cm 2 0 5 0 . VecBraille 1 6
+src -
+lines 0 15
+temps cp i
+code 08010105011a000004011a020104010802010f03021536000802040801021c040108010105011a000004011a020105001c05021437000113
+sym +
+int 1
+sym -
+sym between:and:
+sym at:
+sym at:put:
+end
+sym doWithIndex:
+end
+sym do:
+block
+cm 1 0 4 0 . VecBraille 1 2
+src -
+lines 0 16
+temps row
+code 070005000f010113
+global String
+sym fromCodePoints:
+end
+end
+method c
+cm 3 1 6 0 monochrome:width:height: VecBraille 1 11
+src at 15233 15498
+lines 0 3 18 4 29 5 40 6
+temps aScene w h copy
+code 070005000f010005000f02000f030209030d050305000f04000f05010d05000f060017070f08010d07090503050105020f0a031112
+global VecScene
+sym width
+sym height
+sym width:height:
+sym background
+sym background:
+sym flat
+block
+cm 1 0 4 0 . VecBraille 1 2
+src -
+lines 0 5
+temps x
+code 05000f0000150c000114140008010305000f010113
+sym isText
+sym add:
+end
+sym do:
+global VecRaster
+sym form:width:height:
+end
+method c
+cm 2 1 6 0 isInk:background: VecBraille 1 9
+src at 15521 15710
+lines 0 3 69 4
+temps p bg d
+code 070005000f0101070005010f01011a02010f0300070005000f0401070005010f04011a02010f03001a0500070005000f0601070005010f06011a02010f03001a050009020d050204071a08031112
+global Color
+sym red:
+sym -
+sym abs
+sym green:
+sym +
+sym blue:
+int 192
+sym >
+end
+method c
+cm 3 1 6 0 text:columns:rows: VecBraille 1 8
+src at 15733 15909
+lines 0 3 13 4 29 5
+temps aScene c r s
+code 070007010f02000f030109030d000500050105020f040317050f06010d05030f07001112
+global WriteStream
+global String
+sym new
+sym on:
+sym lines:columns:rows:
+block
+cm 1 0 5 0 . VecBraille 1 2
+src -
+lines 0 4
+temps l
+code 0801030e05000f00010d0f010013
+sym nextPutAll:
+sym nl
+end
+sym do:
+sym contents
+end
+endclass
+class define VecView PixelView 310 -
+ivars scene
+method c
+cm 0 0 3 -1000003 tile VecView 1 1
+src at 16053 16066
+lines 0 1
+temps
+code 04001112
+int 128
+end
+method c
+cm 1 0 5 0 on: VecView 1 3
+src at 16086 16134
+lines 0 1
+temps aScene
+code 000f00000e05000f01010d0f02001112
+sym new
+sym scene:
+sym yourself
+end
+method i
+cm 0 0 3 -16 scene VecView 0 0
+src at 16137 16153
+lines 0 1
+temps
+code 060e1112
+end
+method i
+cm 1 0 4 0 scene: VecView 0 4
+src at 16156 16287
+lines 0 2 5 3 12 4
+temps aScene
+code 05000a0e0d0017000f01010d0017020f03010d12
+block
+cm 1 0 4 0 . VecView 0 1
+src -
+lines 0 3
+temps r
+code 0005000f000113
+sym record:
+end
+sym drawBlock:
+block
+cm 1 0 4 0 . VecView 0 1
+src -
+lines 0 4
+temps c
+code 0005000f000113
+sym drawBrailleOn:
+end
+sym fallback:
+end
+method i
+cm 1 2 6 0 record: VecView 0 11
+src at 16344 16818
+lines 0 3 17 4 35 5 45 6 57 9
+temps aRecorder form t
+code 060e011a0009150f00001101141000010d060e05000f010005000f02000f030209010d07040f050009020d040605010f020004071a0801050217090f0a030d12
+sym ==
+sym width
+sym height
+sym formWidth:height:
+global VecView
+sym tile
+int 0
+int 1
+sym -
+block
+cm 1 0 6 0 . VecView 0 6
+src -
+lines 0 6 16 9
+temps y
+code 04000801010f010004021a030108010217040f050313
+int 0
+sym width
+int 1
+sym -
+block
+cm 1 1 9 0 . VecView 0 11
+src -
+lines 0 7 43 8 76 9
+temps x tile
+code 07000802020802010f010005001a02010f03010802020802010f04000801001a02010f03010f050209010d05010802010706050008010005010f010005010f04000f0704040804080f09040d080200050105000801000f0a0313
+global Form
+sym width
+sym -
+sym min:
+sym height
+sym width:height:
+global Rect
+sym x:y:width:height:
+int 0
+sym copy:rect:toX:y:
+sym draw:atX:y:
+end
+sym to:by:do:
+end
+sym to:by:do:
+end
+method i
+cm 1 0 5 0 drawBrailleOn: VecView 0 6
+src at 16821 16998
+lines 0 2 17 3
+temps c
+code 060e011a0009150f00001101141000010d060e05000f010005000f02000f030217040f05010d12
+sym ==
+sym width
+sym height
+sym brailleColumns:rows:
+block
+cm 2 0 7 0 . VecView 0 6
+src -
+lines 0 3
+temps l i
+code 08010005000400050104011a0201000f03000f04000f050413
+int 0
+int 1
+sym -
+sym theme
+sym normal
+sym text:x:y:attr:
+end
+sym doWithIndex:
+end
+endclass
+eval
+cm 0 0 5 0 doit UndefinedObject 0 5
+src at 17083 17121
+lines 0 338
+temps
+code 07000f0100040204030f040211
+global Color
+sym caches
+int 24
+sym vectors
+sym limit:for:
+end
+file 93-vectorfigure.st 14143 649673216
+class define GeoError VectorError 15 -
+endclass
+class define GeoElement Object 17 -
+ivars name kind refs data
+method c
+cm 4 0 7 0 name:kind:refs:data: GeoElement 1 2
+src at 1276 1356
+lines 0 1
+temps n k r d
+code 000f000005000501050205030f01041112
+sym new
+sym setName:kind:refs:data:
+end
+method i
+cm 4 0 3 0 setName:kind:refs:data: GeoElement 0 0
+src at 1359 1440
+lines 0 1
+temps n k r d
+code 05000a000d05010a010d05020a020d05030a030d12
+end
+method i
+cm 0 0 3 -2 name GeoElement 0 0
+src at 1443 1457
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 kind GeoElement 0 0
+src at 1527 1541
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 refs GeoElement 0 0
+src at 1544 1558
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 data GeoElement 0 0
+src at 1561 1575
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 1 0 3 -1003 data: GeoElement 0 0
+src at 1578 1613
+lines 0 1
+temps anObject
+code 05000a030d12
+end
+method i
+cm 0 0 4 0 isPoint GeoElement 0 2
+src at 1616 1686
+lines 0 1
+temps
+code 040006010f01011112
+array 5
+sym free
+sym on
+sym midpoint
+sym intersection
+sym foot
+sym includes:
+end
+method i
+cm 0 0 4 0 isMovable GeoElement 0 3
+src at 1689 1735
+lines 0 1
+temps
+code 060104001a0109161400060104021a0109141500021112
+sym free
+sym ==
+sym on
+end
+endclass
+class define GeoFigure Object 31 -
+ivars width height elements order positions selected
+method c
+cm 0 0 3 -1000003 maxElements GeoFigure 1 1
+src at 1842 1862
+lines 0 1
+temps
+code 04001112
+int 500
+end
+method c
+cm 2 0 5 0 width:height: GeoFigure 1 2
+src at 1884 1938
+lines 0 1
+temps w h
+code 000f0000050005010f01021112
+sym new
+sym setWidth:height:
+end
+method i
+cm 2 0 5 0 setWidth:height: GeoFigure 0 5
+src at 1941 2118
+lines 0 2 10 3
+temps w h
+code 0700050005010f01020d05000a000d05010a010d07020f03000a020d07040f03000a030d07020f03000a040d12
+global VecScene
+sym width:height:
+global Dictionary
+sym new
+global OrderedCollection
+end
+method i
+cm 0 0 3 -2 width GeoFigure 0 0
+src at 2121 2137
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 height GeoFigure 0 0
+src at 2140 2158
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 0 names GeoFigure 0 1
+src at 2161 2185
+lines 0 1
+temps
+code 06030f00001112
+sym asArray
+end
+method i
+cm 1 0 5 0 at: GeoFigure 0 2
+src at 2188 2294
+lines 0 1
+temps aName
+code 0602050017000f01021112
+block
+cm 0 0 5 0 . GeoFigure 0 5
+src -
+lines 0 1
+temps
+code 070004010801000f02000f03010f040113
+global GeoError
+str 67656f6d657472793a206e6f20656c656d656e7420
+sym printString
+sym ,
+sym signal:
+end
+sym at:ifAbsent:
+end
+method i
+cm 1 0 5 0 positionOf: GeoFigure 0 2
+src at 2332 2448
+lines 0 1
+temps aName
+code 0604050017000f01021112
+block
+cm 0 0 5 0 . GeoFigure 0 5
+src -
+lines 0 1
+temps
+code 070004010801000f02000f03010f040113
+global GeoError
+str 67656f6d657472793a206e6f74206120706f696e7420
+sym printString
+sym ,
+sym signal:
+end
+sym at:ifAbsent:
+end
+method i
+cm 1 0 4 0 xOf: GeoFigure 0 2
+src at 2451 2497
+lines 0 1
+temps aName
+code 0005000f00010f01001112
+sym positionOf:
+sym first
+end
+method i
+cm 1 0 4 0 yOf: GeoFigure 0 2
+src at 2500 2545
+lines 0 1
+temps aName
+code 0005000f00010f01001112
+sym positionOf:
+sym last
+end
+method i
+cm 0 0 4 0 movablePoints GeoFigure 0 3
+src at 2548 2624
+lines 0 1
+temps
+code 060317000f01010f02001112
+block
+cm 1 0 4 0 . GeoFigure 0 2
+src -
+lines 0 1
+temps n
+code 060205001c00010f010013
+sym at:
+sym isMovable
+end
+sym select:
+sym asArray
+end
+method i
+cm 0 0 3 -7 selected GeoFigure 0 0
+src at 2627 2649
+lines 0 1
+temps
+code 06051112
+end
+method i
+cm 1 0 3 -1005 selected: GeoFigure 0 0
+src at 2652 2689
+lines 0 1
+temps aName
+code 05000a050d12
+end
+method i
+cm 1 0 5 0 add: GeoFigure 0 24
+src at 2713 3461
+lines 0 2 47 3 82 4 112 5 123 6 136 7 147 8 155 9
+temps anElement
+code 05000f00000f0100151d0005000f00001c0200040304040f0502141e000315250001142e00070604070f080111010d060205000f00000f09011550000706040a05000f00000f0b010f08011101145100010d06031c0200070c0f0d001a0e05156e000706040f0f08011101146f00010d05000f100017110f12010d060205000f000005001c13020d060305000f00000f14010d171517160f17010d05000f00001112
+sym name
+sym isSymbol
+sym size
+int 1
+int 20
+sym between:and:
+global GeoError
+str 67656f6d657472793a20626164206e616d65
+sym signal:
+sym includesKey:
+str 67656f6d657472793a206e616d6520616c7265616479207573656420
+sym ,
+global GeoFigure
+sym maxElements
+sym >=
+str 67656f6d657472793a20746f6f206d616e7920656c656d656e7473
+sym refs
+block
+cm 1 0 5 0 . GeoFigure 0 6
+src -
+lines 0 5
+temps r
+code 060205000f0001150e00011420000701040205000f03000f04010f05011b130113
+sym includesKey:
+global GeoError
+str 67656f6d657472793a20756e6b6e6f776e20656c656d656e7420
+sym printString
+sym ,
+sym signal:
+end
+sym do:
+sym at:put:
+sym add:
+block
+cm 0 0 4 0 . GeoFigure 0 1
+src -
+lines 0 8
+temps
+code 000801000f000113
+sym compute:
+end
+block
+cm 0 0 5 0 . GeoFigure 0 5
+src -
+lines 0 8
+temps
+code 06020801000f00000f01010d06030f02000d06040801000f000017030f040213
+sym name
+sym removeKey:
+sym removeLast
+block
+cm 0 0 3 0 . GeoFigure 0 0
+src -
+lines 0 8
+temps
+code 0113
+end
+sym removeKey:ifAbsent:
+end
+sym ifCurtailed:
+end
+method i
+cm 1 0 4 0 checkCoordinate: GeoFigure 0 9
+src at 3464 3612
+lines 0 1
+temps n
+code 05000f000015240005000f01000f020015200005000f030004041a05041421000314250003152c0001143500070604070f080111010d12
+sym isNumber
+sym isFloat
+sym not
+sym abs
+int 1000000
+sym <=
+global GeoError
+str 67656f6d657472793a20657861637420636f6f7264696e61746573206578706563746564
+sym signal:
+end
+method i
+cm 3 0 11 0 point:x:y: GeoFigure 0 11
+src at 3615 3767
+lines 0 2 14 3
+temps aName x y
+code 000e05010f00010d05020f00010d000701050004020403070404050f06010e040705010f08020d0e040505020f08020d0f09040f0a011112
+sym checkCoordinate:
+global GeoElement
+sym free
+array 0
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym name:kind:refs:data:
+sym add:
+end
+method i
+cm 3 0 10 0 pointOn:segment:at: GeoFigure 0 20
+src at 3770 4127
+lines 0 2 53 3 81 4
+temps aName aSegment t
+code 05020f000015230005020f01000f0200151f000502040304040f05021420000314240003152b0001143400070604070f080111010d0005010f0901040a1a0b09154700011450000706040c0f080111010d00070d0500040e070f04040f10010e040405010f11020d05020f12040f13011112
+sym isNumber
+sym isFloat
+sym not
+int 0
+int 1
+sym between:and:
+global GeoError
+str 67656f6d657472793a206672616374696f6e2066726f6d203020746f2031206578706563746564
+sym signal:
+sym kindOf:
+sym segment
+sym ==
+str 67656f6d657472793a2061207365676d656e74206578706563746564
+global GeoElement
+sym on
+global Array
+sym basicNew:
+sym basicAt:put:
+sym name:kind:refs:data:
+sym add:
+end
+method i
+cm 3 0 10 0 midpoint:of:and: GeoFigure 0 10
+src at 4130 4264
+lines 0 1
+temps aName p q
+code 00070004010f02010e040305010f04020d0e040105020f04020d0f05010d00070605000407070004010f02010e040305010f04020d0e040105020f04020d010f08040f09011112
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym mustBePoints:
+global GeoElement
+sym midpoint
+sym name:kind:refs:data:
+sym add:
+end
+method i
+cm 3 0 10 0 intersection:of:and: GeoFigure 0 14
+src at 4329 4590
+lines 0 2 47 3
+temps aName l1 l2
+code 070004010f02010e040305010f04020d0e040105020f04020d17050f060115250001142e00070704080f090111010d00070a0500040b070004010f02010e040305010f04020d0e040105020f04020d010f0c040f0d011112
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+block
+cm 1 0 5 0 . GeoFigure 0 3
+src -
+lines 0 2
+temps l
+code 04000005000f01010f020113
+array 2
+sym segment
+sym line
+sym kindOf:
+sym includes:
+end
+sym allSatisfy:
+global GeoError
+str 67656f6d657472793a206c696e6573206578706563746564
+sym signal:
+global GeoElement
+sym intersection
+sym name:kind:refs:data:
+sym add:
+end
+method i
+cm 3 0 10 0 foot:from:to: GeoFigure 0 16
+src at 4659 4902
+lines 0 2 21 3 49 4
+temps aName p l
+code 00070004010f02010e040105010f03020d0f04010d04050005020f06010f070115270001143000070804090f0a0111010d00070b0500040c0700040d0f02010e040105010f03020d0e040d05020f03020d010f0e040f0f011112
+global Array
+int 1
+sym basicNew:
+sym basicAt:put:
+sym mustBePoints:
+array 2
+sym segment
+sym line
+sym kindOf:
+sym includes:
+global GeoError
+str 67656f6d657472793a2061206c696e65206578706563746564
+sym signal:
+global GeoElement
+sym foot
+int 2
+sym name:kind:refs:data:
+sym add:
+end
+method i
+cm 3 0 10 0 segment:from:to: GeoFigure 0 10
+src at 4905 5038
+lines 0 1
+temps aName p q
+code 00070004010f02010e040305010f04020d0e040105020f04020d0f05010d00070605000407070004010f02010e040305010f04020d0e040105020f04020d010f08040f09011112
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym mustBePoints:
+global GeoElement
+sym segment
+sym name:kind:refs:data:
+sym add:
+end
+method i
+cm 3 0 10 0 line:through:and: GeoFigure 0 10
+src at 5041 5172
+lines 0 1
+temps aName p q
+code 00070004010f02010e040305010f04020d0e040105020f04020d0f05010d00070605000407070004010f02010e040305010f04020d0e040105020f04020d010f08040f09011112
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym mustBePoints:
+global GeoElement
+sym line
+sym name:kind:refs:data:
+sym add:
+end
+method i
+cm 3 0 10 0 circle:center:through: GeoFigure 0 10
+src at 5175 5313
+lines 0 1
+temps aName c p
+code 00070004010f02010e040305010f04020d0e040105020f04020d0f05010d00070605000407070004010f02010e040305010f04020d0e040105020f04020d010f08040f09011112
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym mustBePoints:
+global GeoElement
+sym circle
+sym name:kind:refs:data:
+sym add:
+end
+method i
+cm 1 0 4 0 kindOf: GeoFigure 0 2
+src at 5316 5356
+lines 0 1
+temps aName
+code 0005001c00010f01001112
+sym at:
+sym kind
+end
+method i
+cm 1 0 4 0 mustBePoints: GeoFigure 0 2
+src at 5359 5496
+lines 0 1
+temps names
+code 050017000f01010d12
+block
+cm 1 0 5 0 . GeoFigure 0 7
+src -
+lines 0 1
+temps n
+code 0005001c00010f0100151000011422000702040305000f04000f05010f06011b130113
+sym at:
+sym isPoint
+global GeoError
+str 67656f6d657472793a206120706f696e742065787065637465643a20
+sym printString
+sym ,
+sym signal:
+end
+sym do:
+end
+method i
+cm 1 7 11 0 compute: GeoFigure 0 32
+src at 5528 6487
+lines 0 3 16 4 48 5 58 6 100 7 196 8 206 9 230 10 304 11 345 12 390 14 441 15
+temps e k r s a b a b
+code 05000f000009010d05000f010009020d050104021a0309152e00060405000f040005000f05001c06021101142f00010d050104071a030915c2000005020f08001c090109030d0005030f01000f08000f0a0109040d0005030f01000f0b000f0a0109050d060405000f0400070c040d0f0e010e040f05040f080005000f050005050f080005040f08001a10011a11081a12000f13020d0e040d05040f0b0005000f050005050f0b0005040f0b001a10011a11081a12000f13020d1c0602110114c300010d050104141a0309152e010005020f08000f0a0109060d0005020f0b000f0a0109070d060405000f0400070c040d0f0e010e040f05060f080005070f08001a1200040d0f15010f13020d0e040d05060f0b0005070f0b001a1200040d0f15010f13020d1c06021101142f01010d050104161a0309155701060405000f04000005020f080005020f0b000f17021c06021101145801010d050104181a0309158401060405000f0400000005020f08000f0a0105020f0b000f19021c06021101148501010d0005020f08000f0a010005020f0b000f0a011a1a0615b701071b041c05000f04000f1d01041e0f1d010f1f01110114b801010d011112
+sym kind
+sym refs
+sym free
+sym ==
+sym name
+sym data
+sym at:put:
+sym on
+sym first
+sym at:
+sym positionOf:
+sym last
+global Array
+int 2
+sym basicNew:
+int 1
+sym -
+sym *
+sym +
+sym basicAt:put:
+sym midpoint
+sym /
+sym intersection
+sym intersect:with:
+sym foot
+sym foot:on:
+sym =
+global GeoError
+str 67656f6d657472793a20
+sym ,
+str 206861732074776f20657175616c20706f696e7473
+sym signal:
+end
+method i
+cm 1 1 7 0 endsOf: GeoFigure 0 10
+src at 6490 6597
+lines 0 1
+temps aLine l
+code 0005001c000109010d070104020f03010e04040005010f05000f06000f07010f08020d0e04020005010f05000f09000f07010f08020d1112
+sym at:
+global Array
+int 2
+sym basicNew:
+int 1
+sym refs
+sym first
+sym positionOf:
+sym basicAt:put:
+sym last
+end
+method i
+cm 2 6 9 0 intersect:with: GeoFigure 0 17
+src at 6600 7105
+lines 0 3 48 4 112 5 136 6 205 7
+temps l1 l2 p q r s d t
+code 0005000f00010f010009020d0005000f00010f020009030d0005010f00010f010009040d0005010f00010f020009050d05030f010005020f01001a030105050f020005040f02001a03011a040805030f020005020f02001a030105050f010005040f01001a03011a04081a030109060d050604051a0606158600070704080f09011101148700010d05040f010005020f01001a030105050f020005040f02001a03011a040805040f020005020f02001a030105050f010005040f01001a03011a04081a030105060f0a0109070d070b040c0f0d010e040e05020f0100050705030f010005020f01001a03011a04081a0f000f10020d0e040c05020f0200050705030f020005020f02001a03011a04081a0f000f10020d1112
+sym endsOf:
+sym first
+sym last
+sym -
+sym *
+int 0
+sym =
+global GeoError
+str 67656f6d657472793a20706172616c6c656c206c696e6573
+sym signal:
+sym /
+global Array
+int 2
+sym basicNew:
+int 1
+sym +
+sym basicAt:put:
+end
+method i
+cm 2 5 8 0 foot:on: GeoFigure 0 12
+src at 7108 7403
+lines 0 3 24 4 56 5 118 6
+temps m aLine a b dx dy t
+code 0005010f00010f010009020d0005010f00010f020009030d05030f010005020f01001a030109040d05030f020005020f02001a030109050d05000f010005020f01001a030105041a040805000f020005020f02001a030105051a04081a0500050405041a0408050505051a04081a05000f060109060d070704080f09010e040a05020f0100050605041a04081a05000f0b020d0e040805020f0200050605051a04081a05000f0b020d1112
+sym endsOf:
+sym first
+sym last
+sym -
+sym *
+sym +
+sym /
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+end
+method i
+cm 0 0 4 0 recompute GeoFigure 0 2
+src at 7406 7467
+lines 0 1
+temps
+code 060317000f01010d12
+block
+cm 1 0 5 0 . GeoFigure 0 2
+src -
+lines 0 1
+temps n
+code 00060205001c00010f010113
+sym at:
+sym compute:
+end
+sym do:
+end
+method i
+cm 3 7 7 0 move:x:y: GeoFigure 0 37
+src at 7655 8471
+lines 0 3 9 4 41 5 55 6 71 7 79 8 92 9 125 11 140 12 184 13 246 14 264 15 268 17 274 18
+temps aName x y e saved old ends dx dy t
+code 0005001c000109030d05030f0100151500011428000702040305000f040104050f04010f060111010d000e05010f07010d05020f07010d07080f090009040d0604170a0f0b010d05030f0c0009050d05030f0d00040e1a0f09157d000503071004110f12010e041305010f14020d0e041105020f14020d0f15011407010005030f16000f17000f180109060d05060f19000f170005060f17000f17001a1a0109070d05060f19000f190005060f17000f19001a1a0109080d050105060f17000f17001a1a0105071a1b08050205060f17000f19001a1a0105081a1b081a1c00050705071a1b08050805081a1b081a1c000f1d0109090d05030509041e0f1f0104130f20010f15010d1721070217220f23020d0005000f24011112
+sym at:
+sym isMovable
+global GeoError
+str 67656f6d657472793a20
+sym ,
+str 20697320636f6e73747275637465642c2069742063616e6e6f74206265206d6f766564
+sym signal:
+sym checkCoordinate:
+global Dictionary
+sym new
+block
+cm 2 0 5 0 . GeoFigure 0 1
+src -
+lines 0 6
+temps k v
+code 080104050005011c000213
+sym at:put:
+end
+sym keysAndValuesDo:
+sym data
+sym kind
+sym free
+sym ==
+global Array
+int 2
+sym basicNew:
+int 1
+sym basicAt:put:
+sym data:
+sym refs
+sym first
+sym endsOf:
+sym last
+sym -
+sym *
+sym +
+sym /
+int 0
+sym max:
+sym min:
+block
+cm 0 0 3 0 . GeoFigure 0 1
+src -
+lines 0 15
+temps
+code 000f000013
+sym recompute
+end
+block
+cm 1 0 4 0 . GeoFigure 0 2
+src -
+lines 0 16 16 17
+temps err
+code 0801030801050f00010d0801040a040d05000f01001b130113
+sym data:
+sym pass
+end
+sym on:do:
+sym positionOf:
+end
+method i
+cm 3 1 7 0 moveBy:dx:dy: GeoFigure 0 5
+src at 8474 8589
+lines 0 1
+temps aName dx dy p
+code 0005000f000109030d00050005030f010005011a020005030f030005021a02000f04031112
+sym positionOf:
+sym first
+sym +
+sym last
+sym move:x:y:
+end
+method i
+cm 3 2 4 0 movableNear:y:radius: GeoFigure 0 3
+src at 8670 8955
+lines 0 3 4 6 10 7
+temps x y r best bestD
+code 000f000017010f02010d05031112
+sym movablePoints
+block
+cm 1 2 5 0 . GeoFigure 0 9
+src -
+lines 0 4 9 5 43 6
+temps n p d
+code 0005000f000109010d05010f01000801001a02010f030005010f04000801011a02010f03001a050009020d05020801020f03001a0604155200080104011a0709164e0005020801041a0802144f00021453000315640005000c01030d05020c01041465000113
+sym positionOf:
+sym first
+sym -
+sym squared
+sym last
+sym +
+sym <=
+sym ==
+sym <
+end
+sym do:
+end
+method i
+cm 0 1 4 0 violations GeoFigure 0 5
+src at 9040 10234
+lines 0 3 8 4 10 19 16 20
+temps bad
+code 07000f010009000d060317020f03010d05000f04001112
+global OrderedCollection
+sym new
+block
+cm 1 7 7 0 . GeoFigure 0 21
+src -
+lines 0 5 10 6 18 7 28 8 71 9 150 10 163 11 178 12 214 13 227 14 266 15 326 16 339 17 369 18 388 19
+temps n e p a b ends m ends
+code 060205001c000109010d05010f010015ec01060405001c000109020d05010f020004031a04091594000005010f05000f06000f070109030d0005010f05000f08000f070109040d05020f060004091a0a0805030f060005040f06001a0b001a0c0615810005020f080004091a0a0805030f080005040f08001a0b001a0c06148200031589000114910008010005000f0d01149500010d05010f0200040e1a040915d4000005010f05000f06000f0f0109050d00050205050f060005050f08000f100315c9000114d10008010005000f0d0114d500010d05010f020004111a04091544010005020005010f05000f06000f0f010f06000005010f05000f06000f0f010f08000f10031531010005020005010f05000f08000f0f010f06000005010f05000f08000f0f010f08000f1003143201031539010114410108010005000f0d01144501010d05010f020004121a040915e8010005010f05000f06000f070109060d0005010f05000f08000f0f0109070d00050205070f060005070f08000f100315d50105060f060005020f06001a130105070f08000f060005070f06000f06001a13011a0a0805060f080005020f08001a130105070f08000f080005070f06000f08001a13011a0a081a0b0004141a0c0614d6010315dd010114e50108010005000f0d0114e9010114ed010113
+sym at:
+sym isPoint
+sym kind
+sym midpoint
+sym ==
+sym refs
+sym first
+sym positionOf:
+sym last
+int 2
+sym *
+sym +
+sym =
+sym add:
+sym on
+sym endsOf:
+sym is:on:and:
+sym intersection
+sym foot
+sym -
+int 0
+end
+sym do:
+sym asArray
+end
+method i
+cm 3 0 6 0 is:on:and: GeoFigure 0 6
+src at 10279 10390
+lines 0 1
+temps p a b
+code 05020f000005010f00001a010105000f020005010f02001a01011a030805020f020005010f02001a010105000f000005010f00001a01011a03081a010104041a05061112
+sym first
+sym -
+sym last
+sym *
+int 0
+sym =
+end
+method i
+cm 0 3 5 0 scene GeoFigure 0 10
+src at 10410 11599
+lines 0 3 12 4 24 5 29 6 31 13 37 14 39 20 45 21
+temps s ink hi
+code 0700060006010f010209000d0702040304040f050209010d040609020d060317070f08010d060317090f08010d05001112
+global VecScene
+sym width:height:
+global VecStyle
+int 2105376
+int 1
+sym stroke:width:
+int 2056127
+block
+cm 1 4 9 0 . GeoFigure 0 21
+src -
+lines 0 7 10 8 32 9 83 10 113 11 126 12 156 13
+temps n e ends c p
+code 060205001c000109010d05010f010004021a03091551000005000f040109020d080100070505020f06000f060005020f06000f070005020f07000f060005020f07000f07000f08040801010f0902145200010d05010f0100040a1a0309156f000005000801000801010f0b03147000010d05010f0100040c1a030915dd000005010f0d000f06000f0e0109030d0005010f0d000f07000f0e0109040d080100070f05030f060005030f070005040f060005030f06001a10010f110005040f070005030f07001a10010f11001a12000f13000f14030801010f090214de000113
+sym at:
+sym kind
+sym segment
+sym ==
+sym endsOf:
+global VecLine
+sym first
+sym last
+sym x1:y1:x2:y2:
+sym add:style:
+sym line
+sym addLine:to:style:
+sym circle
+sym refs
+sym positionOf:
+global VecCircle
+sym -
+sym squared
+sym +
+sym sqrt
+sym cx:cy:r:
+end
+sym do:
+block
+cm 1 2 8 0 . GeoFigure 0 24
+src -
+lines 0 15 10 16 18 17 28 18 61 19 106 20
+temps n e p
+code 060205001c000109010d05010f0100159c00060405001c000109020d080100070205020f030005020f040005010f05001538000406143a0004070f08030709050006051a0a09154f00080102145100040b040c05010f0500156100080102146300040b0f0d030f0e020d080100070f05020f030004101a110005020f040004101a120105000f130004140f15040709040b04160f17020f0e02149d000113
+sym at:
+sym isPoint
+global VecCircle
+sym first
+sym last
+sym isMovable
+float 4004000000000000
+float 3FF8000000000000
+sym cx:cy:r:
+global VecStyle
+sym ==
+int 2105376
+int 1
+sym stroke:width:fill:
+sym add:style:
+global VecText
+int 3
+sym +
+sym -
+sym asString
+int 8
+sym x:y:text:size:
+int 0
+sym stroke:width:
+end
+end
+method i
+cm 3 4 10 0 addLine:to:style: GeoFigure 0 11
+src at 11675 12081
+lines 0 3 9 4 53 5 86 6
+temps aName aScene aStyle ends dx dy k
+code 0005000f000109030d05030f01000f020005030f02000f02001a030109040d05030f01000f010005030f02000f01001a030109050d060006011a0400050405041a0508050505051a05081a04000f06000f070109060d0501070805030f02000f0200050605041a05081a030105030f02000f0100050605051a05081a030105030f01000f0200050605041a05081a040005030f01000f0100050605051a05081a04000f090405020f0a020d12
+sym endsOf:
+sym last
+sym first
+sym -
+sym +
+sym *
+sym sqrt
+sym /
+global VecLine
+sym x1:y1:x2:y2:
+sym add:style:
+end
+endclass
+class define GeoView VecView 216 -
+ivars figure dragging
+method c
+cm 1 0 5 0 on: GeoView 1 3
+src at 12248 12299
+lines 0 1
+temps aFigure
+code 000f00000e05000f01010d0f02001112
+sym new
+sym figure:
+sym yourself
+end
+method i
+cm 0 0 3 -17 figure GeoView 0 0
+src at 12302 12320
+lines 0 1
+temps
+code 060f1112
+end
+method i
+cm 1 0 4 0 figure: GeoView 0 9
+src at 12323 12566
+lines 0 2 5 3 50 4 55 5
+temps aFigure
+code 05000a0f0d060f0f0000011a0109151c00060f0f02000f0300141d0003153000060f060f0f02000f04000f0501143100010d000f06000d0017070f08010d12
+sym selected
+sym ==
+sym movablePoints
+sym notEmpty
+sym first
+sym selected:
+sym refresh
+block
+cm 3 0 6 0 . GeoView 0 1
+src -
+lines 0 5
+temps px py m
+code 000502050005010f000313
+sym mouse:atX:y:
+end
+sym onMouse:
+end
+method i
+cm 0 0 4 0 refresh GeoView 0 2
+src at 12569 12605
+lines 0 1
+temps
+code 00060f0f00000f01010d12
+sym scene
+sym scene:
+end
+method i
+cm 0 0 3 -1000001 canFocus GeoView 0 0
+src at 12608 12626
+lines 0 1
+temps
+code 021112
+end
+method i
+cm 2 1 7 0 unitsX:y: GeoView 0 12
+src at 12675 12832
+lines 0 3 30 4
+temps px py s
+code 000f0000060f0f01000f0201000f0300060f0f04000f02010f050109020d070604070f08010e0409050005020f02010f0a000f0b020d0e0407050105020f02010f0a000f0b020d1112
+sym pixelWidth
+sym width
+sym /
+sym pixelHeight
+sym height
+sym min:
+global Array
+int 2
+sym basicNew:
+int 1
+sym rounded
+sym basicAt:put:
+end
+method i
+cm 3 1 6 0 mouse:atX:y: GeoView 0 12
+src at 12835 13205
+lines 0 3 11 4 19 5 39 6 69 7 115 8
+temps m px py u
+code 00050105020f000209030d05000f0100154300060f05030f020005030f030004040f05030a100d0610011a060915340001144000060f06100f07010d000f0800144400010d05000f0900155a000610011a0609031a0609145b000315710000061005030f020005030f03000f0a03147200010d05000f0b00158100010a10148200010d12
+sym unitsX:y:
+sym isPress
+sym first
+sym last
+int 6
+sym movableNear:y:radius:
+sym ==
+sym selected:
+sym refresh
+sym isDrag
+sym tryMove:x:y:
+sym isRelease
+end
+method i
+cm 3 0 5 0 tryMove:x:y: GeoView 0 5
+src at 13208 13319
+lines 0 1
+temps aName x y
+code 1700070117020f03020d000f04000d021112
+block
+cm 0 0 6 0 . GeoView 0 1
+src -
+lines 0 1
+temps
+code 060f0801000801010801020f000313
+sym move:x:y:
+end
+global GeoError
+block
+cm 1 0 3 0 . GeoView 0 0
+src -
+lines 0 1
+temps e
+code 031b130113
+end
+sym on:do:
+sym refresh
+end
+method i
+cm 1 4 6 0 handleKey: GeoView 0 28
+src at 13407 14017
+lines 0 3 10 4 18 5 34 6 44 7 57 8 83 9 88 10 96 11 132 12 172 13 189 14 199 15 204 16
+temps ev pts i d k
+code 070005000f010109040d060f0f020009010d05010f0300152000031101142100010d050404041a0506155e000501060f0f06000f070109020d060f0501050205011c08001c0901040a1a0b001c0c010f0d010d000f0e000d021101145f00010d050407000f0f001a0506157200041014a900050407000f11001a0506158400041214a900050407000f13001a0506159600041414a900050407000f15001a050615a800041614a9000109030d0503011a170915bb0003110114bc00010d17180719171a0f1b020d000f0e000d021112
+global Key
+sym code:
+sym movablePoints
+sym isEmpty
+int 32
+sym =
+sym selected
+sym indexOf:
+sym size
+sym \\
+int 1
+sym +
+sym at:
+sym selected:
+sym refresh
+sym left
+array 2
+int -1
+int 0
+sym right
+array 2
+int 1
+int 0
+sym up
+array 2
+int 0
+int -1
+sym down
+array 2
+int 0
+int 1
+sym ==
+block
+cm 0 0 6 0 . GeoView 0 4
+src -
+lines 0 14
+temps
+code 060f060f0f00000801030f01000801030f02000f030313
+sym selected
+sym first
+sym last
+sym moveBy:dx:dy:
+end
+global GeoError
+block
+cm 1 0 3 0 . GeoView 0 0
+src -
+lines 0 14
+temps e
+code 021b130113
+end
+sym on:do:
+end
+endclass
 file 94-browser.st 69420 424153569
 class define BrowserLocation Object 8 -
 ivars env className meta selector
@@ -415120,7 +417702,7 @@ global Application
 global DomainTool
 sym register:
 end
-file 99-learn.st 24875 500718597
+file 99-learn.st 25192 143949632
 class define LearnError Error 20 -
 endclass
 class define KnowledgeError LearnError 21 -
@@ -416636,10 +419218,10 @@ sym nextPut:
 end
 endclass
 class define Item Object 304 -
-ivars notion kind seed statement task answer form distractors
+ivars notion kind seed statement task answer form distractors figure
 method c
 cm 0 0 3 -1000003 forms Item 1 1
-src at 16118 16187
+src at 16125 16194
 lines 0 1
 temps
 code 04001112
@@ -416653,7 +419235,7 @@ sym solution
 end
 method c
 cm 8 0 11 0 notion:kind:seed:statement:task:answer:form:distractors: Item 1 2
-src at 16204 16392
+src at 16211 16399
 lines 0 2
 temps n k s text t a f d
 code 000f0000050005010502050305040505050605070f01081112
@@ -416662,7 +419244,7 @@ sym setNotion:kind:seed:statement:task:answer:form:distractors:
 end
 method i
 cm 8 0 4 0 setNotion:kind:seed:statement:task:answer:form:distractors: Item 0 6
-src at 16395 16683
+src at 16402 16690
 lines 0 2 27 3 62 4
 temps n k s text t a f d
 code 07000f010005060f020115110001141a00070304040f050111010d05000a000d05010a010d05020a020d05030a030d05040a040d05050a050d05060a060d05070a070d12
@@ -416675,63 +419257,77 @@ sym signal:
 end
 method i
 cm 0 0 3 -2 notion Item 0 0
-src at 16686 16704
+src at 16693 16711
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 kind Item 0 0
-src at 16707 16721
+src at 16714 16728
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 seed Item 0 0
-src at 16724 16738
+src at 16731 16745
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -5 statement Item 0 0
-src at 16777 16801
+src at 16784 16808
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 3 -6 task Item 0 0
-src at 16891 16905
+src at 16898 16912
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 0 0 3 -7 answer Item 0 0
-src at 16947 16965
+src at 16954 16972
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 3 -8 form Item 0 0
-src at 16968 16982
+src at 16975 16989
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 0 0 3 -9 distractors Item 0 0
-src at 17027 17055
+src at 17034 17062
 lines 0 1
 temps
 code 06071112
 end
 method i
+cm 0 0 3 -10 figure Item 0 0
+src at 17134 17152
+lines 0 1
+temps
+code 06081112
+end
+method i
+cm 1 0 3 -1008 figure: Item 0 0
+src at 17155 17190
+lines 0 1
+temps aScene
+code 05000a080d12
+end
+method i
 cm 0 0 4 0 generator Item 0 2
-src at 17058 17104
+src at 17193 17239
 lines 0 1
 temps
 code 070006010f01011112
@@ -416740,7 +419336,7 @@ sym forKind:
 end
 method i
 cm 0 0 4 0 replay Item 0 2
-src at 17155 17195
+src at 17290 17330
 lines 0 1
 temps
 code 000f000006020f01011112
@@ -416749,7 +419345,7 @@ sym itemFor:
 end
 method i
 cm 1 0 4 0 sameAs: Item 0 10
-src at 17198 17456
+src at 17333 17591
 lines 0 2 52 3
 temps other
 code 060005000f00001a0109158000060105000f02001a0109157c00060205000f03001a0406157800060305000f05001a0406157400060405000f06001a0406157000060505000f07001a0406156c00060605000f08001a0109156800060705000f09001a040614690003146d0003147100031475000314790003147d0003148100031112
@@ -416766,7 +419362,7 @@ sym distractors
 end
 method i
 cm 1 0 4 0 valueOf: Item 0 11
-src at 17513 17830
+src at 17648 17965
 lines 0 2 22 3 65 4 77 5 99 6
 temps anExpr
 code 060604001a010915120005000f020014130003154b0005000f03000f0400152f0005000f05000f02000f06001430000315370001144000070704080f090111010d05000f05001101144c00010d05000f02001561000707040a0f09011101146200010d05001112
@@ -416784,7 +419380,7 @@ str 6361733a20616e2065787072657373696f6e206973206578706563746564
 end
 method i
 cm 1 0 4 0 hasForm: Item 0 12
-src at 17833 18161
+src at 17968 18296
 lines 0 2 18 3 56 4 80 5 104 6 128 7
 temps anExpr
 code 060604001a0109151000021101141100010d060604021a0109162600060604031a010914270002153600070405000f05011101143700010d060604061a0109154e00070405000f07011101144f00010d060604081a0109156600070405000f09011101146700010d0606040a1a0109157e00070405000f0b011101147f00010d031112
@@ -416803,7 +419399,7 @@ sym isFactored:
 end
 method i
 cm 1 2 7 0 correct: Item 0 17
-src at 18164 18933
+src at 18299 19068
 lines 0 3 4 4 12 5 24 6 29 7 63 8 79 9 81 11 87 12
 temps aString e v
 code 1700070117020f030209010d1704070117050f030209020d0502154d000005010f0601152a0001143e000707040801040906060f0a010f0b000f0c0311010d0707040d01010f0c031101144e00010d0607170e0f0f010d0707041001010f0c031112
@@ -416893,7 +419489,7 @@ sym wrong
 end
 method i
 cm 1 0 5 0 printOn: Item 0 6
-src at 18936 19035
+src at 19071 19170
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06010f01010d0e0f02000d0e06020f03010d04040f05010d12
@@ -416905,10 +419501,10 @@ char 41
 sym nextPut:
 end
 endclass
-class define ExerciseGenerator Object 370 -
+class define ExerciseGenerator Object 373 -
 method c
 cm 0 0 4 0 all ExerciseGenerator 1 8
-src at 19167 19295
+src at 19302 19430
 lines 0 2
 temps
 code 000f000017010f02010f030017040f050117060f07011112
@@ -416946,7 +419542,7 @@ sym collect:
 end
 method c
 cm 1 0 5 0 forKind: ExerciseGenerator 1 8
-src at 19325 19486
+src at 19460 19621
 lines 0 2 10 3
 temps aSymbol
 code 000f000017010f02010d0703040405000f05000f06010f07011112
@@ -416970,7 +419566,7 @@ sym signal:
 end
 method c
 cm 1 0 4 0 forNotion: ExerciseGenerator 1 3
-src at 19516 19577
+src at 19651 19712
 lines 0 1
 temps anId
 code 000f000017010f02011112
@@ -416988,14 +419584,14 @@ sym select:
 end
 method c
 cm 0 0 3 -1000000 kind ExerciseGenerator 1 0
-src at 19670 19683
+src at 19805 19818
 lines 0 1
 temps
 code 011112
 end
 method i
 cm 0 0 3 0 kind ExerciseGenerator 0 2
-src at 19686 19711
+src at 19821 19846
 lines 0 1
 temps
 code 001c00000f01001112
@@ -417004,7 +419600,7 @@ sym kind
 end
 method i
 cm 0 0 3 0 notion ExerciseGenerator 0 1
-src at 19739 19778
+src at 19874 19913
 lines 0 1
 temps
 code 000f00001112
@@ -417012,7 +419608,7 @@ sym subclassResponsibility
 end
 method i
 cm 0 0 3 -1000003 form ExerciseGenerator 0 1
-src at 19781 19795
+src at 19916 19930
 lines 0 1
 temps
 code 04001112
@@ -417020,7 +419616,7 @@ sym any
 end
 method i
 cm 1 0 6 0 itemFor: ExerciseGenerator 0 11
-src at 19798 20003
+src at 19933 20138
 lines 0 2 38 3
 temps aSeed
 code 05000f00001514000500040104020f030214150003151c0001142500070404050f060111010d0007070500000f08000f090205000f0a021112
@@ -417038,7 +419634,7 @@ sym build:seed:
 end
 method i
 cm 2 0 3 0 build:seed: ExerciseGenerator 0 1
-src at 20093 20151
+src at 20228 20286
 lines 0 1
 temps random aSeed
 code 000f00001112
@@ -417046,7 +419642,7 @@ sym subclassResponsibility
 end
 method i
 cm 5 0 13 0 item:statement:task:answer:distractors: ExerciseGenerator 0 6
-src at 20154 20383
+src at 20289 20518
 lines 0 2 22 3
 temps aSeed text t a d
 code 0700000f0100000f02000500050105020503000f030000050405030f04020f05081112
@@ -417058,8 +419654,18 @@ sym keepDistractors:answer:
 sym notion:kind:seed:statement:task:answer:form:distractors:
 end
 method i
+cm 6 0 8 0 item:statement:task:answer:distractors:figure: ExerciseGenerator 0 3
+src at 20521 20700
+lines 0 2
+temps aSeed text t a d aScene
+code 00050005010502050305040f00050e05050f01010d0f02001112
+sym item:statement:task:answer:distractors:
+sym figure:
+sym yourself
+end
+method i
 cm 2 1 4 0 keepDistractors:answer: ExerciseGenerator 0 5
-src at 20448 20726
+src at 20765 21043
 lines 0 3 8 4 10 6 16 7
 temps d a out
 code 07000f010009020d050017020f03010d05020f04001112
@@ -417108,7 +419714,7 @@ sym asArray
 end
 method i
 cm 1 4 6 0 verify: ExerciseGenerator 0 18
-src at 20923 21534
+src at 21240 21851
 lines 0 3 13 4 21 5 39 6 62 7 96 8 112 9 114 12 120 13
 temps anItem vars t b v
 code 070005000f01000f020109020d05020f0300155e00070005000f040007050f06000f070209040d07050f060009030d0503070005020f080105041c09020d070005020f0a0005030f0702070005020f0b0005030f07021a0c061101145f00010d070d0f060009010d050205010f0e010d040f17100f11010d021112
@@ -417170,10 +419776,10 @@ end
 sym do:
 end
 endclass
-class define LearnText Object 423 -
+class define LearnText Object 429 -
 method c
 cm 1 0 4 0 number: LearnText 1 6
-src at 21668 21789
+src at 21985 22106
 lines 0 2 39 3
 temps q
 code 05000f000015250005000f01000f020004030f040105000f05000f02000f04011101142600010d05000f02001112
@@ -417186,7 +419792,7 @@ sym denominator
 end
 method c
 cm 1 0 5 0 factor: LearnText 1 7
-src at 21851 21958
+src at 22168 22275
 lines 0 2 45 3
 temps q
 code 050004001a010216120005000f020014130002152b0004030005000f04010f050104060f05011101142c00010d0005000f04011112
@@ -417200,7 +419806,7 @@ str 29
 end
 method c
 cm 1 2 4 0 terms: LearnText 1 7
-src at 22063 22504
+src at 22380 22821
 lines 0 3 13 4 17 5 19 13 25 14
 temps pairs s first
 code 070007010f02000f030109010d0209020d050017040f05010d05010f06001112
@@ -417234,7 +419840,7 @@ sym contents
 end
 method c
 cm 3 0 10 0 linear:plus:in: LearnText 1 10
-src at 22538 22682
+src at 22855 22999
 lines 0 2 23 3 83 4
 temps a b x
 code 050004001a01061515000005010f02011101141600010d050104001a010615510000070304040f05010e0404070304060f05010e040405000f07020d0e040605020f07020d0f07020d0f08011101145200010d00070304060f05010e0404070304060f05010e040405000f07020d0e040605020f07020d0f07020d0e0406070304060f05010e040405010f07020d0e040604090f07020d0f07020d0f08011112
@@ -417250,10 +419856,10 @@ sym terms:
 str 
 end
 endclass
-class define LearnTexts Object 458 -
+class define LearnTexts Object 464 -
 method c
 cm 0 0 3 -1000003 entries LearnTexts 1 1
-src at 22761 24577
+src at 23078 24894
 lines 0 19
 temps
 code 04001112
@@ -417341,7 +419947,7 @@ str 556e2064c3a966692073757220756e65206e6f74696f6e206d61c3ae74726973c3a9652e
 end
 method c
 cm 0 0 4 0 install LearnTexts 1 3
-src at 24600 24704
+src at 24917 25021
 lines 0 1
 temps
 code 000f000017010f02010d12
@@ -417364,14 +419970,14 @@ end
 endclass
 eval
 cm 0 0 3 0 doit UndefinedObject 0 2
-src at 24714 24734
-lines 0 482
+src at 25031 25051
+lines 0 488
 temps
 code 07000f010011
 global LearnTexts
 sym install
 end
-file 99-learnapp.st 15858 416582531
+file 99-learnapp.st 16636 701126362
 class define LearnLine Object 15 -
 ivars text action
 method c
@@ -418160,10 +420766,10 @@ end
 end
 endclass
 class define LearnTool Application 182 -
-ivars store learner graph session screens view status screen day
+ivars store learner graph session screens view figure status screen day
 method c
 cm 0 0 3 -1000003 appName LearnTool 1 1
-src at 9178 9202
+src at 9185 9209
 lines 0 1
 temps
 code 04001112
@@ -418171,7 +420777,7 @@ str 41707072656e647265
 end
 method c
 cm 0 0 3 -1000003 appInitial LearnTool 1 1
-src at 9224 9242
+src at 9231 9249
 lines 0 1
 temps
 code 04001112
@@ -418179,7 +420785,7 @@ char 75
 end
 method c
 cm 0 0 3 -1000003 appDescription LearnTool 1 1
-src at 9264 9346
+src at 9271 9353
 lines 0 1
 temps
 code 04001112
@@ -418187,7 +420793,7 @@ str 61707072656e7469737361676520616461707461746966203a206d617468732c2073c3a9616e
 end
 method c
 cm 0 0 3 -1000003 appCategory LearnTool 1 1
-src at 9368 9396
+src at 9375 9403
 lines 0 1
 temps
 code 04001112
@@ -418195,7 +420801,7 @@ str 41707072656e647265
 end
 method c
 cm 1 1 6 0 defineActions: LearnTool 1 12
-src at 9418 9840
+src at 9425 9847
 lines 0 3 7 4 12 5 24 6 36 7
 temps a act
 code 0005001000010d170109010d05010402040317040f05030d05010406040717080f05030d05010409040a170b0f05030d12
@@ -418246,7 +420852,7 @@ end
 end
 method c
 cm 1 0 5 0 defineKeys: LearnTool 1 8
-src at 9862 10019
+src at 9869 10026
 lines 0 2 7 3 17 4 27 5
 temps k
 code 0005001000010d0500040104020f03020d0500040404050f03020d0500040604070f03020d12
@@ -418261,7 +420867,7 @@ sym showMap
 end
 method i
 cm 0 0 6 0 start LearnTool 0 6
-src at 10098 10176
+src at 10105 10183
 lines 0 1
 temps
 code 000700040104020f03020104040f05030d12
@@ -418273,11 +420879,11 @@ int 0
 sym openOn:store:day:
 end
 method i
-cm 3 2 6 0 openOn:store:day: LearnTool 0 32
-src at 10252 11154
-lines 0 3 19 4 40 5 49 6 57 7 65 8 76 9 84 10 92 11 100 12 108 13 116 14 131 15 146 16 154 17 169 18 184 19 203 20 217 21 224 22
-temps aLearner aStoreOrNil anInteger h v
-code 05000a0f0d05010a0e0d05020a160d010a110d0610011a000915260007010f02000a10142700010d0613011a000915d70007030f04000a120d061217050f06010d061207070f08000f09010d0612170a0f0b010d07030f04000a130d0613170c0f0d010d070e0f04000a140d070f0f040009030d05030612071004110f12010f13020d05030613071004140f15010f13020d07160f040009040d05040503071004140f15010f13020d05040614071004140f12010f13020d0005040717001c18000f19000f1a010f1b020d000f1c0006130f1d0114d800010d00041e0f1f010d001112
+cm 3 3 6 0 openOn:store:day: LearnTool 0 34
+src at 10259 11327
+lines 0 3 19 4 40 5 49 6 57 7 65 8 76 9 84 10 92 11 100 12 108 13 116 14 124 15 139 16 154 17 162 18 177 19 192 20 200 21 215 22 230 23 249 24 263 25 270 26
+temps aLearner aStoreOrNil anInteger h v right
+code 05000a0f0d05010a0e0d05020a170d010a110d0610011a000915260007010f02000a10142700010d0613011a000915050107030f04000a120d061217050f06010d061207070f08000f09010d0612170a0f0b010d07030f04000a130d0613170c0f0d010d070e0f04000a140d070f0f04000a150d07100f040009050d05050613071104120f13010f14020d05050614071104150f16010f14020d07170f040009030d05030612071104180f16010f14020d05030505071104120f13010f14020d07100f040009040d05040503071104120f13010f14020d05040615071104120f16010f14020d0005040719001c1a000f1b000f1c010f1d020d000f1e0006130f1f01140601010d0004200f21010d001112
 sym ==
 global KnowledgeGraph
 sym maths
@@ -418317,15 +420923,17 @@ code 0005000f000113
 sym act:
 end
 sym onOpen:
+global VecView
 global StatusBar
-global Horizontal
+global Vertical
 global Constraint
-int 18
-sym fixed:
-sym add:size:
 int 1
 sym fr:
-global Vertical
+sym add:size:
+int 0
+sym fixed:
+global Horizontal
+int 18
 global I18n
 sym class
 sym appName
@@ -418338,49 +420946,76 @@ sym showScreen:
 end
 method i
 cm 0 0 3 -17 learner LearnTool 0 0
-src at 11157 11177
+src at 11330 11350
 lines 0 1
 temps
 code 060f1112
 end
 method i
 cm 0 0 3 -19 session LearnTool 0 0
-src at 11180 11200
+src at 11353 11373
 lines 0 1
 temps
 code 06111112
 end
 method i
-cm 0 0 3 -23 screen LearnTool 0 0
-src at 11203 11221
-lines 0 1
-temps
-code 06151112
-end
-method i
-cm 0 0 3 -21 view LearnTool 0 0
-src at 11224 11238
-lines 0 1
-temps
-code 06131112
-end
-method i
-cm 0 0 3 -24 day LearnTool 0 0
-src at 11241 11253
+cm 0 0 3 -24 screen LearnTool 0 0
+src at 11376 11394
 lines 0 1
 temps
 code 06161112
 end
 method i
-cm 1 0 3 -1022 day: LearnTool 0 0
-src at 11256 11291
+cm 0 0 3 -21 view LearnTool 0 0
+src at 11397 11411
+lines 0 1
+temps
+code 06131112
+end
+method i
+cm 0 0 3 -22 figure LearnTool 0 0
+src at 11514 11532
+lines 0 1
+temps
+code 06141112
+end
+method i
+cm 1 1 5 0 showFigure: LearnTool 0 13
+src at 11535 11836
+lines 0 3 8 4 27 5 51 6 64 7
+temps aSceneOrNil h
+code 061405000f00010d0500011a01091516000402141800040309010d06140f04000f050005011a0606153100001101143200010d0614070705010f08010f09010d06140f0a00011a01091550000114610006140f0a000f0b000d06140f0a000f0c000d12
+sym scene:
+sym ==
+int 0
+int 12
+sym layoutSize
+sym value
+sym =
+global Constraint
+sym fixed:
+sym layoutSize:
+sym parent
+sym layout
+sym invalidate
+end
+method i
+cm 0 0 3 -25 day LearnTool 0 0
+src at 11839 11851
+lines 0 1
+temps
+code 06171112
+end
+method i
+cm 1 0 3 -1023 day: LearnTool 0 0
+src at 11854 11889
 lines 0 1
 temps anInteger
-code 05000a160d12
+code 05000a170d12
 end
 method i
 cm 1 0 6 0 lines: LearnTool 0 3
-src at 11294 11391
+src at 11892 11989
 lines 0 1
 temps aScreen
 code 0700060f061006110f010305000f02011112
@@ -418389,13 +421024,20 @@ sym learner:graph:session:
 sym render:
 end
 method i
-cm 1 0 10 0 show: LearnTool 0 22
-src at 11394 11693
-lines 0 2 5 3 17 4 48 5
+cm 1 0 10 0 show: LearnTool 0 29
+src at 11992 12463
+lines 0 2 5 3 17 4 76 5 92 6 123 7
 temps aScreen
-code 05000a150d06130005000f00010f01010d0613040206130f03001c04000f0501170617070f080204020f09010f0a010d0614070b040c070d040e0f0f010e04020410060f0f10000f11010f12020d0e040e041306160f11010f12020d0f14020f15010d12
+code 05000a160d06130005000f00010f01010d00050004021a03091548000611011a030916440006110f04000f050015400006110f0600011a0309031a030914410003144500031449000315570006110f06000f0700145800010f08010d0613040906130f0a001c0b000f0c01170d170e0f0f0204090f10010f11010d061507120413071404150f16010e04090417060f0f17000f18010f19020d0e0415041a06170f18010f19020d0f1b020f1c010d12
 sym lines:
 sym items:
+sym session
+sym ==
+sym isOver
+sym not
+sym item
+sym figure
+sym showFigure:
 int 1
 sym items
 sym size
@@ -418403,7 +421045,7 @@ sym to:
 block
 cm 1 0 4 0 . LearnTool 0 4
 src -
-lines 0 4
+lines 0 6
 temps i
 code 06130f000005001c01010f0200011a0309031a030913
 sym items
@@ -418414,7 +421056,7 @@ end
 block
 cm 0 0 3 0 . LearnTool 0 1
 src -
-lines 0 4
+lines 0 6
 temps
 code 040013
 int 1
@@ -418436,7 +421078,7 @@ sym left:
 end
 method i
 cm 1 0 5 0 showScreen: LearnTool 0 5
-src at 11696 11801
+src at 12466 12571
 lines 0 1
 temps aScreen
 code 061207000f010005000f02010f03010d0005000f04010d12
@@ -418448,7 +421090,7 @@ sym show:
 end
 method i
 cm 1 1 4 0 act: LearnTool 0 11
-src at 11804 12084
+src at 12574 12854
 lines 0 3 8 4 25 5 49 6 75 7 99 8
 temps aLine a
 code 05000f000009010d0501011a0109151700001101141800010d05010f020004031a0109152f00000f04001101143000010d05010f020004051a01091549000004050f06011101144a00010d05010f020004071a0109156100000f08001101146200010d05010f020004091a0109157900000f0a001101147a00010d12
@@ -418466,10 +421108,10 @@ sym nextItem
 end
 method i
 cm 0 0 7 0 startSession LearnTool 0 5
-src at 12087 12236
+src at 12857 13006
 lines 0 2 16 3 23 4
 temps
-code 0700060f060e061006160f01040a110d0004020f03010d000f04000d12
+code 0700060f060e061006170f01040a110d0004020f03010d000f04000d12
 global LearnSession
 sym learner:store:graph:day:
 sym session
@@ -418478,7 +421120,7 @@ sym askAnswer
 end
 method i
 cm 0 0 7 0 askAnswer LearnTool 0 10
-src at 12239 12463
+src at 13009 13233
 lines 0 2 49 3
 temps
 code 0611011a000916250006110f010016210006110f0200011a0009031a00091422000214260002152f00001101143000010d0600070304040f05010406170717080f09040d12
@@ -418509,7 +421151,7 @@ sym prompt:initial:then:else:
 end
 method i
 cm 1 0 4 0 answer: LearnTool 0 3
-src at 12466 12546
+src at 13236 13316
 lines 0 2 8 3
 temps aString
 code 061105000f00010d0004010f02010d12
@@ -418519,7 +421161,7 @@ sym showScreen:
 end
 method i
 cm 0 0 4 0 nextItem LearnTool 0 6
-src at 12549 12674
+src at 13319 13444
 lines 0 2 6 3 25 4 32 5
 temps
 code 06110f00000d06110f0100151700000f02001101141800010d0004030f04010d000f05000d12
@@ -418532,7 +421174,7 @@ sym askAnswer
 end
 method i
 cm 0 0 4 0 stopSession LearnTool 0 3
-src at 12677 12743
+src at 13447 13513
 lines 0 1
 temps
 code 0611011a0009150d000114170006110f01000d000f02000d12
@@ -418542,20 +421184,20 @@ sym finish
 end
 method i
 cm 0 0 4 0 finish LearnTool 0 4
-src at 12746 12798
+src at 13516 13568
 lines 0 1
 temps
-code 061604001a01000a160d0004020f03010d12
+code 061704001a01000a170d0004020f03010d12
 int 1
 sym +
 sym summary
 sym showScreen:
 end
 endclass
-class classExtend LearnTexts - 275 -
+class classExtend LearnTexts - 291 -
 method c
 cm 0 0 3 -1000003 appEntries LearnTexts 1 1
-src at 12872 15379
+src at 13642 16149
 lines 0 28
 temps
 code 04001112
@@ -418679,7 +421321,7 @@ str 642761626f7264203a207b6e6f74696f6e737d
 end
 method c
 cm 0 0 6 0 installApp LearnTexts 1 8
-src at 15382 15572
+src at 16152 16342
 lines 0 2 10 3
 temps
 code 000f000017010f02010d07030404040504060f07030d12
@@ -418707,8 +421349,8 @@ end
 endclass
 eval
 cm 0 0 4 0 doit UndefinedObject 0 5
-src at 15582 15642
-lines 0 312 6 313
+src at 16352 16412
+lines 0 328 6 329
 temps
 code 07000f01000d070207030f040111
 global LearnTexts
@@ -421672,6 +424314,285 @@ sym maxDegree
 str 6361733a2064656772656520746f6f2068696768
 end
 endclass
+file 99-learnfigures.st 6156 827265741
+class define MathsFigures Object 13 -
+method c
+cm 0 0 3 -1000003 ink MathsFigures 1 1
+src at 963 981
+lines 0 1
+temps
+code 04001112
+int 2105376
+end
+method c
+cm 0 0 3 -1000003 accent MathsFigures 1 1
+src at 1006 1027
+lines 0 1
+temps
+code 04001112
+int 2056127
+end
+method c
+cm 0 0 3 -1000003 shade MathsFigures 1 1
+src at 1052 1072
+lines 0 1
+temps
+code 04001112
+int 8366304
+end
+method c
+cm 0 0 3 -1000003 light MathsFigures 1 1
+src at 1097 1117
+lines 0 1
+temps
+code 04001112
+int 15265528
+end
+method c
+cm 0 0 5 0 textStyle MathsFigures 1 4
+src at 1142 1191
+lines 0 1
+temps
+code 0700000f010004020f03021112
+global VecStyle
+sym ink
+int 0
+sym stroke:width:
+end
+method c
+cm 3 10 8 0 rightTriangleAB:ac:bc: MathsFigures 1 54
+src at 1311 2672
+lines 0 3 64 4 132 5 147 6 197 7 209 8 297 9 332 10 365 11 398 12 431 13 483 14 530 15 589 16 620 17
+temps ab ac bc s lx ly k ax ay bx by cx cy
+code 070004010f02010e040305000f04020d0e040505010f04020d0e040105020f04020d17060f07011c080004031a090615360001143f00070a040b0f0c0111010d05000e011a0d09155f000d050205021a0e08050105011a0e081a0f010f100009040d05010e011a0d091581000d050205021a0e08050005001a0e081a0f010f100009050d0411050405050f12010f130109060d041409070d041509080d0507050405061a0e081a160009090d0508090a0d0507090b0d0508050505061a0e081a0f01090c0d0717041804190f1a0209030d0503071b0700041c0f02010e040305070f04020d0e040505080f04020d0e040105090f04020d0e041d050a0f04020d0e041e050b0f04020d0e041c050c0f04020d020f1f020720000f21000422000f23000f24030f25020d0503072605070508041c1a0f01041c041c0f27040720000f210004030f28020f25020d050307290507042a1a0f010508042a1a1600042b042c0f2d04000f2e000f25020d05030729050904051a1600050a042a1a1600042f042c0f2d04000f2e000f25020d05030729050b042a1a0f01050c04051a0f010430042c0f2d04000f2e000f25020d050307290507050905071a0f0104050f13011a1600041c1a0f01050804311a16000005000f320104330f2d04000f2e000f25020d0503072904050508050c05081a0f0104050f13011a160004011a16000005010f320104330f2d04000f2e000f25020d050307290507050905071a0f0104050f13011a1600041d1a16000508050c05081a0f0104050f13011a160004051a0f010005020f320104330f2d0407200502011a0d09155f02000f3400146302000f210004350f28020f25020d05031112
+global Array
+int 3
+sym basicNew:
+int 1
+sym basicAt:put:
+int 2
+block
+cm 1 0 4 0 . MathsFigures 1 1
+src -
+lines 0 3
+temps x
+code 0500011a000913
+sym ==
+end
+sym select:
+sym size
+sym =
+global LearnError
+str 6c6561726e3a206f6e6520756e6b6e6f776e2073696465206578706563746564
+sym signal:
+sym ==
+sym *
+sym -
+sym sqrt
+int 80
+sym max:
+sym /
+int 20
+int 100
+sym +
+global VecScene
+int 140
+int 120
+sym width:height:
+global VecPolyline
+int 6
+int 4
+int 5
+sym points:closed:
+global VecStyle
+sym ink
+float 3FF8000000000000
+sym light
+sym stroke:width:fill:
+sym add:style:
+global VecRect
+sym x:y:width:height:
+sym stroke:width:
+global VecText
+int 10
+str 41
+int 9
+sym x:y:text:size:
+sym textStyle
+str 42
+str 43
+int 12
+sym length:
+int 8
+sym accent
+int 0
+end
+method c
+cm 1 0 4 0 length: MathsFigures 1 3
+src at 2697 2758
+lines 0 1
+temps n
+code 0500011a0009150e00040114130005000f02001112
+sym ==
+str 3f
+sym printString
+end
+method c
+cm 3 8 10 0 affineGraphA:b:mark: MathsFigures 1 46
+src at 2863 4535
+lines 0 3 12 4 32 5 61 6 121 7 196 8 251 9 306 10 344 11 382 12 420 14 430 15 440 16 482 17 522 18 532 19 607 20 626 21 638 22 680 23 737 24
+temps a b k s u ox oy x0 x1 i
+code 0700040104010f020209030d040309040d040409050d040409060d040509090d0406090a0d0509050a1a070415c200050904081a0906153d000114b4000503070a0505050905041a0b081a0c000506040d1a0e010505050905041a0b081a0c000506040d1a0c000f0f040710000f110004120f13020f14020d0503070a0505040d1a0e010506050905041a0b081a0e010505040d1a0c000506050905041a0b081a0e010f0f040710000f110004120f13020f14020d050904151a0c0009090d142500010d0503070a0505040605041a0b081a0e0105060505040605041a0b081a0c0004161a0c0005060f0f040710000f110004150f13020f14020d0503070a05050506040605041a0b081a0c0005050506040605041a0b081a0e0104161a0e010f0f040710000f110004150f13020f14020d050307170505040605041a0b081a0c00050604061a0c00041804190f1a04000f1b000f14020d050307170505041c1a0c000506040605041a0b081a0e01041d04190f1a04000f1b000f14020d05030717050505041a0c00041e1a0e010506041f1a0c00042004210f1a04000f1b000f14020d040509070d040609080d050004081a220315e2010507040505011a0e0105000f23010f240109070d0508040605011a0e0105000f23010f250109081409020507040605011a0e0105000f23010f240109070d0508040505011a0e0105000f23010f250109080d050705081a26021570020503070a0505050705041a0b081a0c000506050005071a0b0805011a0c0005041a0b081a0e010505050805041a0b081a0c000506050005081a0b0805011a0c0005041a0b081a0e010f0f040710000f2700040d0f13020f1402147102010d0502040504060f280215df02050307290505050205041a0b081a0c000506041e0f2a030710000f27000415000f27000f2b030f14020d050307170505050205041a0b081a0c00041c1a0e010506042c1a0c0005020f2d0004190f1a040710000f270004080f13020f140214e002010d05031112
+global VecScene
+int 130
+sym width:height:
+int 5
+int 65
+int -10
+int 10
+sym <=
+int 0
+sym =
+global VecLine
+sym *
+sym +
+float 3FF8000000000000
+sym -
+sym x1:y1:x2:y2:
+global VecStyle
+sym ink
+float 3FE0000000000000
+sym stroke:width:
+sym add:style:
+int 1
+int 4
+global VecText
+str 78
+int 7
+sym x:y:text:size:
+sym textStyle
+int 3
+str 79
+int 2
+int 9
+str 31
+int 6
+sym >
+sym /
+sym max:
+sym min:
+sym <
+sym accent
+sym between:and:
+global VecCircle
+sym cx:cy:r:
+sym stroke:width:fill:
+int 17
+sym printString
+end
+method c
+cm 1 2 6 0 fractionBars: MathsFigures 1 16
+src at 4661 5417
+lines 0 3 29 4 54 5 59 6 61 13 67 14
+temps pairs s w
+code 05001c0000040104020f030215130001141c00070404050f060111010d0707040805001c000004091a0a0804021a0b000f0c0209010d040d09020d0500170e0f0f010d05011112
+sym size
+int 1
+int 4
+sym between:and:
+global LearnError
+str 6c6561726e3a203120746f2034206672616374696f6e73
+sym signal:
+global VecScene
+int 140
+int 22
+sym *
+sym +
+sym width:height:
+int 120
+block
+cm 2 5 9 0 . MathsFigures 1 33
+src -
+lines 0 7 16 8 59 9 84 10 104 11 142 12 190 13
+temps p i n d y j
+code 05000f000009020d05000f010009030d0503040204030f04021528000502040505030f04021429000315300001143a00070604070f08011b13010d050104021a0901040a1a0b08040c1a0d0009040d040509050d050304021a090109060d050505061a0e0415bc00080101070f040c08010205051a0b0805030f10011a0d00050408010205030f100104110f12040713000f14000402050505021a150215a700000f160014a800010f17030f18020d050504021a0d0009050d145e00010d0801010719080102041a1a0d000504041b1a0d0005020f1c00041d0f1e0105030f1c000f1e01041a0f1f04000f20000f180213
+sym first
+sym last
+int 1
+int 24
+sym between:and:
+int 0
+global LearnError
+str 6c6561726e3a20626164206672616374696f6e20666f72206120626172
+sym signal:
+sym -
+int 22
+sym *
+int 4
+sym +
+sym <=
+global VecRect
+sym /
+int 14
+sym x:y:width:height:
+global VecStyle
+sym ink
+sym <
+sym shade
+sym stroke:width:fill:
+sym add:style:
+global VecText
+int 8
+int 11
+sym printString
+str 2f
+sym ,
+sym x:y:text:size:
+sym textStyle
+end
+sym doWithIndex:
+end
+method c
+cm 1 8 9 0 percentBar: MathsFigures 1 33
+src at 5512 6052
+lines 0 3 38 4 58 5 85 6 120 7 175 8 190 9 268 10
+temps p s grids g - i - x y
+code 05000f00001514000500040104020f030214150003151c0001142500070404050f060111010d050004071a080004091c0a01040b0f0c0109020d070d0502040e1a0f0804101a080004110f120209010d040b09030d050209040d050305041a1304150a01040109050d040709060d050505061a130415fb000503040b1a1401040e1a0f0804101a0800050504151c160104171a0f081a080009070d0410050504151c0a0104171a0f081a080009080d0501071805070508041704170f1904071a000f1b00041c0503040b1a140104091a0f0805051a080005001a1d0215e600000f1e0014e700010f1f030f20020d0505040b1a080009050d146e00010d0503040b1a080009030d145a00010d05011112
+sym isInteger
+int 0
+int 300
+sym between:and:
+global LearnError
+str 6c6561726e3a206261642070657263656e7461676520666f72206120666967757265
+sym signal:
+int 99
+sym +
+int 100
+sym //
+int 1
+sym max:
+global VecScene
+int 54
+sym *
+int 4
+int 58
+sym width:height:
+sym <=
+sym -
+int 10
+sym \\
+int 5
+global VecRect
+sym x:y:width:height:
+global VecStyle
+sym ink
+float 3FE0000000000000
+sym <
+sym shade
+sym stroke:width:fill:
+sym add:style:
+end
+endclass
 file 99-learnmastery.st 17775 275139297
 class define Mastery Object 18 -
 ivars notion known attempts successes
@@ -423271,7 +426192,7 @@ sym ,
 str 29202b2031
 end
 endclass
-file 99-learnmaths.st 34774 549850788
+file 99-learnmaths.st 35128 1069247868
 class define MathsCatalog Object 9 -
 method c
 cm 0 0 3 -1000003 notions MathsCatalog 1 1
@@ -424430,11 +427351,11 @@ code 04001112
 sym simplified
 end
 method i
-cm 2 5 16 0 build:seed: FractionSumGenerator 0 36
-src at 22570 23396
-lines 0 3 36 4 60 5 70 6 73 7 132 8 186 9 238 12 248 11 319 12
+cm 2 5 16 0 build:seed: FractionSumGenerator 0 39
+src at 22570 23504
+lines 0 3 36 4 60 5 70 6 73 7 132 8 186 9 238 12 248 11 319 12 387 13
 temps r s a b c d op
-code 0500040004010f020209030d0500040004030f020209050d050505031a0406160c00010d0500040504010f020209020d0500040504010f020209040d050004060f070109060d000501040805020f09000f0a01040b0f0a0105030f09000f0a01040c0f0a0105060f0a01040d0f0a0105040f09000f0a01040e0f0a0105050f09000f0a0105020f0900040f0f0a0105030f09000f0a0104100f0a0105060f0a0104110f0a0105040f09000f0a0104120f0a0105050f09000f0a010713050604141a040615da00050205030f1501050405050f15011a160014eb00050205030f1501050405050f15011a17010f1801071904000f1a010e0405071904000f1a010e0405041b0f1c020d0e0400041d05020f09000f0a0105060f0a0105040f09000f0a01041e0f0a01050305051a16000f09000f0a010f1c020d0f1c020d0e0400071904000f1a010e0405041f0f1c020d0e0400042005020f09000f0a0105060f0a0105040f09000f0a0104210f0a01050305050f22010f09000f0a010f1c020d0f1c020d0f23051112
+code 0500040004010f020209030d0500040004030f020209050d050505031a0406160c00010d0500040504010f020209020d0500040504010f020209040d050004060f070109060d000501040805020f09000f0a01040b0f0a0105030f09000f0a01040c0f0a0105060f0a01040d0f0a0105040f09000f0a01040e0f0a0105050f09000f0a0105020f0900040f0f0a0105030f09000f0a0104100f0a0105060f0a0104110f0a0105040f09000f0a0104120f0a0105050f09000f0a010713050604141a040615da00050205030f1501050405050f15011a160014eb00050205030f1501050405050f15011a17010f1801071904000f1a010e0405071904000f1a010e0405041b0f1c020d0e0400041d05020f09000f0a0105060f0a0105040f09000f0a01041e0f0a01050305051a16000f09000f0a010f1c020d0f1c020d0e0400071904000f1a010e0405041f0f1c020d0e0400042005020f09000f0a0105060f0a0105040f09000f0a0104210f0a01050305050f22010f09000f0a010f1c020d0f1c020d050205031a2304159701050405051a23041498010315ea010724071904000f1a010e0405071904000f1a010e040505020f1c020d0e040005030f1c020d0f1c020d0e0400071904000f1a010e040505040f1c020d0e040005050f1c020d0f1c020d0f250114eb01010f26061112
 int 2
 int 9
 sym between:and:
@@ -424472,13 +427393,16 @@ sym keep-one-denominator
 str 28
 str 292f
 sym max:
-sym item:statement:task:answer:distractors:
+sym <=
+global MathsFigures
+sym fractionBars:
+sym item:statement:task:answer:distractors:figure:
 end
 endclass
-class define FractionProductGenerator ExerciseGenerator 344 -
+class define FractionProductGenerator ExerciseGenerator 345 -
 method c
 cm 0 0 3 -1000003 kind FractionProductGenerator 1 1
-src at 23491 23520
+src at 23599 23628
 lines 0 1
 temps
 code 04001112
@@ -424486,7 +427410,7 @@ sym fraction-product
 end
 method i
 cm 0 0 3 -1000003 notion FractionProductGenerator 0 1
-src at 23523 23554
+src at 23631 23662
 lines 0 1
 temps
 code 04001112
@@ -424494,7 +427418,7 @@ sym fraction-product
 end
 method i
 cm 0 0 3 -1000003 form FractionProductGenerator 0 1
-src at 23557 23578
+src at 23665 23686
 lines 0 1
 temps
 code 04001112
@@ -424502,7 +427426,7 @@ sym simplified
 end
 method i
 cm 2 5 16 0 build:seed: FractionProductGenerator 0 26
-src at 23581 24244
+src at 23689 24352
 lines 0 3 48 5 105 6 108 7 115 8 117 9 139 11 149 10 202 11
 temps r s a b c d t
 code 0500040004010f020209020d0500040304010f040209030d0500040504010f040209040d0500040304010f040209050d040605020f07000f080104090f080105030f07000f0801040a0f080105040f07000f0801040b0f080105050f07000f0801040c0f080109060d000501040d05060f08010506070e050205041a0f08050305051a0f080f10010f1101071204030f13010e0405071204030f13010e040504140f15020d0e0403050205041a0f080f070004160f080105030f07000f08010f15020d0f15020d0e0403071204030f13010e040504170f15020d0e0403050205051a0f0805041a0f0805031a0f080f070004180f0801050305051a0f080f07000f08010f15020d0f15020d0f19051112
@@ -424534,10 +427458,10 @@ str 2f
 sym item:statement:task:answer:distractors:
 end
 endclass
-class define FractionQuotientGenerator ExerciseGenerator 362 -
+class define FractionQuotientGenerator ExerciseGenerator 363 -
 method c
 cm 0 0 3 -1000003 kind FractionQuotientGenerator 1 1
-src at 24341 24371
+src at 24449 24479
 lines 0 1
 temps
 code 04001112
@@ -424545,7 +427469,7 @@ sym fraction-quotient
 end
 method i
 cm 0 0 3 -1000003 notion FractionQuotientGenerator 0 1
-src at 24374 24406
+src at 24482 24514
 lines 0 1
 temps
 code 04001112
@@ -424553,7 +427477,7 @@ sym fraction-quotient
 end
 method i
 cm 0 0 3 -1000003 form FractionQuotientGenerator 0 1
-src at 24409 24430
+src at 24517 24538
 lines 0 1
 temps
 code 04001112
@@ -424561,7 +427485,7 @@ sym simplified
 end
 method i
 cm 2 5 17 0 build:seed: FractionQuotientGenerator 0 26
-src at 24433 25041
+src at 24541 25149
 lines 0 3 75 4 132 5 135 6 142 7 144 8 166 10 176 9 228 10
 temps r s a b c d t
 code 0500040004010f020209020d0500040304010f040209030d050305020f05001a0606160c00010d0500040704010f040209040d0500040304010f040209050d050505041a0606163300010d040805020f09000f0a01040b0f0a0105030f09000f0a01040c0f0a0105040f09000f0a01040d0f0a0105050f09000f0a01040e0f0a0109060d000501040f05060f0a0105060710050205051a1108050305041a11080f12010f1301071404030f15010e0407071404030f15010e040704160f17020d0e04030710050205041a1108050305051a11080f12010f13010f17020d0f17020d0e0403071404030f15010e040704180f17020d0e04030710050305041a1108050205051a11080f12010f13010f17020d0f17020d0f19051112
@@ -424593,10 +427517,10 @@ sym invert-first
 sym item:statement:task:answer:distractors:
 end
 endclass
-class define PowersOfTenGenerator ExerciseGenerator 379 -
+class define PowersOfTenGenerator ExerciseGenerator 380 -
 method c
 cm 0 0 3 -1000003 kind PowersOfTenGenerator 1 1
-src at 25128 25154
+src at 25236 25262
 lines 0 1
 temps
 code 04001112
@@ -424604,7 +427528,7 @@ sym powers-of-ten
 end
 method i
 cm 0 0 3 -1000003 notion PowersOfTenGenerator 0 1
-src at 25157 25185
+src at 25265 25293
 lines 0 1
 temps
 code 04001112
@@ -424612,7 +427536,7 @@ sym powers-of-ten
 end
 method i
 cm 2 3 17 0 build:seed: PowersOfTenGenerator 0 21
-src at 25188 25650
+src at 25296 25758
 lines 0 3 24 4 59 5 89 6 92 7 99 8 101 9 118 10
 temps r s n p t
 code 0500040004010f020209020d0500040004010f020209030d050205031a0308050205031a04001a0506153900050304061a040009030d141800010d0407070805020f09010f0a01040b0f0a01070805030f09010f0a0109040d000501040c05040f0a010504040d0708050205031a04000f09010f0a01070e04060f0f010e0406070e04100f0f010e040604110f12020d0e041004130708050205031a03080f09010f0a010f12020d0f12020d0f14051112
@@ -424639,10 +427563,10 @@ str 31305e
 sym item:statement:task:answer:distractors:
 end
 endclass
-class define ReduceGenerator ExerciseGenerator 395 -
+class define ReduceGenerator ExerciseGenerator 396 -
 method c
 cm 0 0 3 -1000003 kind ReduceGenerator 1 1
-src at 25727 25744
+src at 25835 25852
 lines 0 1
 temps
 code 04001112
@@ -424650,7 +427574,7 @@ sym reduce
 end
 method i
 cm 0 0 3 -1000003 notion ReduceGenerator 0 1
-src at 25747 25766
+src at 25855 25874
 lines 0 1
 temps
 code 04001112
@@ -424658,7 +427582,7 @@ sym reduce
 end
 method i
 cm 0 0 3 -1000003 form ReduceGenerator 0 1
-src at 25769 25787
+src at 25877 25895
 lines 0 1
 temps
 code 04001112
@@ -424666,7 +427590,7 @@ sym reduced
 end
 method i
 cm 2 6 22 0 build:seed: ReduceGenerator 0 26
-src at 25790 26441
+src at 25898 26549
 lines 0 3 10 4 34 5 63 6 75 7 105 8 248 9 251 10 258 11 260 12 281 14 291 13 380 14
 temps r s x a b c d t
 code 050004000f010109020d0500040204030f040209030d0500040204030f040209040d0500040204030f040209050d050305051a050004061a0706162200010d0500040204030f040209060d050405061a050004061a0706156700050604081a050009060d144b00010d0709070a040b0f0c010e0408070a040d0f0c010e040805030f0e020d0e040d05020f0e020d0f0e020d0e040d070a040d0f0c010e040805040f0e020d0e040d040f0f0e020d0f0e020d0e0410070a040d0f0c010e040805050f0e020d0e040d05020f0e020d0f0e020d0e040b070a040d0f0c010e040805060f0e020d0e040d04110f0e020d0f0e020d0f120109070d000501041305070f140105070709050305051a0500050405061a050005020f1503070a040d0f0c010e0408070a040d0f0c010e040804160f0e020d0e040d0709070a04080f0c010e0408070a040d0f0c010e0408050305041a050005051a050005061a05000f0e020d0e040d05020f0e020d0f0e020d0f12010f0e020d0f0e020d0e040d070a040d0f0c010e040804170f0e020d0e040d070905030f180005050f18001a050005040f180005060f18001a050005020f15030f0e020d0f0e020d0f19051112
@@ -424702,10 +427626,10 @@ sym abs
 sym item:statement:task:answer:distractors:
 end
 endclass
-class define SimpleExpandGenerator ExerciseGenerator 416 -
+class define SimpleExpandGenerator ExerciseGenerator 417 -
 method c
 cm 0 0 3 -1000003 kind SimpleExpandGenerator 1 1
-src at 26530 26556
+src at 26638 26664
 lines 0 1
 temps
 code 04001112
@@ -424713,7 +427637,7 @@ sym simple-expand
 end
 method i
 cm 0 0 3 -1000003 notion SimpleExpandGenerator 0 1
-src at 26559 26595
+src at 26667 26703
 lines 0 1
 temps
 code 04001112
@@ -424721,7 +427645,7 @@ sym simple-distributivity
 end
 method i
 cm 0 0 3 -1000003 form SimpleExpandGenerator 0 1
-src at 26598 26616
+src at 26706 26724
 lines 0 1
 temps
 code 04001112
@@ -424729,7 +427653,7 @@ sym reduced
 end
 method i
 cm 2 4 17 0 build:seed: SimpleExpandGenerator 0 24
-src at 26619 27145
+src at 26727 27253
 lines 0 3 36 4 55 5 104 6 107 7 114 8 116 9 137 10
 temps r s k a b t
 code 0500040004010f020209020d0500040004010f020209030d0500040004010f020209040d050204031a040615350004050902143600010d050204061a04061546000407144d00070805020f0901040a0f0b01070805030504040c0f0d030f0b01040e0f0b0109050d000501040f05050f0b0105050708050205031a1008050205041a100804110f0d03071204030f13010e0403071204050f13010e040304140f15020d0e04050708050205031a1008050404160f0d030f15020d0f15020d0f17051112
@@ -424759,10 +427683,10 @@ str 78
 sym item:statement:task:answer:distractors:
 end
 endclass
-class define DoubleExpandGenerator ExerciseGenerator 433 -
+class define DoubleExpandGenerator ExerciseGenerator 434 -
 method c
 cm 0 0 3 -1000003 kind DoubleExpandGenerator 1 1
-src at 27234 27260
+src at 27342 27368
 lines 0 1
 temps
 code 04001112
@@ -424770,7 +427694,7 @@ sym double-expand
 end
 method i
 cm 0 0 3 -1000003 notion DoubleExpandGenerator 0 1
-src at 27263 27299
+src at 27371 27407
 lines 0 1
 temps
 code 04001112
@@ -424778,7 +427702,7 @@ sym double-distributivity
 end
 method i
 cm 0 0 3 -1000003 form DoubleExpandGenerator 0 1
-src at 27302 27320
+src at 27410 27428
 lines 0 1
 temps
 code 04001112
@@ -424786,7 +427710,7 @@ sym reduced
 end
 method i
 cm 2 5 22 0 build:seed: DoubleExpandGenerator 0 30
-src at 27323 27905
+src at 27431 28013
 lines 0 3 24 4 48 5 91 6 94 7 101 8 103 9 110 11 120 10 236 11
 temps r s a b c d t
 code 0500040004010f020209020d0500040304040f020209030d0500040004010f020209040d0500040304040f020209050d040507060502050304070f08030f0901040a0f0901070605040505040b0f08030f0901040c0f090109060d000501040d05060f09010506070e05060f0f01071004110f12010e0413071004110f12010e041304140f15020d0e04110706071004110f12010e0413071004110f12010e0413050205041a16080f15020d0e041104170f15020d0f15020d0e0411071004110f12010e0413050305051a16080f15020d0e041104180f15020d0f15020d0f19010f15020d0f15020d0e0411071004110f12010e0413041a0f15020d0e04110706050205041a1b00050305051a1b00041c0f08030f15020d0f15020d0f1d051112
@@ -424822,10 +427746,10 @@ str 78
 sym item:statement:task:answer:distractors:
 end
 endclass
-class define SpecialProductGenerator ExerciseGenerator 451 -
+class define SpecialProductGenerator ExerciseGenerator 452 -
 method c
 cm 0 0 3 -1000003 kind SpecialProductGenerator 1 1
-src at 27998 28027
+src at 28106 28135
 lines 0 1
 temps
 code 04001112
@@ -424833,7 +427757,7 @@ sym special-products
 end
 method i
 cm 0 0 3 -1000003 notion SpecialProductGenerator 0 1
-src at 28030 28061
+src at 28138 28169
 lines 0 1
 temps
 code 04001112
@@ -424841,7 +427765,7 @@ sym special-products
 end
 method i
 cm 0 0 3 -1000003 form SpecialProductGenerator 0 1
-src at 28064 28082
+src at 28172 28190
 lines 0 1
 temps
 code 04001112
@@ -424849,7 +427773,7 @@ sym reduced
 end
 method i
 cm 2 4 22 0 build:seed: SpecialProductGenerator 0 39
-src at 28085 28943
+src at 28193 29051
 lines 0 3 24 4 36 5 46 6 70 7 80 8 107 9 153 10 156 11 163 12 165 13 172 14 182 15 308 17 318 16 434 17
 temps r s a b t shape
 code 0500040004010f020209020d0500040004030f020209030d0500040004040f020209050d050504001a0506154600040607070502050304080f09030f0a01040b0f0a011496000505040c1a0506156b00040d0707050205030f0e00040f0f09030f0a0104100f0a01149600041107070502050304120f09030f0a0104130f0a010707050205030f0e0004140f09030f0a0104150f0a0109040d000501041605040f0a010504071705040f1801050504041a0506153401071904000f1a010e04000719040c0f1a010e0400041b0f1c020d0e040c07070719040c0f1a010e04000719040c0f1a010e0400050205021a1d080f1c020d0e040c041e0f1c020d0f1c020d0e040c0719040c0f1a010e0400050305031a1d080f1c020d0e040c041f0f1c020d0f1c020d0f20010f1c020d0f1c020d1426020719040c0f1a010e04000719040c0f1a010e040004210f1c020d0e040c07070719040c0f1a010e04000719040c0f1a010e0400050205021a1d080f1c020d0e040c04220f1c020d0f1c020d0e040c0719040c0f1a010e0400050305031a1d080f1c020d0e040c04230f1c020d0f1c020d0f20010f1c020d0f1c020d0e040c0719040c0f1a010e040004210f1c020d0e040c07070719040c0f1a010e04000719040c0f1a010e0400050205021a1d080f1c020d0e040c04240f1c020d0f1c020d0e040c0719040c0f1a010e0400050305030f0e001a1d080f1c020d0e040c04250f1c020d0f1c020d0f20010f1c020d0f1c020d0f26051112
@@ -424894,10 +427818,10 @@ str
 sym item:statement:task:answer:distractors:
 end
 endclass
-class define FactorGenerator ExerciseGenerator 475 -
+class define FactorGenerator ExerciseGenerator 476 -
 method c
 cm 0 0 3 -1000003 kind FactorGenerator 1 1
-src at 29020 29044
+src at 29128 29152
 lines 0 1
 temps
 code 04001112
@@ -424905,7 +427829,7 @@ sym factorisation
 end
 method i
 cm 0 0 3 -1000003 notion FactorGenerator 0 1
-src at 29047 29073
+src at 29155 29181
 lines 0 1
 temps
 code 04001112
@@ -424913,7 +427837,7 @@ sym factorisation
 end
 method i
 cm 0 0 3 -1000003 form FactorGenerator 0 1
-src at 29076 29095
+src at 29184 29203
 lines 0 1
 temps
 code 04001112
@@ -424921,7 +427845,7 @@ sym factored
 end
 method i
 cm 2 4 18 0 build:seed: FactorGenerator 0 27
-src at 29098 29574
+src at 29206 29682
 lines 0 3 12 4 53 5 77 6 80 7 87 8 89 9 118 10
 temps r s k a b t
 code 0500040004010f020209020d0500040304010f020209030d0500040404010f050209040d050305040f060104031a0706150c00010d0708050205031a0908050205041a0908040a0f0b0309050d000501040c05050f0d01050505020f0e00040f0f0d0107080503050404100f0b030f0d0104110f0d01071204030f13010e0403071204000f13010e040304140f15020d0e040005020f0e0004160f0d0107080503041704180f0b030f0d0104190f0d010f15020d0f15020d0f1a051112
@@ -424954,10 +427878,10 @@ str 29
 sym item:statement:task:answer:distractors:
 end
 endclass
-class define LinearEquationGenerator ExerciseGenerator 492 -
+class define LinearEquationGenerator ExerciseGenerator 493 -
 method c
 cm 0 0 3 -1000003 kind LinearEquationGenerator 1 1
-src at 29667 29695
+src at 29775 29803
 lines 0 1
 temps
 code 04001112
@@ -424965,7 +427889,7 @@ sym linear-equation
 end
 method i
 cm 0 0 3 -1000003 notion LinearEquationGenerator 0 1
-src at 29698 29728
+src at 29806 29836
 lines 0 1
 temps
 code 04001112
@@ -424973,7 +427897,7 @@ sym linear-equation
 end
 method i
 cm 0 0 3 -1000003 form LinearEquationGenerator 0 1
-src at 29731 29750
+src at 29839 29858
 lines 0 1
 temps
 code 04001112
@@ -424981,7 +427905,7 @@ sym solution
 end
 method i
 cm 2 5 17 0 build:seed: LinearEquationGenerator 0 28
-src at 29753 30396
+src at 29861 30504
 lines 0 3 24 4 48 5 60 6 93 7 96 8 103 9 105 10 127 12 137 11 214 12
 temps r s a b c d t
 code 0500040004010f020209020d0500040304040f050209030d0500040004010f050209040d050205041a0606161800010d0500040304040f050209050d07070502050304080f0903040a0f0b01070705040505040c0f09030f0b0109060d000501040d05060f0b0105060707050505031a0e01050205041a0e010f0f010f1001071104120f13010e0414071104120f13010e041404150f16020d0e04120707050505031a1700050205041a170004181a060615be00050205041a0e0114c500050205041a17000f0f010f10010f16020d0f16020d0e0412071104120f13010e041404190f16020d0e0412050505031a0e0104181a060615fd00041a1413010707050205041a0e01050505031a0e010f0f010f10010f16020d0f16020d0f1b051112
@@ -425015,10 +427939,10 @@ str 31
 sym item:statement:task:answer:distractors:
 end
 endclass
-class define PythagorasGenerator ExerciseGenerator 511 -
+class define PythagorasGenerator ExerciseGenerator 512 -
 method c
 cm 0 0 3 -1000003 kind PythagorasGenerator 1 1
-src at 30481 30502
+src at 30589 30610
 lines 0 1
 temps
 code 04001112
@@ -425026,7 +427950,7 @@ sym pythagoras
 end
 method i
 cm 0 0 3 -1000003 notion PythagorasGenerator 0 1
-src at 30505 30528
+src at 30613 30636
 lines 0 1
 temps
 code 04001112
@@ -425034,18 +427958,18 @@ sym pythagoras
 end
 method i
 cm 0 0 3 -1000003 form PythagorasGenerator 0 1
-src at 30531 30545
+src at 30639 30653
 lines 0 1
 temps
 code 04001112
 sym any
 end
 method i
-cm 2 3 18 0 build:seed: PythagorasGenerator 0 38
-src at 30548 31638
-lines 0 3 24 4 41 6 44 7 72 8 100 9 135 10 190 12 212 13 215 14 243 15 271 16 306 18 316 17 381 18
+cm 2 3 18 0 build:seed: PythagorasGenerator 0 40
+src at 30656 31878
+lines 0 3 24 4 41 6 44 7 72 8 100 9 135 10 182 11 200 13 222 14 225 15 253 16 281 17 316 19 326 18 391 19 428 20
 temps r s a b h
-code 0500040004010f020209020d0500040004010f020209030d0500040004030f020204001a040615be00000501040505020f06000f070104080f070105030f06000f070104090f0701040a05020f06000f0701040b0f070105030f06000f0701040c0f0701070d040e050205021a0f08050305031a0f081a10000f06000f070104110f07010f1201071304000f14010e0400071304030f14010e040004150f16020d0e0403050205031a10000f06000f16020d0f16020d0f1705110114a701050205030f18010500040004190f02021a100009040d000501041a05040f06000f0701041b0f070105020f06000f0701041c0f0701041d05040f06000f0701041e0f070105020f06000f0701041f0f0701070d0420050405041a0f08050205021a0f081a21010f06000f070104220f07010f1201071304030f14010e0400071304030f14010e040004230f16020d0e0403070d0424050405041a0f08050205021a0f081a10000f06000f070104250f07010f12010f16020d0f16020d0e0403071304030f14010e040004150f16020d0e0403050405021a21010f06000f16020d0f16020d0f170511010d12
+code 0500040004010f020209020d0500040004010f020209030d0500040004030f020204001a040615c800000501040505020f06000f070104080f070105030f06000f070104090f0701040a05020f06000f0701040b0f070105030f06000f0701040c0f0701070d040e050205021a0f08050305031a0f081a10000f06000f070104110f07010f1201071304000f14010e0400071304030f14010e040004150f16020d0e0403050205031a10000f06000f16020d0f16020d071705020503010f18030f1906110114bb01050205030f1a0105000400041b0f02021a100009040d000501041c05040f06000f0701041d0f070105020f06000f0701041e0f0701041f05040f06000f070104200f070105020f06000f070104210f0701070d0422050405041a0f08050205021a0f081a23010f06000f070104240f07010f1201071304030f14010e0400071304030f14010e040004250f16020d0e0403070d0426050405041a0f08050205021a0f081a10000f06000f070104270f07010f12010f16020d0f16020d0e0403071304030f14010e040004150f16020d0e0403050405021a23010f06000f16020d0f16020d071705020105040f18030f190611010d12
 int 1
 int 15
 sym between:and:
@@ -425069,7 +427993,9 @@ global Array
 sym basicNew:
 sym add-lengths
 sym basicAt:put:
-sym item:statement:task:answer:distractors:
+global MathsFigures
+sym rightTriangleAB:ac:bc:
+sym item:statement:task:answer:distractors:figure:
 sym max:
 int 6
 str 414243206573742072656374616e676c6520656e20412c2061766563204243203d20
@@ -425087,7 +428013,7 @@ str 29
 end
 method i
 cm 1 2 6 0 verify: PythagorasGenerator 0 17
-src at 31710 31918
+src at 31950 32158
 lines 0 3 8 4 28 5
 temps anItem t inner
 code 05000f000009010d0501040105011c020004031a04010f050209020d0706040705000f08000f0901040a0f09010f0b010f0c0007060502070d0f0e000f0f021a10061112
@@ -425110,10 +428036,10 @@ sym evaluate:at:
 sym =
 end
 endclass
-class define PercentageGenerator ExerciseGenerator 543 -
+class define PercentageGenerator ExerciseGenerator 546 -
 method c
 cm 0 0 3 -1000003 kind PercentageGenerator 1 1
-src at 32003 32025
+src at 32243 32265
 lines 0 1
 temps
 code 04001112
@@ -425121,7 +428047,7 @@ sym percentages
 end
 method i
 cm 0 0 3 -1000003 notion PercentageGenerator 0 1
-src at 32028 32052
+src at 32268 32292
 lines 0 1
 temps
 code 04001112
@@ -425129,18 +428055,18 @@ sym percentages
 end
 method i
 cm 0 0 3 -1000003 form PercentageGenerator 0 1
-src at 32055 32076
+src at 32295 32316
 lines 0 1
 temps
 code 04001112
 sym simplified
 end
 method i
-cm 2 3 16 0 build:seed: PercentageGenerator 0 25
-src at 32079 32535
-lines 0 3 10 4 27 5 48 6 51 7 79 8 81 9 98 10
+cm 2 3 16 0 build:seed: PercentageGenerator 0 27
+src at 32319 32818
+lines 0 3 10 4 27 5 48 6 51 7 79 8 81 9 98 10 189 11
 temps r s p n t
-code 050004000f010109020d0500040204030f040204051a060809030d05020f070004080f090105030f07000f090109040d000501040a05020f07000f0901040b0f090105030f07000f0901040c0f09010504070d050205031a0608040e0f0f010f1001071104120f13010e0402071104120f13010e040204140f15020d0e0412070d050305020f0f010f10010f15020d0f15020d0e0412071104120f13010e040204160f15020d0e0412070d050305021a17010f10010f15020d0f15020d0f18051112
+code 050004000f010109020d0500040204030f040204051a060809030d05020f070004080f090105030f07000f090109040d000501040a05020f07000f0901040b0f090105030f07000f0901040c0f09010504070d050205031a0608040e0f0f010f1001071104120f13010e0402071104120f13010e040204140f15020d0e0412070d050305020f0f010f10010f15020d0f15020d0e0412071104120f13010e040204160f15020d0e0412070d050305021a17010f10010f15020d0f15020d071805020f19010f1a061112
 array 13
 int 5
 int 10
@@ -425178,13 +428104,15 @@ sym divide-by-rate
 sym basicAt:put:
 sym percent-as-unit
 sym -
-sym item:statement:task:answer:distractors:
+global MathsFigures
+sym percentBar:
+sym item:statement:task:answer:distractors:figure:
 end
 endclass
-class define AffineImageGenerator ExerciseGenerator 560 -
+class define AffineImageGenerator ExerciseGenerator 564 -
 method c
 cm 0 0 3 -1000003 kind AffineImageGenerator 1 1
-src at 32622 32647
+src at 32905 32930
 lines 0 1
 temps
 code 04001112
@@ -425192,7 +428120,7 @@ sym affine-image
 end
 method i
 cm 0 0 3 -1000003 notion AffineImageGenerator 0 1
-src at 32650 32680
+src at 32933 32963
 lines 0 1
 temps
 code 04001112
@@ -425200,18 +428128,18 @@ sym affine-function
 end
 method i
 cm 0 0 3 -1000003 form AffineImageGenerator 0 1
-src at 32683 32704
+src at 32966 32987
 lines 0 1
 temps
 code 04001112
 sym simplified
 end
 method i
-cm 2 3 16 0 build:seed: AffineImageGenerator 0 30
-src at 32707 33269
-lines 0 3 36 4 39 5 73 6 110 7 127 8
+cm 2 3 16 0 build:seed: AffineImageGenerator 0 32
+src at 32990 33610
+lines 0 3 36 4 39 5 73 6 110 7 127 8 223 9
 temps r s a b k
-code 0500040004010f020209020d0500040304040f020209030d0500040504060f070209040d0005010408070905020503040a0f0b030f0c01040d0f0c0105040f0e000f0c01040f0f0c01070905020f100104110f0c01070905040f10010f0c0104120f0c01070905030f10010f0c010709050205041a130805031a14000f1501071604170f18010e0419071604170f18010e0419041a0f1b020d0e04170709050205041a13080f15010f1b020d0f1b020d0e0417071604170f18010e0419041c0f1b020d0e04170709050305041a130805021a14000f15010f1b020d0f1b020d0f1d051112
+code 0500040004010f020209020d0500040304040f020209030d0500040504060f070209040d0005010408070905020503040a0f0b030f0c01040d0f0c0105040f0e000f0c01040f0f0c01070905020f100104110f0c01070905040f10010f0c0104120f0c01070905030f10010f0c010709050205041a130805031a14000f1501071604170f18010e0419071604170f18010e0419041a0f1b020d0e04170709050205041a13080f15010f1b020d0f1b020d0e0417071604170f18010e0419041c0f1b020d0e04170709050305041a130805021a14000f15010f1b020d0f1b020d071d0502050305040f1e030f1f061112
 int -9
 int 9
 sym nonZeroBetween:and:
@@ -425241,13 +428169,15 @@ int 1
 sym forget-constant
 sym basicAt:put:
 sym slope-intercept-swap
-sym item:statement:task:answer:distractors:
+global MathsFigures
+sym affineGraphA:b:mark:
+sym item:statement:task:answer:distractors:figure:
 end
 endclass
-class define WeightedMeanGenerator ExerciseGenerator 575 -
+class define WeightedMeanGenerator ExerciseGenerator 580 -
 method c
 cm 0 0 3 -1000003 kind WeightedMeanGenerator 1 1
-src at 33358 33384
+src at 33699 33725
 lines 0 1
 temps
 code 04001112
@@ -425255,7 +428185,7 @@ sym weighted-mean
 end
 method i
 cm 0 0 3 -1000003 notion WeightedMeanGenerator 0 1
-src at 33387 33415
+src at 33728 33756
 lines 0 1
 temps
 code 04001112
@@ -425263,7 +428193,7 @@ sym weighted-mean
 end
 method i
 cm 0 0 3 -1000003 form WeightedMeanGenerator 0 1
-src at 33418 33439
+src at 33759 33780
 lines 0 1
 temps
 code 04001112
@@ -425271,7 +428201,7 @@ sym simplified
 end
 method i
 cm 2 8 16 0 build:seed: WeightedMeanGenerator 0 43
-src at 33442 34702
+src at 33783 35043
 lines 0 3 15 4 30 5 76 6 91 7 161 8 196 9 265 10 317 11 320 12 371 13 425 14 430 15 432 16 444 17
 temps r s values counts total n plain t i
 code 040004010f020117030f040109020d040004010f020117050f040109030d05030f06001c070004001a0806154a0005030400050304001c0901040a1c0b0104001a0c001c0d020d141e00010d040e09040d040e09050d040009080d040109090d050805091a0f04159f000504050205081c0901050305081c09011a10081a0c0009040d0505050305081c09011a0c0009050d050804001a0c0009080d146000010d050204001c0901050204111c09011a0c00050204011c09011a0c0004010f120109060d0413050204001c09010f14000f150104160f1501050304001c09010f14000f150104170f1501050204111c09010f14000f150104180f1501050304111c09010f14000f150104190f1501050204011c09010f14000f1501041a0f1501050304011c09010f14000f1501041b0f150105050f14000f150109070d000501041c050204001c09010f14000f1501041d0f1501050304001c09010f14000f1501041e0f1501050204111c09010f14000f1501041f0f1501050304111c09010f14000f150104200f1501050204011c09010f14000f150104210f1501050304011c09010f14000f150104220f150105070723050405050f12010f2401072504110f26010e0400072504110f26010e040004270f28020d0e0411072305060f24010f28020d0f28020d0e0411072504110f26010e040004290f28020d0e04110723050404010f12010f24010f28020d0f28020d0f2a051112

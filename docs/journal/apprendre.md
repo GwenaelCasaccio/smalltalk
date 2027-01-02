@@ -192,3 +192,77 @@ Tests (`tests/sunit/learnapp.st`, 11 tests):
 - **done when**: a 20-minute session (13 questions) is played end to end on a simulated desktop with
   the keyboard only (Ctrl-S, typing, Enter, Enter…). It ends on the summary with 20/20, 13 attempts,
   and the next day.
+
+## Step 4: vector engine and figures (#743)
+
+What was there first:
+- Master has the pixel pieces: `Path`, `Rasterizer` and `Coverage` (91-raster), `Form`, `PixelView`
+  and `PixelRecorder` (the `#pixels` decoration), and a small SVG path parser for icons. It has no
+  general drawing engine.
+- The City Hall branch (steps 0-3) has none yet either; its vector step (8) is not done.
+So the engine is new, generic and shared: `st/kernel/93-vector.st`, package *Vectoriel* (requires
+*Bureau*), category *Bureau-Vectoriel*.
+
+Design:
+- A scene is data: shapes with a style, in units (y downwards).
+- The SVG text is the reference form. Numbers are rounded to hundredths, so the text and the
+  fingerprint are the same on every machine.
+- Rasterisation is in Smalltalk on the kernel's `Path` and `Rasterizer`: nothing new in the
+  runtime, no primitive.
+  - Each shape is filled and then stroked, in order. A stroke is built as an outline: segments as
+    quadrilaterals, circles and rectangles as rings.
+  - Each shape is rasterised over its own bounding box only. Rasterising every shape over the whole
+    form made the 200 squares of a 120 % figure far too slow at the size of a native pane.
+  - Texts blend their glyph coverages over the drawing. An opaque line form would erase lines under
+    the label's box.
+  - Forms are cached in `Color caches`, kind `#vectors`, by fingerprint and size.
+- Console: the scene without its texts is rasterised at 2 × 4 pixels per cell. A pixel far from the
+  background becomes a Braille dot, so light fills stay blank. Texts are written as characters at
+  their place.
+- Native: `VecView` is a `PixelView`. It records the raster as `#image` operations in tiles of at
+  most 128 × 128. These operations already exist and are bounded and checked by `PixelLook`, so the
+  display protocol, the web page and child VMs need no change.
+
+Geometry with constraints (`st/kernel/93-vectorfigure.st`, the step's done-when):
+- `GeoFigure` holds named elements in their order of definition. A move recomputes them all in that
+  order, with exact arithmetic (kernel fractions), so `violations` checks each constraint by exact
+  equality.
+- A refused move restores the earlier positions.
+- `GeoView` is a `VecView`.
+  - The mouse picks the nearest movable point within 6 units and drags it.
+  - Space cycles through the movable points; Tab stays the focus key of the window.
+  - The arrow keys move the chosen point by one unit; a point on a segment is projected back onto it.
+
+Figures (`st/kernel/99-learnfigures.st`, `MathsFigures`):
+- Pythagoras, affine image, fraction sum and percentages, as listed in the guide.
+- `Item` gains a `figure`, set by the generator from the same random draws, so it replays from the
+  seed.
+- `LearnTool` gets a figure pane under the lines of the session screen. It is 12 rows high when the
+  question has a figure and takes no room otherwise, so the 20-minute keyboard session still fits on
+  the screen.
+
+Tests:
+- `tests/sunit/vector.st`, 22 tests:
+  - SVG text, rounding, escaping, fingerprints;
+  - raster: fill, background and stroke pixels, determinism, cache;
+  - Braille;
+  - tiles valid for `PixelLook isValidPixelOp:`;
+  - groups;
+  - eleven bad scenes and the shape bound.
+- `tests/sunit/vectorfigure.st`, 16 tests:
+  - exact constructions (centroid as the intersection of two medians, foot, point on a segment);
+  - four moves that keep every constraint;
+  - sliding and clamping on a segment;
+  - a constructed point cannot be moved;
+  - a refused move changes nothing;
+  - parallel lines;
+  - seven bad definitions;
+  - manipulation with the keyboard and the mouse;
+  - **done when**: a figure manipulated with the keyboard keeps its constraints, with the checksum of
+    its console form (Braille text) and of its native form (raster digest).
+- `tests/sunit/learnfigures.st`, 11 tests:
+  - the Pythagoras figures show `?` and never the answer;
+  - figures replay from the seed;
+  - scale, clipping of the affine line, bars, grids, console form;
+  - the application shows the figure of the current question and clears it elsewhere;
+  - the 120 % figure at 720 × 192 pixels rasterises within 20 virtual seconds.
