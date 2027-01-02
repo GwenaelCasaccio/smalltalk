@@ -16,7 +16,7 @@ StepDefinitions subclass: DateSteps [
 
 "Apprendre (tests/features/learn.feature)"
 StepDefinitions subclass: LearnSteps [
-  | graph item verdict figure explainer explanation answers dialogue turns exam titration |
+  | graph item verdict figure explainer explanation answers dialogue turns exam titration correction paths store room assignment |
   mathsGraph [ <given: 'the maths knowledge graph'> graph := KnowledgeGraph maths ]
   atLeast: n [ <then: 'it has at least {int} notions'> (self expect: graph size >= n) to beTrue ]
   notion: a needs: b and: c [
@@ -89,5 +89,36 @@ StepDefinitions subclass: LearnSteps [
   titrate [ <given: 'a virtual titration of 20 mL of hydrochloric acid'> titration := Titration strongAcid: 1/10 volume: 20 base: 1/10 ]
   pour: v [ <when: 'I pour {int} mL of sodium hydroxide'> titration add: v ]
   colour: c [ <then: 'the indicator is {word}'> (self expect: titration colour first) to equal: c ]
+  dateQuestion: id [ <given: 'the question of the date of {string}'> item := HistoryItem corpus: SourceCorpus builtIn event: id asSymbol seed: 0 ]
+  essay: t [ <when: 'my essay says {string}'> correction := (EssayCorrector corpus: SourceCorpus builtIn client: nil) correct: t question: 'Sujet' ]
+  cites: id [ <then: 'the correction cites the source of {string}'> (self expect: (correction sources includes: id asSymbol)) to beTrue ]
+  contradictions: n [ <then: 'it finds {int} wrong date'> (self expect: correction contradictions size) to equal: n ]
+  pathsFor: name [ <when: 'I build the paths of the chapter {string} for every profile'> paths := AudienceProfile kinds collect: [:k | ChapterPath chapter: Chapter fractions profile: (AudienceProfile kind: k access: nil)] ]
+  distinctPaths: n [ <then: 'there are {int} distinct paths'> (self expect: (paths collect: [:p | p signature]) asSet size) to equal: n ]
+  startsWith: k kind: s [ <then: 'the {word} path starts with a {word} step'> (self expect: (paths at: (AudienceProfile kinds indexOf: k asSymbol)) steps first kind) to equal: s asSymbol ]
+  group: g teacher: t [
+    <given: 'the group {string} of the teacher {string} with the learners ada and bob'>
+    store := LearnerStore on: 'feature-class'.
+    room := Classroom on: store.
+    room createGroup: g name: g teacher: t.
+    #('ada' 'bob') do: [:id | store add: (Learner id: id name: id). room add: id to: g. Consent grant: #errors to: t by: id in: store]
+  ]
+  teacher: t assigns: n to: g [ <when: 'the teacher {string} assigns {string} to the group {string}'> assignment := room assign: n asSymbol to: g count: 4 day: 1 by: t ]
+  everyone: m [
+    <when: 'every learner answers with the misconception {string}'>
+    #('ada' 'bob') do: [:id | assignment items do: [:it | | l s v |
+      l := store at: id.
+      s := (it distractors detect: [:d | d first == m asSymbol]) last.
+      v := it correct: s.
+      store update: l do: [:x | x record: (Attempt item: it response: s verdict: v time: 1). x model observe: x attempts last day: 1]]]
+  ]
+  teacher: t sees: m for: n [
+    <then: 'the teacher {string} sees the error {string} for {int} learners'>
+    | d |
+    d := room dashboard: assignment id by: t graph: assignment graph.
+    store close.
+    (self expect: d frequentErrors first key) to equal: m asSymbol.
+    (self expect: d frequentErrors first value) to equal: n
+  ]
   pHAbove: n [ <then: 'the pH is above {int}'> (self expect: titration pH > n) to beTrue ]
 ]

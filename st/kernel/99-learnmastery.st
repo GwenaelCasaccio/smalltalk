@@ -124,17 +124,27 @@ Object subclass: SessionActivity [
   printOn: aStream [ aStream nextPutAll: kind; space; nextPutAll: notion ]
 ]
 
+"an activity whose item is given (an assignment, the exercises of a chapter)"
+SessionActivity subclass: FixedActivity [
+  | item |
+  FixedActivity class >> item: anItem kind: k reason: r [ ^(self kind: k notion: anItem notion generator: anItem kind seed: anItem seed reason: r) setItem: anItem ]
+  setItem: anItem [ item := anItem ]
+  item [ ^item ]
+]
+
 Object subclass: SessionPlanner [
   | graph model day minutes learnerId random kinds practicable |
   "seconds an exercise takes on average"
   SessionPlanner class >> secondsPerItem [ ^90 ]
   SessionPlanner class >> zone [ ^{0.7. 0.85} ]
-  SessionPlanner class >> graph: g model: m day: d minutes: n learner: anId [ ^self new setGraph: g model: m day: d minutes: n learner: anId ]
-  setGraph: g model: m day: d minutes: n learner: anId [
+  SessionPlanner class >> graph: g model: m day: d minutes: n learner: anId [ ^self graph: g model: m day: d minutes: n learner: anId generators: ExerciseGenerator all ]
+  "generators: ExerciseGenerator all, kept by a caller that makes many plans"
+  SessionPlanner class >> graph: g model: m day: d minutes: n learner: anId generators: gens [ ^self new setGraph: g model: m day: d minutes: n learner: anId generators: gens ]
+  setGraph: g model: m day: d minutes: n learner: anId generators: gens [
     graph := g. model := m. day := d. minutes := n. learnerId := anId.
     random := LearnRandom seed: d stream: ('session-' , anId) asSymbol.
     kinds := Dictionary new.
-    ExerciseGenerator all do: [:gen | (kinds at: gen notion ifAbsent: [kinds at: gen notion put: OrderedCollection new]) add: gen kind].
+    gens do: [:gen | (kinds at: gen notion ifAbsent: [kinds at: gen notion put: OrderedCollection new]) add: gen kind].
     practicable := graph notions select: [:n | kinds includesKey: n id]
   ]
   size [ ^(minutes * 60 // SessionPlanner secondsPerItem) max: 3 ]
@@ -156,7 +166,7 @@ Object subclass: SessionPlanner [
     out := OrderedCollection new.
     model misconceptions keysAndValuesDo: [:m :d | | n |
       n := graph notionOfMisconception: m.
-      n isNil ifFalse: [
+      (n isNil or: [model isMastered: n id]) ifFalse: [
         (graph allPrerequisitesOf: n id) reverseDo: [:p |
           ((model isFragile: p id) and: [(self practicable includes: p) and: [(out includes: p) not]]) ifTrue: [out add: p]].
         ((self practicable includes: n) and: [(out includes: n) not]) ifTrue: [out add: n]]].

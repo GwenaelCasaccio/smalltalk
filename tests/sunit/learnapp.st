@@ -72,7 +72,7 @@ TestCase subclass: LearnScreensTest [
         (LearnScreens checksumOf: ((LearnScreens learner: s learner graph: self graph session: s) render: n)) copyFrom: 1 to: 12]))
       to equal: self class checksums
   ]
-  LearnScreensTest class >> checksums [ ^#('90596b3c6a57' '7fe305ec6c75' 'c35436c3cc98' 'ba81f09b36ec') ]
+  LearnScreensTest class >> checksums [ ^#('da65f5d9add7' '7fe305ec6c75' 'c35436c3cc98' 'ba81f09b36ec') ]
   testScreensAreTranslated [
     | s |
     s := self played.

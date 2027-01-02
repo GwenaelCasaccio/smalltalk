@@ -106,6 +106,15 @@ TestCase subclass: SessionPlannerTest [
     (self expect: (rem collect: [:a | a notion]) asArray) to equal: #(#'fraction-sum').
     (self expect: p first kind) to equal: #remediation
   ]
+  testAMasteredNotionIsNotRemediated [
+    "a misconception seen once stays noted: it must not fill the sessions once its notion is mastered"
+    | m p |
+    m := LearnerModel new.
+    m noteMisconception: #'add-denominators' day: 1.
+    self master: #(#'fraction-sum') in: m.
+    p := self plan: m day: 2 minutes: 15.
+    (self expect: (p anySatisfy: [:a | a kind == #remediation])) to beFalse
+  ]
   testPracticeIsInTheSuccessZone [
     | m p |
     m := LearnerModel new.

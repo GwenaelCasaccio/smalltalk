@@ -261,10 +261,15 @@ Object subclass: TutorDialogue [
     ex source isNil ifFalse: [self tutorSays: (self t: #'learn.tutor.answerIs' with: {#answer -> item answer}) kind: #solution].
     self proposeClose
   ]
+  "the generator of a kind, whatever its subject (an assignment may be in physics, chemistry or history)"
+  generatorForKind: k [
+    {ExerciseGenerator. PhysicsGenerator. ChemGenerator. HistoryGenerator} do: [:c | c all do: [:g | g kind == k ifTrue: [^g]]].
+    ^LearnError signal: 'learn: no exercise of kind ' , k printString
+  ]
   "an exercise of the same kind, to do again"
   proposeClose [
     | next |
-    next := (ExerciseGenerator forKind: item kind) itemFor: (item seed + 1) \\ 4294967296.
+    next := (self generatorForKind: item kind) itemFor: (item seed + 1) \\ 4294967296.
     self startItem: next.
     self tutorSays: (self t: #'learn.tutor.close') kind: #close.
     ^self tutorSays: next statement kind: #question
@@ -280,7 +285,7 @@ Object subclass: TutorDialogue [
     pre := (tutor graph at: item notion) prerequisites.
     g := nil.
     pre do: [:p | | gs | g isNil ifTrue: [gs := ExerciseGenerator forNotion: p. gs isEmpty ifFalse: [g := gs first]]].
-    g isNil ifTrue: [g := ExerciseGenerator forKind: item kind].
+    g isNil ifTrue: [g := self generatorForKind: item kind].
     self startItem: (g itemFor: item seed).
     self tutorSays: (self t: #'learn.tutor.easier') kind: #close.
     ^self tutorSays: item statement kind: #question
@@ -305,10 +310,13 @@ Object subclass: TutorDialogue [
 ]
 
 Object subclass: Tutor [
-  | persona learner client graph |
+  | persona learner client graph access |
   Tutor class >> persona: p learner: l client: c graph: g [ ^self new setPersona: p learner: l client: c graph: g ]
-  Tutor class >> forLearner: l client: c graph: g [ ^self persona: (TutorPersona forSubject: #maths) learner: l client: c graph: g ]
+  Tutor class >> forLearner: l client: c graph: g [ ^self persona: (TutorPersona forSubject: g subject) learner: l client: c graph: g ]
   setPersona: p learner: l client: c graph: g [ persona := p. learner := l. client := c. graph := g ]
+  "the learner's presentation needs, told to the model"
+  access [ ^access ifNil: [access := Accessibility new] ]
+  access: anAccessibility [ access := anAccessibility ]
   persona [ ^persona ]
   learner [ ^learner ]
   client [ ^client ]
@@ -338,6 +346,8 @@ Object subclass: Tutor [
     s := WriteStream on: String new.
     s nextPutAll: 'Élève : niveau '; nextPutAll: learner level asString; nextPutAll: ', public '; nextPutAll: learner audience asString; nextPutAll: '.'.
     learner tastes isEmpty ifFalse: [s nextPutAll: ' Goûts : '. learner tastes do: [:t | s nextPutAll: t asString] separatedBy: [s nextPutAll: ', ']. s nextPutAll: '.'].
+    "the profile in words (99-learnaudience.st): register, tone, examples, accessibility"
+    s space; nextPutAll: (AudienceProfile for: learner access: self access) summary.
     fragile := learner model startedNotions select: [:id | learner model isFragile: id].
     fragile isEmpty ifFalse: [s nextPutAll: ' Notions fragiles : '. fragile do: [:id | s nextPutAll: (graph at: id) name] separatedBy: [s nextPutAll: ', ']. s nextPutAll: '.'].
     ^s contents
@@ -392,5 +402,5 @@ LearnTexts class extend [
 
 Eval [ LearnTexts installTutor ]
 
-"requires: ChemSafety Array Character Dictionary Error ExerciseGenerator Explainer Explanation I18n Json JsonError LearnError LearnTexts LlmError
+"requires: Accessibility AudienceProfile ChemGenerator ChemSafety HistoryGenerator PhysicsGenerator Array Character Dictionary Error ExerciseGenerator Explainer Explanation I18n Json JsonError LearnError LearnTexts LlmError
   LlmRequest Object OrderedCollection String VecCircle VecLine VecPolyline VecRect VecScene VecStyle WriteStream"

@@ -28,9 +28,17 @@ Object subclass: LearnSession [
   LearnSession class >> learner: aLearner store: aStoreOrNil graph: aGraph day: anInteger [
     ^self new setLearner: aLearner store: aStoreOrNil graph: aGraph day: anInteger
   ]
+  "a session on given activities (FixedActivity) instead of the planner's"
+  LearnSession class >> learner: aLearner store: aStoreOrNil graph: aGraph day: anInteger plan: activities [
+    ^self new setLearner: aLearner store: aStoreOrNil graph: aGraph day: anInteger plan: activities
+  ]
   setLearner: aLearner store: aStoreOrNil graph: aGraph day: anInteger [
+    self setLearner: aLearner store: aStoreOrNil graph: aGraph day: anInteger
+      plan: (SessionPlanner graph: aGraph model: aLearner model day: anInteger minutes: aLearner minutesPerSession learner: aLearner id) plan
+  ]
+  setLearner: aLearner store: aStoreOrNil graph: aGraph day: anInteger plan: activities [
     learner := aLearner. store := aStoreOrNil. graph := aGraph. day := anInteger.
-    plan := (SessionPlanner graph: graph model: learner model day: day minutes: learner minutesPerSession learner: learner id) plan.
+    plan := activities asArray.
     index := 0. results := OrderedCollection new.
     self next
   ]
@@ -105,6 +113,10 @@ Object subclass: LearnScreens [
     self add: ''.
     self add: (self t: #'learn.ui.start') action: #(#start).
     self add: (self t: #'learn.ui.openMap') action: #(#map).
+    self add: (self t: #'learn.ui.openPath') action: #(#panel #showPath).
+    self add: (self t: #'learn.ui.openHistory') action: #(#panel #showHistory).
+    self add: (self t: #'learn.ui.openClass') action: #(#panel #showClass).
+    self add: (self t: #'learn.ui.openAccess') action: #(#panel #showAccess).
     self add: ''.
     started := learner model startedNotions.
     self add: (self t: #'learn.ui.progress' with: {#mastered -> (started count: [:id | learner model isMastered: id]). #started -> started size. #total -> graph size})
@@ -250,7 +262,7 @@ Object subclass: LearnSettings [
 ]
 
 Application subclass: LearnTool [
-  | store learner graph session screens view figure status screen day dialogue client reports settings lab |
+  | store learner graph session screens view figure status screen day dialogue client reports settings lab access corpus review |
   LearnTool class >> appName [ ^'Apprendre' ]
   LearnTool class >> appInitial [ ^$K ]
   LearnTool class >> appDescription [ ^'apprentissage adaptatif : maths, séances, carte des notions' ]
@@ -263,6 +275,10 @@ Application subclass: LearnTool [
     act value: #stopSession value: 'Terminer la séance' value: [:t | t stopSession].
     act value: #showMap value: 'Carte des notions' value: [:t | t showScreen: #map].
     act value: #showLab value: 'Laboratoire virtuel : titrage' value: [:t | t showLab].
+    act value: #showHistory value: 'Histoire : frise et carte' value: [:t | t showHistory].
+    act value: #showPath value: 'Parcours du chapitre' value: [:t | t showPath].
+    act value: #showClass value: 'Devoirs et classe' value: [:t | t showClass].
+    (a name: #showAccess label: 'Accessibilité…' do: [:t | t showAccess]) category: 'Réglages'.
     (a name: #showSettings label: 'Professeur : modèle de langage…' do: [:t | t showSettings]) category: 'Réglages'
   ]
   LearnTool class >> defineKeys: k [
@@ -280,6 +296,7 @@ Application subclass: LearnTool [
     | h v right |
     learner := aLearner. store := aStoreOrNil. day := anInteger. session := nil.
     settings := LearnSettings for: aStoreOrNil.
+    access := nil. corpus := nil. review := nil. reports := nil.
     graph isNil ifTrue: [graph := KnowledgeGraph maths].
     view isNil ifTrue: [
       screens := ListView new.
@@ -314,15 +331,34 @@ Application subclass: LearnTool [
    replaces the one of the settings (tests)"
   client: anLlmClientOrNil [ client := anLlmClientOrNil ]
   settings [ ^settings ]
+  "the learner's presentation settings (99-learnaudience.st)"
+  access [ ^access ifNil: [access := Accessibility of: learner id in: store] ]
+  "lines with their texts presented for the learner; the action stays on the first line of each"
+  presented: lines [
+    | p out |
+    (self access dyslexia or: [self access dyscalculia]) ifFalse: [^lines].
+    p := Presenter access: self access.
+    out := OrderedCollection new.
+    lines do: [:l | | parts |
+      parts := p present: l text.
+      parts isEmpty ifTrue: [parts := #('')].
+      parts doWithIndex: [:t :i | out add: (LearnLine text: t action: (i = 1 ifTrue: [l action] ifFalse: [nil]))]].
+    ^out asArray
+  ]
   "the client of the teacher: the one set, else the settings' one (nil when the model is off)"
-  tutorClient [ ^client ifNil: [settings client] ]
+  tutorClient [
+    "the parental hook (99-learnclass.st): a minor's guardian may refuse the model, later"
+    (GuardianPolicy for: learner) allowsModel ifFalse: [^nil].
+    ^client ifNil: [settings client]
+  ]
   screen [ ^screen ]
   view [ ^view ]
   "the figure pane: the scene of the current item on the session screen; no room taken without one"
   figure [ ^figure ]
   showFigure: aSceneOrNil [
     | h |
-    figure scene: aSceneOrNil.
+    figure scene: ((aSceneOrNil notNil and: [self access highContrast or: [self access fontScale > 1]])
+      ifTrue: [(Presenter access: self access) scene: aSceneOrNil] ifFalse: [aSceneOrNil]).
     h := aSceneOrNil isNil ifTrue: [0] ifFalse: [12].
     figure layoutSize value = h ifTrue: [^self].
     figure layoutSize: (Constraint fixed: h).
@@ -330,7 +366,9 @@ Application subclass: LearnTool [
   ]
   day [ ^day ]
   day: anInteger [ day := anInteger ]
-  lines: aScreen [ ^(LearnScreens learner: learner graph: graph session: session) render: aScreen ]
+  "the session's own graph on its screens: an assignment may be in another subject"
+  lines: aScreen [ | g | g := (#(#session #summary) includes: aScreen) ifTrue: [self sessionGraph] ifFalse: [graph]. ^self presented: ((LearnScreens learner: learner graph: g session: session) render: aScreen) ]
+  sessionGraph [ ^session isNil ifTrue: [graph] ifFalse: [session graph] ]
   show: aScreen [
     screen := aScreen.
     view items: (self lines: aScreen).
@@ -345,6 +383,7 @@ Application subclass: LearnTool [
     a := aLine action.
     a isNil ifTrue: [^self].
     a first == #start ifTrue: [^self startSession].
+    a first == #panel ifTrue: [^self panel: a].
     a first == #map ifTrue: [^self showScreen: #map].
     a first == #answer ifTrue: [^self askAnswer].
     a first == #next ifTrue: [^self nextItem].
@@ -446,7 +485,7 @@ Application subclass: LearnTool [
   "the teacher on the current question; typing ? as an answer opens it"
   openTutor [
     (session isNil or: [session isOver or: [session feedback notNil]]) ifTrue: [^self].
-    dialogue := (Tutor forLearner: learner client: self tutorClient graph: graph) dialogueOn: session item.
+    dialogue := ((Tutor forLearner: learner client: self tutorClient graph: self sessionGraph) access: self access; yourself) dialogueOn: session item.
     dialogue open.
     self showTutor.
     self askTutor
@@ -456,7 +495,7 @@ Application subclass: LearnTool [
     | me |
     screen := #tutor.
     me := I18n text: #'learn.ui.you'.
-    view items: ((dialogue transcript collect: [:t |
+    view items: (self presented: (dialogue transcript collect: [:t |
       LearnLine text: (t isTutor ifTrue: [dialogue tutor persona name] ifFalse: [me]) , ' : ' , t text]) asArray
       , {LearnLine text: ''. LearnLine text: (I18n text: #'learn.ui.writeTutor') action: #(#say)}).
     self showFigure: dialogue portrait.
@@ -551,5 +590,5 @@ Eval [
   Application register: LearnTool
 ]
 
-"requires: Application Array Attempt Constraint Horizontal I18n KnowledgeGraph LabSetup LearnError LearnTexts ContentReport Dictionary Learner LlmClient LlmCommand LlmRequest ListView ReportBox Tutor
+"requires: Accessibility Presenter Application Array Attempt Constraint Horizontal I18n KnowledgeGraph GuardianPolicy LabSetup LearnError LearnTexts ContentReport Dictionary Learner LlmClient LlmCommand LlmRequest ListView ReportBox Tutor
   Notion Object OrderedCollection SessionPlanner Sha256 StatusBar String Titration Units VecView Vertical WriteStream"

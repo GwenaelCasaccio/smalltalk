@@ -129,7 +129,7 @@ Object subclass: Notion [
 ]
 
 Object subclass: KnowledgeGraph [
-  | subject notions order |
+  | subject notions order byMisconception |
   KnowledgeGraph class >> maxNotions [ ^2000 ]
   KnowledgeGraph class >> fromData: anArray subject: aSubject [ ^self new setData: anArray subject: aSubject ]
   "the notions of the maths programme (99-learnmaths.st)"
@@ -138,7 +138,7 @@ Object subclass: KnowledgeGraph [
     | list |
     (anArray isArray and: [anArray size <= KnowledgeGraph maxNotions]) ifFalse: [^KnowledgeError signal: 'knowledge: bad notion list'].
     subject := aSubject.
-    notions := Dictionary new.
+    notions := Dictionary new. byMisconception := Dictionary new.
     list := anArray collect: [:x | Notion fromData: x subject: aSubject].
     list do: [:n |
       (notions includesKey: n id) ifTrue: [^KnowledgeError signal: 'knowledge: ' , n id , ': repeated notion'].
@@ -146,7 +146,7 @@ Object subclass: KnowledgeGraph [
     list inject: Set new into: [:seen :n |
       n misconceptionIds do: [:m |
         (seen includes: m) ifTrue: [^KnowledgeError signal: 'knowledge: ' , n id , ': misconception named twice in the graph ' , m].
-        seen add: m].
+        seen add: m. byMisconception at: m put: n].
       seen].
     list do: [:n |
       n prerequisites do: [:p | | q |
@@ -196,7 +196,7 @@ Object subclass: KnowledgeGraph [
   atLevel: aLevel [ ^order select: [:n | n level == aLevel] ]
   inDomain: aDomain [ ^order select: [:n | n domain == aDomain] ]
   "the notion of a misconception, or nil"
-  notionOfMisconception: aSymbol [ order do: [:n | (n misconceptionIds includes: aSymbol) ifTrue: [^n]]. ^nil ]
+  notionOfMisconception: aSymbol [ ^byMisconception at: aSymbol ifAbsent: [nil] ]
 ]
 
 "--- learners, kept in an ObjectDB"

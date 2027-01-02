@@ -122,7 +122,8 @@ plan first reason.    "an I18n key: why it is there"
 
 A plan is built in this order:
 1. reviews that are due, at most a third of the session;
-2. remediation: the notions of recent misconceptions, with their fragile prerequisites first;
+2. remediation: the notions of misconceptions seen and not mastered since, with their fragile
+   prerequisites first;
 3. practice of notions in progress, closest to the 70-85 % success zone first;
 4. one or two new notions whose prerequisites are mastered (a prerequisite without exercises does
    not block);
@@ -168,6 +169,8 @@ Keys:
 - **Escape** on the prompt ends the session and shows the summary.
 - **Ctrl-T** ends the session.
 - **Ctrl-M** opens the notion map.
+- The home screen also opens the chapter path, history, assignments and class, and accessibility
+  (see those sections).
 - Typing **?** as an answer opens the teacher on the current question (see *The virtual teacher*).
 - After the verdict, **"Signaler une erreur dans cet exercice"** reports an error in one click
   (the text is optional). The report goes to the store's database, for review.
@@ -490,3 +493,129 @@ Questions:
   - Changing a formula is the misconception `balance-subscripts`.
   - A multiple of the balance is a form error.
   - An equation that is not balanced is `balance-partial`.
+
+## History
+
+`st/kernel/99-learnhistory.st` holds the history. Its rule: **every date shown comes from the
+corpus**, never from a text.
+
+`SourceCorpus builtIn` has 44 events in seven periods. Each event has a date, keywords, a source (the
+title of a French Wikipedia article) and a status:
+
+| Status | Meaning | Shown |
+|---|---|---|
+| `#checked` | the date was found in the cited article | the date |
+| `#provisional` | uncertain, or written by the model | the date, then "(à relire)" |
+| `#reviewed` | a person reviewed it | the date |
+
+The corpus was written by a language model (user decision), so no built-in event or text claims a
+person's review. The period texts show "(texte à relire)" until a teacher reviews them.
+
+```smalltalk
+c := SourceCorpus for: store.                     "with the reviews kept in the store; builtIn without"
+c dateTextOf: #bastille.                          "'14 juillet 1789'"
+c citationOf: #bastille.                          "'Wikipédia (fr), « Prise de la Bastille »'"
+(Timeline corpus: c from: 1700 to: 1820) lines.   "also: scene"
+(DatedMap corpus: c at: #bastille span: 300) scene.
+(FactChecker corpus: c) check: 'Waterloo date de 1814.'.
+```
+
+- `extendFrom: client topic: t` asks the model for a note with its events. It is refused if an event
+  has no source, or if a date contradicts the corpus. The events stay provisional until
+  `review:`.
+- `DocumentStudy` situates a document (nature, author, date, context). The two built-in ones are
+  the Declaration of 1789 and the law of 1905.
+- `EssayCorrector` corrects a written answer: method, argument, facts and sources. Every year is
+  checked against the events its sentence names. With a model, comments whose dates are not the
+  corpus's are dropped, as are citations of unknown events.
+- `HistoryGenerator` makes date questions (`52 av. J.-C.`, `XVIIIe siècle` are read) and chronologies
+  of four events.
+
+In the application, **Histoire** lists the periods. A period shows its timeline; an event shows its
+source and its map. "Faire corriger une réponse rédigée" corrects a pasted text.
+
+## Every audience
+
+`AudienceProfile for: learner access: a` chooses among four profiles:
+
+| Profile | Register | A chapter goes |
+|---|---|---|
+| child | concrete | figure, lesson, a few exercises, with pauses |
+| secondary pupil | standard | lesson, worked example, exercises, quizzes, brevet test |
+| student (or a university goal) | formal | formal lesson, exercises, university reading, licence test |
+| adult (teachers included) | standard | placement test, applied lesson, exercises |
+
+`ChapterPath chapter: Chapter fractions profile: p` gives the steps. In the application, **Le
+chapitre « Fractions »** shows the learner's path; lessons and exercises open from it.
+
+`AudienceProfile>>summary` is what the language model gets: audience, register, tone, tastes and
+accessibility needs. It holds no name and no history.
+
+**Accessibilité** in the application sets, per learner:
+- the size of texts in figures (100 to 200 %) and high contrast in figures (the size of the other
+  texts is the terminal's or the desktop's);
+- short lines, one idea per line (dyslexia);
+- numbers grouped by thousands and also written in words (dyscalculia);
+- no time limit, the default.
+
+## Assignments and class
+
+A teacher is a learner whose audience is `#teacher`. Everything below needs a learner store.
+
+- **Devoirs et classe** in the application shows the assignments to do, and what each teacher sees.
+- **The learner decides** what a teacher sees: nothing (the default), their progress, or their
+  progress and errors. It can be taken back at any time.
+- A teacher creates a group, adds learners by their identifier, and gives an assignment: a notion of
+  any subject and a number of exercises, the same for everyone.
+- The results show each learner who agreed (right answers, mastery) and the group's **frequent errors**
+  in words. The others are only counted.
+- "Contenus à relire" lists the error reports and the history texts nobody reviewed yet.
+
+```smalltalk
+room := Classroom on: store.
+room createGroup: '4e-b' name: 'Quatrième B' teacher: 'mme-martin'.
+room add: 'ada' to: '4e-b'.
+a := room assign: #'fraction-sum' to: '4e-b' count: 4 day: 3 by: 'mme-martin'.
+Consent grant: #errors to: 'mme-martin' by: 'ada' in: store.
+(room dashboard: a id by: 'mme-martin' graph: a graph) lines.
+```
+
+These rules are for people who share one store in good faith. The store has no password: who can open
+its directory can read it.
+
+A lesson can be shared live through a replicated session (`docs/croquet.md`): `SharedLesson join:
+room at: reflector`. The first to `open:` it leads: `show:` a question, `mark:as:`, `reveal:`. The
+others `answer:`. Answers travel to every participant's machine.
+
+The parental role for minors is deferred (user decision). `GuardianPolicy` is its hook: today it allows
+the model and sets no time limit.
+
+## Does adapting help?
+
+`LearnEvaluation` gives simulated learners the same number of exercises twice: with the session
+planner, and notion after notion in the order of the programme. It runs in child VMs.
+
+```smalltalk
+(LearnEvaluation new run: 1000) lines do: [:l | l displayNl].
+```
+
+Result with 1,000 simulated learners, 20 sessions of 10 exercises two days apart, 15 notions with
+exercises. Notions really known, on average:
+
+| After session | Session planner | Fixed order, whole programme once | Fixed order, 8 exercises a notion, then again |
+|---|---|---|---|
+| 1 | 3.2 | 2.9 | 3.1 |
+| 5 | 6.0 | 4.5 | 5.4 |
+| 10 | 9.3 | 6.5 | 7.9 |
+| 20 | 13.0 | 9.7 | 9.9 |
+
+With the planner, 973 learners end with more notions than in the first fixed order, and 27 with fewer
+(960 and 40 for the second).
+
+This is a simulation: it compares two orders under its hypotheses, and it is not evidence about real
+learners. The hypotheses (`SimulatedStudent`):
+- an exercise teaches its notion 10 to 25 times out of 100, depending on the learner, and four times
+  less while a prerequisite is unknown;
+- a known notion gives a right answer 9 times out of 10, an unknown one 2 times out of 10;
+- a known notion is forgotten with time, more slowly after each spaced recall;
+- the planner sees only the answers, never what the learner really knows.

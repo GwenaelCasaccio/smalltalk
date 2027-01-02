@@ -1,0 +1,12 @@
+true
+true
+true
+true
+true
+true
+true
+(#joined #opened #question #answered #answered #marked #marked #solution )
+true
+OrderedCollection (#correct #wrong )
+(0 0 0 nil )
+fin

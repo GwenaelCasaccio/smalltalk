@@ -537,3 +537,93 @@ Other tests:
 - `tests/sunit/learnapp.st`: **the virtual titration is playable** from the application (Ctrl-L,
   pours, colour, curve, screen checksum, start again).
 - `tests/features/learn.feature`: a balance with its answers, and a titration played drop by drop.
+
+## Step 10: history (#749)
+
+File: `st/kernel/99-learnhistory.st`. Guide: *History*.
+
+Design:
+- Dates are data. Every date shown is written by `SourceCorpus>>dateTextOf:` from an event. Texts of
+  the model are searched for years (`FactChecker`), sentence by sentence: a year is right when the
+  sentence names an event of that year.
+- The sources were looked up. On 2027-01-02 each built-in event was compared with the French
+  Wikipedia article it cites (the API's plain text, searched for the date):
+  - 38 of the 44 dates were found in the article cited (the fall of Rome's article has a new title);
+  - one cited article did not exist ("Mort et funérailles de Louis XIV"); it became "Louis XIV";
+  - four others did not hold the date, or held no readable text. They were replaced by articles that
+    do: the call of Clermont, the siege of Orléans, the abolition of royalty, the declaration of war
+    of 1914;
+  - the date of Hugues Capet's coronation is given there as debated. The event is
+    `#provisional` and shown with "(à relire)" (`SourceCorpus uncertain`).
+  This is a search for a date in an article, not a historian's review.
+- Before that, every built-in event and note claimed to be reviewed, which nobody had done. The status
+  is now `#provisional`, `#checked` or `#reviewed`, and only a person's action gives the last one.
+- An essay without any date still cites the events of the period it names.
+
+Tests (`tests/sunit/learnhistory.st`):
+- **done when**: every year of every text shown (timelines, maps, documents, questions, citations) is a
+  year of the corpus; an essay receives a correction that cites its sources, with and without a model.
+- A model note: provisional, then reviewed; contradictions and missing sources refused.
+- No built-in content claims a review, and the uncertain date is marked.
+
+## Steps 11 and 12: audiences, parent and teacher (#750, #751)
+
+Files: `99-learnaudience.st`, `99-learnclass.st`, and in the package *Apprendre-outils*
+`99-learnpanels.st` (the application's screens for steps 10 to 12) and `99-learnshared.st` (the shared
+lesson, which needs `SharedModel`). Guide: *Every audience*, *Assignments and class*.
+
+Design:
+- A profile is a row of data. `ChapterPath` builds the steps from it, so two paths can be compared by
+  their step kinds.
+- The teacher's model gets the profile's summary, with the learner's accessibility needs
+  (`Tutor>>access:`).
+- Presentation is applied to the lines at the last moment (`LearnTool>>presented:`): the screens
+  and their checksums do not know of it.
+- Consent is kept apart from groups, per learner and viewer, and is read at each display of a dashboard.
+- An assignment stores its notion and its number; its items come from seeds, so everyone has the same.
+  It can be in any subject: the session carries its own graph, and the teacher of that subject opens.
+- `Dictionary>>copy` shares its storage: stored dictionaries are rebuilt with `Consent fresh:` before a
+  change, otherwise the write is outside the transaction.
+- The shared lesson is a `SharedModel` (Croquet step 7). Its first version published who answered but not
+  the answer, so the teacher's side could not mark it.
+- The screens' actions run only the selectors of `LearnTool panelSelectors`.
+
+Tests:
+- `learnaudience.st`, **done when** of step 11: the chapter on fractions gives four distinct paths.
+- `learnclass.st`, **done when** of step 12: a teacher assigns a notion to a group and sees its frequent
+  errors. Consent, refusals, the review queue, the lesson's model.
+- `learnpanels.st`: the same from the application, with the keyboard for the prompts; assignments in
+  history, physics and chemistry; settings and reviews kept in the store.
+- `tests/stl/99-learnshared.st`: a lesson with three participants through a reflector, without
+  divergence.
+
+## Step 13: evaluation (#752)
+
+File: `st/kernel/99-learneval.st`. Guide: *Does adapting help?* (hypotheses and result).
+
+Design:
+- The simulated learner's state is hidden from the planner, and its rules are not the planner's model:
+  it has prerequisites, its own speed, earlier knowledge and forgetting. What is measured is what the
+  learner really knows, not the planner's estimate.
+- Both courses start from the same learner (same seed) and give the same number of exercises.
+- Ranges of 25 learners run in child VMs (`Workers`). The sums are added in the order of the ranges, so
+  the result does not depend on the VMs.
+
+What the evaluation found:
+- **A defect of the planner.** A misconception seen once was remediated for ever, even after its notion
+  was mastered: up to half of each session went to known notions. `SessionPlanner>>remediations` now
+  skips mastered notions. With 40 learners and 20 sessions, the notions known at the end went from 11.5
+  to 13.0 out of 15 (fixed order: 9.2).
+  `testAMasteredNotionIsNotRemediated` fails without the fix.
+- Costs: a plan listed every generator class again (75 % of the instructions), and
+  `notionOfMisconception:` searched the whole graph (23 % of the rest). The generators can now be given to
+  the planner, and the graph has an index.
+
+Measures (1,000 learners, 20 sessions, 6 VMs, on a busy machine): 13.0 notions known out of 15 with the
+planner, 9.7 in the fixed order, 9.9 when the fixed order gives 8 exercises a notion and starts again.
+About 200 s for both courses. The test uses 10 sessions and 4 VMs.
+
+Tests (`tests/sunit/learneval.st`):
+- **done when**: 1,000 simulated learners over 10 sessions know more notions with the planner, at the end
+  and on average along the way, and more than twice as many learners end ahead as behind.
+- The same numbers in one VM and in children; the simulated learner; bad parameters.
