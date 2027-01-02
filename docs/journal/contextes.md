@@ -322,3 +322,82 @@ depends on rhythm.
   The generic fix for sampled translations (`opt-sample!`/`opt-enqueue!`, on another branch) cannot
   reach this path: `stjit-fail!` overwrites the JIT state right after `opt-enqueue!`. The two fixes
   are independent and compatible.
+
+## Step 3 (#696): the ceiling of frames, measured before building — stopped, decision to the user
+
+Before writing any frame code, the gain frames can bring was measured on the branch after steps 0 to 2
+(`contexts-frames`, 4e65b807), as step 0 asked.
+
+**Where a send and return stands** (`st --profile-evals`, 100 000 iterations of `o me`, minus the
+loop alone; wall time unreliable on this machine, load average 23 to 26, so instruction counts only):
+
+| | interpreter (`--st-jit 0 --st-opt 0`) | default (method JIT and optimizer) |
+|---|---:|---:|
+| full send and return (`me [ self ]`) | 515 | 720 |
+| quick send (`^self`) | 164 | 230 |
+| send of two arguments, two temps stored | 681 | 728 |
+| empty loop iteration | 404 | 83 |
+| `bench/fib.st`, per call | 1631 | |
+
+**The ceiling, measured.** `bench/frames/ceiling.st` compiles, with the same `SysCompiler`, the part of
+an activation and its return that depends on the record, and counts it in VM instructions (Sys op
+74): the context work of `sendFast:s:ctx:code:` and `returnFast:ctx:` as they are (free-list pop, nil
+fill, caller pc and sp, four fixed fields, argument copy; recycling test, free-list push, sender sp,
+result store, sender pc), against the frame of the step 0 design (receiver and arguments left in
+place, temps, a five-word header, a page-limit test at activation, a married-context test at return),
+and against a record with the `Context` layout bump-allocated on a page (the #675 prototype without
+its top cell). Everything else of a send (cache probe, `ip-*` writes, JIT countdown, dispatch) is the
+same in all three and is left out. Per activation and return:
+
+| record | no argument | two arguments |
+|---|---:|---:|
+| context (today) | 209 | 221 |
+| frame (Cog layout, step 0 design) | 118 | 118 |
+| `Context` layout on a page (#675) | 151 | 163 |
+
+So frames remove at most **91 to 103 VM instructions** of a send and return: 18 to 20 % of today's
+515 interpreted, about 13 % of the 720 with the method JIT (its record work is the same, in
+`stjit-activate!` and `do-return!`). That is the step 0 estimate ("about 100"). Of it, about 58 is the
+allocation and recycling (free list and recycling test), which a `Context`-layout record on a page
+also removes; the rest, 33 to 45, is the layout: arguments not copied, no caller sp, no `outer`,
+untagged pc. The #675 prototype got 15 of the 58 in practice: its top cell, four `fr?` tests on the
+hot path and whole-stack flushes at `PUSH_BLOCK` took the rest back.
+
+What the ceiling means for programs (upper bounds, before what frames add back: materialization at
+`thisContext`, at blocks that capture their outer context, at process switches and for the debugger,
+the married-context test on paths that read a context): `bench/fib.st` 1631 → about 1540 per call
+(-5.6 %); AWFY richards interpreted, 666 307 returns per iteration of about 685 M instructions, at
+most -9 %. Block-heavy code (list, towers) gains less, or loses where frames are materialized.
+
+**What it would cost.** Every reader of the active context changes, because with arguments left in
+place no frame can look like a `Context` (the `outer` word sits between the receiver and the temps):
+in the runtime, 218 uses of `ip-ctx`, 163 of `ctxAtPut`, 69 of `cFixed`, 42 of `cSender` (the inline
+bytecodes of `run-fast!`, every handler, the primitives' `arg!`/`push!`/`primReturn`, `st-backtrace`,
+the profiler, stepping); the method JIT (`SysRtJit`: `stjit-send!`, `stjit-activate!` and the
+translated code that keeps the context in a register) and the LIR; the optimizer's versions and
+deoptimization (`DeoptMap`, `Context>>deoptimizeUncommon`); the GC (pages as roots, minor and major
+collection, compaction, `become:`, `heap-verify`); processes, images, snapshots, world cloning. And
+what Smalltalk observes must not change: a `Context`'s fields are read by quick getters and
+`PUSH_IVAR` without any check, so a married `Context` whose fields live in a frame needs either a
+check on those paths (a cost on every instance-variable read) or a divorce whenever Smalltalk can
+reach the object (which is what made #675 lose on blocks).
+
+**Cheaper wins found on the way, without frames** (from the compiled `run-fast!` in
+`st/boot/runtime.sysobj`):
+- **Zeroed inlined temporaries: 26 VM instructions per send and return (5 %).** `SysCompiler`
+  resets to 0 each temporary of an inlined function unless its first statement assigns it
+  (`assignsFirst:in:`). In `sendFast:s:ctx:code:` seven temporaries are first assigned inside a
+  conditional (14 instructions), in `returnFast:ctx:` six (12). A definite-assignment test (no read
+  on any path before an assignment) would drop them; `run-fast!` has 76 such pairs in all.
+- **The recycling test materializes a boolean** since it became the inlined function
+  `ctx-recyclable?` (#704): each `and:` pushes 0 and jumps, then the result is tested again.
+- **The send of translated code costs 200 more than the interpreter's** (720 against 515):
+  `stjit-send!` and `stjit-activate!` never got step 1's treatment (`gc-check!` and `ctx-save!`
+  called, fields read through `oopAt:`, `ctx-touch!`, the state re-check after the call). That is
+  twice the ceiling of frames for the JIT, without frames.
+
+**Go / no-go.** The measured ceiling is the estimate of step 0; the cost is the rewrite described
+above, across the interpreter, the JIT, the optimizer and the GC, with the Smalltalk view of contexts
+unchanged. The work stops here, before any frame code, and the decision goes back to the user:
+build frames (steps 3 to 7, several PRs' worth, for at most -18 to -20 % per interpreted send and
+return and about -5 to -9 % on call-heavy programs), or first take the cheaper wins above.
