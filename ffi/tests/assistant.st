@@ -190,6 +190,8 @@ TestCase subclass: FfiGioTest [
     | act |
     act := ffi new: 'Gio.SimpleAction' props: {'name' -> 'go'}.
     ffi channel transport stream job kill.
-    (self expect: [act getName]) to raise: RpcDied
+    (self expect: [act getName]) to raise: RpcDied.
+    "the failure tells how the helper ended"
+    (self expect: ([act getName. ''] on: RpcDied do: [:e | e messageText])) to startWith: 'rpc: channel closed - end of stream; program exit '
   ]
 ]

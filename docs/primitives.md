@@ -91,6 +91,11 @@ Transports :
 
 Les trames de `Framing` font au plus 256 Kio.
 
+The text of `RpcDied` tells how the channel ended: end of stream, invalid frame or message (with the
+text of the `WireError`), failed read or write. For a program it adds its state or exit status and the
+end of its stderr (at most 1,000 characters, printable ASCII on one line). `summary` is the text without
+that report: it is the only part sent to another peer. A channel closed on this side reports nothing.
+
 ## Primitives distantes
 
 `RemotePort` est un port qui envoie à l'autre bout d'un canal les primitives qui touchent le monde
