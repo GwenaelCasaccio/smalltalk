@@ -21,15 +21,41 @@ TestCase subclass: CityNationTest [
     (self expect: n neighbours size) to equal: 4.
     (self expect: ((CityScreens text: #nation of: city) indexOfSubstring: 'Gouvernement :') > 0) to beTrue
   ]
-  testTheTutorialsLiveInACountryThatDoesNotMove [
-    | s |
+  "every game lives in a moving country, scaled to the village"
+  testTheVillageLivesInAMovingCountry [
+    | s c l |
     s := CitySim scenario: #dyingVillage seed: 3.
-    (self expect: s city nation) to beNil.
-    (self expect: s city nationalWave) to equal: 0.
-    (self expect: ((CityScreens text: #nation of: s city) indexOfSubstring: 'ne bouge pas') > 0) to beTrue
+    c := s city.
+    (self expect: c nation) not to beNil.
+    (self expect: (c nation law: #grantCut) stage) to equal: #announced.
+    (self expect: (c hints anySatisfy: [:h | h key == #country])) to beTrue.
+    l := c loans first.
+    (self expect: l kind) to equal: #variable.
+    c setPolicyRate: 300.
+    (self expect: l rateBp) to equal: 600.
+    c nation government: #centre; opinion: -40.
+    (self expect: c nationalWave) to equal: -4.
+    (self expect: ((CityScreens text: #nation of: c) indexOfSubstring: 'Gouvernement :') > 0) to beTrue
+  ]
+  testTheRuralSchoolsPactHelpsOnlySmallCommunes [
+    | s before |
+    s := CitySim scenario: #dyingVillage seed: 3.
+    before := s city budget recurring size.
+    s city enactLaw: #ruralSchools.
+    (self expect: s city budget recurring size) to equal: before + 1.
+    (self expect: (s city budget recurring last at: 3)) to equal: s city pupils * 300.
+    before := city budget recurring size.
+    city enactLaw: #ruralSchools.
+    (self expect: city budget recurring size) to equal: before
+  ]
+  testTheCommuterTownToo [
+    | s |
+    s := CitySim scenario: #commuterTown seed: 3.
+    (self expect: s city nation mayorParty) to equal: #right.
+    (self expect: s city nation neighbours size) to equal: 2
   ]
   testTheLawCatalog [
-    (self expect: CityLaw keys size) to equal: 15.
+    (self expect: CityLaw keys size) to equal: 16.
     (self expect: CityLaw checkCatalog) to beTrue.
     CityLaw keys do: [:k | (self expect: (CityText at: ('city.law.' , k) asSymbol) = ('city.law.' , k)) to beFalse]
   ]

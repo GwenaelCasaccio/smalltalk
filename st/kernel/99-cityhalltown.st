@@ -242,11 +242,14 @@ DyingVillage subclass: CommuterTown [
     c loans add: (CityLoan id: c newId principal: 900000 remaining: 700000 rateBp: 380 years: 20)
   ]
   deputies [ ^5 ]
+  mayorParty [ ^#right ]
+  neighbours [ ^#(#('Villeneuve-sur-Serre' 46000 2600 -10 true) #('Les Aubiers' 6000 1800 10 false)) ]
   majorityDistricts [ ^#(1 1 1 2 2 3 1 2) ]
   oppositionDistricts [ ^#(1 1 2 2 3) ]
   figures [ ^#(#teacher #farmer #developer #correspondent #subprefect #banker #shopkeeper #clubPresident #residents #landlord #editor) ]
   setUpStory: c [
-    c hints add: (CityHint key: #signBook condition: #(#decided)); add: (CityHint key: #budget condition: #(#budgetVoted)).
+    c hints add: (CityHint key: #signBook condition: #(#decided)); add: (CityHint key: #budget condition: #(#budgetVoted));
+      add: (CityHint key: #country condition: #(#countryAct)).
     c media add: CityMedia paper
   ]
 ]

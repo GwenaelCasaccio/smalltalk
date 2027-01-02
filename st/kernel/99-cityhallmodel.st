@@ -809,7 +809,7 @@ City extend [
     cohorts do: [:c | | v |
       v := c size * (City turnoutOf: c band) // 100.
       votes := votes + v.
-      share := share + (v * (City clamp: 50 + (c approval * 6 // 10) low: 5 high: 95))].
+      share := share + (v * (City clamp: 50 + (c approval * 6 // 10) + self nationalWave low: 5 high: 95))].
     voters := self voters.
     share := votes = 0 ifTrue: [50] ifFalse: [share // votes].
     cands := OrderedCollection new.
@@ -878,7 +878,7 @@ Object subclass: CityCondition [
     ^#(#(#popAbove #int) #(#popBelow #int) #(#serviceBelow #sym #int) #(#serviceAbove #sym #int) #(#flag #sym) #(#noFlag #sym)
        #(#after #int) #(#months #int #int) #(#cashBelow #int) #(#cashAbove #int) #(#vacant #sym) #(#filled #sym)
        #(#pupilsBelow #int) #(#pupilsAtLeast #int) #(#riskAbove #int) #(#decided) #(#budgetVoted) #(#projectDone)
-       #(#approvalBelow #int) #(#approvalAbove #int) #(#fearAbove #int))
+       #(#approvalBelow #int) #(#approvalAbove #int) #(#fearAbove #int) #(#countryAct))
   ]
   CityCondition class >> check: aCondition [ ^CityEffects check: aCondition against: self kinds ]
   CityCondition class >> holds: c in: city [
@@ -901,6 +901,7 @@ Object subclass: CityCondition [
     k == #riskAbove ifTrue: [^city scandalRisk > (c at: 2)].
     k == #decided ifTrue: [^city dossiers anySatisfy: [:d | d state == #decided]].
     k == #budgetVoted ifTrue: [^city budget isVoted].
+    k == #countryAct ifTrue: [^city nation notNil and: [city nation association or: [city nation laws anySatisfy: [:l | l lobbying > 0]]]].
     k == #projectDone ifTrue: [^city projects anySatisfy: [:p | p state == #done]].
     k == #approvalBelow ifTrue: [^city approval < (c at: 2)].
     k == #approvalAbove ifTrue: [^city approval > (c at: 2)].
@@ -1058,14 +1059,19 @@ CityScenario subclass: DyingVillage [
     self setUpBudget: c.
     self setUpPeople: c.
     c info setUpVillage.
+    "every game lives in a moving country (99-cityhallnation.st), on its own random stream"
+    c startNationParty: self mayorParty neighbours: self neighbours.
     self setUpStory: c.
     c note: #'city.note.welcome' args: {#city. c name. #population. c population}
   ]
   setUpStory: c [
     c hints add: (CityHint key: #signBook condition: #(#decided)); add: (CityHint key: #budget condition: #(#budgetVoted));
-      add: (CityHint key: #school condition: #(#pupilsAtLeast 26)); add: (CityHint key: #project condition: #(#projectDone)).
+      add: (CityHint key: #school condition: #(#pupilsAtLeast 26)); add: (CityHint key: #project condition: #(#projectDone));
+      add: (CityHint key: #country condition: #(#countryAct)).
     "the school threat arrives in the sixth week"
-    c scheduled add: #(5 #event #schoolThreat)
+    c scheduled add: #(5 #event #schoolThreat).
+    "the State announces a grant cut: the tutorial's first national law"
+    c proposeLaw: #grantCut
   ]
   setUpBudget: c [
     | b |
@@ -1081,8 +1087,13 @@ CityScenario subclass: DyingVillage [
     b spending: #maintenance put: 50000; spending: #general put: 125000; spending: #subsidies put: 12000; spending: #intercommunal put: 40000.
     b recurring add: #(#revenue #rents 6000 2099).
     b cash: 90000.
-    c loans add: (CityLoan id: c newId principal: 350000 remaining: 262500 rateBp: 400 years: 20)
+    c loans add: (CityLoan id: c newId principal: 350000 remaining: 262500 rateBp: 400 years: 20).
+    "a variable loan: the national rate plus 0.5 point"
+    c loans last kind: #variable margin: 50 since: 0
   ]
+  "the mayor's party and the neighbouring towns: {name. inhabitants. business tax. relation. wants the presidency}"
+  mayorParty [ ^#centre ]
+  neighbours [ ^#(#('Saint-Cirq' 900 1800 10 false) #('Lavergne' 4200 2000 0 true)) ]
   setUpPeople: c [
     | add member council roles |
     add := [:role :faction :district | | p |

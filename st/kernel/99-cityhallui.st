@@ -313,7 +313,7 @@ Object subclass: CityScreens [
     | n m pct |
     self header.
     n := city nation.
-    n isNil ifTrue: [^self add: (self t: #'city.ui.noNation')].
+    n isNil ifTrue: [^self].
     pct := [:bp | CityFormat percent: bp].
     self add: (self t: #'city.ui.government' with: {#party -> (self t: ('city.party.' , n government) asSymbol).
       #aligned -> (self t: (n isAligned ifTrue: [#'city.ui.aligned'] ifFalse: [#'city.ui.notAligned'])). #opinion -> (CityFormat signed: n opinion)}).
@@ -1118,6 +1118,7 @@ Object subclass: CityTexts [
       #(#'city.hint.budget' 'have the budget voted before week 15 (Town hall menu).' 'faites voter le budget avant la semaine 15 (menu Mairie).')
       #(#'city.hint.school' 'the school needs 26 pupils: bring families back.' 'l''école a besoin de 26 élèves : faites revenir des familles.')
       #(#'city.hint.project' 'finish a first project: the village must see its mayor act.' 'menez un premier chantier à bout : le village doit voir son maire agir.')
+      #(#'city.hint.country' 'the country moves too: lobby against a law or join the mayors'' association (Country menu).' 'le pays bouge aussi : faites pression contre une loi ou adhérez à l''association des maires (menu Pays).')
       #(#'city.line.property' 'Property tax' 'Taxe foncière')
       #(#'city.line.secondHomes' 'Second homes tax' 'Taxe sur les résidences secondaires')
       #(#'city.line.business' 'Business tax' 'Taxe économique')

@@ -509,10 +509,11 @@ DyingVillage subclass: MidTown [
     c buildDirections.
     "social homes: 16 % of the households, a little under the quota"
     c townPlan addSocialUnits: 1950.
-    c startEconomyAgents: 480 sectors: #(1700 1050 850 2150 3500 750).
-    "{name. inhabitants. business tax. relation. wants the presidency}"
-    c startNationParty: #centre neighbours: #(#('Villeneuve-sur-Serre' 46000 2600 -10 true) #('Les Aubiers' 6000 1800 10 false)
-      #('Montclar' 4500 2000 0 false) #('Saint-Jory' 3000 1500 5 false))
+    c startEconomyAgents: 480 sectors: #(1700 1050 850 2150 3500 750)
+  ]
+  neighbours [
+    ^#(#('Villeneuve-sur-Serre' 46000 2600 -10 true) #('Les Aubiers' 6000 1800 10 false) #('Montclar' 4500 2000 0 false)
+       #('Saint-Jory' 3000 1500 5 false))
   ]
 ]
 

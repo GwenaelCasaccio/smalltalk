@@ -11,8 +11,9 @@
    competences and a harmonised tax; after 18 months without an agreement the State imposes one.
  - Inflation raises salaries, contracts and energy every January; tax bases follow at half pace.
  - The mayor's levers: lobbying on a law, the mayors' association, a minister from the town.
- The national layer is part of the scenarios that carry it (the mid-size town); the village and
- the commuter town, tutorials, live in a country that does not move."
+ Every game lives in a moving country, the village tutorial included: the effects scale with the
+ town (a village feels half the national wave, transfers follow the population, a rural-schools
+ law helps only small communes, the village loan is variable)."
 
 "a national law: its stage in the calendar and the week of the next stage"
 CityObject subclass: CityLaw [
@@ -38,13 +39,14 @@ CityObject subclass: CityLaw [
       #(#ruralRevival 10 #(#(#ruralGrant 30)))
       #(#participatoryBudget 10 #(#(#flag #participatory)))
       #(#debtRule 10 #(#(#debtLimit 150)))
-      #(#schoolRhythm 10 #(#(#mandatory #schoolActivities 10000 40))))
+      #(#schoolRhythm 10 #(#(#mandatory #schoolActivities 10000 40)))
+      #(#ruralSchools 15 #(#(#schoolAid 300) #(#flag #ruralSchoolPact))))
   ]
   CityLaw class >> keys [ ^self catalog collect: [:a | a first] ]
   CityLaw class >> effectsOf: aKey [ ^((self catalog detect: [:a | a first == aKey] ifNone: [^#()]) at: 3) ]
   CityLaw class >> effectKinds [
     ^#(#(#transfer #int #int) #(#competence #sym) #(#mergerMin #int) #(#mandatory #sym #int #int) #(#abolish #sym)
-       #(#statute #sym) #(#flag #sym) #(#spendingCap #int) #(#grantPct #int) #(#socialPct #int) #(#ruralGrant #int) #(#debtLimit #int))
+       #(#statute #sym) #(#flag #sym) #(#schoolAid #int) #(#spendingCap #int) #(#grantPct #int) #(#socialPct #int) #(#ruralGrant #int) #(#debtLimit #int))
   ]
   CityLaw class >> checkCatalog [
     ^self catalog allSatisfy: [:a | (a at: 3) allSatisfy: [:e | CityEffects check: e against: self effectKinds]]
@@ -282,7 +284,8 @@ City extend [
   nationalWave [
     nation isNil ifTrue: [^0].
     nation opinion >= 0 ifTrue: [^0].
-    ^nation isAligned ifTrue: [nation opinion // 5] ifFalse: [2]
+    "a village feels the national mood half as much"
+    ^(nation isAligned ifTrue: [nation opinion // 5] ifFalse: [2]) // (self population < 3500 ifTrue: [2] ifFalse: [1])
   ]
   "--- laws"
   lawsMonth: r sim: aSim [
@@ -327,12 +330,16 @@ City extend [
     | k bonus |
     k := e first.
     bonus := aLaw amended ifTrue: [20] ifFalse: [0].
-    k == #transfer ifTrue: [
+    k == #transfer ifTrue: [| agents |
+      "agents and compensation in proportion to a town of 30 000"
+      agents := (e at: 2) * self population // 30000.
       economy isNil
-        ifTrue: [budget recurring add: {#expense. #transferredStaff. (e at: 2) * 35000. 2099}]
-        ifFalse: [economy agents: economy agents + (e at: 2)].
-      budget recurring add: {#revenue. #transferCompensation. (e at: 3) * (100 + bonus) // 100. 2099}.
+        ifTrue: [budget recurring add: {#expense. #transferredStaff. agents * 35000. 2099}]
+        ifFalse: [economy agents: economy agents + agents].
+      budget recurring add: {#revenue. #transferCompensation. (e at: 3) * self population // 30000 * (100 + bonus) // 100. 2099}.
       self service: #roads put: (self service: #roads) - 10].
+    k == #schoolAid ifTrue: [
+      self population < 3500 ifTrue: [budget recurring add: {#revenue. #ruralSchoolAid. self pupils * (e at: 2). 2099}]].
     k == #competence ifTrue: [country rule: #competences put: ((country rule: #competences) ifNil: [#()]) , {e at: 2}].
     k == #mergerMin ifTrue: [country rule: #mergerMin put: (e at: 2). self openMerger: (e at: 2)].
     k == #mandatory ifTrue: [| cost |
@@ -482,6 +489,7 @@ City extend [
     #(#'city.law.participatoryBudget' 'Participatory budget' 'Budget participatif obligatoire')
     #(#'city.law.debtRule' 'Debt rule (15 years at most)' 'Règle d''endettement (15 ans au plus)')
     #(#'city.law.schoolRhythm' 'School week reform' 'Réforme des rythmes scolaires')
+    #(#'city.law.ruralSchools' 'Rural schools pact (300 € a pupil below 3,500)' 'Pacte pour les écoles rurales (300 € par élève sous 3 500 hab.)')
     #(#'city.phase.expansion' 'expansion' 'expansion')
     #(#'city.phase.overheating' 'overheating' 'surchauffe')
     #(#'city.phase.recession' 'recession' 'récession')
@@ -519,7 +527,6 @@ City extend [
     #(#'city.note.mergerImposed' 'The prefect imposes a grouping with {town}.' 'Le préfet impose un regroupement avec {town}.')
     #(#'city.note.grouped' 'The grouping is formed: {seats} % of the seats, {count} competences transferred.' 'Le regroupement est formé : {seats} % des sièges, {count} compétences transférées.')
     #(#'city.screen.nation' 'Country and world' 'Pays et monde')
-    #(#'city.ui.noNation' 'The country does not move in this scenario.' 'Le pays ne bouge pas dans ce scénario.')
     #(#'city.ui.government' 'Government: {party} ({aligned}), national opinion {opinion}' 'Gouvernement : {party} ({aligned}), opinion nationale {opinion}')
     #(#'city.ui.aligned' 'your party' 'votre parti')
     #(#'city.ui.notAligned' 'opposition' 'opposition')

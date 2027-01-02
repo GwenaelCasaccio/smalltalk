@@ -196,23 +196,27 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 
 ## The nation (step 7)
 
-- The mid-size town lives in a country that moves (`CityNation`, stepped every month on its own
+- Every game lives in a country that moves (`CityNation`, stepped every month on its own
   random stream): the government and its party, national opinion, an economic cycle (expansion,
   overheating, recession, recovery) with growth, inflation and unemployment, a central bank that
   steers the policy rate toward 2 % inflation (25 basis points a month at most) and sets the rate of
-  new and variable loans (policy rate + 2.5 points + the town's margin), an energy price. The
-  village and the commuter town, tutorials, live in a country that does not move.
+  new and variable loans (policy rate + 2.5 points + the town's margin), an energy price.
+- **At village scale** the country stays light: the village loan is variable (national rate + 0.5
+  point), a commune under 3 500 inhabitants feels half the national wave at its election, transfers
+  and mandatory services are scaled to the population, and a rural-schools law pays 300 € a pupil
+  to small communes. The village tutorial opens with a grant cut announced by the State and a hint
+  to lobby against it or join the mayors' association; the commuter town has the same hint.
 - **Inflation**, every January: salaries, maintenance and general spending (plus energy) rise with
   it; tax bases at half its pace.
 - **Laws** follow a calendar: announced (8 weeks), debate (12, the window for lobbying), vote,
   decrees (12, or 6 months more when lobbying won an amendment), in force. A bill passes with a
   chance that falls with lobbying and rises with national opinion; an amended law compensates 20
-  points more. Each law in force gives the country's rules (`CountryModel`) a new version. The 15
+  points more. Each law in force gives the country's rules (`CountryModel`) a new version. The 16
   laws: decentralisation (30 agents and the roads, with a compensation), the forced grouping, early
   childhood care, the business tax replaced by a share of VAT that follows growth, the staff
   statute, office-holding limits, a spending cap (+1.2 % a year, a fine of half the excess), a grant
   cut, a social housing quota at 25 %, a municipal police, the renovation of public buildings, rural
-  revival, a participatory budget, a debt rule (no new loan above 15 years) and the school week.
+  revival, a participatory budget, a debt rule (no new loan above 15 years), the school week and the rural-schools pact.
 - **National elections** every five years: an unpopular government is likely to fall. A mayor of
   the government's party pays for its unpopularity at the local election; a mayor of the opposition
   gains a little. A former deputy may become minister while the party governs.
@@ -308,8 +312,8 @@ can change):
 - Role: the player is the mayor.
 - Tone: serious, with light irony.
 - Map: none to build; the town is a district graph, watched and never built.
-- National simulation: coarse-grained (step 7), in the scenarios that carry it; the tutorials keep
-  a still country so that their lessons do not depend on the national weather.
+- National simulation: coarse-grained (step 7), in every game, tutorials included (user decision),
+  scaled so that it stays light in a village.
 - War and authoritarian regimes: distant by default; in full only behind an explicit option and
   dedicated scenarios (step 13).
 - **Corruption** (user decision): beyond favouritism and clientelism, organised crime, racketeering,

@@ -220,7 +220,8 @@ TestCase subclass: CityEconomyTest [
   testRatingsAndMargins [
     (self expect: (City ratings collect: [:r | City marginOf: r]) asArray) to equal: #(30 60 100 150 200 250).
     (self expect: city newLoanRate) to equal: city country loanRateBp + 100.
-    (self expect: (CitySim scenario: #dyingVillage seed: 3) city newLoanRate) to equal: 400
+    "a village has no rating: the national rate of new loans (policy rate + 2.5 points)"
+    (self expect: (CitySim scenario: #dyingVillage seed: 3) city newLoanRate) to equal: 350
   ]
   testTheMidTownEventsAreValid [
     | cat |

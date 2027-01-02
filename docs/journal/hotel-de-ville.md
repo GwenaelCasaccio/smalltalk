@@ -335,3 +335,23 @@ replace defaults:
   The harnesses reload changed files over the booted kernel, where those classes already exist, so
   every test passed; `st/boot/regen.sh` loads the files in order from scratch and failed. The file
   is now `99-cityhalltowneconomy.st`, and the rule is in AGENTS.md.
+
+## The country in every game (user decision)
+
+- What: every scenario now creates a moving `CityNation` (`CityScenario>>mayorParty` and
+  `neighbours`, called before `setUpStory:`), the village tutorial and the commuter town included.
+  Step 7 had kept the small games in a still country.
+- Why: the user wants the country to matter in small games too, as long as it stays light.
+- Village scale: the village loan is variable (national rate + 0.5 point; it starts at the same
+  4 %); below 3 500 inhabitants the national wave at the local election is halved; decentralisation
+  transfers agents and compensation in proportion to a town of 30 000 (mandatory services already
+  scaled with the population); a 16th law, the rural-schools pact, pays 300 € a pupil to communes
+  under 3 500. The tutorial opens with a grant cut announced by the State and a `#country` hint
+  (condition `#countryAct`: lobbied on a law or joined the association); the commuter town has the
+  same hint and its own party and neighbours.
+- Determinism is unchanged: the nation draws only from its `#nation` stream.
+- Measured, 5 years, seed 7: the village sees six laws in force (grant cut, decentralisation, early
+  childhood, municipal police, school week, spending cap), the policy rate falls to 0 and the loan
+  to 3 %; the commuter town three laws and a wave of +1.
+- Tests: `cityhallnation.st` (the village in a moving country, the rural-schools pact only for
+  small communes, the commuter town), the village screen checksums (desk and country screens).
