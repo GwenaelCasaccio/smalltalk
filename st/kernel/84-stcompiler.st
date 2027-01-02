@@ -528,13 +528,6 @@ StBytecodes subclass: StCompiler [
   ]
 
   "--- instructions et corps"
-  "instruction : valeur dépilée ; vrai si c'était un ^"
-  genStatement: aNode [
-    aNode isReturn ifTrue: [self genReturn: aNode. ^true].
-    self genExpression: aNode.
-    self emit: Pop.
-    ^false
-  ]
   genReturn: aNode [
     line := aNode line.
     self genExpression: aNode value.
@@ -558,6 +551,15 @@ StBytecodes subclass: StCompiler [
     mark := binds size.
     self declare: aBlockNode body temporaryNames.
     self genBodyValue: aBlockNode body statements.
+    self truncateBinds: mark
+  ]
+
+  "inlined block (without parameter) whose value is dropped: its statements only"
+  genInlineBodyEffect: aBlockNode [
+    | mark |
+    mark := binds size.
+    self declare: aBlockNode body temporaryNames.
+    aBlockNode body statements do: [:s | self genStatement: s].
     self truncateBinds: mark
   ]
 
@@ -634,33 +636,34 @@ StBytecodes subclass: StCompiler [
     self emit: result.
     self asm patch: je
   ]
-  genWhile: condBlock body: bodyBlock jump: jop [
+  "the loops leave nil; the ...Loop: variants leave nothing (statement position)"
+  genWhileLoop: condBlock body: bodyBlock jump: jop [
     | top jx |
     top := self asm pc.
     self genInlineBody: condBlock.
     jx := self asm jumpForward: jop.
-    bodyBlock isNil ifFalse: [self genInlineBody: bodyBlock. self emit: Pop].
+    bodyBlock isNil ifFalse: [self genInlineBodyEffect: bodyBlock].
     self emit: Jump x: top.
-    self asm patch: jx.
-    self emit: PushNil
+    self asm patch: jx
   ]
-  genWhile0: condBlock jump: jop [
+  genWhile: condBlock body: bodyBlock jump: jop [ self genWhileLoop: condBlock body: bodyBlock jump: jop. self emit: PushNil ]
+  genWhile0Loop: condBlock jump: jop [
     | top |
     top := self asm pc.
     self genInlineBody: condBlock.
-    self emit: jop x: top.
-    self emit: PushNil
+    self emit: jop x: top
   ]
-  genRepeat: aBlock [
+  genWhile0: condBlock jump: jop [ self genWhile0Loop: condBlock jump: jop. self emit: PushNil ]
+  genRepeatLoop: aBlock [
     | top |
     top := self asm pc.
-    self genInlineBody: aBlock.
-    self emit: Pop.
-    self emit: Jump x: top.
-    self emit: PushNil
+    self genInlineBodyEffect: aBlock.
+    self emit: Jump x: top
   ]
+  genRepeat: aBlock [ self genRepeatLoop: aBlock. self emit: PushNil ]
   "rcv to: limit [by: step] do: [:i | …] ; step = entier littéral"
-  genTo: rcv limit: limit step: step block: blk [
+  genTo: rcv limit: limit step: step block: blk [ self genToLoop: rcv limit: limit step: step block: blk. self emit: PushNil ]
+  genToLoop: rcv limit: limit step: step block: blk [
     | mark i lim top jx |
     mark := binds size.
     i := self allocSlot.
@@ -677,8 +680,7 @@ StBytecodes subclass: StCompiler [
     self emitSend: (step > 0 ifTrue: [#<=] ifFalse: [#>=]) argc: 1 sup: false.
     jx := self asm jumpForward: JumpFalse.
     self bind: blk argumentNames first frame: frame index: i.
-    self genInlineBody: blk.
-    self emit: Pop.
+    self genInlineBodyEffect: blk.
     self emit: PushTemp x: i.
     self emitLiteral: step.
     self emitSend: #+ argc: 1 sup: false.
@@ -686,12 +688,13 @@ StBytecodes subclass: StCompiler [
     self emit: Pop.
     self emit: Jump x: top.
     self asm patch: jx.
-    self emit: PushNil.
     self truncateBinds: mark
   ]
   "rcv timesRepeat: [...] : the receiver is the limit of a counter from 1 (Integer>>timesRepeat:),
    the value is the receiver"
-  genTimes: rcv block: blk [
+  genTimes: rcv block: blk [ self emit: PushTemp x: (self genTimesLoop: rcv block: blk) ]
+  "the loop alone; answers the slot of the limit"
+  genTimesLoop: rcv block: blk [
     | i lim top jx |
     i := self allocSlot.
     lim := self allocSlot.
@@ -706,8 +709,7 @@ StBytecodes subclass: StCompiler [
     self emit: PushTemp x: lim.
     self emitSend: #<= argc: 1 sup: false.
     jx := self asm jumpForward: JumpFalse.
-    self genInlineBody: blk.
-    self emit: Pop.
+    self genInlineBodyEffect: blk.
     self emit: PushTemp x: i.
     self emitLiteral: 1.
     self emitSend: #+ argc: 1 sup: false.
@@ -715,7 +717,7 @@ StBytecodes subclass: StCompiler [
     self emit: Pop.
     self emit: Jump x: top.
     self asm patch: jx.
-    self emit: PushTemp x: lim
+    ^lim
   ]
   "rcv ifNil: [...] : the receiver when it is not nil, else the block's value"
   genIfNil: rcv block: blk [
@@ -770,6 +772,49 @@ StBytecodes subclass: StCompiler [
     self truncateBinds: mark.
     self asm patch: je
   ]
+  "if in statement position: the branches leave nothing, a missing branch is only a jump"
+  genIfEffect: rcv then: tb else: fb [
+    | neg jf je |
+    neg := self genCondition: rcv.
+    tb isNil ifTrue: [
+      jf := self asm jumpForward: (neg ifTrue: [JumpFalse] ifFalse: [JumpTrue]).
+      self genInlineBodyEffect: fb.
+      ^self asm patch: jf].
+    jf := self asm jumpForward: (neg ifTrue: [JumpTrue] ifFalse: [JumpFalse]).
+    self genInlineBodyEffect: tb.
+    fb isNil ifTrue: [^self asm patch: jf].
+    je := self asm jumpForward: Jump.
+    self asm patch: jf.
+    self genInlineBodyEffect: fb.
+    self asm patch: je
+  ]
+  "inline the send of a statement whose value is dropped, leaving nothing; true if done (the same
+   conditions as genInline:, for the ifs and loops only)"
+  genInlineEffect: aNode [
+    | rcv sel args |
+    rcv := aNode receiver. sel := aNode selector. args := aNode arguments.
+    (sel == #timesRepeat: and: [(self canTestNil: rcv) and: [self argument: aNode at: 1 isBlock: 0]])
+      ifTrue: [self genTimesLoop: rcv block: args first. ^true].
+    (sel == #ifTrue: and: [self argument: aNode at: 1 isBlock: 0]) ifTrue: [self genIfEffect: rcv then: args first else: nil. ^true].
+    (sel == #ifFalse: and: [self argument: aNode at: 1 isBlock: 0]) ifTrue: [self genIfEffect: rcv then: nil else: args first. ^true].
+    (sel == #ifTrue:ifFalse: and: [(self argument: aNode at: 1 isBlock: 0) and: [self argument: aNode at: 2 isBlock: 0]])
+      ifTrue: [self genIfEffect: rcv then: args first else: args last. ^true].
+    (sel == #ifFalse:ifTrue: and: [(self argument: aNode at: 1 isBlock: 0) and: [self argument: aNode at: 2 isBlock: 0]])
+      ifTrue: [self genIfEffect: rcv then: args last else: args first. ^true].
+    (sel == #whileTrue: and: [(self isLiteralBlock: rcv args: 0) and: [self argument: aNode at: 1 isBlock: 0]])
+      ifTrue: [self genWhileLoop: rcv body: args first jump: JumpFalse. ^true].
+    (sel == #whileFalse: and: [(self isLiteralBlock: rcv args: 0) and: [self argument: aNode at: 1 isBlock: 0]])
+      ifTrue: [self genWhileLoop: rcv body: args first jump: JumpTrue. ^true].
+    (sel == #whileTrue and: [self isLiteralBlock: rcv args: 0]) ifTrue: [self genWhile0Loop: rcv jump: JumpTrue. ^true].
+    (sel == #whileFalse and: [self isLiteralBlock: rcv args: 0]) ifTrue: [self genWhile0Loop: rcv jump: JumpFalse. ^true].
+    (sel == #repeat and: [self isLiteralBlock: rcv args: 0]) ifTrue: [self genRepeatLoop: rcv. ^true].
+    (sel == #to:do: and: [self argument: aNode at: 2 isBlock: 1])
+      ifTrue: [self genToLoop: rcv limit: args first step: 1 block: args last. ^true].
+    (sel == #to:by:do: and: [(self argument: aNode at: 3 isBlock: 1) and: [(args at: 2) isLiteral
+        and: [(args at: 2) isLiteralArray not and: [(args at: 2) value isInteger and: [(args at: 2) value ~= 0]]]]])
+      ifTrue: [self genToLoop: rcv limit: args first step: (args at: 2) value block: args last. ^true].
+    ^false
+  ]
   "tente d'inliner l'envoi ; vrai si c'est fait"
   genInline: aNode [
     | rcv sel args step |
@@ -811,6 +856,33 @@ StBytecodes subclass: StCompiler [
     (sel == #to:by:do: and: [(self argument: aNode at: 3 isBlock: 1) and: [(args at: 2) isLiteral
         and: [(args at: 2) isLiteralArray not and: [(args at: 2) value isInteger and: [(args at: 2) value ~= 0]]]]])
       ifTrue: [self genTo: rcv limit: args first step: (args at: 2) value block: args last. ^true].
+    ^false
+  ]
+
+  "--- statements (after the inlining methods they use, callees first: the compiler recompiles
+   itself in file order)"
+  "aNode for its effect only: leaves nothing on the stack. A literal and a
+   pseudo-variable (self, nil, true, false) emit nothing, and the control structures that are
+   inlined emit no value to drop (#762: no PUSH_NIL; POP for an empty block)"
+  genEffect1: aNode [
+    line := aNode line.
+    aNode isLiteral ifTrue: [^self].
+    (aNode isVariable and: [#(#self #nil #true #false) includes: aNode name]) ifTrue: [^self].
+    (aNode isMessage and: [self genInlineEffect: aNode]) ifTrue: [^self].
+    self genExpression1: aNode.
+    self emit: Pop
+  ]
+  genEffect: aNode [
+    depth := depth + 1.
+    depth > MaxDepth
+      ifTrue: [self fail: 'expression too deep']
+      ifFalse: [self genEffect1: aNode].
+    depth := depth - 1
+  ]
+  "statement: its value is dropped; true if it was a ^"
+  genStatement: aNode [
+    aNode isReturn ifTrue: [self genReturn: aNode. ^true].
+    self genEffect: aNode.
     ^false
   ]
 

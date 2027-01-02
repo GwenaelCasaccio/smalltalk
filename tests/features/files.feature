@@ -20,7 +20,9 @@ Feature: Files through the I/O manager (epic #573)
     And a directory "dst"
     When I evaluate:
       """
-      | m j paused |
+      | m j paused slice |
+      "the worker has this process's priority: without slices it cannot run between resume: and cancel:"
+      slice := Processor timeSlice: 0.
       m := IoManager default.
       j := IoCopyJob from: 'src' to: 'dst'.
       j checkpointHook: [:job :n | n = 1 ifTrue: [job pause]].
@@ -31,6 +33,7 @@ Feature: Files through the I/O manager (epic #573)
       m resume: j.
       m cancel: j.
       m waitFor: j.
+      Processor timeSlice: slice.
       {j state. Fs exists: 'dst/src'}
       """
     Then the result is "(#cancelled false )"
