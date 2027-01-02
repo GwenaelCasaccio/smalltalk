@@ -822,6 +822,9 @@ fn emit(
     if crate::sys::env_set("VM_JIT_DUMP") {
         jit_log!("{}", ctx.func.display());
     }
+    if crate::sys::env_set("VM_JIT_DUMP") {
+        ctx.set_disasm(true);
+    }
     let f = match module.define(region.root, &mut ctx) {
         Ok(f) => f,
         Err(e) => {
@@ -831,6 +834,11 @@ fn emit(
             return None;
         }
     };
+    if crate::sys::env_set("VM_JIT_DUMP")
+        && let Some(v) = ctx.compiled_code().and_then(|cc| cc.vcode.as_ref())
+    {
+        jit_log!("{v}");
+    }
     // gardé seulement sans relocation (toujours le cas : voir emit_bytes) et si on le demande
     let machine = if want_bytes {
         ctx.compiled_code()
@@ -2036,6 +2044,9 @@ struct Gen<'a, 'b> {
     /// Accès à adresse constante (`Push K` juste avant) du bloc en cours dont la borne est vérifiée
     /// une fois à l'entrée du bloc (#427) : ip de l'instruction `Load*` / `Store*`.
     const_ok: BTreeSet<u64>,
+    /// Bound of the block's memory accesses (`const_guard`): `8 (sp0 - need)` is at least the
+    /// widest access (`w`, or `c + w` fused), so each access bound is one unsigned compare.
+    low_ok: bool,
     /// Valeurs des cellules locales (`LoadLocal`/`StoreLocal` k) déjà en registre dans le bloc en
     /// cours (#427) : une relecture les reprend ; oubliées par toute instruction qui peut écrire en
     /// mémoire (`may_write`). L'écriture d'un `StoreLocal` reste faite (les sorties lisent la mémoire).
@@ -2085,6 +2096,7 @@ impl<'a, 'b> Gen<'a, 'b> {
             exit: Block::from_u32(0),
             prechecked: false,
             const_ok: BTreeSet::new(),
+            low_ok: false,
             locals: BTreeMap::new(),
             sp0: dummy,
             d: 0,
@@ -2736,8 +2748,11 @@ impl<'a, 'b> Gen<'a, 'b> {
             Shl | Shr | Shru => {
                 self.need(2, ip);
                 let nv = self.peek(0);
-                let big = self.b.ins().icmp_imm(IntCC::UnsignedGreaterThanOrEqual, nv, 64);
-                self.guard_exit(big, ip);
+                // a constant count below 64 (`Push n; Shl`): no guard (it would be a test of a constant)
+                if !self.iconst_of(nv).is_some_and(|n| (0..64).contains(&n)) {
+                    let big = self.b.ins().icmp_imm(IntCC::UnsignedGreaterThanOrEqual, nv, 64);
+                    self.guard_exit(big, ip);
+                }
                 let av = self.peek(1);
                 let r = match i {
                     Shl => self.b.ins().ishl(av, nv),
@@ -3119,13 +3134,36 @@ impl<'a, 'b> Gen<'a, 'b> {
     /// grand `K + w` : les cellules sous la profondeur `-need` ne sont jamais touchées par la pile du
     /// bloc (ni dépilées, ni gardées en registre), la borne vaut donc pour chacun de ces accès, plus
     /// stricte que celle de l'interpréteur (échec : l'interpréteur fait le bloc et rend l'erreur exacte).
+    ///
+    /// The same guard also covers the widest access of the block, `w` or `c + w` for a fused
+    /// `Push c; Add; ...` (`fused_access`): with `8 (sp0 - need) >= w`, the limit of every access of
+    /// the block (never below the stack's lowest point, `sp0 - need`) is at least its width, so
+    /// `a + w > limit` (with an overflowing `a + w`) is exactly `a > limit - w`, one unsigned compare
+    /// (`check_below_sp_minus`).
     fn const_guard(&mut self, instrs: &[Instr], start: u64, need: u64) {
         self.const_ok.clear();
+        self.low_ok = false;
         if no_fuse() {
             return;
         }
         let mut max_end: u64 = 0;
+        let mut widest: u64 = 0;
         for (j, i) in instrs.iter().enumerate() {
+            if let Some((w, st)) = mem_width(i) {
+                // the fused shape of `fused_access`: `Push c; Add; Load*` or `Push c; Add; (Push | LoadLocal); Store*`
+                let c = match (st, j) {
+                    (false, 2..) if instrs[j - 1] == Instr::Add => Some(instrs[j - 2]),
+                    (true, 3..) if instrs[j - 2] == Instr::Add && matches!(instrs[j - 1], Instr::Push(_) | Instr::LoadLocal(_)) => {
+                        Some(instrs[j - 3])
+                    }
+                    _ => None,
+                };
+                let c = match c {
+                    Some(Instr::Push(c)) if c < (1 << 30) => c,
+                    _ => 0,
+                };
+                widest = widest.max(c + w);
+            }
             let (w, addr_at) = match mem_width(i) {
                 Some((w, false)) => (w, j.checked_sub(1)),
                 Some((w, true)) => (
@@ -3144,14 +3182,13 @@ impl<'a, 'b> Gen<'a, 'b> {
             max_end = max_end.max(k + w);
             self.const_ok.insert(start + j as u64);
         }
-        if max_end == 0 {
+        let low = need.saturating_mul(8).saturating_add(max_end.max(widest));
+        if max_end == 0 && widest == 0 || low > (1 << 62) {
             return;
         }
-        let bad = self
-            .b
-            .ins()
-            .icmp_imm(IntCC::UnsignedLessThan, self.sp0x8, (max_end + 8 * need) as i64);
+        let bad = self.b.ins().icmp_imm(IntCC::UnsignedLessThan, self.sp0x8, low as i64);
         self.guard_exit(bad, start);
+        self.low_ok = true;
     }
 
     /// `Push c; Add; Load*` ou `Push c; Add; (Push | LoadLocal); Store*` dans le bloc (#427) : une
@@ -3223,12 +3260,33 @@ impl<'a, 'b> Gen<'a, 'b> {
     fn check_below_sp_minus(&mut self, a: Value, w: u64, pops: i64, ip: u64) {
         let n = self.cache.len() as i64;
         let below = if n > pops { self.d - n } else { self.d - pops };
+        if self.low_ok {
+            // `limit >= w` (`const_guard`): one compare
+            let lim = self.b.ins().iadd_imm(self.sp0x8, below * 8 - w as i64);
+            let bad = self.b.ins().icmp(IntCC::UnsignedGreaterThan, a, lim);
+            self.guard_exit(bad, ip);
+            return;
+        }
         let limit = self.b.ins().iadd_imm(self.sp0x8, below * 8);
         let wv = self.b_iconst(w as i64);
         let (end, of) = self.b.ins().uadd_overflow(a, wv);
         let above = self.b.ins().icmp(IntCC::UnsignedGreaterThan, end, limit);
         let bad = self.b.ins().bor(of, above);
         self.guard_exit(bad, ip);
+    }
+    /// The constant of `v` if it is an `iconst`.
+    fn iconst_of(&self, v: Value) -> Option<i64> {
+        use cranelift_codegen::ir::{InstructionData, Opcode, ValueDef};
+        let ValueDef::Result(inst, _) = self.b.func.dfg.value_def(v) else {
+            return None;
+        };
+        match self.b.func.dfg.insts[inst] {
+            InstructionData::UnaryImm {
+                opcode: Opcode::Iconst,
+                imm,
+            } => Some(imm.bits()),
+            _ => None,
+        }
     }
     fn b_iconst(&mut self, v: i64) -> Value {
         self.b.ins().iconst(types::I64, v)

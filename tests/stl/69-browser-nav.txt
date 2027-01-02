@@ -95,7 +95,7 @@ true
 ('Pt>>sum' )
 ('Pt3>>zed' )
 ('Pt3>>zed' )
-('Pt>>half' 'WmFrameStyle>>boxesIn:zoom:' )
+('Pt>>half' 'VecBraille class>>lines:columns:rows:' 'WmFrameStyle>>boxesIn:zoom:' )
 0
 5
 0

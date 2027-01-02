@@ -50,6 +50,8 @@ This file holds the rules. History, plans and measurements are in [`docs/journal
 | Desktop and applications | `st/kernel/93-desktop*.st`, `92-widgets.st`, `92-w*.st` | [bureau](docs/journal/bureau.md), `docs/bureau.md`, `docs/applications.md` |
 | Spreadsheet, slides, calendar | `st/kernel/99-sheet*.st`, `99-deck*.st`, `86-datetime.st`, `99-calendar*.st`, `99-planner*.st` | [tableur](docs/journal/tableur.md), [presentation](docs/journal/presentation.md), [agenda](docs/journal/agenda.md) and guides |
 | City Hall game (deterministic engine, village, screens) | `st/kernel/99-cityhall*.st` | [hotel-de-ville](docs/journal/hotel-de-ville.md), `docs/hotel-de-ville.md` |
+| Language model behind a local command (Claude CLI): `LlmClient`, cache, journal, package `Llm` | `st/kernel/89-llm.st` | [llm](docs/journal/llm.md) |
+| Shared vector engine (`VecScene`, SVG, raster, Braille, `VecView`), geometry figures with constraints (`GeoFigure`), package `Vectoriel` | `st/kernel/93-vector.st`, `93-vectorfigure.st` | [ihm-native](docs/journal/ihm-native.md) |
 | Web page | `web/`, `wasm/` | [wasm](docs/journal/wasm.md), `docs/web.md` |
 | Fuzzing | `src/fuzz.rs`, `tests/fuzz.rs`, `fuzz/`, `SysRtFuzz`, `st/kernel/99-zfuzz.st` | [fuzz](docs/journal/fuzz.md), `docs/fuzz.md` |
 | Tooling, CI, release | `.github/`, `bench/`, `deny.toml` | [outillage](docs/journal/outillage.md) |

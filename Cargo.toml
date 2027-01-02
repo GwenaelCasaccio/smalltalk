@@ -41,6 +41,11 @@ name = "st"
 path = "src/bin/st.rs"
 required-features = ["native"]
 
+[[example]]
+name = "memcheck"
+path = "bench/memcheck/memcheck.rs"
+required-features = ["native"]
+
 # notre fuzzer (tests/fuzz.rs) : la couverture de l'interpréteur exige la feature fuzz
 [[test]]
 name = "fuzz"
