@@ -77,6 +77,7 @@ TestCase subclass: KnowledgeGraphTest [
       LearnCase label: 'no objective' data: {{#a. 'Nom'. #'4e'. #algebra. #(). #(). #(). #(#symbolic). 'u'}}.
       LearnCase label: 'long text' data: {{#a. String new: 500 withAll: $a. #'4e'. #algebra. #(). #('o'). #(). #(#symbolic). 'u'}}.
       LearnCase label: 'repeated misconception' data: {{#a. 'Nom'. #'4e'. #algebra. #(). #('o'). #(#(#m 'x') #(#m 'y')). #(#symbolic). 'u'}}.
+      LearnCase label: 'misconception in two notions' data: {{#a. 'Nom'. #'4e'. #algebra. #(). #('o'). #(#(#m 'x')). #(#symbolic). 'u'}. {#b. 'Nom'. #'4e'. #algebra. #(). #('o'). #(#(#m 'y')). #(#symbolic). 'u'}}.
       LearnCase label: 'not a list' data: 42}
   ]
   "damaged data raises only KnowledgeError"

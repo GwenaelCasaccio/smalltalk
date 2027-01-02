@@ -97,3 +97,54 @@ are equivalent when their cross product difference is zero. The domain of defini
 
 Input is untrusted. It is bounded to 400 characters, 40 levels of nesting, 30 digits per number and
 exponents up to 64, and expansion to 2,000 terms and degree 128. Every failure is a `CasError`.
+
+## Mastery, memory and sessions
+
+Each learner has a `LearnerModel` (`learner model`). It holds one `Mastery` and one `MemoryModel`
+per notion started, and the misconceptions diagnosed, with the day each was last seen.
+`observe: anAttempt day: d` updates it. An unreadable answer changes nothing.
+
+- `Mastery` uses Bayesian knowledge tracing: `known` is the probability that the notion is known.
+  It starts at 0.2, with slip 0.1, guess 0.2 and learning rate 0.15. A notion is mastered from 0.95
+  and fragile below 0.6 once tried. `grade` is out of 20. `predictedSuccess` is the chance of a
+  right answer.
+- `MemoryModel` does spaced repetition (SM-2): intervals of 1, 6, then × ease, in whole days. A
+  wrong answer starts again at 1 day.
+
+`SessionPlanner` plans a session of the learner's length (90 seconds per exercise):
+
+```smalltalk
+plan := (SessionPlanner graph: g model: l model day: today minutes: 15 learner: l id) plan.
+plan first item.      "the Item of the first activity"
+plan first reason.    "an I18n key: why it is there"
+```
+
+A plan is built in this order:
+1. reviews that are due, at most a third of the session;
+2. remediation: the notions of recent misconceptions, with their fragile prerequisites first;
+3. practice of notions in progress, closest to the 70-85 % success zone first;
+4. one or two new notions whose prerequisites are mastered (a prerequisite without exercises does
+   not block);
+5. a challenge on a mastered notion.
+
+Seeds come from the learner, the day and the position, so a plan can be replayed.
+
+## Diagnosis
+
+`Diagnoser` finds the misconception behind closed answers. The hypotheses are:
+- the misconceptions that an exercise of the notion, or of one of its prerequisites, can reveal;
+- `#none`, no misconception;
+- `#other`, errors that no known wrong answer explains.
+
+Each answer updates the hypotheses by Bayes' rule. The next exercise is the one whose answer is
+expected to leave the least uncertainty. The diagnosis stops after at least 3 questions, once one
+hypothesis reaches 0.9, or after 12 questions.
+
+```smalltalk
+d := Diagnoser graph: g notion: #'fraction-sum' model: l model.
+d runWith: [:item | self ask: item].      "#add-denominators, #none, #other or nil"
+d prerequisitesToCheck.                   "when #other wins: fragile prerequisites first"
+```
+
+`SimulatedLearner misconception: m skill: p seed: s` answers like a learner with that misconception.
+The tests and the evaluation (step 13) use it.

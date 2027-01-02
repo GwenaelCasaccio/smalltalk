@@ -94,3 +94,61 @@ Tests (`tests/sunit/learn.st`, `tests/features/learn.feature`):
 - Ratchets `kernelunits`, `inventory`, `kernelpackages` and `i18n` pass. `st typecheck --package
   Apprendre` reports 0 problems. (Renaming the tree predicate `isNumber` to `isLiteral` was needed:
   the checker reads `isNumber` as a type test and narrowed a `CasNumber` to `Number`.)
+
+## Step 2: mastery and sessions (#741)
+
+File: `st/kernel/99-learnmastery.st`. `Learner` gains a `model` field (`LearnerModel`, stored with
+the learner in its ObjectDB). `KnowledgeGraph` now also refuses a misconception named in two
+notions: misconception ids are global within a graph, so a verdict's misconception finds its notion.
+
+What:
+- `Mastery`: Bayesian knowledge tracing. Initial 0.2, learn 0.15, slip 0.1, guess 0.2; mastered at
+  0.95, fragile below 0.6. Three right answers in a row master a notion. The parameters are the same
+  for every notion until item statistics exist (step 7). It uses floats, with only + - * / (no
+  transcendental function), so it gives the same result on every machine.
+- `MemoryModel`: SM-2 with integer days. A verdict maps to a quality: correct 5, wrong form 3,
+  unreadable 2, wrong 1.
+- `SessionPlanner`: see the guide for the order. It caches the generators by notion once per plan:
+  recomputing `ExerciseGenerator forNotion:` for every notion made a plan take over 5 virtual
+  seconds.
+- `Diagnoser`: Bayesian over `#none`, `#other` and the revealable misconceptions of the notion and
+  its prerequisites.
+  - Priors: `#none` 0.4, `#other` 0.1, the notion's own misconceptions 0.35, its prerequisites'
+    0.15.
+  - Likelihoods: a misconception that the item shows gives its wrong answer 75 % of the time and a
+    right answer 15 %. One the item does not show behaves like a learner without it, a little less
+    surely.
+  - The next item minimises the expected Gini impurity of the posterior. This uses arithmetic
+    only, so it needs no logarithm and gives the same result on every machine.
+  - It stops at 0.9 after at least 3 questions, or after 12.
+- `SimulatedLearner`: it gives the wrong answer of its misconception 90 % of the time when the item
+  shows it; otherwise it is right with probability `skill`, and otherwise gives a generic wrong
+  answer. Its random stream is named after its misconception.
+
+Tuning, measured with the scratch scripts (not in the suite):
+- The first version chose the item that best separated the two leading hypotheses. It diagnosed
+  only 6 of 24 misconceptions, because it kept probing a prerequisite. Minimising the expected Gini
+  impurity fixed that.
+- With P(right | misconception shown) = 0.05, a single slip ruled the misconception out. With 0.15,
+  a slip is forgiven.
+- One random stream shared by every simulated learner made all of them slip on their first answer.
+  Each learner now has its own stream.
+- Result: all 24 revealable misconceptions are diagnosed with seed 7, in 3 questions, except
+  `square-of-sum` in 7 (it appears in one of the three shapes of its exercise). Over seeds 1 to 6,
+  142 of 144 runs are right, in at most 8 questions; both misses come from the learner's 10 % slips.
+
+Tests (`tests/sunit/learnmastery.st`, 41 tests):
+- knowledge tracing moves with answers, a streak masters, fragility;
+- SM-2 intervals and the ease floor;
+- plans:
+  - a beginner starts on notions whose prerequisites have no exercises yet;
+  - plans are replayable;
+  - due reviews come first, at most a third;
+  - new notions need mastered prerequisites;
+  - a misconception brings remediation;
+  - practice starts in the success zone;
+- the model follows attempts and is stored with the learner;
+- **done when**: every revealable misconception (24, parameterized) is diagnosed in fewer than 10
+  questions. Also: a prerequisite's misconception found from a later notion; a learner without a
+  misconception is diagnosed `#none`; unexplained errors give `#other` and point to the fragile
+  prerequisite; unreadable answers tell nothing.

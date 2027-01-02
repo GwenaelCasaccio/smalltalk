@@ -143,6 +143,11 @@ Object subclass: KnowledgeGraph [
     list do: [:n |
       (notions includesKey: n id) ifTrue: [^KnowledgeError signal: 'knowledge: ' , n id , ': repeated notion'].
       notions at: n id put: n].
+    list inject: Set new into: [:seen :n |
+      n misconceptionIds do: [:m |
+        (seen includes: m) ifTrue: [^KnowledgeError signal: 'knowledge: ' , n id , ': misconception named twice in the graph ' , m].
+        seen add: m].
+      seen].
     list do: [:n |
       n prerequisites do: [:p | | q |
         q := notions at: p ifAbsent: [^KnowledgeError signal: 'knowledge: ' , n id , ': unknown prerequisite ' , p].
@@ -217,7 +222,7 @@ Object subclass: Attempt [
 ]
 
 Object subclass: Learner [
-  | id name audience level goal minutesPerSession tastes attempts |
+  | id name audience level goal minutesPerSession tastes attempts model |
   "who learns (question 1 of the plan: every audience, the language model adapts to the person)"
   Learner class >> audiences [ ^#(#child #teen #adult #student #teacher) ]
   "the programme, a university reading of it, or plain curiosity"
@@ -228,7 +233,8 @@ Object subclass: Learner [
     (aString isString and: [aString size <= 80]) ifFalse: [^LearnError signal: 'learn: bad learner name'].
     id := anId asString. name := aString asString.
     audience := #adult. level := #'4e'. goal := #programme. minutesPerSession := 15.
-    tastes := OrderedCollection new. attempts := OrderedCollection new
+    tastes := OrderedCollection new. attempts := OrderedCollection new.
+    model := LearnerModel new
   ]
   id [ ^id ]
   name [ ^name ]
@@ -249,6 +255,8 @@ Object subclass: Learner [
   attempts [ ^attempts ]
   record: anAttempt [ attempts add: anAttempt. ^anAttempt ]
   attemptsOn: aNotionId [ ^attempts select: [:a | a notion == aNotionId] ]
+  "masteries, memories and misconceptions (99-learnmastery.st)"
+  model [ ^model ]
   printOn: aStream [ aStream nextPutAll: 'Learner('; nextPutAll: id; nextPut: $) ]
 ]
 
@@ -458,12 +466,20 @@ Object subclass: LearnTexts [
        #(#'learn.form.reduced' 'an expanded and reduced expression' 'une expression développée et réduite')
        #(#'learn.form.expanded' 'an expanded expression' 'une expression développée')
        #(#'learn.form.factored' 'a product of factors' 'un produit de facteurs')
-       #(#'learn.form.solution' 'the value of the unknown, simplified' 'la valeur de l''inconnue, simplifiée'))
+       #(#'learn.form.solution' 'the value of the unknown, simplified' 'la valeur de l''inconnue, simplifiée')
+       #(#'learn.activity.review' 'review' 'révision') #(#'learn.activity.remediation' 'remediation' 'remédiation')
+       #(#'learn.activity.practice' 'practice' 'entraînement') #(#'learn.activity.new' 'new notion' 'nouvelle notion')
+       #(#'learn.activity.challenge' 'challenge' 'défi')
+       #(#'learn.reason.review' 'Due for review, so as not to forget it.' 'À revoir pour ne pas l''oublier.')
+       #(#'learn.reason.remediation' 'A confusion was seen here: let us go back to it.' 'Une confusion a été repérée : on y revient.')
+       #(#'learn.reason.practice' 'In progress: practice makes it stick.' 'En cours : s''entraîner la fixe.')
+       #(#'learn.reason.new' 'Its prerequisites are mastered.' 'Ses prérequis sont maîtrisés.')
+       #(#'learn.reason.challenge' 'A challenge on a mastered notion.' 'Un défi sur une notion maîtrisée.'))
   ]
   LearnTexts class >> install [ self entries do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)] ]
 ]
 
 Eval [ LearnTexts install ]
 
-"requires: Array Cas CasError Dictionary Error I18n MathsCatalog ObjectDB Object OrderedCollection Set
+"requires: Array Cas CasError Dictionary Error I18n LearnerModel MathsCatalog ObjectDB Object OrderedCollection Set
   String WriteStream"
