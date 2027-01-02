@@ -140,7 +140,7 @@
     #('93-vector' '93-vectorfigure'))
   #('Apprendre' 'adaptive learning: knowledge graph, learners, exercises, computer algebra'
     #('Bureau' 'Llm' 'Noyau' 'Vectoriel')
-    #('99-learn' '99-learncas' '99-learnexplain' '99-learnfigures' '99-learnmastery' '99-learnmaths'))
+    #('99-learn' '99-learncas' '99-learnexplain' '99-learnfigures' '99-learnmastery' '99-learnmaths' '99-learntutor'))
   #('Apprendre-outils' 'outils du bureau : Apprendre'
     #('Apprendre' 'Bureau')
     #('99-learnapp'))

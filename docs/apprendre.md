@@ -167,6 +167,7 @@ Keys:
 - **Escape** on the prompt ends the session and shows the summary.
 - **Ctrl-T** ends the session.
 - **Ctrl-M** opens the notion map.
+- Typing **?** as an answer opens the teacher on the current question (see *The virtual teacher*).
 
 Grades are shown, out of 20, next to the mastery map (user decision).
 
@@ -291,3 +292,45 @@ Cache, journal and tests:
 `FreeAnswerAnalysis of: answer question: q notion: n client: c` reads a free answer. It accepts only
 a known verdict (`correct`, `partial`, `wrong`), a misconception of the notion or none, and a short
 feedback. Anything else gives nil.
+
+## The virtual teacher
+
+Each subject has a teacher with a style, and invented names (no real person):
+
+| Subject | Teacher | Style |
+|---|---|---|
+| maths | Claire | rigorous, asks "why?" and has each step justified |
+| physics | Paul | starts from an experiment or an observation |
+| chemistry | Inès | the laboratory: units and safety |
+| history | Marc | tells, places in time, compares sources |
+
+`TutorPortrait scene: persona expression: e` draws the portrait as a vector scene, with the
+expression `#attentive`, `#happy` or `#puzzled`. The application shows it in the figure pane.
+
+`(Tutor forLearner: l client: c graph: g) dialogueOn: item` opens a dialogue (`open`, then
+`say: text`, which answers the teacher's new turns). The learner can:
+- **answer**: anything the exercise can read is a real attempt. A right answer is praised, with
+  the number of hints used, and a close exercise follows (same kind, next seed). A wrong one is
+  answered with "not yet" and the trap it reveals, never with the answer.
+- **ask for a hint** ("indice", "aide", "je ne sais pas"): three graded hints. The first gives the
+  rule (the notion's objective), the second the classic trap, the third a first step of a checked
+  explanation, or the calculation to write.
+- **ask for the solution**: before an attempt, the teacher refuses kindly and gives a hint. After
+  one, it shows the checked explanation and the answer, then a close exercise.
+- **say they are stuck** ("j'en ai marre", "trop dur"): the teacher suggests a pause or an easier
+  exercise. It does the same after three wrong answers in a row. "plus simple" gives an exercise
+  of a prerequisite.
+- **ask anything else**: the model answers in the teacher's voice, in JSON, with a confidence.
+  "low" is said ("Je ne suis pas certain : …"). Without a model, the teacher says so and offers a
+  hint.
+
+Rules:
+- **The solution never comes before an attempt.** `SolutionGuard text: t reveals: item` looks for
+  the item's answer in a text: each run of mathematical writing, its sub-runs and the sides of its
+  equalities are judged by the item itself. Before an attempt, a reply of the model that gives the
+  answer away is dropped (`rejected`) for a built-in line.
+- The model gets a summary of the profile (level, audience, tastes, fragile notions), never the
+  raw history.
+- The welcome says what the teacher remembers (the last misconception, a taste), never how long the
+  learner was away. There are no streaks to lose and no reproach.
+

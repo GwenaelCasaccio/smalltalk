@@ -120,7 +120,7 @@ Object subclass: LearnScreens [
     self add: session item statement.
     self add: ''.
     session feedback isNil
-      ifTrue: [self add: (self t: #'learn.ui.answerHere') action: #(#answer)]
+      ifTrue: [self add: (self t: #'learn.ui.answerHere') action: #(#answer). self add: (self t: #'learn.ui.askTutor') action: #(#tutor)]
       ifFalse: [self feedbackLines: session feedback. self add: ''. self add: (self t: #'learn.ui.continue') action: #(#next)]
   ]
   feedbackLines: v [
@@ -180,7 +180,7 @@ Object subclass: LearnScreens [
 ]
 
 Application subclass: LearnTool [
-  | store learner graph session screens view figure status screen day |
+  | store learner graph session screens view figure status screen day dialogue client |
   LearnTool class >> appName [ ^'Apprendre' ]
   LearnTool class >> appInitial [ ^$K ]
   LearnTool class >> appDescription [ ^'apprentissage adaptatif : maths, séances, carte des notions' ]
@@ -231,6 +231,10 @@ Application subclass: LearnTool [
   ]
   learner [ ^learner ]
   session [ ^session ]
+  "the teacher's dialogue while it is open, else nil"
+  dialogue [ ^dialogue ]
+  "the language model of the teacher (an LlmClient), or nil for the built-in teacher"
+  client: anLlmClientOrNil [ client := anLlmClientOrNil ]
   screen [ ^screen ]
   view [ ^view ]
   "the figure pane: the scene of the current item on the session screen; no room taken without one"
@@ -262,7 +266,9 @@ Application subclass: LearnTool [
     a first == #start ifTrue: [^self startSession].
     a first == #map ifTrue: [^self showScreen: #map].
     a first == #answer ifTrue: [^self askAnswer].
-    a first == #next ifTrue: [^self nextItem]
+    a first == #next ifTrue: [^self nextItem].
+    a first == #tutor ifTrue: [^self openTutor].
+    a first == #say ifTrue: [^self askTutor]
   ]
   startSession [
     session := LearnSession learner: learner store: store graph: graph day: day.
@@ -274,12 +280,44 @@ Application subclass: LearnTool [
     desktop prompt: (I18n text: #'learn.ui.yourAnswer') initial: '' then: [:s | self answer: s] else: [self stopSession]
   ]
   answer: aString [
+    aString = '?' ifTrue: [^self openTutor].
     session answer: aString.
     self showScreen: #session
   ]
   nextItem [
     session next.
     session isOver ifTrue: [^self finish].
+    self showScreen: #session.
+    self askAnswer
+  ]
+  "the teacher on the current question; typing ? as an answer opens it"
+  openTutor [
+    (session isNil or: [session isOver or: [session feedback notNil]]) ifTrue: [^self].
+    dialogue := (Tutor forLearner: learner client: client graph: graph) dialogueOn: session item.
+    dialogue open.
+    self showTutor.
+    self askTutor
+  ]
+  "the transcript, the portrait in the figure pane"
+  showTutor [
+    | me |
+    screen := #tutor.
+    me := I18n text: #'learn.ui.you'.
+    view items: ((dialogue transcript collect: [:t |
+      LearnLine text: (t isTutor ifTrue: [dialogue tutor persona name] ifFalse: [me]) , ' : ' , t text]) asArray
+      , {LearnLine text: ''. LearnLine text: (I18n text: #'learn.ui.writeTutor') action: #(#say)}).
+    self showFigure: dialogue portrait.
+    view selectSilently: view items size
+  ]
+  "the learner writes to the teacher; Escape goes back to the question"
+  askTutor [
+    dialogue isNil ifTrue: [^self].
+    desktop prompt: (I18n text: #'learn.ui.toTutor') initial: ''
+      then: [:s | s isEmpty ifFalse: [dialogue say: (s size > 1000 ifTrue: [s copyFrom: 1 to: 1000] ifFalse: [s])]. self showTutor. self askTutor]
+      else: [self closeTutor]
+  ]
+  closeTutor [
+    dialogue := nil.
     self showScreen: #session.
     self askAnswer
   ]
@@ -300,7 +338,11 @@ LearnTexts class extend [
        #(#'learn.ui.noSession' 'No session in progress. ▶ Start one' 'Pas de séance en cours. ▶ En commencer une')
        #(#'learn.ui.question' 'Question {n}/{total} — {kind} — {notion}' 'Question {n}/{total} — {kind} — {notion}')
        #(#'learn.ui.answerHere' '▶ Answer' '▶ Répondre')
-       #(#'learn.ui.yourAnswer' 'Your answer:' 'Ta réponse :')
+       #(#'learn.ui.yourAnswer' 'Your answer (? for the teacher):' 'Ta réponse (? pour le professeur) :')
+       #(#'learn.ui.askTutor' '▶ Ask the teacher (type ?)' '▶ Demander au professeur (tape ?)')
+       #(#'learn.ui.you' 'You' 'Toi')
+       #(#'learn.ui.writeTutor' '▶ Write to the teacher' '▶ Écrire au professeur')
+       #(#'learn.ui.toTutor' 'To the teacher (Escape: back to the question):' 'Au professeur (Échap : retour à la question) :')
        #(#'learn.ui.continue' '▶ Continue (Enter)' '▶ Continuer (Entrée)')
        #(#'learn.ui.expected' 'Expected answer: {answer}' 'Réponse attendue : {answer}')
        #(#'learn.ui.expectedForm' 'Expected form: {form}' 'Forme attendue : {form}')
@@ -329,5 +371,5 @@ Eval [
   Application register: LearnTool
 ]
 
-"requires: Application Array Attempt Constraint Horizontal I18n KnowledgeGraph LearnError LearnTexts Learner ListView
+"requires: Application Array Attempt Constraint Horizontal I18n KnowledgeGraph LearnError LearnTexts Learner ListView Tutor
   Notion Object OrderedCollection SessionPlanner Sha256 StatusBar String VecView Vertical WriteStream"

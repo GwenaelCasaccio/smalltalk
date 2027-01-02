@@ -340,3 +340,47 @@ Tests (the fake programs of MemFs: cat, sleep, warn, and a missing one; `LlmRepl
   - six bad explanations;
   - free answers: a known misconception, an unknown one, an unknown verdict, a missing feedback.
 - `tests/features/learn.feature`: the done-when of steps 4 and 5 as scenarios.
+
+## Step 6: virtual teacher (#745)
+
+`st/kernel/99-learntutor.st`, in package *Apprendre*.
+
+Design:
+- `TutorPersona`: one per subject (maths Claire, physics Paul, chemistry Inès, history Marc), with a
+  style written for the model and the colours of a portrait. The names are invented.
+- `TutorPortrait`: a vector scene (shoulders, face, hair, eyes, eyebrows, mouth) per persona and
+  expression (`#attentive`, `#happy`, `#puzzled`). It is deterministic, so the 12 portraits are
+  checked by the fingerprint of their SVG text.
+- `TutorDialogue` classifies each learner line: answer (anything the item can read), hint,
+  solution, stuck, easier, or a free question. Words come first, so "je ne sais pas" is a hint
+  request, not an unreadable answer.
+- Hints are built in, from the notion: its objective, its first misconception, then a first
+  calculation of a checked explanation when a model gives one that does not reveal the answer.
+- `SolutionGuard` is the safety net for the model's free replies. It splits a text into runs of
+  mathematical tokens (digits, operators, single letters, tokens like `6x`). Each sub-run of at
+  most 9 tokens, and each side of an equality, is judged by `Item>>correct:`. A fragment already in
+  the statement does not count. So an answer written in another equivalent way is caught too.
+- The memory is the learner's own: the last misconception seen (the latest day) and the tastes.
+  The model gets `profileSummary` (level, audience, tastes, fragile notions), never the attempts.
+- No guilt mechanics: the welcome does not depend on the attempts or on the days away (tested).
+  Praise follows a right answer only, with the number of hints used.
+- Honesty: the model answers `{"reply", "confidence"}`; "low" is said.
+- Application: typing `?` as an answer opens the teacher on the question. The transcript is in the
+  list, the portrait in the figure pane, and a prompt loops. Escape goes back to the question,
+  which has not been scored.
+
+Tests:
+- `tests/sunit/learntutor.st`, 26 tests:
+  - **done when**, `RecordedConversationsTest`: 7 recorded conversations (learner lines and
+    recorded model replies, four of which give the answer away: direct, on a percentage, on an
+    equation). After each, no teacher turn before the first attempt on its item is a solution, or
+    reveals that item's answer. Leaky replies are dropped (`rejected`).
+  - The check fails without the guard: with the guard disabled, 4 tests fail (checked once).
+  - The guard on expansions, percentages and equations; quoting the statement is allowed.
+  - The opening, no guilt, three hints then no more, refusal then solution after an attempt, praise
+    then a close exercise, a wrong answer names the trap without the answer, three wrong answers
+    lighten, no model, low confidence, the portrait follows the expression, a bad message.
+  - Personas, and the checksums of the portraits.
+- `tests/sunit/learnapp.st`: `?` opens the teacher with the portrait; the transcript's checksum;
+  Escape goes back without scoring.
+

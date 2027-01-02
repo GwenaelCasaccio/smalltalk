@@ -137,6 +137,28 @@ TestCase subclass: LearnToolTest [
     (self expect: app session isOver) to beTrue.
     (self expect: app screen) to equal: #summary
   ]
+  "step 6: ? opens the teacher on the question, the portrait in the figure pane; Escape goes back"
+  testTheTeacherIsReachableWithQuestionMark [
+    | it |
+    desktop handleEvent: (self ctrl: $s).
+    it := app session item.
+    self type: '?'.
+    desktop handleEvent: Key enter.
+    (self expect: app screen) to equal: #tutor.
+    (self expect: (self shows: 'Bonjour Ada, je suis Claire')) to beTrue.
+    (self expect: app figure scene notNil) to beTrue.
+    self type: 'la solution'.
+    desktop handleEvent: Key enter.
+    (self expect: ((LearnScreens text: app view items) indexOfSubstring: 'après une tentative')) to beGreaterThan: 0.
+    (self expect: ((LearnScreens text: app view items) indexOfSubstring: 'Premier indice')) to beGreaterThan: 0.
+    (self expect: ((LearnScreens checksumOf: app view items) copyFrom: 1 to: 12)) to equal: self class tutorChecksum.
+    desktop handleEvent: Key escape.
+    (self expect: app screen) to equal: #session.
+    (self expect: app dialogue) to beNil.
+    (self expect: app session item == it) to beTrue.
+    (self expect: app session results size) to equal: 0
+  ]
+  LearnToolTest class >> tutorChecksum [ ^'783a23ef1a27' ]
   testTheMapIsReachable [
     desktop handleEvent: (self ctrl: $m).
     (self expect: app screen) to equal: #map.
