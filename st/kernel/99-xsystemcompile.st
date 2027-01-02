@@ -809,6 +809,21 @@ Object subclass: SysCompiler [
     ^#(#< #lt #<= #lte #> #gt #>= #gte #= #eq #~= #neq #== #eq #~~ #neq) at: (#(#< #<= #> #>= #= #~= #== #~~) indexOf: sel) * 2 ifAbsent: [nil]
   ]
   isOperatorSend: t [ ^t first == #send and: [(t at: 3) first ~~ #builtin and: [(t at: 3) first ~~ #self and: [(t at: 3) first ~~ #module and: [(t at: 3) first ~~ #struct]]]] ]
+  "(#713) a condition that calls a function inlined here whose body ends with ^e: the function is
+   inlined with e compiled as the jump itself (jumpIfTrue:to: when aBoolean, else jumpIfFalse:to:), so
+   an and:, or: or comparison in e jumps directly instead of leaving a value that is tested again.
+   Answers false, with nothing emitted, when t is not such a call"
+  inlinedJump: t ifTrue: aBoolean to: l [
+    | g ss |
+    (t first == #send and: [((t at: 3) first == #self or: [(t at: 3) first == #module]) and: [(self isControl: (t at: 2)) not]]) ifFalse: [^false].
+    g := self functionCalledBy: t in: self current module.
+    (g isNil or: [g isExpand]) ifTrue: [^false].
+    ((self canInline: g) and: [(frames anySatisfy: [:fr | fr first == g]) not]) ifFalse: [^false].
+    ss := g tree at: 2.
+    (ss notEmpty and: [ss last first == #return]) ifFalse: [^false].
+    self inline: g args: (t at: 4) value: {aBoolean. l} expand: false.
+    ^true
+  ]
   jumpIfFalse: t to: l [
     | c sel l2 |
     c := self constantOf: t.
@@ -825,6 +840,7 @@ Object subclass: SysCompiler [
       (self comparisonOp: sel) notNil ifTrue: [
         self value: (t at: 3); value: (t at: 4) first.
         ^self emit: (self comparisonOp: sel); emit: #jf with: l]].
+    (self inlinedJump: t ifTrue: false to: l) ifTrue: [^self].
     self value: t.
     self emit: #jf with: l
   ]
@@ -844,6 +860,7 @@ Object subclass: SysCompiler [
       (self comparisonOp: sel) notNil ifTrue: [
         self value: (t at: 3); value: (t at: 4) first.
         ^self emit: (self comparisonOp: sel); emit: #jt with: l]].
+    (self inlinedJump: t ifTrue: true to: l) ifTrue: [^self].
     self value: t.
     self emit: #jt with: l
   ]
@@ -1291,18 +1308,83 @@ Object subclass: SysCompiler [
   "arguments : substitués s'ils sont constants, un local de l'appelant que rien ne réaffecte ou s'ils
    sont substituables (ci-dessus), sinon évalués dans un local ; locaux de la fonction inlinée : des
    locaux de l'appelant, remis à 0"
-  "une instruction du corps de g affecte le temporaire x sans le lire, et aucune instruction avant
-   elle ne le nomme : sa mise à zéro à l'inlining est inutile (fetch!, etc. : deux instructions de moins
-   par appel inliné ; #678 : pas seulement la première instruction, les instructions du corps
-   s'exécutent dans l'ordre, une fois chacune)"
-  assignsFirst: x in: g [
-    (g tree at: 2) do: [:a |
-      (a first == #assign and: [(a at: 2) first == #local and: [((a at: 2) at: 2) = x]]) ifTrue: [
-        self tree: (a at: 3) do: [:t | (t first == #local and: [(t at: 2) = x]) ifTrue: [^false]].
-        ^true].
-      self tree: a do: [:t | (t first == #local and: [(t at: 2) = x]) ifTrue: [^false]]].
-    ^false
+  "(#713) definite assignment of the temporary x of an inlined function g, which inline:args:value:expand:
+   resets to 0 only when a read of it can come first. assigned:after:given: answers the state after the
+   tree t, given the state a before it: true when x is assigned on every path that reaches the end of t
+   (vacuously after a return), false when it may not be, nil when t can read x before any assignment.
+   Conservative: a non-control send reads and assigns its parts in any order (each part checked from
+   a), a loop body or a one-armed branch may not run, a node it does not know reads x"
+  assigned: x afterAll: ss given: a [
+    | r |
+    r := a.
+    ss do: [:st | r := self assigned: x after: st given: r. r isNil ifTrue: [^nil]].
+    ^r
   ]
+  assigned: x after: t given: a [
+    | tag r |
+    t isArray ifFalse: [^a].
+    t isEmpty ifTrue: [^a].
+    tag := t first.
+    tag isSymbol ifFalse: [
+      r := a.
+      t do: [:e | | s | s := self assigned: x after: e given: a. s isNil ifTrue: [^nil]. r := r or: [s]].
+      ^r].
+    (tag == #lit or: [tag == #self or: [tag == #builtin or: [tag == #module or: [tag == #global]]]]) ifTrue: [^a].
+    tag == #local ifTrue: [^((t at: 2) = x and: [a not]) ifTrue: [nil] ifFalse: [a]].
+    tag == #assign ifTrue: [
+      r := self assigned: x after: (t at: 3) given: a.
+      r isNil ifTrue: [^nil].
+      ^((t at: 2) first == #local and: [((t at: 2) at: 2) = x]) or: [r]].
+    tag == #return ifTrue: [^(self assigned: x after: (t at: 2) given: a) isNil ifTrue: [nil] ifFalse: [true]].
+    tag == #block ifTrue: [^self assigned: x afterAll: (t at: 3) given: a].
+    tag == #send ifTrue: [
+      (self isControl: (t at: 2)) ifTrue: [^self assigned: x afterControl: t given: a].
+      r := a.
+      (Array with: (t at: 3)) , (t at: 4) do: [:e | | s |
+        s := self assigned: x after: e given: a.
+        s isNil ifTrue: [^nil].
+        "a block argument of a send that is not inlined may not run"
+        ((e isArray and: [e notEmpty]) and: [e first == #block]) ifFalse: [r := r or: [s]]].
+      ^r].
+    tag == #brace ifTrue: [^self assigned: x after: (t at: 2) given: a].
+    ^nil
+  ]
+  "the same for a control send: the receiver first (the condition block of a loop, run at least once),
+   then the blocks that may run"
+  assigned: x afterControl: t given: a [
+    | sel args c r s |
+    sel := t at: 2. args := t at: 4.
+    c := self assigned: x after: (t at: 3) given: a.
+    c isNil ifTrue: [^nil].
+    (sel == #whileTrue or: [sel == #whileFalse]) ifTrue: [^c].
+    (#(#whileTrue: #whileFalse: #ifTrue: #ifFalse: #and: #or: #timesRepeat: #ifOverflow:) includes: sel) ifTrue: [
+      ^(self assigned: x after: args first given: c) isNil ifTrue: [nil] ifFalse: [c]].
+    (sel == #ifTrue:ifFalse: or: [sel == #ifFalse:ifTrue:]) ifTrue: [
+      r := self assigned: x after: args first given: c.
+      r isNil ifTrue: [^nil].
+      s := self assigned: x after: (args at: 2) given: c.
+      s isNil ifTrue: [^nil].
+      ^r and: [s]].
+    (sel == #to:do: or: [sel == #to:by:do:]) ifTrue: [
+      1 to: args size - 1 do: [:k | c := self assigned: x after: (args at: k) given: c. c isNil ifTrue: [^nil]].
+      ^(self assigned: x after: args last given: c) isNil ifTrue: [nil] ifFalse: [c]].
+    (sel == #caseOf: or: [sel == #caseOf:otherwise:]) ifTrue: [
+      r := true.
+      (args first at: 2) do: [:case |
+        s := self assigned: x after: (case at: 4) first given: c.
+        s isNil ifTrue: [^nil].
+        r := r and: [s]].
+      sel == #caseOf: ifTrue: [^c].
+      s := self assigned: x after: (args at: 2) given: c.
+      s isNil ifTrue: [^nil].
+      ^r and: [s]].
+    ^nil
+  ]
+  readsBeforeAssigning: x in: g [
+    ^(self assigned: x afterAll: (g tree at: 2) given: false) isNil
+  ]
+  "v: whether the value is needed, or {jumpIfTrue. label} for a condition (inlinedJump:ifTrue:to:, g
+   ends with ^e)"
   inline: g args: args value: v expand: isExpand [
     | map ss assigned anyAssign saved |
     map := Dictionary new.
@@ -1322,7 +1404,7 @@ Object subclass: SysCompiler [
     g temporaryNames do: [:x | | s |
       s := self newSlot: g selector , '/' , x.
       map at: x put: s.
-      (self assignsFirst: x in: g) ifFalse: [self emit: #push with: 0; emit: #storeLocal with: s]].
+      (self readsBeforeAssigning: x in: g) ifTrue: [self emit: #push with: 0; emit: #storeLocal with: s]].
     ((self scanOf: g) at: 4) do: [:a | (map includesKey: a) ifFalse: [map at: a put: (self newSlot: g selector , '/' , a)]].
     saved := noLines.
     noLines := true.
@@ -1331,7 +1413,9 @@ Object subclass: SysCompiler [
      ss isEmpty ifTrue: [v ifTrue: [self emit: #push with: 0]] ifFalse: [
        1 to: ss size - 1 do: [:k | self effect: (ss at: k)].
        ss last first == #return
-         ifTrue: [v ifTrue: [self value: (ss last at: 2)] ifFalse: [self effect: (ss last at: 2)]]
+         ifTrue: [v isArray
+           ifTrue: [(v at: 1) ifTrue: [self jumpIfTrue: (ss last at: 2) to: (v at: 2)] ifFalse: [self jumpIfFalse: (ss last at: 2) to: (v at: 2)]]
+           ifFalse: [v ifTrue: [self value: (ss last at: 2)] ifFalse: [self effect: (ss last at: 2)]]]
          ifFalse: [self effect: ss last. v ifTrue: [self emit: #push with: 0]]]]
       ensure: [frames removeLast. noLines := saved]
   ]
