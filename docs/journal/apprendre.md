@@ -152,3 +152,43 @@ Tests (`tests/sunit/learnmastery.st`, 41 tests):
   questions. Also: a prerequisite's misconception found from a later notion; a learner without a
   misconception is diagnosed `#none`; unexplained errors give `#other` and point to the fragile
   prerequisite; unreadable answers tell nothing.
+
+## Step 3: console application (#742)
+
+File: `st/kernel/99-learnapp.st`, package *Apprendre-outils* (requires *Apprendre* and *Bureau*).
+
+What:
+- `LearnSession` plays a session. It holds the plan (`SessionPlanner`, of the learner's length)
+  and the current item. Each answer is judged, recorded as an `Attempt` and fed to the learner's
+  model; through `LearnerStore>>update:do:` when the learner is stored. A second answer before
+  `next` is a `LearnError`. `grade` is right answers × 20 / answers, rounded.
+- `LearnScreens` follows the pattern of City Hall's screens: lines of text (`LearnLine`, text and
+  an optional action), the same at the terminal and in the native GUI, checksummed by the SHA-256
+  of their text. There are four screens: home, session, notion map with the reason of each state,
+  and summary.
+- `LearnTool` (`Application`): screens on the left, lines on the right, a status bar.
+  - Ctrl-S starts a session, and each question opens a `desktop prompt:`.
+  - Enter on the "Continuer" line goes on.
+  - Escape on the prompt, or Ctrl-T, ends the session. `day` then moves on by one.
+  - Menu letter K: the first letters were all taken except K, Y and 3.
+
+Pitfalls met:
+- `desktop launch:` already runs `start`, which opens the window. Calling `openOn:` again opened a
+  second window behind the first, so keys went elsewhere. `openOn:store:day:` now builds the window
+  once and only switches learners afterwards.
+- The list of screens took the keyboard focus, so Enter did not reach the line list. The window now
+  focuses the line list (`mainWindow focusView:`).
+
+Tests (`tests/sunit/learnapp.st`, 11 tests):
+- sessions:
+  - a 20-minute session is 13 exercises, played to the end;
+  - answering twice is refused;
+  - stopping ends the session;
+  - a stored learner keeps its attempts;
+- screens: content, checksums of the four screens after a fixed session (French), English
+  translation;
+- the application: it opens on the home screen, a wrong answer shows the expected one and the
+  confusion, Escape ends the session, Ctrl-M opens the map;
+- **done when**: a 20-minute session (13 questions) is played end to end on a simulated desktop with
+  the keyboard only (Ctrl-S, typing, Enter, Enter…). It ends on the summary with 20/20, 13 attempts,
+  and the next day.

@@ -135,6 +135,9 @@
   #('Apprendre' 'adaptive learning: knowledge graph, learners, exercises, computer algebra'
     #('Bureau' 'Noyau')
     #('99-learn' '99-learncas' '99-learnmastery' '99-learnmaths'))
+  #('Apprendre-outils' 'outils du bureau : Apprendre'
+    #('Apprendre' 'Bureau')
+    #('99-learnapp'))
   #('Présentations-outils' 'outils du bureau : présentations'
     #('Bureau' 'Plans' 'Plans-outils' 'Présentations' 'Répliques-outils' 'Système' 'Tableur' 'Tableur-outils')
     #('99-deckshared' '99-decktool' '99-deckview' '99-slideobjects'))

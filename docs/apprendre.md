@@ -148,3 +148,33 @@ d prerequisitesToCheck.                   "when #other wins: fragile prerequisit
 
 `SimulatedLearner misconception: m skill: p seed: s` answers like a learner with that misconception.
 The tests and the evaluation (step 13) use it.
+
+## The application
+
+*Apprendre* is a desktop application (category *Apprendre*, menu letter **K**). It works the same
+at the terminal and in the native GUI. The list on the left chooses a screen:
+
+| Screen | Content |
+|---|---|
+| Home | the learner, the profile, a link to start a session, progress |
+| Session | the question (number, kind of activity, notion, reason), the statement, then the verdict, the expected answer and the confusion spotted |
+| Notion map | each notion by level: mastery bar, grade out of 20, state and its reason (mastered, due for review, in progress, ready, "first: …" prerequisites, fragile prerequisite) |
+| Summary | right answers and the session's grade out of 20, the notions worked on, the misconceptions to work on |
+
+Keys:
+- **Ctrl-S** starts a session. Each question opens a prompt at the bottom; Enter answers.
+- **Enter** on "Continuer" goes on to the next question.
+- **Escape** on the prompt ends the session and shows the summary.
+- **Ctrl-T** ends the session.
+- **Ctrl-M** opens the notion map.
+
+Grades are shown, out of 20, next to the mastery map (user decision).
+
+`LearnTool` starts with a local learner kept in memory. `app openOn: aLearner store: aStore day: n`
+switches to a stored learner. `LearnSession` plays a session without the GUI:
+
+```smalltalk
+s := LearnSession learner: l store: store graph: KnowledgeGraph maths day: today.
+[s isOver] whileFalse: [s answer: (self ask: s item statement). s next].
+s grade.
+```

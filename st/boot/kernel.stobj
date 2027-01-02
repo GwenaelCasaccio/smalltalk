@@ -415120,7 +415120,7 @@ global Application
 global DomainTool
 sym register:
 end
-file 99-learn.st 23629 573382302
+file 99-learn.st 24875 500718597
 class define LearnError Error 20 -
 endclass
 class define KnowledgeError LearnError 21 -
@@ -415697,11 +415697,11 @@ sym maths
 sym fromData:subject:
 end
 method i
-cm 2 1 4 0 setData:subject: KnowledgeGraph 0 16
-src at 7440 8270
-lines 0 3 42 4 47 5 55 6 65 7 67 9 73 10 75 13 81 14
+cm 2 1 5 0 setData:subject: KnowledgeGraph 0 19
+src at 7440 8516
+lines 0 3 42 4 47 5 55 6 65 7 67 9 73 10 80 14 86 15 88 18 94 19
 temps anArray aSubject list
-code 05000f000015180005001c010007020f03001a04041419000315200001142900070504060f070111010d05010a000d07080f09000a010d0500170a0f0b0109020d0502170c0f0d010d0502170e0f0d010d0005020f0f010a020d12
+code 05000f000015180005001c010007020f03001a04041419000315200001142900070504060f070111010d05010a000d07080f09000a010d0500170a0f0b0109020d0502170c0f0d010d0502070e0f0900170f0f10020d050217110f0d010d0005020f12010a020d12
 sym isArray
 sym size
 global KnowledgeGraph
@@ -415738,23 +415738,49 @@ sym signal:
 sym at:put:
 end
 sym do:
+global Set
+block
+cm 2 0 4 0 . KnowledgeGraph 0 3
+src -
+lines 0 11 5 13 11 14
+temps seen n
+code 05010f000017010f02010d050013
+sym misconceptionIds
+block
+cm 1 0 5 0 . KnowledgeGraph 0 8
+src -
+lines 0 12 45 13
+temps m
+code 08010005000f0001152b00070104020801010f03000f040104050f040105000f04010f06011b1301142c00010d08010005000f070113
+sym includes:
+global KnowledgeError
+str 6b6e6f776c656467653a20
+sym id
+sym ,
+str 3a206d6973636f6e63657074696f6e206e616d656420747769636520696e2074686520677261706820
+sym signal:
+sym add:
+end
+sym do:
+end
+sym inject:into:
 block
 cm 1 0 4 0 . KnowledgeGraph 0 3
 src -
-lines 0 11 5 13
+lines 0 16 5 18
 temps n
 code 05000f000017010f020113
 sym prerequisites
 block
 cm 1 1 5 0 . KnowledgeGraph 0 10
 src -
-lines 0 12 12 13
+lines 0 17 12 18
 temps p q
 code 0601050017000f010209010d05010f02000801000f02001a0303153d00070404050801000f06000f070104080f070105000f07010f09011b1301143e000113
 block
 cm 0 0 5 0 . KnowledgeGraph 0 6
 src -
-lines 0 12
+lines 0 17
 temps
 code 070004010802000f02000f030104040f03010801000f03010f05011b130113
 global KnowledgeError
@@ -415780,7 +415806,7 @@ sym topologicalOrder:
 end
 method i
 cm 1 3 4 0 topologicalOrder: KnowledgeGraph 0 7
-src at 8393 9081
+src at 8639 9327
 lines 0 3 16 4 20 12 25 13 33 14
 temps list state out visit
 code 07000f010009010d07020f010009020d0109030d170309030d050017040f05010d05020f06001112
@@ -415851,14 +415877,14 @@ sym asArray
 end
 method i
 cm 0 0 3 -2 subject KnowledgeGraph 0 0
-src at 9084 9104
+src at 9330 9350
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 0 size KnowledgeGraph 0 1
-src at 9107 9129
+src at 9353 9375
 lines 0 1
 temps
 code 06011c00001112
@@ -415866,14 +415892,14 @@ sym size
 end
 method i
 cm 0 0 3 -4 notions KnowledgeGraph 0 0
-src at 9165 9183
+src at 9411 9429
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 4 0 ids KnowledgeGraph 0 2
-src at 9186 9221
+src at 9432 9467
 lines 0 1
 temps
 code 060217000f01011112
@@ -415889,7 +415915,7 @@ sym collect:
 end
 method i
 cm 1 0 4 0 includes: KnowledgeGraph 0 1
-src at 9224 9269
+src at 9470 9515
 lines 0 1
 temps anId
 code 060105000f00011112
@@ -415897,7 +415923,7 @@ sym includesKey:
 end
 method i
 cm 1 0 5 0 at: KnowledgeGraph 0 2
-src at 9272 9377
+src at 9518 9623
 lines 0 1
 temps anId
 code 0601050017000f01021112
@@ -415917,7 +415943,7 @@ sym at:ifAbsent:
 end
 method i
 cm 2 0 5 0 at:ifAbsent: KnowledgeGraph 0 1
-src at 9380 9444
+src at 9626 9690
 lines 0 1
 temps anId aBlock
 code 0601050005010f00021112
@@ -415925,7 +415951,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 0 4 0 prerequisitesOf: KnowledgeGraph 0 4
-src at 9447 9533
+src at 9693 9779
 lines 0 1
 temps anId
 code 0005001c00010f010017020f03011112
@@ -415943,7 +415969,7 @@ sym collect:
 end
 method i
 cm 1 4 5 0 allPrerequisitesOf: KnowledgeGraph 0 12
-src at 9584 9983
+src at 9830 10229
 lines 0 3 16 4 33 5 41 6 49 7 63 8 84 9 105 10
 temps anId seen out queue p
 code 07000f010009010d07020f010009020d07020005001c03010f04000f050109030d05030f060016670005030f070009040d050105040f0801153f0001146300050105040f09010d0502060105041c03010f09010d0503060105041c03010f04000f0a010d142100010d05020f0b001112
@@ -415962,7 +415988,7 @@ sym asArray
 end
 method i
 cm 1 0 4 0 dependentsOf: KnowledgeGraph 0 2
-src at 9986 10061
+src at 10232 10307
 lines 0 1
 temps anId
 code 060217000f01011112
@@ -415979,7 +416005,7 @@ sym select:
 end
 method i
 cm 1 0 4 0 atLevel: KnowledgeGraph 0 2
-src at 10064 10123
+src at 10310 10369
 lines 0 1
 temps aLevel
 code 060217000f01011112
@@ -415996,7 +416022,7 @@ sym select:
 end
 method i
 cm 1 0 4 0 inDomain: KnowledgeGraph 0 2
-src at 10126 10189
+src at 10372 10435
 lines 0 1
 temps aDomain
 code 060217000f01011112
@@ -416013,7 +416039,7 @@ sym select:
 end
 method i
 cm 1 0 4 0 notionOfMisconception: KnowledgeGraph 0 2
-src at 10234 10343
+src at 10480 10589
 lines 0 1
 temps aSymbol
 code 060217000f01010d011112
@@ -416029,11 +416055,11 @@ end
 sym do:
 end
 endclass
-class define Attempt Object 198 -
+class define Attempt Object 203 -
 ivars notion kind seed response verdict misconception time
 method c
 cm 4 0 7 0 item:response:verdict:time: Attempt 1 2
-src at 10488 10640
+src at 10734 10886
 lines 0 2
 temps anItem aString aVerdict anInteger
 code 000f000005000501050205030f01041112
@@ -416042,7 +416068,7 @@ sym setItem:response:verdict:time:
 end
 method i
 cm 4 0 6 0 setItem:response:verdict:time: Attempt 0 11
-src at 10643 10957
+src at 10889 11203
 lines 0 2 24 3 47 4 63 5
 temps anItem aString aVerdict anInteger
 code 05000f00000a000d05000f01000a010d05000f02000a020d0501040305011c040007050f06000f07010f08020a030d05020f09000a040d05020f0a000a050d05030a060d12
@@ -416060,42 +416086,42 @@ sym misconception
 end
 method i
 cm 0 0 3 -2 notion Attempt 0 0
-src at 10960 10978
+src at 11206 11224
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 kind Attempt 0 0
-src at 10981 10995
+src at 11227 11241
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 seed Attempt 0 0
-src at 10998 11012
+src at 11244 11258
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -5 response Attempt 0 0
-src at 11015 11037
+src at 11261 11283
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 3 -6 verdict Attempt 0 0
-src at 11040 11060
+src at 11286 11306
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 0 0 4 0 isCorrect Attempt 0 2
-src at 11063 11097
+src at 11309 11343
 lines 0 1
 temps
 code 060404001a01091112
@@ -416104,24 +416130,24 @@ sym ==
 end
 method i
 cm 0 0 3 -7 misconception Attempt 0 0
-src at 11100 11132
+src at 11346 11378
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 3 -8 time Attempt 0 0
-src at 11135 11149
+src at 11381 11395
 lines 0 1
 temps
 code 06061112
 end
 endclass
-class define Learner Object 219 -
-ivars id name audience level goal minutesPerSession tastes attempts
+class define Learner Object 224 -
+ivars id name audience level goal minutesPerSession tastes attempts model
 method c
 cm 0 0 3 -1000003 audiences Learner 1 1
-src at 11364 11419
+src at 11616 11671
 lines 0 1
 temps
 code 04001112
@@ -416134,7 +416160,7 @@ sym teacher
 end
 method c
 cm 0 0 3 -1000003 goals Learner 1 1
-src at 11505 11558
+src at 11757 11810
 lines 0 1
 temps
 code 04001112
@@ -416146,7 +416172,7 @@ sym exam
 end
 method c
 cm 2 0 5 0 id:name: Learner 1 2
-src at 11578 11640
+src at 11830 11892
 lines 0 1
 temps anId aString
 code 000f0000050005010f01021112
@@ -416154,11 +416180,11 @@ sym new
 sym setId:name:
 end
 method i
-cm 2 0 4 0 setId:name: Learner 0 17
-src at 11643 12108
-lines 0 2 51 3 90 4 106 5 126 6
+cm 2 0 4 0 setId:name: Learner 0 18
+src at 11895 12391
+lines 0 2 51 3 90 4 106 5 126 6 142 7
 temps anId aString
-code 05000f000015210005000f0100151d0005001c020004031a0404141e00031422000315290001143200070504060f070111010d05010f000015480005011c020004081a04041449000315500001145900070504090f070111010d05000f0a000a000d05010f0a000a010d040b0a020d040c0a030d040d0a040d040e0a050d070f0f10000a060d070f0f10000a070d12
+code 05000f000015210005000f0100151d0005001c020004031a0404141e00031422000315290001143200070504060f070111010d05010f000015480005011c020004081a04041449000315500001145900070504090f070111010d05000f0a000a000d05010f0a000a010d040b0a020d040c0a030d040d0a040d040e0a050d070f0f10000a060d070f0f10000a070d07110f10000a080d12
 sym isString
 sym notEmpty
 sym size
@@ -416176,31 +416202,32 @@ sym programme
 int 15
 global OrderedCollection
 sym new
+global LearnerModel
 end
 method i
 cm 0 0 3 -2 id Learner 0 0
-src at 12111 12121
+src at 12394 12404
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 name Learner 0 0
-src at 12124 12138
+src at 12407 12421
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 audience Learner 0 0
-src at 12141 12163
+src at 12424 12446
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 1 0 4 0 audience: Learner 0 6
-src at 12166 12303
+src at 12449 12586
 lines 0 1
 temps aSymbol
 code 07000f010005000f020115110001141a00070304040f050111010d05000a020d12
@@ -416213,14 +416240,14 @@ sym signal:
 end
 method i
 cm 0 0 3 -5 level Learner 0 0
-src at 12306 12322
+src at 12589 12605
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 1 0 4 0 level: Learner 0 6
-src at 12325 12449
+src at 12608 12732
 lines 0 1
 temps aSymbol
 code 07000f010005000f020115110001141a00070304040f050111010d05000a030d12
@@ -416233,14 +416260,14 @@ sym signal:
 end
 method i
 cm 0 0 3 -6 goal Learner 0 0
-src at 12452 12466
+src at 12735 12749
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 1 0 4 0 goal: Learner 0 6
-src at 12469 12590
+src at 12752 12873
 lines 0 1
 temps aSymbol
 code 07000f010005000f020115110001141a00070304040f050111010d05000a040d12
@@ -416253,14 +416280,14 @@ sym signal:
 end
 method i
 cm 0 0 3 -7 minutesPerSession Learner 0 0
-src at 12593 12633
+src at 12876 12916
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 1 0 5 0 minutesPerSession: Learner 0 7
-src at 12636 12786
+src at 12919 13069
 lines 0 1
 temps n
 code 05000f00001514000500040104020f030214150003151c0001142500070404050f060111010d05000a050d12
@@ -416274,14 +416301,14 @@ sym signal:
 end
 method i
 cm 0 0 3 -8 tastes Learner 0 0
-src at 12789 12807
+src at 13072 13090
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 1 0 5 0 addTaste: Learner 0 13
-src at 12810 13053
+src at 13093 13336
 lines 0 2 41 3 68 4
 temps aString
 code 05000f000015170005001c0100040204030f040214180003151f0001142800070504060f070111010d06061c010004081a09051542000705040a0f07011101144300010d060605000f0b000f0c010d12
@@ -416301,14 +416328,14 @@ sym add:
 end
 method i
 cm 0 0 3 -9 attempts Learner 0 0
-src at 13056 13078
+src at 13339 13361
 lines 0 1
 temps
 code 06071112
 end
 method i
 cm 1 0 4 0 record: Learner 0 1
-src at 13081 13138
+src at 13364 13421
 lines 0 1
 temps anAttempt
 code 060705000f00010d05001112
@@ -416316,7 +416343,7 @@ sym add:
 end
 method i
 cm 1 0 4 0 attemptsOn: Learner 0 2
-src at 13141 13213
+src at 13424 13496
 lines 0 1
 temps aNotionId
 code 060717000f01011112
@@ -416332,8 +416359,15 @@ end
 sym select:
 end
 method i
+cm 0 0 3 -10 model Learner 0 0
+src at 13563 13579
+lines 0 1
+temps
+code 06081112
+end
+method i
 cm 1 0 5 0 printOn: Learner 0 4
-src at 13216 13296
+src at 13582 13662
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06000f01010d04020f03010d12
@@ -416343,11 +416377,11 @@ char 41
 sym nextPut:
 end
 endclass
-class define LearnerStore Object 256 -
+class define LearnerStore Object 264 -
 ivars db
 method c
 cm 1 0 5 0 on: LearnerStore 1 4
-src at 13445 13516
+src at 13811 13882
 lines 0 1
 temps aDirectory
 code 000f0000070105000f02010f03011112
@@ -416358,7 +416392,7 @@ sym setDb:
 end
 method i
 cm 1 0 4 0 setDb: LearnerStore 0 2
-src at 13519 13662
+src at 13885 14028
 lines 0 2 5 3
 temps anObjectDB
 code 05000a000d060017000f01010d12
@@ -416378,14 +416412,14 @@ sym transaction:
 end
 method i
 cm 0 0 3 -2 db LearnerStore 0 0
-src at 13665 13675
+src at 14031 14041
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 0 close LearnerStore 0 1
-src at 13678 13696
+src at 14044 14062
 lines 0 1
 temps
 code 06000f00000d12
@@ -416393,7 +416427,7 @@ sym close
 end
 method i
 cm 0 0 4 0 learners LearnerStore 0 6
-src at 13699 13775
+src at 14065 14141
 lines 0 1
 temps
 code 060004001c01010f02000f030017040f05011112
@@ -416414,7 +416448,7 @@ sym sort:
 end
 method i
 cm 1 0 4 0 includes: LearnerStore 0 3
-src at 13778 13834
+src at 14144 14200
 lines 0 1
 temps anId
 code 060004001c010105000f02011112
@@ -416424,7 +416458,7 @@ sym includesKey:
 end
 method i
 cm 1 0 5 0 at: LearnerStore 0 4
-src at 13837 13949
+src at 14203 14315
 lines 0 1
 temps anId
 code 060004001c0101050017020f03021112
@@ -416446,7 +416480,7 @@ sym at:ifAbsent:
 end
 method i
 cm 1 0 5 0 add: LearnerStore 0 8
-src at 13952 14167
+src at 14318 14533
 lines 0 2 34 3 42 4
 temps aLearner
 code 0005000f00000f01011520000702040305000f00000f04010f05011101142100010d060017060f07010d05001112
@@ -416471,7 +416505,7 @@ sym transaction:
 end
 method i
 cm 2 0 4 0 update:do: LearnerStore 0 2
-src at 14233 14306
+src at 14599 14672
 lines 0 1
 temps aLearner aBlock
 code 060017000f01011112
@@ -416487,7 +416521,7 @@ sym transaction:
 end
 method i
 cm 2 0 5 0 record:for: LearnerStore 0 2
-src at 14309 14398
+src at 14675 14764
 lines 0 1
 temps anAttempt aLearner
 code 00050117000f01021112
@@ -416503,7 +416537,7 @@ sym update:do:
 end
 method i
 cm 1 0 4 0 remove: LearnerStore 0 2
-src at 14401 14486
+src at 14767 14852
 lines 0 1
 temps anId
 code 060017000f01010d12
@@ -416527,11 +416561,11 @@ end
 sym transaction:
 end
 endclass
-class define Verdict Object 282 -
+class define Verdict Object 290 -
 ivars verdict misconception detail
 method c
 cm 3 0 6 0 verdict:misconception:detail: Verdict 1 2
-src at 14757 14873
+src at 15123 15239
 lines 0 1
 temps aSymbol m aString
 code 000f00000500050105020f01031112
@@ -416540,35 +416574,35 @@ sym setVerdict:misconception:detail:
 end
 method i
 cm 3 0 3 0 setVerdict:misconception:detail: Verdict 0 0
-src at 14876 14990
+src at 15242 15356
 lines 0 1
 temps aSymbol m aString
 code 05000a000d05010a010d05020a020d12
 end
 method i
 cm 0 0 3 -2 verdict Verdict 0 0
-src at 14993 15013
+src at 15359 15379
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 misconception Verdict 0 0
-src at 15016 15048
+src at 15382 15414
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 detail Verdict 0 0
-src at 15123 15141
+src at 15489 15507
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 4 0 isCorrect Verdict 0 2
-src at 15144 15178
+src at 15510 15544
 lines 0 1
 temps
 code 060004001a01091112
@@ -416577,7 +416611,7 @@ sym ==
 end
 method i
 cm 0 0 5 0 message Verdict 0 5
-src at 15206 15267
+src at 15572 15633
 lines 0 1
 temps
 code 0700040106000f02010f03000f04011112
@@ -416589,7 +416623,7 @@ sym text:
 end
 method i
 cm 1 0 5 0 printOn: Verdict 0 6
-src at 15270 15436
+src at 15636 15802
 lines 0 1
 temps aStream
 code 05000e04000f01010d06000f01010d0601011a0209151c000114280005000e0f03000d06010f01010d050004040f05010d12
@@ -416601,11 +416635,11 @@ char 41
 sym nextPut:
 end
 endclass
-class define Item Object 296 -
+class define Item Object 304 -
 ivars notion kind seed statement task answer form distractors
 method c
 cm 0 0 3 -1000003 forms Item 1 1
-src at 15752 15821
+src at 16118 16187
 lines 0 1
 temps
 code 04001112
@@ -416619,7 +416653,7 @@ sym solution
 end
 method c
 cm 8 0 11 0 notion:kind:seed:statement:task:answer:form:distractors: Item 1 2
-src at 15838 16026
+src at 16204 16392
 lines 0 2
 temps n k s text t a f d
 code 000f0000050005010502050305040505050605070f01081112
@@ -416628,7 +416662,7 @@ sym setNotion:kind:seed:statement:task:answer:form:distractors:
 end
 method i
 cm 8 0 4 0 setNotion:kind:seed:statement:task:answer:form:distractors: Item 0 6
-src at 16029 16317
+src at 16395 16683
 lines 0 2 27 3 62 4
 temps n k s text t a f d
 code 07000f010005060f020115110001141a00070304040f050111010d05000a000d05010a010d05020a020d05030a030d05040a040d05050a050d05060a060d05070a070d12
@@ -416641,63 +416675,63 @@ sym signal:
 end
 method i
 cm 0 0 3 -2 notion Item 0 0
-src at 16320 16338
+src at 16686 16704
 lines 0 1
 temps
 code 06001112
 end
 method i
 cm 0 0 3 -3 kind Item 0 0
-src at 16341 16355
+src at 16707 16721
 lines 0 1
 temps
 code 06011112
 end
 method i
 cm 0 0 3 -4 seed Item 0 0
-src at 16358 16372
+src at 16724 16738
 lines 0 1
 temps
 code 06021112
 end
 method i
 cm 0 0 3 -5 statement Item 0 0
-src at 16411 16435
+src at 16777 16801
 lines 0 1
 temps
 code 06031112
 end
 method i
 cm 0 0 3 -6 task Item 0 0
-src at 16525 16539
+src at 16891 16905
 lines 0 1
 temps
 code 06041112
 end
 method i
 cm 0 0 3 -7 answer Item 0 0
-src at 16581 16599
+src at 16947 16965
 lines 0 1
 temps
 code 06051112
 end
 method i
 cm 0 0 3 -8 form Item 0 0
-src at 16602 16616
+src at 16968 16982
 lines 0 1
 temps
 code 06061112
 end
 method i
 cm 0 0 3 -9 distractors Item 0 0
-src at 16661 16689
+src at 17027 17055
 lines 0 1
 temps
 code 06071112
 end
 method i
 cm 0 0 4 0 generator Item 0 2
-src at 16692 16738
+src at 17058 17104
 lines 0 1
 temps
 code 070006010f01011112
@@ -416706,7 +416740,7 @@ sym forKind:
 end
 method i
 cm 0 0 4 0 replay Item 0 2
-src at 16789 16829
+src at 17155 17195
 lines 0 1
 temps
 code 000f000006020f01011112
@@ -416715,7 +416749,7 @@ sym itemFor:
 end
 method i
 cm 1 0 4 0 sameAs: Item 0 10
-src at 16832 17090
+src at 17198 17456
 lines 0 2 52 3
 temps other
 code 060005000f00001a0109158000060105000f02001a0109157c00060205000f03001a0406157800060305000f05001a0406157400060405000f06001a0406157000060505000f07001a0406156c00060605000f08001a0109156800060705000f09001a040614690003146d0003147100031475000314790003147d0003148100031112
@@ -416732,7 +416766,7 @@ sym distractors
 end
 method i
 cm 1 0 4 0 valueOf: Item 0 11
-src at 17147 17464
+src at 17513 17830
 lines 0 2 22 3 65 4 77 5 99 6
 temps anExpr
 code 060604001a010915120005000f020014130003154b0005000f03000f0400152f0005000f05000f02000f06001430000315370001144000070704080f090111010d05000f05001101144c00010d05000f02001561000707040a0f09011101146200010d05001112
@@ -416750,7 +416784,7 @@ str 6361733a20616e2065787072657373696f6e206973206578706563746564
 end
 method i
 cm 1 0 4 0 hasForm: Item 0 12
-src at 17467 17795
+src at 17833 18161
 lines 0 2 18 3 56 4 80 5 104 6 128 7
 temps anExpr
 code 060604001a0109151000021101141100010d060604021a0109162600060604031a010914270002153600070405000f05011101143700010d060604061a0109154e00070405000f07011101144f00010d060604081a0109156600070405000f09011101146700010d0606040a1a0109157e00070405000f0b011101147f00010d031112
@@ -416769,7 +416803,7 @@ sym isFactored:
 end
 method i
 cm 1 2 7 0 correct: Item 0 17
-src at 17798 18567
+src at 18164 18933
 lines 0 3 4 4 12 5 24 6 29 7 63 8 79 9 81 11 87 12
 temps aString e v
 code 1700070117020f030209010d1704070117050f030209020d0502154d000005010f0601152a0001143e000707040801040906060f0a010f0b000f0c0311010d0707040d01010f0c031101144e00010d0607170e0f0f010d0707041001010f0c031112
@@ -416859,7 +416893,7 @@ sym wrong
 end
 method i
 cm 1 0 5 0 printOn: Item 0 6
-src at 18570 18669
+src at 18936 19035
 lines 0 1
 temps aStream
 code 05000e04000f01010d0e06010f01010d0e0f02000d0e06020f03010d04040f05010d12
@@ -416871,10 +416905,10 @@ char 41
 sym nextPut:
 end
 endclass
-class define ExerciseGenerator Object 362 -
+class define ExerciseGenerator Object 370 -
 method c
 cm 0 0 4 0 all ExerciseGenerator 1 8
-src at 18801 18929
+src at 19167 19295
 lines 0 2
 temps
 code 000f000017010f02010f030017040f050117060f07011112
@@ -416912,7 +416946,7 @@ sym collect:
 end
 method c
 cm 1 0 5 0 forKind: ExerciseGenerator 1 8
-src at 18959 19120
+src at 19325 19486
 lines 0 2 10 3
 temps aSymbol
 code 000f000017010f02010d0703040405000f05000f06010f07011112
@@ -416936,7 +416970,7 @@ sym signal:
 end
 method c
 cm 1 0 4 0 forNotion: ExerciseGenerator 1 3
-src at 19150 19211
+src at 19516 19577
 lines 0 1
 temps anId
 code 000f000017010f02011112
@@ -416954,14 +416988,14 @@ sym select:
 end
 method c
 cm 0 0 3 -1000000 kind ExerciseGenerator 1 0
-src at 19304 19317
+src at 19670 19683
 lines 0 1
 temps
 code 011112
 end
 method i
 cm 0 0 3 0 kind ExerciseGenerator 0 2
-src at 19320 19345
+src at 19686 19711
 lines 0 1
 temps
 code 001c00000f01001112
@@ -416970,7 +417004,7 @@ sym kind
 end
 method i
 cm 0 0 3 0 notion ExerciseGenerator 0 1
-src at 19373 19412
+src at 19739 19778
 lines 0 1
 temps
 code 000f00001112
@@ -416978,7 +417012,7 @@ sym subclassResponsibility
 end
 method i
 cm 0 0 3 -1000003 form ExerciseGenerator 0 1
-src at 19415 19429
+src at 19781 19795
 lines 0 1
 temps
 code 04001112
@@ -416986,7 +417020,7 @@ sym any
 end
 method i
 cm 1 0 6 0 itemFor: ExerciseGenerator 0 11
-src at 19432 19637
+src at 19798 20003
 lines 0 2 38 3
 temps aSeed
 code 05000f00001514000500040104020f030214150003151c0001142500070404050f060111010d0007070500000f08000f090205000f0a021112
@@ -417004,7 +417038,7 @@ sym build:seed:
 end
 method i
 cm 2 0 3 0 build:seed: ExerciseGenerator 0 1
-src at 19727 19785
+src at 20093 20151
 lines 0 1
 temps random aSeed
 code 000f00001112
@@ -417012,7 +417046,7 @@ sym subclassResponsibility
 end
 method i
 cm 5 0 13 0 item:statement:task:answer:distractors: ExerciseGenerator 0 6
-src at 19788 20017
+src at 20154 20383
 lines 0 2 22 3
 temps aSeed text t a d
 code 0700000f0100000f02000500050105020503000f030000050405030f04020f05081112
@@ -417025,7 +417059,7 @@ sym notion:kind:seed:statement:task:answer:form:distractors:
 end
 method i
 cm 2 1 4 0 keepDistractors:answer: ExerciseGenerator 0 5
-src at 20082 20360
+src at 20448 20726
 lines 0 3 8 4 10 6 16 7
 temps d a out
 code 07000f010009020d050017020f03010d05020f04001112
@@ -417074,7 +417108,7 @@ sym asArray
 end
 method i
 cm 1 4 6 0 verify: ExerciseGenerator 0 18
-src at 20557 21168
+src at 20923 21534
 lines 0 3 13 4 21 5 39 6 62 7 96 8 112 9 114 12 120 13
 temps anItem vars t b v
 code 070005000f01000f020109020d05020f0300155e00070005000f040007050f06000f070209040d07050f060009030d0503070005020f080105041c09020d070005020f0a0005030f0702070005020f0b0005030f07021a0c061101145f00010d070d0f060009010d050205010f0e010d040f17100f11010d021112
@@ -417136,10 +417170,10 @@ end
 sym do:
 end
 endclass
-class define LearnText Object 415 -
+class define LearnText Object 423 -
 method c
 cm 1 0 4 0 number: LearnText 1 6
-src at 21302 21423
+src at 21668 21789
 lines 0 2 39 3
 temps q
 code 05000f000015250005000f01000f020004030f040105000f05000f02000f04011101142600010d05000f02001112
@@ -417152,7 +417186,7 @@ sym denominator
 end
 method c
 cm 1 0 5 0 factor: LearnText 1 7
-src at 21485 21592
+src at 21851 21958
 lines 0 2 45 3
 temps q
 code 050004001a010216120005000f020014130002152b0004030005000f04010f050104060f05011101142c00010d0005000f04011112
@@ -417166,7 +417200,7 @@ str 29
 end
 method c
 cm 1 2 4 0 terms: LearnText 1 7
-src at 21697 22138
+src at 22063 22504
 lines 0 3 13 4 17 5 19 13 25 14
 temps pairs s first
 code 070007010f02000f030109010d0209020d050017040f05010d05010f06001112
@@ -417200,7 +417234,7 @@ sym contents
 end
 method c
 cm 3 0 10 0 linear:plus:in: LearnText 1 10
-src at 22172 22316
+src at 22538 22682
 lines 0 2 23 3 83 4
 temps a b x
 code 050004001a01061515000005010f02011101141600010d050104001a010615510000070304040f05010e0404070304060f05010e040405000f07020d0e040605020f07020d0f07020d0f08011101145200010d00070304060f05010e0404070304060f05010e040405000f07020d0e040605020f07020d0f07020d0e0406070304060f05010e040405010f07020d0e040604090f07020d0f07020d0f08011112
@@ -417216,14 +417250,14 @@ sym terms:
 str 
 end
 endclass
-class define LearnTexts Object 450 -
+class define LearnTexts Object 458 -
 method c
 cm 0 0 3 -1000003 entries LearnTexts 1 1
-src at 22395 23344
-lines 0 11
+src at 22761 24577
+lines 0 19
 temps
 code 04001112
-array 10
+array 20
 array 3
 sym learn.verdict.correct
 str 436f727265637421
@@ -417264,10 +417298,50 @@ array 3
 sym learn.form.solution
 str 7468652076616c7565206f662074686520756e6b6e6f776e2c2073696d706c6966696564
 str 6c612076616c657572206465206c27696e636f6e6e75652c2073696d706c696669c3a965
+array 3
+sym learn.activity.review
+str 726576696577
+str 72c3a9766973696f6e
+array 3
+sym learn.activity.remediation
+str 72656d6564696174696f6e
+str 72656dc3a964696174696f6e
+array 3
+sym learn.activity.practice
+str 7072616374696365
+str 656e747261c3ae6e656d656e74
+array 3
+sym learn.activity.new
+str 6e6577206e6f74696f6e
+str 6e6f7576656c6c65206e6f74696f6e
+array 3
+sym learn.activity.challenge
+str 6368616c6c656e6765
+str 64c3a96669
+array 3
+sym learn.reason.review
+str 44756520666f72207265766965772c20736f206173206e6f7420746f20666f726765742069742e
+str c380207265766f697220706f7572206e6520706173206c276f75626c6965722e
+array 3
+sym learn.reason.remediation
+str 4120636f6e667573696f6e20776173207365656e20686572653a206c657420757320676f206261636b20746f2069742e
+str 556e6520636f6e667573696f6e206120c3a974c3a920726570c3a972c3a965203a206f6e20792072657669656e742e
+array 3
+sym learn.reason.practice
+str 496e2070726f67726573733a207072616374696365206d616b657320697420737469636b2e
+str 456e20636f757273203a207327656e747261c3ae6e6572206c6120666978652e
+array 3
+sym learn.reason.new
+str 497473207072657265717569736974657320617265206d617374657265642e
+str 536573207072c3a972657175697320736f6e74206d61c3ae74726973c3a9732e
+array 3
+sym learn.reason.challenge
+str 41206368616c6c656e6765206f6e2061206d61737465726564206e6f74696f6e2e
+str 556e2064c3a966692073757220756e65206e6f74696f6e206d61c3ae74726973c3a9652e
 end
 method c
 cm 0 0 4 0 install LearnTexts 1 3
-src at 23367 23471
+src at 24600 24704
 lines 0 1
 temps
 code 000f000017010f02010d12
@@ -417290,12 +417364,1358 @@ end
 endclass
 eval
 cm 0 0 3 0 doit UndefinedObject 0 2
-src at 23481 23501
-lines 0 466
+src at 24714 24734
+lines 0 482
 temps
 code 07000f010011
 global LearnTexts
 sym install
+end
+file 99-learnapp.st 15858 416582531
+class define LearnLine Object 15 -
+ivars text action
+method c
+cm 1 0 5 0 text: LearnLine 1 2
+src at 1169 1225
+lines 0 1
+temps aString
+code 000f00000500010f01021112
+sym new
+sym setText:action:
+end
+method c
+cm 2 0 5 0 text:action: LearnLine 1 2
+src at 1247 1323
+lines 0 1
+temps aString anArray
+code 000f0000050005010f01021112
+sym new
+sym setText:action:
+end
+method i
+cm 2 0 3 0 setText:action: LearnLine 0 0
+src at 1326 1397
+lines 0 1
+temps aString anArray
+code 05000a000d05010a010d12
+end
+method i
+cm 0 0 3 -2 text LearnLine 0 0
+src at 1400 1414
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 action LearnLine 0 0
+src at 1417 1435
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -2 displayString LearnLine 0 0
+src at 1438 1461
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 1 0 4 0 printOn: LearnLine 0 1
+src at 1464 1509
+lines 0 1
+temps aStream
+code 050006000f00010d12
+sym nextPutAll:
+end
+endclass
+class define LearnSession Object 26 -
+ivars learner store graph plan index item results day feedback
+method c
+cm 4 0 7 0 learner:store:graph:day: LearnSession 1 2
+src at 1632 1786
+lines 0 2
+temps aLearner aStoreOrNil aGraph anInteger
+code 000f000005000501050205030f01041112
+sym new
+sym setLearner:store:graph:day:
+end
+method i
+cm 4 0 8 0 setLearner:store:graph:day: LearnSession 0 10
+src at 1789 2142
+lines 0 2 20 3 50 4 63 5
+temps aLearner aStoreOrNil aGraph anInteger
+code 05000a000d05010a010d05020a020d05030a070d0700060206000f0100060706000f020006000f03000f04050f05000a030d04060a040d07070f08000a060d000f09000d12
+global SessionPlanner
+sym model
+sym minutesPerSession
+sym id
+sym graph:model:day:minutes:learner:
+sym plan
+int 0
+global OrderedCollection
+sym new
+sym next
+end
+method i
+cm 0 0 3 -2 learner LearnSession 0 0
+src at 2145 2165
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -4 graph LearnSession 0 0
+src at 2168 2184
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 plan LearnSession 0 0
+src at 2187 2201
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -9 day LearnSession 0 0
+src at 2204 2216
+lines 0 1
+temps
+code 06071112
+end
+method i
+cm 0 0 5 0 activity LearnSession 0 4
+src at 2269 2356
+lines 0 1
+temps
+code 0604040006031c01000f0202151900060306041c0301141a00011112
+int 1
+sym size
+sym between:and:
+sym at:
+end
+method i
+cm 0 0 3 -7 item LearnSession 0 0
+src at 2359 2373
+lines 0 1
+temps
+code 06051112
+end
+method i
+cm 0 0 3 -6 position LearnSession 0 0
+src at 2376 2395
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 0 0 3 -8 results LearnSession 0 0
+src at 2398 2418
+lines 0 1
+temps
+code 06061112
+end
+method i
+cm 0 0 3 -10 feedback LearnSession 0 0
+src at 2468 2490
+lines 0 1
+temps
+code 06081112
+end
+method i
+cm 0 0 4 0 isOver LearnSession 0 2
+src at 2493 2522
+lines 0 1
+temps
+code 060406031c00001a01031112
+sym size
+sym >
+end
+method i
+cm 0 0 4 0 next LearnSession 0 5
+src at 2525 2651
+lines 0 2 4 3 14 4
+temps
+code 010a080d060404001a01000a040d000f020015190001142300060306041c03010f04000a050d12
+int 1
+sym +
+sym isOver
+sym at:
+sym item
+end
+method i
+cm 1 2 7 0 answer: LearnSession 0 20
+src at 2654 3127
+lines 0 3 38 4 48 5 64 6 73 7 96 8 106 9 139 10 144 11
+temps aString v a
+code 000f00001614000608011a0109031a010914150002152400070204030f04011101142500010d060505000f050109010d070606050500050106070f070409020d0601011a0109156000060005020f08010d06000f0900050206070f0a0214690006010600170b0f0c020d0606070d040e0f0f010e0410000f11000f12020d0e040e05010f12020d0f13010d05010a080d05011112
+sym isOver
+sym ==
+global LearnError
+str 6c6561726e3a206e6f207175657374696f6e2077616974696e67
+sym signal:
+sym correct:
+global Attempt
+sym item:response:verdict:time:
+sym record:
+sym model
+sym observe:day:
+block
+cm 1 0 5 0 . LearnSession 0 3
+src -
+lines 0 8
+temps l
+code 05000801020f00010d05000f010008010206070f020213
+sym record:
+sym model
+sym observe:day:
+end
+sym update:do:
+global Array
+int 2
+sym basicNew:
+int 1
+sym activity
+sym basicAt:put:
+sym add:
+end
+method i
+cm 0 0 4 0 stop LearnSession 0 3
+src at 3130 3191
+lines 0 1
+temps
+code 06031c000004011a02000a040d010a050d010a080d12
+sym size
+int 1
+sym +
+end
+method i
+cm 0 0 4 0 correctCount LearnSession 0 2
+src at 3194 3253
+lines 0 1
+temps
+code 060617000f01011112
+block
+cm 1 0 4 0 . LearnSession 0 3
+src -
+lines 0 1
+temps r
+code 050004001c01010f020013
+int 2
+sym at:
+sym isCorrect
+end
+sym count:
+end
+method i
+cm 0 0 4 0 grade LearnSession 0 8
+src at 3312 3400
+lines 0 1
+temps
+code 06060f0000150f0004011101141000010d000f020004031a040806061c05000f06010f07001112
+sym isEmpty
+int 0
+sym correctCount
+int 20
+sym *
+sym size
+sym /
+sym rounded
+end
+method i
+cm 0 0 4 0 misconceptionsSeen LearnSession 0 5
+src at 3403 3505
+lines 0 1
+temps
+code 060617000f01010f020017030f04011112
+block
+cm 1 0 4 0 . LearnSession 0 3
+src -
+lines 0 1
+temps r
+code 050004001c01010f020013
+int 2
+sym at:
+sym misconception
+end
+sym collect:
+sym asSet
+block
+cm 1 0 4 0 . LearnSession 0 1
+src -
+lines 0 1
+temps m
+code 0500011a000913
+sym ==
+end
+sym reject:
+end
+endclass
+class define LearnScreens Object 73 -
+ivars learner graph session lines
+method c
+cm 0 0 3 -1000003 names LearnScreens 1 1
+src at 3599 3641
+lines 0 1
+temps
+code 04001112
+array 4
+sym home
+sym session
+sym map
+sym summary
+end
+method c
+cm 3 0 6 0 learner:graph:session: LearnScreens 1 2
+src at 3666 3782
+lines 0 1
+temps aLearner aGraph aSession
+code 000f00000500050105020f01031112
+sym new
+sym setLearner:graph:session:
+end
+method c
+cm 1 1 4 0 text: LearnScreens 1 7
+src at 3807 3934
+lines 0 3 13 4 21 5
+temps lines s
+code 070007010f02000f030109010d050017040f05010d05010f06001112
+global WriteStream
+global String
+sym new
+sym on:
+block
+cm 1 0 5 0 . LearnScreens 1 3
+src -
+lines 0 4
+temps l
+code 0801010e05000f00000f01010d0f020013
+sym text
+sym nextPutAll:
+sym nl
+end
+sym do:
+sym contents
+end
+method c
+cm 1 0 5 0 checksumOf: LearnScreens 1 3
+src at 3959 4020
+lines 0 1
+temps lines
+code 07000005000f01010f02011112
+global Sha256
+sym text:
+sym hexDigestOf:
+end
+method i
+cm 3 0 3 0 setLearner:graph:session: LearnScreens 0 0
+src at 4023 4137
+lines 0 1
+temps aLearner aGraph aSession
+code 05000a000d05010a010d05020a020d12
+end
+method i
+cm 1 0 4 0 t: LearnScreens 0 2
+src at 4140 4168
+lines 0 1
+temps aKey
+code 070005000f01011112
+global I18n
+sym text:
+end
+method i
+cm 2 0 5 0 t:with: LearnScreens 0 2
+src at 4171 4230
+lines 0 1
+temps aKey assocs
+code 0700050005010f01021112
+global I18n
+sym text:arguments:
+end
+method i
+cm 1 0 5 0 add: LearnScreens 0 3
+src at 4233 4286
+lines 0 1
+temps aString
+code 0603070005000f01010f02010d12
+global LearnLine
+sym text:
+sym add:
+end
+method i
+cm 2 0 6 0 add:action: LearnScreens 0 3
+src at 4289 4374
+lines 0 1
+temps aString anArray
+code 06030700050005010f01020f02010d12
+global LearnLine
+sym text:action:
+sym add:
+end
+method i
+cm 1 0 5 0 render: LearnScreens 0 14
+src at 4377 4619
+lines 0 2 8 3 43 4 58 5
+temps aScreen
+code 07000f01000a030d07020f030005000f040115190001142a000705040605000f07000f08010f090111010d000500040a0f08010f0b000f0c010d06030f0d001112
+global OrderedCollection
+sym new
+global LearnScreens
+sym names
+sym includes:
+global LearnError
+str 6c6561726e3a206e6f2073637265656e20
+sym printString
+sym ,
+sym signal:
+str 53637265656e
+sym asSymbol
+sym perform:
+sym asArray
+end
+method i
+cm 1 1 6 0 bar: LearnScreens 0 9
+src at 4668 4793
+lines 0 3 13 4
+temps known n
+code 050004001a01080f020009010d0703050104040f05020703040005011a060104070f05020f08011112
+int 10
+sym *
+sym rounded
+global String
+char 35
+sym new:withAll:
+sym -
+char 46
+sym ,
+end
+method i
+cm 0 1 11 0 homeScreen LearnScreens 0 32
+src at 4796 5388
+lines 0 3 35 4 87 5 94 6 107 7 120 8 127 9 138 10
+temps started
+code 00000400070104020f03010e0402040406000f04000f05010f06020d0f07020f08010d000004090701040a0f03010e0402040b06000f0b000f05010f06020d0e040a040c06000f0d000f05010f06020d0f07020f08010d00040e0f08010d0000040f0f100104110f12020d000004130f100104140f12020d0004150f08010d06000f16000f170009000d00000418070104190f03010e0402041a0500171b0f1c010f05010f06020d0e040a041d05001c1e000f05010f06020d0e0419041f06011c1e000f05010f06020d0f07020f08010d12
+sym learn.ui.hello
+global Array
+int 1
+sym basicNew:
+sym name
+sym ->
+sym basicAt:put:
+sym t:with:
+sym add:
+sym learn.ui.profile
+int 2
+sym level
+sym minutes
+sym minutesPerSession
+str 
+sym learn.ui.start
+sym t:
+array 1
+sym start
+sym add:action:
+sym learn.ui.openMap
+array 1
+sym map
+str 
+sym model
+sym startedNotions
+sym learn.ui.progress
+int 3
+sym mastered
+block
+cm 1 0 4 0 . LearnScreens 0 2
+src -
+lines 0 10
+temps id
+code 06000f000005000f010113
+sym model
+sym isMastered:
+end
+sym count:
+sym started
+sym size
+sym total
+end
+method i
+cm 0 1 12 0 sessionScreen LearnScreens 0 43
+src at 5391 6115
+lines 0 3 40 4 48 5 52 6 62 5 101 6 157 7 176 8 183 9 196 10 203 11 215 12 230 13
+temps a
+code 0602011a000916110006020f010014120002152600000004020f030104040f05021101142700010d06020f060009000d00000407070804090f0a010e040b040c06020f0d000f0e010f0f020d0e0410041106020f12001c13000f0e010f0f020d0e0414041500041605000f15000f17010f18000f03010f0e010f0f020d0e04090419060105000f19001c1a010f1b000f0e010f0f020d0f1c020f1d010d00041e0005000f1f000f03010f17010f1d010d0004200f1d010d0006020f21000f22000f1d010d0004230f1d010d06020f2400011a000915e600000004250f030104260f05021403010006020f24000f27010d0004280f1d010d000004290f0301042a0f05020d12
+sym ==
+sym isOver
+sym learn.ui.noSession
+sym t:
+array 1
+sym start
+sym add:action:
+sym activity
+sym learn.ui.question
+global Array
+int 4
+sym basicNew:
+int 1
+sym n
+sym position
+sym ->
+sym basicAt:put:
+int 2
+sym total
+sym plan
+sym size
+int 3
+sym kind
+str 6c6561726e2e61637469766974792e
+sym ,
+sym asSymbol
+sym notion
+sym at:
+sym name
+sym t:with:
+sym add:
+str 2020
+sym reason
+str 
+sym item
+sym statement
+str 
+sym feedback
+sym learn.ui.answerHere
+array 1
+sym answer
+sym feedbackLines:
+str 
+sym learn.ui.continue
+array 1
+sym next
+end
+method i
+cm 1 1 12 0 feedbackLines: LearnScreens 0 28
+src at 6118 6631
+lines 0 3 10 4 71 5 126 6 142 7 155 8
+temps v n
+code 0005000f00000f01010d05000f020004031a0409154500000405000406070704080f09010e0408040a0005000f0b000f0c010f0d010f0e020d0f0f020f10010f0101144600010d05000f110015530001147d00000412000413070704080f09010e0408041406020f15000f14000f0d010f0e020d0f0f020f10010f01010d05000f1600011a0409158e000114c700060105000f16000f170109010d000418000419070704080f09010e0408041a050105000f16000f1b010f0d010f0e020d0f0f020f10010f01010d12
+sym message
+sym add:
+sym verdict
+sym wrongForm
+sym ==
+str 2020
+sym learn.ui.expectedForm
+global Array
+int 1
+sym basicNew:
+sym form
+sym detail
+sym t:
+sym ->
+sym basicAt:put:
+sym t:with:
+sym ,
+sym isCorrect
+str 2020
+sym learn.ui.expected
+sym answer
+sym item
+sym misconception
+sym notionOfMisconception:
+str 2020
+sym learn.ui.misconception
+sym text
+sym describeMisconception:
+end
+method i
+cm 0 0 5 0 mapScreen LearnScreens 0 9
+src at 6684 7161
+lines 0 2 11 3 21 9
+temps
+code 000004000f01010f02010d07030f040017050f060117070f08010d12
+sym learn.ui.mapTitle
+sym t:
+sym add:
+global Notion
+sym levels
+block
+cm 1 0 4 0 . LearnScreens 0 2
+src -
+lines 0 3
+temps l
+code 060105000f00010f010013
+sym atLevel:
+sym notEmpty
+end
+sym select:
+block
+cm 1 0 4 0 . LearnScreens 0 6
+src -
+lines 0 4 7 5 17 6 24 9
+temps lv
+code 0004000f01010d0005000f02000f01010d060105000f030117040f050113
+str 
+sym add:
+sym asString
+sym atLevel:
+block
+cm 1 2 8 0 . LearnScreens 0 22
+src -
+lines 0 7 16 8 38 9
+temps n m known
+code 06000f000005000f01000f020109010d0501011a0309151e00040414230005010f050009020d0004060005020f07010f080104090f08010005010f0a010f0801040b0f080105000f0c000f0801040d0f08010005000f0e010f0801070f04100f11010e041204130f14020d0e041005000f01000f14020d0f150213
+sym model
+sym id
+sym masteryOf:
+sym ==
+int 0
+sym known
+str 2020
+sym bar:
+sym ,
+str 20
+sym gradeText:
+str 2020
+sym name
+str 20e2809420
+sym reasonOf:
+global Array
+int 2
+sym basicNew:
+int 1
+sym notion
+sym basicAt:put:
+sym add:action:
+end
+sym do:
+end
+sym do:
+end
+method i
+cm 1 0 5 0 gradeText: LearnScreens 0 8
+src at 7164 7285
+lines 0 2 18 3
+temps aMastery
+code 0500011a000915100004011101141100010d05000f0200040304040f050204060f07011112
+sym ==
+str 202d2d2f3230
+sym grade
+char 32
+int 3
+sym printPaddedWith:to:
+str 2f3230
+sym ,
+end
+method i
+cm 1 4 10 0 reasonOf: LearnScreens 0 30
+src at 7321 8140
+lines 0 3 8 4 21 5 82 6 104 7 122 8 168 9 198 10 216 11 237 12
+temps n model missing fragile s
+code 06000f000009010d050105000f01000f0201156600050105000f01000f0301011a0409164e00050105000f01000f030106020e011a04091540000d040514480009040d05040f06000f0701144f0003155b000004080f090114610000040a0f09011101146700010d060105000f01000f0b01170c0f0d0109030d05030f0e001586000114a70000040f071004110f12010e041104130005030f14010f15010f16020d0f170211010d050105000f01000f1801011a040916c4000004190f0901110114c500010d060105000f01000f0b01171a0f1b0109020d05020f0e0015eb0000041c0f0901110114ec00010d00041d071004110f12010e041104130005020f14010f15010f16020d0f17021112
+sym model
+sym id
+sym isMastered:
+sym memoryOf:
+sym ==
+int 0
+sym day
+sym isDue:
+sym learn.state.review
+sym t:
+sym learn.state.mastered
+sym prerequisitesOf:
+block
+cm 1 0 4 0 . LearnScreens 0 2
+src -
+lines 0 7
+temps p
+code 08010105000f00000f010113
+sym id
+sym isFragile:
+end
+sym select:
+sym isEmpty
+sym learn.state.fragile
+global Array
+int 1
+sym basicNew:
+sym notions
+sym names:
+sym ->
+sym basicAt:put:
+sym t:with:
+sym masteryOf:
+sym learn.state.inProgress
+block
+cm 1 0 4 0 . LearnScreens 0 2
+src -
+lines 0 10
+temps p
+code 08010105000f00000f010113
+sym id
+sym isMastered:
+end
+sym reject:
+sym learn.state.ready
+sym learn.state.locked
+end
+method i
+cm 1 0 5 0 names: LearnScreens 0 3
+src at 8143 8259
+lines 0 1
+temps notions
+code 0500040017010f02021112
+str 
+block
+cm 2 0 4 0 . LearnScreens 0 4
+src -
+lines 0 1
+temps acc n
+code 05000f000015100005010f0100141f00050004020f030105010f01000f030113
+sym isEmpty
+sym name
+str 2c20
+sym ,
+end
+sym inject:into:
+end
+method i
+cm 0 1 10 0 summaryScreen LearnScreens 0 33
+src at 8262 9054
+lines 0 3 26 4 37 5 109 6 116 7 135 9 141 10 149 11 161 12 168 13 179 14
+temps ms
+code 0602011a0009151800000004010f02010f03011101141900010d000004040f02010f03010d00000405070604070f08010e0409040a06020f0b000f0c010f0d020d0e040e040f06020f10001c11000f0c010f0d020d0e0407041206020f12000f0c010f0d020d0f13020f03010d0004140f03010d06020f100017150f16010f17000f18000f1900171a0f1b010d06020f1c0009000d05000f1d0015a1000114c00000041e0f03010d0000041f0f02010f03010d05000f18000f190017200f1b010d12
+sym ==
+sym learn.ui.noSummary
+sym t:
+sym add:
+sym learn.ui.summaryTitle
+sym learn.ui.summaryScore
+global Array
+int 3
+sym basicNew:
+int 1
+sym right
+sym correctCount
+sym ->
+sym basicAt:put:
+int 2
+sym total
+sym results
+sym size
+sym grade
+sym t:with:
+str 
+block
+cm 1 0 4 0 . LearnScreens 0 3
+src -
+lines 0 7
+temps r
+code 050004001c01010f020013
+int 1
+sym at:
+sym notion
+end
+sym collect:
+sym asSet
+sym asArray
+sym sort
+block
+cm 1 1 6 0 . LearnScreens 0 12
+src -
+lines 0 8 13 9
+temps id m
+code 06000f000005000f010109010d0004020005010f03000f04010f050104060f05010005010f07010f050104080f0501060105001c09010f0a000f05010f0b0113
+sym model
+sym masteryOf:
+str 2020
+sym known
+sym bar:
+sym ,
+str 20
+sym gradeText:
+str 2020
+sym at:
+sym name
+sym add:
+end
+sym do:
+sym misconceptionsSeen
+sym isEmpty
+str 
+sym learn.ui.toWorkOn
+block
+cm 1 0 6 0 . LearnScreens 0 5
+src -
+lines 0 14
+temps m
+code 000400060105000f010105000f02010f03010f040113
+str 2020
+sym notionOfMisconception:
+sym describeMisconception:
+sym ,
+sym add:
+end
+end
+endclass
+class define LearnTool Application 182 -
+ivars store learner graph session screens view status screen day
+method c
+cm 0 0 3 -1000003 appName LearnTool 1 1
+src at 9178 9202
+lines 0 1
+temps
+code 04001112
+str 41707072656e647265
+end
+method c
+cm 0 0 3 -1000003 appInitial LearnTool 1 1
+src at 9224 9242
+lines 0 1
+temps
+code 04001112
+char 75
+end
+method c
+cm 0 0 3 -1000003 appDescription LearnTool 1 1
+src at 9264 9346
+lines 0 1
+temps
+code 04001112
+str 61707072656e7469737361676520616461707461746966203a206d617468732c2073c3a9616e6365732c20636172746520646573206e6f74696f6e73
+end
+method c
+cm 0 0 3 -1000003 appCategory LearnTool 1 1
+src at 9368 9396
+lines 0 1
+temps
+code 04001112
+str 41707072656e647265
+end
+method c
+cm 1 1 6 0 defineActions: LearnTool 1 12
+src at 9418 9840
+lines 0 3 7 4 12 5 24 6 36 7
+temps a act
+code 0005001000010d170109010d05010402040317040f05030d05010406040717080f05030d05010409040a170b0f05030d12
+sym defineActions:
+block
+cm 3 0 6 0 . LearnTool 1 4
+src -
+lines 0 4
+temps name label blk
+code 0801000500050105020f00030e04010f02010d0f030013
+sym name:label:do:
+str 53c3a9616e6365
+sym category:
+sym yourself
+end
+sym startSession
+str 436f6d6d656e63657220756e652073c3a9616e6365
+block
+cm 1 0 3 0 . LearnTool 1 1
+src -
+lines 0 5
+temps t
+code 05000f000013
+sym startSession
+end
+sym value:value:value:
+sym stopSession
+str 5465726d696e6572206c612073c3a9616e6365
+block
+cm 1 0 3 0 . LearnTool 1 1
+src -
+lines 0 6
+temps t
+code 05000f000013
+sym stopSession
+end
+sym showMap
+str 436172746520646573206e6f74696f6e73
+block
+cm 1 0 4 0 . LearnTool 1 2
+src -
+lines 0 7
+temps t
+code 050004000f010113
+sym map
+sym showScreen:
+end
+end
+method c
+cm 1 0 5 0 defineKeys: LearnTool 1 8
+src at 9862 10019
+lines 0 2 7 3 17 4 27 5
+temps k
+code 0005001000010d0500040104020f03020d0500040404050f03020d0500040604070f03020d12
+sym defineKeys:
+str 4374726c2d53
+sym startSession
+sym bind:to:
+str 4374726c2d54
+sym stopSession
+str 4374726c2d4d
+sym showMap
+end
+method i
+cm 0 0 6 0 start LearnTool 0 6
+src at 10098 10176
+lines 0 1
+temps
+code 000700040104020f03020104040f05030d12
+global Learner
+str 6c6f63616c
+str c3896cc3a87665
+sym id:name:
+int 0
+sym openOn:store:day:
+end
+method i
+cm 3 2 6 0 openOn:store:day: LearnTool 0 32
+src at 10252 11154
+lines 0 3 19 4 40 5 49 6 57 7 65 8 76 9 84 10 92 11 100 12 108 13 116 14 131 15 146 16 154 17 169 18 184 19 203 20 217 21 224 22
+temps aLearner aStoreOrNil anInteger h v
+code 05000a0f0d05010a0e0d05020a160d010a110d0610011a000915260007010f02000a10142700010d0613011a000915d70007030f04000a120d061217050f06010d061207070f08000f09010d0612170a0f0b010d07030f04000a130d0613170c0f0d010d070e0f04000a140d070f0f040009030d05030612071004110f12010f13020d05030613071004140f15010f13020d07160f040009040d05040503071004140f15010f13020d05040614071004140f12010f13020d0005040717001c18000f19000f1a010f1b020d000f1c0006130f1d0114d800010d00041e0f1f010d001112
+sym ==
+global KnowledgeGraph
+sym maths
+global ListView
+sym new
+block
+cm 1 0 5 0 . LearnTool 0 5
+src -
+lines 0 7
+temps s
+code 0700040105000f02010f03000f040113
+global I18n
+str 6c6561726e2e73637265656e2e
+sym ,
+sym asSymbol
+sym text:
+end
+sym displayBlock:
+global LearnScreens
+sym names
+sym items:
+block
+cm 1 0 4 0 . LearnTool 0 1
+src -
+lines 0 9
+temps s
+code 0005000f000113
+sym show:
+end
+sym onSelect:
+block
+cm 1 0 4 0 . LearnTool 0 1
+src -
+lines 0 11
+temps line
+code 0005000f000113
+sym act:
+end
+sym onOpen:
+global StatusBar
+global Horizontal
+global Constraint
+int 18
+sym fixed:
+sym add:size:
+int 1
+sym fr:
+global Vertical
+global I18n
+sym class
+sym appName
+sym ui:
+sym open:title:
+sym mainWindow
+sym focusView:
+sym home
+sym showScreen:
+end
+method i
+cm 0 0 3 -17 learner LearnTool 0 0
+src at 11157 11177
+lines 0 1
+temps
+code 060f1112
+end
+method i
+cm 0 0 3 -19 session LearnTool 0 0
+src at 11180 11200
+lines 0 1
+temps
+code 06111112
+end
+method i
+cm 0 0 3 -23 screen LearnTool 0 0
+src at 11203 11221
+lines 0 1
+temps
+code 06151112
+end
+method i
+cm 0 0 3 -21 view LearnTool 0 0
+src at 11224 11238
+lines 0 1
+temps
+code 06131112
+end
+method i
+cm 0 0 3 -24 day LearnTool 0 0
+src at 11241 11253
+lines 0 1
+temps
+code 06161112
+end
+method i
+cm 1 0 3 -1022 day: LearnTool 0 0
+src at 11256 11291
+lines 0 1
+temps anInteger
+code 05000a160d12
+end
+method i
+cm 1 0 6 0 lines: LearnTool 0 3
+src at 11294 11391
+lines 0 1
+temps aScreen
+code 0700060f061006110f010305000f02011112
+global LearnScreens
+sym learner:graph:session:
+sym render:
+end
+method i
+cm 1 0 10 0 show: LearnTool 0 22
+src at 11394 11693
+lines 0 2 5 3 17 4 48 5
+temps aScreen
+code 05000a150d06130005000f00010f01010d0613040206130f03001c04000f0501170617070f080204020f09010f0a010d0614070b040c070d040e0f0f010e04020410060f0f10000f11010f12020d0e040e041306160f11010f12020d0f14020f15010d12
+sym lines:
+sym items:
+int 1
+sym items
+sym size
+sym to:
+block
+cm 1 0 4 0 . LearnTool 0 4
+src -
+lines 0 4
+temps i
+code 06130f000005001c01010f0200011a0309031a030913
+sym items
+sym at:
+sym action
+sym ==
+end
+block
+cm 0 0 3 0 . LearnTool 0 1
+src -
+lines 0 4
+temps
+code 040013
+int 1
+end
+sym detect:ifNone:
+sym max:
+sym selectSilently:
+global I18n
+sym learn.ui.status
+global Array
+int 2
+sym basicNew:
+sym name
+sym ->
+sym basicAt:put:
+sym day
+sym text:arguments:
+sym left:
+end
+method i
+cm 1 0 5 0 showScreen: LearnTool 0 5
+src at 11696 11801
+lines 0 1
+temps aScreen
+code 061207000f010005000f02010f03010d0005000f04010d12
+global LearnScreens
+sym names
+sym indexOf:
+sym selectSilently:
+sym show:
+end
+method i
+cm 1 1 4 0 act: LearnTool 0 11
+src at 11804 12084
+lines 0 3 8 4 25 5 49 6 75 7 99 8
+temps aLine a
+code 05000f000009010d0501011a0109151700001101141800010d05010f020004031a0109152f00000f04001101143000010d05010f020004051a01091549000004050f06011101144a00010d05010f020004071a0109156100000f08001101146200010d05010f020004091a0109157900000f0a001101147a00010d12
+sym action
+sym ==
+sym first
+sym start
+sym startSession
+sym map
+sym showScreen:
+sym answer
+sym askAnswer
+sym next
+sym nextItem
+end
+method i
+cm 0 0 7 0 startSession LearnTool 0 5
+src at 12087 12236
+lines 0 2 16 3 23 4
+temps
+code 0700060f060e061006160f01040a110d0004020f03010d000f04000d12
+global LearnSession
+sym learner:store:graph:day:
+sym session
+sym showScreen:
+sym askAnswer
+end
+method i
+cm 0 0 7 0 askAnswer LearnTool 0 10
+src at 12239 12463
+lines 0 2 49 3
+temps
+code 0611011a000916250006110f010016210006110f0200011a0009031a00091422000214260002152f00001101143000010d0600070304040f05010406170717080f09040d12
+sym ==
+sym isOver
+sym feedback
+global I18n
+sym learn.ui.yourAnswer
+sym text:
+str 
+block
+cm 1 0 4 0 . LearnTool 0 1
+src -
+lines 0 3
+temps s
+code 0005000f000113
+sym answer:
+end
+block
+cm 0 0 3 0 . LearnTool 0 1
+src -
+lines 0 3
+temps
+code 000f000013
+sym stopSession
+end
+sym prompt:initial:then:else:
+end
+method i
+cm 1 0 4 0 answer: LearnTool 0 3
+src at 12466 12546
+lines 0 2 8 3
+temps aString
+code 061105000f00010d0004010f02010d12
+sym answer:
+sym session
+sym showScreen:
+end
+method i
+cm 0 0 4 0 nextItem LearnTool 0 6
+src at 12549 12674
+lines 0 2 6 3 25 4 32 5
+temps
+code 06110f00000d06110f0100151700000f02001101141800010d0004030f04010d000f05000d12
+sym next
+sym isOver
+sym finish
+sym session
+sym showScreen:
+sym askAnswer
+end
+method i
+cm 0 0 4 0 stopSession LearnTool 0 3
+src at 12677 12743
+lines 0 1
+temps
+code 0611011a0009150d000114170006110f01000d000f02000d12
+sym ==
+sym stop
+sym finish
+end
+method i
+cm 0 0 4 0 finish LearnTool 0 4
+src at 12746 12798
+lines 0 1
+temps
+code 061604001a01000a160d0004020f03010d12
+int 1
+sym +
+sym summary
+sym showScreen:
+end
+endclass
+class classExtend LearnTexts - 275 -
+method c
+cm 0 0 3 -1000003 appEntries LearnTexts 1 1
+src at 12872 15379
+lines 0 28
+temps
+code 04001112
+array 29
+array 3
+sym learn.screen.home
+str 486f6d65
+str 4163637565696c
+array 3
+sym learn.screen.session
+str 53657373696f6e
+str 53c3a9616e6365
+array 3
+sym learn.screen.map
+str 4e6f74696f6e206d6170
+str 436172746520646573206e6f74696f6e73
+array 3
+sym learn.screen.summary
+str 53756d6d617279
+str 42696c616e
+array 3
+sym learn.ui.hello
+str 48656c6c6f207b6e616d657d21
+str 426f6e6a6f7572207b6e616d657d2021
+array 3
+sym learn.ui.profile
+str 4c6576656c207b6c6576656c7d2c2073657373696f6e73206f66207b6d696e757465737d206d696e75746573
+str 4e6976656175207b6c6576656c7d2c2073c3a9616e636573206465207b6d696e757465737d206d696e75746573
+array 3
+sym learn.ui.start
+str e296b620537461727420612073657373696f6e20284374726c2d5329
+str e296b620436f6d6d656e63657220756e652073c3a9616e636520284374726c2d5329
+array 3
+sym learn.ui.openMap
+str e296b6204e6f74696f6e206d617020284374726c2d4d29
+str e296b620436172746520646573206e6f74696f6e7320284374726c2d4d29
+array 3
+sym learn.ui.progress
+str 7b6d617374657265647d206e6f74696f6e73206d617374657265642c207b737461727465647d20737461727465642c206f7574206f66207b746f74616c7d
+str 7b6d617374657265647d206e6f74696f6e73206d61c3ae74726973c3a965732c207b737461727465647d20636f6d6d656e63c3a965732c20737572207b746f74616c7d
+array 3
+sym learn.ui.noSession
+str 4e6f2073657373696f6e20696e2070726f67726573732e20e296b6205374617274206f6e65
+str 5061732064652073c3a9616e636520656e20636f7572732e20e296b620456e20636f6d6d656e63657220756e65
+array 3
+sym learn.ui.question
+str 5175657374696f6e207b6e7d2f7b746f74616c7d20e28094207b6b696e647d20e28094207b6e6f74696f6e7d
+str 5175657374696f6e207b6e7d2f7b746f74616c7d20e28094207b6b696e647d20e28094207b6e6f74696f6e7d
+array 3
+sym learn.ui.answerHere
+str e296b620416e73776572
+str e296b62052c3a9706f6e647265
+array 3
+sym learn.ui.yourAnswer
+str 596f757220616e737765723a
+str 54612072c3a9706f6e7365203a
+array 3
+sym learn.ui.continue
+str e296b620436f6e74696e75652028456e74657229
+str e296b620436f6e74696e7565722028456e7472c3a96529
+array 3
+sym learn.ui.expected
+str 457870656374656420616e737765723a207b616e737765727d
+str 52c3a9706f6e736520617474656e647565203a207b616e737765727d
+array 3
+sym learn.ui.expectedForm
+str 457870656374656420666f726d3a207b666f726d7d
+str 466f726d6520617474656e647565203a207b666f726d7d
+array 3
+sym learn.ui.misconception
+str 506f737369626c6520636f6e667573696f6e3a207b746578747d
+str 436f6e667573696f6e20706f737369626c65203a207b746578747d
+array 3
+sym learn.ui.mapTitle
+str 4e6f74696f6e206d61703a206d6173746572792c206772616465206f7574206f662032302c207374617465
+str 436172746520646573206e6f74696f6e73203a206d61c3ae74726973652c206e6f7465207375722032302c20c3a9746174
+array 3
+sym learn.ui.noSummary
+str 4e6f2073657373696f6e20706c61796564207965742e
+str 417563756e652073c3a9616e6365206a6f75c3a96520706f7572206c27696e7374616e742e
+array 3
+sym learn.ui.summaryTitle
+str 53657373696f6e2073756d6d617279
+str 42696c616e206465206c612073c3a9616e6365
+array 3
+sym learn.ui.summaryScore
+str 7b72696768747d20726967687420616e7377657273206f7574206f66207b746f74616c7d3a207b67726164657d2f3230
+str 7b72696768747d20626f6e6e65732072c3a9706f6e73657320737572207b746f74616c7d203a207b67726164657d2f3230
+array 3
+sym learn.ui.toWorkOn
+str 546f20776f726b206f6e3a
+str c380207472617661696c6c6572203a
+array 3
+sym learn.ui.status
+str 7b6e616d657d20e2809420646179207b6461797d
+str 7b6e616d657d20e28094206a6f7572207b6461797d
+array 3
+sym learn.state.mastered
+str 6d61737465726564
+str 6d61c3ae74726973c3a965
+array 3
+sym learn.state.review
+str 6d617374657265642c2064756520666f7220726576696577
+str 6d61c3ae74726973c3a9652c20c3a0207265766f6972
+array 3
+sym learn.state.fragile
+str 66726167696c65207072657265717569736974653a207b6e6f74696f6e737d
+str 7072c3a97265717569732066726167696c65203a207b6e6f74696f6e737d
+array 3
+sym learn.state.inProgress
+str 696e2070726f6772657373
+str 656e20636f757273
+array 3
+sym learn.state.ready
+str 726561647920746f207374617274
+str 7072c3aa746520c3a020636f6d6d656e636572
+array 3
+sym learn.state.locked
+str 66697273743a207b6e6f74696f6e737d
+str 642761626f7264203a207b6e6f74696f6e737d
+end
+method c
+cm 0 0 6 0 installApp LearnTexts 1 8
+src at 15382 15572
+lines 0 2 10 3
+temps
+code 000f000017010f02010d07030404040504060f07030d12
+sym appEntries
+block
+cm 1 0 7 0 . LearnTexts 1 6
+src -
+lines 0 2
+temps e
+code 0700050004011c0201050004031c0201050004041c02010f050313
+global I18n
+int 1
+sym at:
+int 2
+int 3
+sym registerMessage:english:french:
+end
+sym do:
+global I18n
+sym app.apprendre
+str 4c6561726e
+str 41707072656e647265
+sym register:english:french:
+end
+endclass
+eval
+cm 0 0 4 0 doit UndefinedObject 0 5
+src at 15582 15642
+lines 0 312 6 313
+temps
+code 07000f01000d070207030f040111
+global LearnTexts
+sym installApp
+global Application
+global LearnTool
+sym register:
 end
 file 99-learncas.st 32986 9581503
 class define CasError Error 18 -
@@ -420250,6 +421670,1605 @@ sym signal:
 sym totalDegree
 sym maxDegree
 str 6361733a2064656772656520746f6f2068696768
+end
+endclass
+file 99-learnmastery.st 17775 275139297
+class define Mastery Object 18 -
+ivars notion known attempts successes
+method c
+cm 0 0 3 -1000003 initial Mastery 1 1
+src at 1604 1620
+lines 0 1
+temps
+code 04001112
+float 3FC999999999999A
+end
+method c
+cm 0 0 3 -1000003 learnRate Mastery 1 1
+src at 1640 1659
+lines 0 1
+temps
+code 04001112
+float 3FC3333333333333
+end
+method c
+cm 0 0 3 -1000003 slip Mastery 1 1
+src at 1679 1692
+lines 0 1
+temps
+code 04001112
+float 3FB999999999999A
+end
+method c
+cm 0 0 3 -1000003 guess Mastery 1 1
+src at 1712 1726
+lines 0 1
+temps
+code 04001112
+float 3FC999999999999A
+end
+method c
+cm 0 0 3 -1000003 masteredAt Mastery 1 1
+src at 1746 1766
+lines 0 1
+temps
+code 04001112
+float 3FEE666666666666
+end
+method c
+cm 0 0 3 -1000003 fragileBelow Mastery 1 1
+src at 1786 1807
+lines 0 1
+temps
+code 04001112
+float 3FE3333333333333
+end
+method c
+cm 1 0 4 0 notion: Mastery 1 2
+src at 1827 1869
+lines 0 1
+temps anId
+code 000f000005000f01011112
+sym new
+sym setNotion:
+end
+method i
+cm 1 0 3 0 setNotion: Mastery 0 3
+src at 1872 1963
+lines 0 1
+temps anId
+code 05000a000d07000f01000a010d04020a020d04020a030d12
+global Mastery
+sym initial
+int 0
+end
+method i
+cm 0 0 3 -2 notion Mastery 0 0
+src at 1966 1984
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 known Mastery 0 0
+src at 1987 2003
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 attempts Mastery 0 0
+src at 2006 2028
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 successes Mastery 0 0
+src at 2031 2055
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 1 3 7 0 observe: Mastery 0 9
+src at 2058 2440
+lines 0 3 16 4 21 5 66 6 106 7 129 8 139 9
+temps aBoolean s g post
+code 07000f010009010d07000f020009020d05001542000601040305011a04011a05080601040305011a04011a0508040306011a040105021a05081a06000f0701146700060105011a0508060105011a0508040306011a0401040305021a04011a05081a06000f070109030d0503040305031a040107000f08001a05081a06000a010d060204031a06000a020d0500159c00060304031a06000a03149d00010d12
+global Mastery
+sym slip
+sym guess
+int 1
+sym -
+sym *
+sym +
+sym /
+sym learnRate
+end
+method i
+cm 0 0 5 0 predictedSuccess Mastery 0 7
+src at 2489 2571
+lines 0 1
+temps
+code 0601040007010f02001a03011a0408040006011a030107010f05001a04081a06001112
+int 1
+global Mastery
+sym slip
+sym -
+sym *
+sym guess
+sym +
+end
+method i
+cm 0 0 4 0 isMastered Mastery 0 3
+src at 2574 2617
+lines 0 1
+temps
+code 060107000f01001a02051112
+global Mastery
+sym masteredAt
+sym >=
+end
+method i
+cm 0 0 4 0 isFragile Mastery 0 5
+src at 2620 2683
+lines 0 1
+temps
+code 060204001a0103151700060107020f03001a0402141800031112
+int 0
+sym >
+global Mastery
+sym fragileBelow
+sym <
+end
+method i
+cm 0 0 4 0 isStarted Mastery 0 2
+src at 2686 2713
+lines 0 1
+temps
+code 060204001a01031112
+int 0
+sym >
+end
+method i
+cm 0 0 4 0 grade Mastery 0 3
+src at 2797 2828
+lines 0 1
+temps
+code 060104001a01080f02001112
+int 20
+sym *
+sym rounded
+end
+endclass
+class define MemoryModel Object 52 -
+ivars notion interval ease repetitions due last
+method c
+cm 1 0 4 0 notion: MemoryModel 1 2
+src at 2934 2976
+lines 0 1
+temps anId
+code 000f000005000f01011112
+sym new
+sym setNotion:
+end
+method i
+cm 1 0 3 0 setNotion: MemoryModel 0 2
+src at 2979 3084
+lines 0 1
+temps anId
+code 05000a000d04000a010d04010a020d04000a030d010a040d010a050d12
+int 0
+float 4004000000000000
+end
+method i
+cm 0 0 3 -2 notion MemoryModel 0 0
+src at 3087 3105
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 interval MemoryModel 0 0
+src at 3108 3130
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 ease MemoryModel 0 0
+src at 3133 3147
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -6 due MemoryModel 0 0
+src at 3150 3162
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 0 0 3 -7 last MemoryModel 0 0
+src at 3165 3179
+lines 0 1
+temps
+code 06051112
+end
+method i
+cm 0 0 3 -5 repetitions MemoryModel 0 0
+src at 3182 3210
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 2 0 8 0 review:on: MemoryModel 0 22
+src at 3253 3771
+lines 0 2 38 3 48 4 60 6 70 7 113 8 158 9 163 10
+temps quality day
+code 05000f00001514000500040104020f030214150003151c0001142500070404050f060111010d050004071a0802153c0004010a030d04090a01147000060304091a0a000a030d060304091a0b061555000409146e000603040c1a0b06156400040d146e00060106021a0e080f0f000a010d06020410040205001a11010412040205001a110104131a0e081a0a001a0e081a11011a0a0004140f15010a020d05010a050d050106011a0a000a040d12
+sym isInteger
+int 0
+int 5
+sym between:and:
+global LearnError
+str 6c6561726e3a20626164207175616c697479
+sym signal:
+int 3
+sym <
+int 1
+sym +
+sym =
+int 2
+int 6
+sym *
+sym rounded
+float 3FB999999999999A
+sym -
+float 3FB47AE147AE147B
+float 3F947AE147AE147B
+float 3FF4CCCCCCCCCCCD
+sym max:
+end
+method i
+cm 1 0 4 0 isDue: MemoryModel 0 2
+src at 3774 3818
+lines 0 1
+temps day
+code 0604011a0009161300060405001a0104141400031112
+sym ==
+sym <=
+end
+method i
+cm 1 0 4 0 overdue: MemoryModel 0 4
+src at 3852 3919
+lines 0 1
+temps day
+code 0604011a0009150e000401141a00050006041a020104010f03011112
+sym ==
+int 0
+sym -
+sym max:
+end
+method c
+cm 1 0 4 0 qualityOf: MemoryModel 1 8
+src at 3943 4097
+lines 0 2 19 3 38 4 57 5
+temps aVerdict
+code 050004001a010915110004021101141200010d050004031a010915240004041101142500010d050004051a010915370004061101143800010d04071112
+sym correct
+sym ==
+int 5
+sym wrongForm
+int 3
+sym unreadable
+int 2
+int 1
+end
+endclass
+class define LearnerModel Object 85 -
+ivars masteries memories misconceptions
+method c
+cm 0 0 3 0 new LearnerModel 1 2
+src at 4197 4225
+lines 0 1
+temps
+code 000f00000f01001112
+sym basicNew
+sym setUp
+end
+method i
+cm 0 0 3 0 setUp LearnerModel 0 2
+src at 4228 4327
+lines 0 1
+temps
+code 07000f01000a000d07000f01000a010d07000f01000a020d12
+global Dictionary
+sym new
+end
+method i
+cm 1 0 5 0 masteryOf: LearnerModel 0 2
+src at 4330 4385
+lines 0 1
+temps anId
+code 0600050017000f01021112
+block
+cm 0 0 3 0 . LearnerModel 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym at:ifAbsent:
+end
+method i
+cm 1 0 5 0 mastery: LearnerModel 0 2
+src at 4388 4484
+lines 0 1
+temps anId
+code 0600050017000f01021112
+block
+cm 0 0 6 0 . LearnerModel 0 3
+src -
+lines 0 1
+temps
+code 060008010007000801000f01011c020213
+global Mastery
+sym notion:
+sym at:put:
+end
+sym at:ifAbsent:
+end
+method i
+cm 1 0 5 0 memory: LearnerModel 0 2
+src at 4487 4584
+lines 0 1
+temps anId
+code 0601050017000f01021112
+block
+cm 0 0 6 0 . LearnerModel 0 3
+src -
+lines 0 1
+temps
+code 060108010007000801000f01011c020213
+global MemoryModel
+sym notion:
+sym at:put:
+end
+sym at:ifAbsent:
+end
+method i
+cm 1 0 5 0 memoryOf: LearnerModel 0 2
+src at 4587 4640
+lines 0 1
+temps anId
+code 0601050017000f01021112
+block
+cm 0 0 3 0 . LearnerModel 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym at:ifAbsent:
+end
+method i
+cm 1 1 5 0 known: LearnerModel 0 6
+src at 4643 4746
+lines 0 1
+temps anId m
+code 0600050017000f01020e011a0209151a000d07030f040014220009010d05010f05001112
+block
+cm 0 0 3 0 . LearnerModel 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym ==
+global Mastery
+sym initial
+sym known
+end
+method i
+cm 1 1 5 0 isMastered: LearnerModel 0 4
+src at 4749 4852
+lines 0 1
+temps anId m
+code 0600050017000f01020e011a02091516000d03141e0009010d05010f03001112
+block
+cm 0 0 3 0 . LearnerModel 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym ==
+sym isMastered
+end
+method i
+cm 1 1 5 0 isFragile: LearnerModel 0 4
+src at 4855 4956
+lines 0 1
+temps anId m
+code 0600050017000f01020e011a02091516000d03141e0009010d05010f03001112
+block
+cm 0 0 3 0 . LearnerModel 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym at:ifAbsent:
+sym ==
+sym isFragile
+end
+method i
+cm 0 0 3 -4 misconceptions LearnerModel 0 0
+src at 5001 5035
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 2 0 5 0 noteMisconception:day: LearnerModel 0 1
+src at 5038 5113
+lines 0 1
+temps aSymbol day
+code 0602050005011c00020d12
+sym at:put:
+end
+method i
+cm 1 0 5 0 clearMisconception: LearnerModel 0 2
+src at 5116 5197
+lines 0 1
+temps aSymbol
+code 0602050017000f01020d12
+block
+cm 0 0 3 0 . LearnerModel 0 0
+src -
+lines 0 1
+temps
+code 0113
+end
+sym removeKey:ifAbsent:
+end
+method i
+cm 2 1 5 0 observe:day: LearnerModel 0 14
+src at 5200 5625
+lines 0 3 21 4 51 5 66 6 91 7
+temps anAttempt day ok
+code 05000f000004011a0209151300001101141400010d05000f000004031a0209162f0005000f000004041a02091430000209020d0005000f05000f060105020f07010d0005000f05000f0801070905000f00000f0a0105010f0b020d05000f0c00011a0209156b00011476000005000f0c0005010f0d020d12
+sym verdict
+sym unreadable
+sym ==
+sym correct
+sym wrongForm
+sym notion
+sym mastery:
+sym observe:
+sym memory:
+global MemoryModel
+sym qualityOf:
+sym review:on:
+sym misconception
+sym noteMisconception:day:
+end
+method i
+cm 0 0 3 0 startedNotions LearnerModel 0 3
+src at 5628 5675
+lines 0 1
+temps
+code 06000f00000f01000f02001112
+sym keys
+sym asArray
+sym sort
+end
+endclass
+class define SessionActivity Object 112 -
+ivars kind notion generator seed reason
+method c
+cm 0 0 3 -1000003 kinds SessionActivity 1 1
+src at 5857 5917
+lines 0 1
+temps
+code 04001112
+array 5
+sym review
+sym remediation
+sym practice
+sym new
+sym challenge
+end
+method c
+cm 5 0 8 0 kind:notion:generator:seed:reason: SessionActivity 1 2
+src at 5945 6059
+lines 0 1
+temps k n g s r
+code 000f0000050005010502050305040f01051112
+sym new
+sym setKind:notion:generator:seed:reason:
+end
+method i
+cm 5 0 3 0 setKind:notion:generator:seed:reason: SessionActivity 0 0
+src at 6062 6180
+lines 0 1
+temps k n g s r
+code 05000a000d05010a010d05020a020d05030a030d05040a040d12
+end
+method i
+cm 0 0 3 -2 kind SessionActivity 0 0
+src at 6183 6197
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 0 0 3 -3 notion SessionActivity 0 0
+src at 6200 6218
+lines 0 1
+temps
+code 06011112
+end
+method i
+cm 0 0 3 -4 generator SessionActivity 0 0
+src at 6221 6245
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 0 0 3 -5 seed SessionActivity 0 0
+src at 6248 6262
+lines 0 1
+temps
+code 06031112
+end
+method i
+cm 0 0 3 -6 reason SessionActivity 0 0
+src at 6296 6314
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 0 0 4 0 item SessionActivity 0 3
+src at 6317 6379
+lines 0 1
+temps
+code 070006020f010106030f02011112
+global ExerciseGenerator
+sym forKind:
+sym itemFor:
+end
+method i
+cm 1 0 5 0 printOn: SessionActivity 0 2
+src at 6382 6454
+lines 0 1
+temps aStream
+code 05000e06000f00010d0e0f01000d06010f00010d12
+sym nextPutAll:
+sym space
+end
+endclass
+class define SessionPlanner Object 127 -
+ivars graph model day minutes learnerId random kinds practicable
+method c
+cm 0 0 3 -1000003 secondsPerItem SessionPlanner 1 1
+src at 6624 6646
+lines 0 1
+temps
+code 04001112
+int 90
+end
+method c
+cm 0 0 6 0 zone SessionPlanner 1 7
+src at 6673 6694
+lines 0 1
+temps
+code 070004010f02010e040304040f05020d0e040104060f05020d1112
+global Array
+int 2
+sym basicNew:
+int 1
+float 3FE6666666666666
+sym basicAt:put:
+float 3FEB333333333333
+end
+method c
+cm 5 0 8 0 graph:model:day:minutes:learner: SessionPlanner 1 2
+src at 6721 6837
+lines 0 1
+temps g m d n anId
+code 000f0000050005010502050305040f01051112
+sym new
+sym setGraph:model:day:minutes:learner:
+end
+method i
+cm 5 0 6 0 setGraph:model:day:minutes:learner: SessionPlanner 0 14
+src at 6840 7279
+lines 0 2 25 3 45 4 53 5 64 6
+temps g m d n anId
+code 05000a000d05010a010d05020a020d05030a030d05040a040d07000502040105040f02010f03000f04020a050d07050f06000a060d07070f080017090f0a010d06000f0b00170c0f0d010a070d12
+global LearnRandom
+str 73657373696f6e2d
+sym ,
+sym asSymbol
+sym seed:stream:
+global Dictionary
+sym new
+global ExerciseGenerator
+sym all
+block
+cm 1 0 5 0 . SessionPlanner 0 5
+src -
+lines 0 5
+temps gen
+code 060605000f000017010f020205000f03000f040113
+sym notion
+block
+cm 0 0 5 0 . SessionPlanner 0 4
+src -
+lines 0 5
+temps
+code 06060801000f000007010f02001c030213
+sym notion
+global OrderedCollection
+sym new
+sym at:put:
+end
+sym at:ifAbsent:
+sym kind
+sym add:
+end
+sym do:
+sym notions
+block
+cm 1 0 4 0 . SessionPlanner 0 2
+src -
+lines 0 6
+temps n
+code 060605000f00000f010113
+sym id
+sym includesKey:
+end
+sym select:
+end
+method i
+cm 0 0 4 0 size SessionPlanner 0 7
+src at 7282 7346
+lines 0 1
+temps
+code 060304001a010807020f03001c040104050f06011112
+int 60
+sym *
+global SessionPlanner
+sym secondsPerItem
+sym //
+int 3
+sym max:
+end
+method i
+cm 0 0 3 -9 practicable SessionPlanner 0 0
+src at 7381 7409
+lines 0 1
+temps
+code 06071112
+end
+method i
+cm 1 0 5 0 generatorFor: SessionPlanner 0 3
+src at 7412 7474
+lines 0 1
+temps aNotion
+code 0605060605000f00001c01010f02011112
+sym id
+sym at:
+sym pick:
+end
+method i
+cm 3 0 9 0 activity:notion:reason: SessionPlanner 0 7
+src at 7477 7648
+lines 0 2
+temps kind n r
+code 0700050005010f01000005010f02010605040304040f050205020f06051112
+global SessionActivity
+sym id
+sym generatorFor:
+int 0
+int 4294967295
+sym between:and:
+sym kind:notion:generator:seed:reason:
+end
+method i
+cm 1 0 4 0 prerequisitesMastered: SessionPlanner 0 3
+src at 7651 7770
+lines 0 1
+temps n
+code 05000f000017010f02011112
+sym prerequisites
+block
+cm 1 0 4 0 . SessionPlanner 0 3
+src -
+lines 0 1
+temps p
+code 060105000f0001161700060605000f01010f02001418000213
+sym isMastered:
+sym includesKey:
+sym not
+end
+sym allSatisfy:
+end
+method i
+cm 0 0 4 0 reviews SessionPlanner 0 6
+src at 7809 8073
+lines 0 2 12 3
+temps
+code 000f000017010f02010f030017040f05011112
+sym practicable
+block
+cm 1 0 4 0 . SessionPlanner 0 5
+src -
+lines 0 2
+temps n
+code 060105000f00000f0101011a0209163400060105000f00000f010106020f0301153000060105000f00000f0401143100031435000313
+sym id
+sym memoryOf:
+sym ==
+sym isDue:
+sym isMastered:
+end
+sym select:
+sym asArray
+block
+cm 2 0 5 0 . SessionPlanner 0 4
+src -
+lines 0 3
+temps p q
+code 060105000f00000f010106020f0201060105010f00000f010106020f02011a030513
+sym id
+sym memoryOf:
+sym overdue:
+sym >=
+end
+sym sort:
+end
+method i
+cm 0 1 4 0 remediations SessionPlanner 0 6
+src at 8152 8636
+lines 0 3 8 4 13 9 19 10
+temps out
+code 07000f010009000d06010f020017030f04010d05000f05001112
+global OrderedCollection
+sym new
+sym misconceptions
+block
+cm 2 1 4 0 . SessionPlanner 0 10
+src -
+lines 0 5 10 6 23 7 33 8 39 9
+temps m d n
+code 060005000f000109020d0502011a010915170001145100060005020f02000f030117040f05010d000f060005020f070115410008010005020f07010f08001442000315500008010005020f09011451000113
+sym notionOfMisconception:
+sym ==
+sym id
+sym allPrerequisitesOf:
+block
+cm 1 0 4 0 . SessionPlanner 0 6
+src -
+lines 0 8
+temps p
+code 060105000f00000f0101152b00000f020005000f030115270008020005000f03010f040014280003142c0003153a0008020005000f0501143b000113
+sym id
+sym isFragile:
+sym practicable
+sym includes:
+sym not
+sym add:
+end
+sym reverseDo:
+sym practicable
+sym includes:
+sym not
+sym add:
+end
+sym keysAndValuesDo:
+sym asArray
+end
+method i
+cm 0 1 4 0 inProgress SessionPlanner 0 13
+src at 8708 9079
+lines 0 3 27 4 39 5
+temps target
+code 07000f01000f020007000f01000f03001a040004050f060109000d000f070017080f09010f0a00170b0f0c011112
+global SessionPlanner
+sym zone
+sym first
+sym last
+sym +
+int 2
+sym /
+sym practicable
+block
+cm 1 1 4 0 . SessionPlanner 0 6
+src -
+lines 0 4
+temps n m
+code 060105000f00000f010109010d0501011a0209162d0005010f030015290005010f04000f0500142a0003142e000313
+sym id
+sym masteryOf:
+sym ==
+sym isStarted
+sym isMastered
+sym not
+end
+sym select:
+sym asArray
+block
+cm 2 0 5 0 . SessionPlanner 0 6
+src -
+lines 0 5
+temps p q
+code 060105000f00000f01010f02000801001a03010f0400060105010f00000f01010f02000801001a03010f04001a050413
+sym id
+sym mastery:
+sym predictedSuccess
+sym -
+sym abs
+sym <=
+end
+sym sort:
+end
+method i
+cm 0 0 4 0 frontier SessionPlanner 0 4
+src at 9142 9270
+lines 0 2
+temps
+code 000f000017010f02010f03001112
+sym practicable
+block
+cm 1 0 4 0 . SessionPlanner 0 4
+src -
+lines 0 2
+temps n
+code 060105000f00000f0101011a0209151a000005000f0301141b000313
+sym id
+sym masteryOf:
+sym ==
+sym prerequisitesMastered:
+end
+sym select:
+sym asArray
+end
+method i
+cm 0 8 7 0 plan SessionPlanner 0 31
+src at 9273 10884
+lines 0 3 8 4 15 5 43 7 69 8 103 9 121 11 123 13 129 15 144 17 150 19 181 21 204 22 229 23 255 24
+temps out n reviews rem prog fresh budget x
+code 07000f010009000d001c020009010d000f030009020d000f040009030d000f050009040d000f060009050d050205021c0200050104071c08010f09010f0a01170b0f0c010d050305031c0200050105001c02001a0d01040e1c08010f09010f0a01170f0f0c010d050105001c02001a0d0104101a0d0109060d050417110f0c010d050505051c0200040e0f09010f0a0117120f0c010d000f13000e011a140916b40009070d0500000413050704150f16030f17010d0504050505051c0200040e0f09010f0a010f180109050d05001c020005011a190215e10005050f1a0014e2000315fd00050000041b060505050f1c01041d0f16030f17010d14cc00010d05000f1e001112
+global OrderedCollection
+sym new
+sym size
+sym reviews
+sym remediations
+sym inProgress
+sym frontier
+int 3
+sym //
+sym min:
+sym first:
+block
+cm 1 0 7 0 . SessionPlanner 0 4
+src -
+lines 0 7
+temps x
+code 080100000400050004010f02030f030113
+sym review
+sym learn.reason.review
+sym activity:notion:reason:
+sym add:
+end
+sym do:
+sym -
+int 2
+block
+cm 1 0 7 0 . SessionPlanner 0 4
+src -
+lines 0 8
+temps x
+code 080100000400050004010f02030f030113
+sym remediation
+sym learn.reason.remediation
+sym activity:notion:reason:
+sym add:
+end
+int 1
+block
+cm 1 0 7 0 . SessionPlanner 0 6
+src -
+lines 0 12 36 13
+temps x
+code 0801001c00000801061a0102152200080100000402050004030f04030f0501142300010d0801001c00000801061a0102154600080100000402050004030f04030f05011447000113
+sym size
+sym <
+sym practice
+sym learn.reason.practice
+sym activity:notion:reason:
+sym add:
+end
+block
+cm 1 0 7 0 . SessionPlanner 0 11
+src -
+lines 0 16 40 17
+temps x
+code 0801001c000008010104011a02011a030215240008010017040f050104061a030214250003153c00080100000407050004080f09030f0a010d1400000113
+sym size
+int 1
+sym -
+sym <
+block
+cm 1 0 4 0 . SessionPlanner 0 3
+src -
+lines 0 16
+temps a
+code 05000f00000801000f01001a020913
+sym notion
+sym id
+sym ==
+end
+sym count:
+int 3
+sym new
+sym learn.reason.new
+sym activity:notion:reason:
+sym add:
+end
+sym challenge
+sym ==
+sym learn.reason.challenge
+sym activity:notion:reason:
+sym add:
+sym ,
+sym <
+sym notEmpty
+sym practice
+sym pick:
+sym learn.reason.practice
+sym asArray
+end
+method i
+cm 0 1 4 0 challenge SessionPlanner 0 5
+src at 10887 11055
+lines 0 3 12 4 28 5
+temps mastered
+code 000f000017010f020109000d05000f0300151a00011101141b00010d060505000f04011112
+sym practicable
+block
+cm 1 0 4 0 . SessionPlanner 0 2
+src -
+lines 0 3
+temps n
+code 060105000f00000f010113
+sym id
+sym isMastered:
+end
+sym select:
+sym isEmpty
+sym pick:
+end
+endclass
+class define Diagnoser Object 210 -
+ivars graph notion hypotheses posterior asked random model
+method c
+cm 0 0 3 -1000003 maxQuestions Diagnoser 1 1
+src at 11202 11222
+lines 0 1
+temps
+code 04001112
+int 12
+end
+method c
+cm 0 0 3 -1000003 confident Diagnoser 1 1
+src at 11244 11262
+lines 0 1
+temps
+code 04001112
+float 3FECCCCCCCCCCCCD
+end
+method c
+cm 0 0 3 -1000003 minQuestions Diagnoser 1 1
+src at 11284 11303
+lines 0 1
+temps
+code 04001112
+int 3
+end
+method c
+cm 0 0 3 -1000003 seedsPerGenerator Diagnoser 1 1
+src at 11325 11349
+lines 0 1
+temps
+code 04001112
+int 4
+end
+method c
+cm 2 0 6 0 graph:notion: Diagnoser 1 1
+src at 11371 11435
+lines 0 1
+temps g anId
+code 0005000501010f00031112
+sym graph:notion:model:
+end
+method c
+cm 3 0 6 0 graph:notion:model: Diagnoser 1 2
+src at 11457 11545
+lines 0 1
+temps g anId aModel
+code 000f00000500050105020f01031112
+sym new
+sym setGraph:notion:model:
+end
+method i
+cm 3 2 7 0 setGraph:notion:model: Diagnoser 0 28
+src at 11548 12446
+lines 0 3 20 4 43 5 57 6 79 8 87 9 106 10 114 11 122 12 165 13 173 14
+temps g anId aModel own inherited
+code 05000a000d050005011c00010a010d05020a060d00070104020f03010e040206010f04020d0f050109030d00050005010f06010f050109040d0701040704080f090205030f0a0105040f0a010a020d070b0f0c000a030d06030e0407040d0f0e020d0408040f0f0e020d050317100f11010d050417120f11010d05030f1300158a0005040f1300148b000315a30006030e040704140f0e020d040804150f0e0214a400010d07160f0c000a040d07170418041905010f0a010f1a000f1b020a050d12
+sym at:
+global Array
+int 1
+sym basicNew:
+sym basicAt:put:
+sym revealableIn:
+sym allPrerequisitesOf:
+sym none
+sym other
+sym with:with:
+sym ,
+global Dictionary
+sym new
+float 3FD999999999999A
+sym at:put:
+float 3FB999999999999A
+block
+cm 1 0 6 0 . Diagnoser 0 6
+src -
+lines 0 10
+temps m
+code 060305000801040f0000151200040114140004020801031c03000f04011c050213
+sym isEmpty
+float 3FE0000000000000
+float 3FD6666666666666
+sym size
+sym /
+sym at:put:
+end
+sym do:
+block
+cm 1 0 6 0 . Diagnoser 0 6
+src -
+lines 0 11
+temps m
+code 060305000801030f0000151200040114140004020801041c03000f04011c050213
+sym isEmpty
+float 3FE0000000000000
+float 3FC3333333333333
+sym size
+sym /
+sym at:put:
+end
+sym isEmpty
+float 3FE999999999999A
+float 3FC999999999999A
+global OrderedCollection
+global LearnRandom
+int 0
+str 646961676e6f73652d
+sym asSymbol
+sym seed:stream:
+end
+method i
+cm 1 1 4 0 revealableIn: Diagnoser 0 5
+src at 12449 12711
+lines 0 3 8 4 10 6 16 7
+temps notions out
+code 07000f010009010d050017020f03010d05010f04001112
+global OrderedCollection
+sym new
+block
+cm 1 0 4 0 . Diagnoser 0 7
+src -
+lines 0 5 20 6
+temps n
+code 070005000f01000f02010f030015140001141e0005000f040017050f060113
+global ExerciseGenerator
+sym id
+sym forNotion:
+sym isEmpty
+sym misconceptionIds
+block
+cm 1 0 5 0 . Diagnoser 0 2
+src -
+lines 0 6
+temps m
+code 0005000801000f000215170008020105000f01011418000113
+sym revealable:in:
+sym add:
+end
+sym do:
+end
+sym do:
+sym asArray
+end
+method i
+cm 2 0 4 0 revealable:in: Diagnoser 0 5
+src at 12756 12946
+lines 0 2 10 3 16 4
+temps m n
+code 070005010f01000f020117030f04010d031112
+global ExerciseGenerator
+sym id
+sym forNotion:
+block
+cm 1 2 4 0 . Diagnoser 0 8
+src -
+lines 0 2 5 3
+temps g s
+code 040009010d040109020d050105021a0204153c00050005010f03010f040017050f0601152d00021b1301142e00010d050104001a070009010d140a000113
+int 1
+int 8
+sym <=
+sym itemFor:
+sym distractors
+block
+cm 1 0 4 0 . Diagnoser 0 2
+src -
+lines 0 3
+temps d
+code 05000f00000802001a010913
+sym first
+sym ==
+end
+sym anySatisfy:
+sym +
+end
+sym do:
+end
+method i
+cm 0 0 3 -4 hypotheses Diagnoser 0 0
+src at 12949 12975
+lines 0 1
+temps
+code 06021112
+end
+method i
+cm 1 0 5 0 probabilityOf: Diagnoser 0 2
+src at 12978 13029
+lines 0 1
+temps h
+code 0603050017000f01021112
+block
+cm 0 0 3 0 . Diagnoser 0 1
+src -
+lines 0 1
+temps
+code 040013
+int 0
+end
+sym at:ifAbsent:
+end
+method i
+cm 0 0 3 -6 asked Diagnoser 0 0
+src at 13032 13048
+lines 0 1
+temps
+code 06041112
+end
+method i
+cm 0 0 3 0 questions Diagnoser 0 1
+src at 13051 13076
+lines 0 1
+temps
+code 06041c00001112
+sym size
+end
+method i
+cm 0 0 4 0 ranked Diagnoser 0 3
+src at 13079 13176
+lines 0 1
+temps
+code 06020f000017010f02011112
+sym asArray
+block
+cm 2 0 5 0 . Diagnoser 0 2
+src -
+lines 0 1
+temps p q
+code 0005000f00010005010f00011a010513
+sym probabilityOf:
+sym >=
+end
+sym sort:
+end
+method i
+cm 0 0 3 0 best Diagnoser 0 2
+src at 13179 13206
+lines 0 1
+temps
+code 000f00000f01001112
+sym ranked
+sym first
+end
+method i
+cm 0 0 4 0 isDone Diagnoser 0 8
+src at 13209 13364
+lines 0 1
+temps
+code 06041c000007010f02001a030515230000000f04000f050107010f06001a03051424000316370006041c000007010f07001a0305143800021112
+sym size
+global Diagnoser
+sym minQuestions
+sym >=
+sym best
+sym probabilityOf:
+sym confident
+sym maxQuestions
+end
+method i
+cm 0 0 4 0 result Diagnoser 0 7
+src at 13432 13579
+lines 0 1
+temps
+code 06041c000007010f02001a030515230000000f04000f050107010f06001a030514240003152e00000f0400142f00011112
+sym size
+global Diagnoser
+sym minQuestions
+sym >=
+sym best
+sym probabilityOf:
+sym confident
+end
+method i
+cm 3 2 6 0 likelihood:given:item: Diagnoser 0 24
+src at 13669 14351
+lines 0 3 13 4 24 5 91 6 158 7 249 9
+temps obs h anItem shown nd
+code 05020f000017010f020109030d05030f03001c040009040d050104051a0609155900050004071a060915330004081101143400010d050004091a0609155000040a040b05041a0c081a0d011101145100010d040b1101145a00010d050104091a0609159c00050004071a0609157600040e1101147700010d050004091a0609159300040f041005041a0c081a0d011101149400010d04101101149d00010d050305010f110115f700050005011a060915b9000412110114ba00010d050004071a060915cc000413110114cd00010d050004091a060915ee00040a0414050404151a0d011a0c081a0d01110114ef00010d0414110114f800010d050004071a0609150a0104121101140b01010d050004091a06091527010416041705041a0c081a0d011101142801010d04171112
+sym distractors
+block
+cm 1 0 3 0 . Diagnoser 0 1
+src -
+lines 0 3
+temps d
+code 05000f000013
+sym first
+end
+sym collect:
+sym asSet
+sym size
+sym none
+sym ==
+sym correct
+float 3FECCCCCCCCCCCCD
+sym other
+float 3FB999999999999A
+float 3F947AE147AE147B
+sym *
+sym -
+float 3FD3333333333333
+float 3FE6666666666666
+float 3FA999999999999A
+sym includes:
+float 3FE8000000000000
+float 3FC3333333333333
+float 3F847AE147AE147B
+int 1
+float 3FD0000000000000
+float 3F9EB851EB851EB8
+end
+method i
+cm 1 0 4 0 observationOf: Diagnoser 0 6
+src at 14354 14557
+lines 0 2 39 3 63 4
+temps aVerdict
+code 05000f000004011a0209161a0005000f000004031a0209141b000215250004011101142600010d05000f0400011a020915370001143e0005000f040011010d04051112
+sym verdict
+sym correct
+sym ==
+sym wrongForm
+sym misconception
+sym other
+end
+method i
+cm 2 2 4 0 observe:on: Diagnoser 0 10
+src at 14620 15063
+lines 0 3 21 4 29 5 38 6 43 7 45 9 51 10
+temps aVerdict anItem obs total
+code 05000f000004011a0209151300001101141400010d060405010f03010d0005000f040109020d040509030d060217060f07010d050304051a0803154700060217090f0701144800010d12
+sym verdict
+sym unreadable
+sym ==
+sym add:
+sym observationOf:
+int 0
+block
+cm 1 1 7 0 . Diagnoser 0 5
+src -
+lines 0 8 24 9
+temps h p
+code 0005000f00010008010205000801010f01031a020809010d0603050005011c03020d08010305011a04000c010313
+sym probabilityOf:
+sym likelihood:given:item:
+sym *
+sym at:put:
+sym +
+end
+sym do:
+sym >
+block
+cm 1 0 6 0 . Diagnoser 0 3
+src -
+lines 0 10
+temps h
+code 06030500060305001c00010801030f01011c020213
+sym at:
+sym /
+sym at:put:
+end
+end
+method i
+cm 0 1 6 0 candidates Diagnoser 0 11
+src at 15154 15454
+lines 0 3 8 4 37 6 43 7
+temps out
+code 07000f010009000d070204030f04010e040306010f05020d060006010f06000f07010f080117090f0a010d05001112
+global OrderedCollection
+sym new
+global Array
+int 1
+sym basicNew:
+sym basicAt:put:
+sym id
+sym allPrerequisitesOf:
+sym ,
+block
+cm 1 0 4 0 . Diagnoser 0 5
+src -
+lines 0 5 10 6
+temps n
+code 070005000f01000f020117030f040113
+global ExerciseGenerator
+sym id
+sym forNotion:
+block
+cm 1 2 7 0 . Diagnoser 0 10
+src -
+lines 0 6
+temps g
+code 07000f010009020d040209010d050105021a030415390008020005000605040404050f06020f07010f08010d050104021a090009010d140d00050213
+global Diagnoser
+sym seedsPerGenerator
+int 1
+sym <=
+int 0
+int 4294967295
+sym between:and:
+sym itemFor:
+sym add:
+sym +
+end
+sym do:
+end
+sym do:
+end
+method i
+cm 0 2 4 0 nextItem Diagnoser 0 3
+src at 15613 16249
+lines 0 3 8 4 12 10 18 11
+temps best bestScore
+code 0109000d0109010d000f000017010f02010d05001112
+sym candidates
+block
+cm 1 1 5 0 . Diagnoser 0 14
+src -
+lines 0 5 5 6 30 9 36 10
+temps it score
+code 040009010d0701040204030f040205000f050017060f07010f08010f0900170a0f0b010d080101011a0c0916390005010801011a0d02143a0002154b0005000c01000d05010c0101144c000113
+int 0
+global Array
+sym correct
+sym other
+sym with:with:
+sym distractors
+block
+cm 1 0 3 0 . Diagnoser 0 1
+src -
+lines 0 6
+temps d
+code 05000f000013
+sym first
+end
+sym collect:
+sym ,
+sym asSet
+block
+cm 1 2 8 0 . Diagnoser 0 11
+src -
+lines 0 7 10 8 22 9
+temps obs ps total
+code 060217000f010109010d0501040217030f040209020d050204021a0503153f00080101050204060501040217070f04021a08011a09081a0a000c01011440000113
+block
+cm 1 0 7 0 . Diagnoser 0 3
+src -
+lines 0 7
+temps h
+code 0005000f00010008010005000802000f01031a020813
+sym probabilityOf:
+sym likelihood:given:item:
+sym *
+end
+sym collect:
+int 0
+block
+cm 2 0 4 0 . Diagnoser 0 1
+src -
+lines 0 8
+temps a x
+code 050005011a000013
+sym +
+end
+sym inject:into:
+sym >
+int 1
+block
+cm 2 0 6 0 . Diagnoser 0 3
+src -
+lines 0 9
+temps a x
+code 050005010801020f000105010801020f00011a01081a020013
+sym /
+sym *
+sym +
+end
+sym -
+sym *
+sym +
+end
+sym do:
+sym ==
+sym <
+end
+sym do:
+end
+method i
+cm 0 1 5 0 prerequisitesToCheck Diagnoser 0 8
+src at 16350 16561
+lines 0 3 13 4 31 5
+temps all
+code 060006010f00000f010109000d0606011a0209151d0005001101141e00010d050017030f0401050017050f06010f07011112
+sym id
+sym allPrerequisitesOf:
+sym ==
+block
+cm 1 0 4 0 . Diagnoser 0 2
+src -
+lines 0 5
+temps n
+code 060605000f00000f010113
+sym id
+sym isFragile:
+end
+sym select:
+block
+cm 1 0 4 0 . Diagnoser 0 2
+src -
+lines 0 5
+temps n
+code 060605000f00000f010113
+sym id
+sym isFragile:
+end
+sym reject:
+sym ,
+end
+method i
+cm 1 1 6 0 runWith: Diagnoser 0 7
+src at 16621 16825
+lines 0 2 7 3 14 4 34 5 58 6
+temps aBlock it
+code 000f0000163800000f010009010d0501011a0209152000000f03001101142100010d000501050005010f04010f050105010f06020d140000010d000f03001112
+sym isDone
+sym nextItem
+sym ==
+sym result
+sym value:
+sym correct:
+sym observe:on:
+end
+endclass
+class define SimulatedLearner Object 325 -
+ivars misconception skill random
+method c
+cm 3 0 6 0 misconception:skill:seed: SimulatedLearner 1 2
+src at 17011 17095
+lines 0 1
+temps m p s
+code 000f00000500050105020f01031112
+sym new
+sym setMisconception:skill:seed:
+end
+method i
+cm 3 0 8 0 setMisconception:skill:seed: SimulatedLearner 0 7
+src at 17098 17264
+lines 0 2 10 3
+temps m p s
+code 05000a000d05010a010d07000502040105000e011a0209151d000d04030f04010f05000f06020a020d12
+global LearnRandom
+str 73696d756c617465642d
+sym ==
+str 6e6f6e65
+sym ,
+sym asSymbol
+sym seed:stream:
+end
+method i
+cm 0 0 3 -2 misconception SimulatedLearner 0 0
+src at 17267 17299
+lines 0 1
+temps
+code 06001112
+end
+method i
+cm 1 0 5 0 chance: SimulatedLearner 0 6
+src at 17302 17360
+lines 0 1
+temps p
+code 0602040004010f0202050004031a04081a05021112
+int 0
+int 9999
+sym between:and:
+int 10000
+sym *
+sym <
+end
+method i
+cm 1 0 4 0 answer: SimulatedLearner 0 13
+src at 17363 17676
+lines 0 2 39 3 59 4 80 5
+temps anItem
+code 0600011a000916230005000f010017020f0301151f000004040f0501142000031424000315390005000f010017060f07010f08001101143a00010d0006010f0501154e0005000f09001101144f00010d040a05000f09000f0b01040c0f0b011112
+sym ==
+sym distractors
+block
+cm 1 0 4 0 . SimulatedLearner 0 2
+src -
+lines 0 2
+temps d
+code 05000f000006001a010913
+sym first
+sym ==
+end
+sym anySatisfy:
+float 3FECCCCCCCCCCCCD
+sym chance:
+block
+cm 1 0 4 0 . SimulatedLearner 0 2
+src -
+lines 0 3
+temps d
+code 05000f000006001a010913
+sym first
+sym ==
+end
+sym detect:
+sym last
+sym answer
+str 28
+sym ,
+str 29202b2031
 end
 endclass
 file 99-learnmaths.st 34774 549850788
