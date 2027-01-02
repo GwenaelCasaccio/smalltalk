@@ -753,3 +753,94 @@ Tests: none added (documentation and references only). The send probes were reru
 `./bench/run.sh` on fib, accessors, blocks, loop, collection, dictionary, strings and desktop
 (default), fib, loop and desktop (interpreter and jit1), and fib, loop, accessors, blocks, desktop on
 the starting binary.
+
+## Step 3c (#756): send and return fast paths inline in the LIR of translations
+
+**What.** #713 made the sends and returns of translated code cheap by calling `stjit-send!` (seven
+arguments) and `stjit-return!`, whose first lines are the fast paths. #756 moves the parts that pay for
+their size into the LIR of the translations (`SysRtJit slSend:x:argc:super:next:d:`, `slReturnTail`):
+- **send** (a site with an inline cache, not super, not an arithmetic fallback): receiver tag and
+  class, cache entry and epoch tested inline. On a hit:
+  - without argument, `^self` and a getter are answered in place;
+  - anything else calls the new runtime function `stjit-send-hit!` (method, pc and argc in one word,
+    sp): the activation and nested call of a translated or counting-down callee, a primitive, a setter,
+    without testing the cache again. It answers 0 (go on), 1 (leave to the interpreter) or 2 (not done:
+    a collection due, no free context, an interpreted callee, a constant), and then the site calls
+    `stjit-send!`, as on a miss.
+  - The activation is one inline helper, `stjitActivateFast:ctx:argc:pc:sp:moves:`, shared with
+    `stjitSendFast:pc:sp:ic:ej:`.
+- **return**: each translation has one return tail. With no interrupt pending (the lesson of the #713
+  fix: the interpreter must get the chance to deliver it) and a translated sender, it does what
+  `returnFast:ctx:` does under the same conditions; otherwise it calls `stjit-return!`, as before.
+
+Nothing Smalltalk observes changes: the contexts are the same objects, filled the same way. No layout,
+root or opcode changes, so the image contract is unchanged. Adding a runtime function that the kernel
+names needs two regenerations: first the function alone, then its callers.
+
+**Measurements** (VM instructions per send and return, loop subtracted, master 46ef6030 to #756;
+`body` is a method with one temporary and no argument, `quick` is `^self`):
+
+| configuration | body | quick | two arguments | getter | setter |
+|---|---:|---:|---:|---:|---:|
+| interpreter (unchanged) | 552 | 186 | 693 | 202 | 394 |
+| jit1 | 579 -> 524 | 204 -> 84 | 581 -> 550 | 92 -> 94 | 234 -> 205 |
+| default | 612 -> 557 | 204 -> 85 | 614 -> 583 | 92 -> 94 | 234 -> 205 |
+
+In jit1 a translated send and return now costs less than the interpreter's for every shape measured; in
+the default configuration, where the optimizer's count is paid, `body` is about even (557 against 552).
+
+AWFY, VM instructions per iteration (millions; first and last of 2 iterations in jit1, last of 8 in the
+default configuration):
+
+| benchmark | jit1, first | jit1, steady | default, steady |
+|---|---:|---:|---:|
+| Richards | 456.0 -> 430.7 | 451.0 -> 424.3 (-5.9 %) | 411.5 -> 394.1 (-4.2 %) |
+| DeltaBlue | 50.3 -> 55.5 (+10.3 %) | 29.6 -> 28.1 (-5.1 %) | 36.0 -> 35.7 (-0.8 %) |
+| Json | 196.0 -> 191.3 | 185.2 -> 177.6 (-4.1 %) | 169.9 -> 164.6 (-3.1 %) |
+| Bounce | 58.1 -> 55.5 | 55.5 -> 52.3 (-5.8 %) | 53.1 -> 50.5 (-4.9 %) |
+| Towers | 117.0 -> 113.4 | 114.7 -> 110.4 (-3.7 %) | 110.1 -> 107.9 (-2.0 %) |
+
+Benches (`bench/*.st`, instructions per unit, translation included): fib 1555 -> 1555, accessors
+1746 -> 1746, blocks 2038 -> 2041, loop 310 -> 311, desktop 1 457 841 -> 1 468 770 (+0.7 %), gc
+841 -> 812 (-3.4 %), strings 4664 -> 4659, editor 69 998 -> 70 600 (+0.9 %), grammar 293 293 ->
+293 236. The wall time was not measured: the machine was too loaded.
+
+**Cost: code size and translation.** `bench/realtime/jitcost.st` (`--st-jit 1 --st-opt 0`): 65.8 M ->
+88.9 M instructions to translate (+35 %), 175 k -> 265 k instructions of added code (+51 %). A whole AWFY
+process at threshold 1 adds 1.01 M -> 1.33 M instructions of code (+32 %); in the default
+configuration, where only hot methods are translated, 228 k -> 246 k (+8 %, Richards). DeltaBlue's first
+iteration in jit1, which is mostly translation, is the one figure of the AWFY ratchet above 3 %.
+
+**What was measured and not kept.** A first version also emitted the activation and the nested call
+inline at every send (with two more LIR ops, `calli` and `fill`). On master a0f5cae1:
+
+| variant | body, jit1 | added code, `jitcost` | translation, `jitcost` | AWFY DeltaBlue, first iteration, jit1 | AWFY Richards, steady, default |
+|---|---:|---:|---:|---:|---:|
+| master | 574 | 175 k | 65.9 M | 50.9 M | 412.0 M |
+| cache test and quick methods inline | 547 | 200 k | 73.2 M | 53.4 M | 404.3 M |
+| the same and the return tail (kept) | 524 | 271 k | 90.9 M | 56.7 M | 396.4 M |
+| everything inline | 469 | 458 k | 135.8 M | 78.5 M | 379.9 M |
+
+Everything inline runs the fastest once warm, but it multiplied the code that a whole system adds at
+threshold 1 by 2.7 (0.96 M to 2.6 M VM instructions), all of it compiled again by Cranelift and never
+given back, and it made `desktop` and `editor` slower. It could come back for optimized versions only,
+which are few and hot.
+
+**A trap in the LIR generator.** A temporary read twice, or a stack operand after one that is not on
+the stack (the value of a `setg`, whose first operand is the global), breaks the generator's stack
+order. It puts that register in a local and starts the pass again, one register per pass, up to 8
+passes. One such temporary per send site took `jitcost` to 126 M instructions instead of 91 M, and five
+in the return tail to 270 M. Such places use a declared local (`RV`).
+
+**The TLS test and small time slices.** `TlsStreamTest>>testReaderAndWriterInTwoProcesses` passes with
+this version. The fully inline one timed out at the test's slice of 2003. The cause was found later
+(#777): when a process switch costs more instructions than the slice, the ready processes are switched
+without running a bytecode, a livelock. The exchange already stops making progress at a slice of 1800 on
+master a0f7751f. An earlier version of this entry said that master 8bc43e71 hangs at 1606: it was only
+slow, the probe gave up too early. The timeout of the fully inline variant is probably this livelock;
+that build was not analyzed.
+
+**Tests.** `70-fast-jit-sends`: the cost of a send and return and of a `^self` have bounds that master
+fails (653 and 245 with the loop, 625 and 180 allowed), an old receiver keeps the young values its
+setter stores, and a higher-priority process stops a recursion within 200 turns (interrupts delivered
+promptly).

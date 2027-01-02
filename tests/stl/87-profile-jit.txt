@@ -1,0 +1,8 @@
+ProfJitProbe class>>leaf: 2000
+ProfJitProbe class>>nested: 1
+ProfJitProbe class>>sends: 1
+ProfJitProbe class>>times: 1
+[] in ProfJitProbe class>>nested: 4000
+[] in ProfJitProbe class>>times: 2000
+(true true true true )
+true

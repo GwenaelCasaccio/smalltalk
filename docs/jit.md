@@ -42,6 +42,13 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
   en conservant la pile et le compte d'instructions.
 - **Compte exact** : à l'entrée d'un bloc de n instructions, le compte à rebours de la tranche est
   vérifié puis diminué de n d'un coup ; s'il ne suffit pas, l'interpréteur reprend la main.
+- **Checks once per loop iteration** (#759): a block's entry also checks the countdown, stack depth and
+  stack room of the blocks reached from it by forward jumps and fall-throughs of the region
+  (`Gen::plan_checks`), which are then entered after their own checks. A loop checks once, at its head
+  (the target of its back jump). If a check fails, the interpreter resumes at the start of that block,
+  so the slice ends or the error is raised at exactly the same instruction. Entries of a region, call
+  returns, helper continuations and back jumps always reach the checks; a target needing more than 256
+  instructions of countdown or 65,536 cells keeps its own.
 - **Gardes** : débordement, division par zéro, adresse hors de la mémoire, décalage invalide… rendent
   la main à l'interpréteur **avant** l'instruction, état exact : c'est lui qui signale l'erreur.
 - **Instructions rares** (appels système, terminal, interruptions) : exécutées par l'interpréteur
@@ -129,7 +136,8 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
 
 ## Étage 2 : méthodes Smalltalk
 
-Une méthode activée (ou dont une boucle tourne) 10 000 fois est traduite en une fonction Lisp :
+Une méthode activée 10 000 fois, ou dont une boucle fait 2 500 tours (a back jump counts for four
+activations: `stjitLoopWeight`, #763), est traduite en une fonction Lisp :
 plus de décodage ni d'aiguillage par bytecode, pile à des places connues, arithmétique des
 SmallIntegers et comparaisons en ligne, envois par un cache en ligne avec activation directe et
 appel direct du code compilé de l'appelé. Les **contextes restent ceux de l'interpréteur** :
@@ -556,9 +564,26 @@ Il n'y a plus de texte intermédiaire. Le module `SysRtAsm` (texte Lisp lu, pli�
   (`ST_JIT_EMIT=3`, job `jit`) vérifie chaque LIR ; si une LIR est refusée, elle l'écrit puis s'arrête.
   Hors voie 3, une LIR refusée laisse la méthode à l'interpréteur (`stjit-asm-refused`).
 - **Étage 2** : chaque bloc et chaque point de reprise a son étiquette. Un saut avant est un `jump`.
-  Un saut arrière range `ip-sp` et ouvre la fenêtre d'interruption. Le cache de la pile garde une valeur
+  A back jump opens the interrupt window; it stores `ip-pc` and `ip-sp` only when an interrupt is
+  pending. An integer `+` or `-` writes its result straight to the register of its cell, and an
+  overflow branches straight to the send (#760). Le cache de la pile garde une valeur
   poussée comme opérande jusqu'à ce qu'elle soit rangée. Dans une méthode à boucle, les temporaires
   chauds sont en registre, écrits aussi en mémoire et relus après chaque envoi.
+- **Inline parts of sends and returns (#756)**: a send whose site has an inline cache tests the cache
+  inline: a pointer receiver of the cached class, the entry, the epoch. On a hit:
+  - without argument, `^self` or a getter is answered in place (no profiler, no stepping, no forwarded
+    object);
+  - anything else calls `stjit-send-hit!` (three arguments), which does not test the cache again: it
+    activates a translated callee (or one still counting down) and calls its translation, runs a
+    primitive, or stores for a setter. It answers 2 when it cannot (a collection due, an interpreted
+    callee, no free context, a constant...), and the site then calls `stjit-send!`, as on a miss.
+  Super sends and the sends of arithmetic fallbacks call `stjit-send!` directly.
+  Each translation has one return tail: with no interrupt pending and a translated sender, it does
+  what `returnFast:ctx:` does inline; otherwise it calls `stjit-return!`.
+- **Writing LIR in the generator's stack order**: a temporary read twice, or an operand left on the
+  stack after one that is not (a global, a local), breaks the stack order; the generator then puts
+  that register in a local and starts the whole pass again, once per register. Use a declared local
+  (`RV`...) in such places: `bench/realtime/jitcost.st` shows the difference.
 - **Étage 1** : les valeurs SSA sont en registre. Elles sont écrites dans le contexte, d'après les
   cartes, aux sorties, avant un envoi et quand une interruption est vraiment livrée. Après un point sûr,
   une collecte qui a déplacé des objets les fait relire de leurs cases (`ssaReload:live:`) sans quitter
@@ -620,6 +645,10 @@ Sous émulation, les tests qui lancent un binaire du projet (`tests/golden.rs`, 
 
 ## Limites
 
+- Native profiles of short runs mislead (#764): `perf record` at the usual
+  `perf_event_max_sample_rate` of 1,000 gives about 600 samples, mostly startup and the SHA-256 of the
+  image; callgrind is exact only with `VM_JIT=0`. For a loop, compare `perf stat -e instructions:u` at
+  two lengths.
 - La compilation coûte cher (≈ 26 µs par instruction de la VM) : d'où les seuils et le fil à part ;
   sur une machine saturée, un seuil bas ralentit les programmes courts.
 - Les bancs (`bench/check.sh`) comptent les instructions par l'interpréteur pas à pas : ils ne

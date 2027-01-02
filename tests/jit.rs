@@ -547,3 +547,94 @@ fn native_code_reads_only_structs_of_fixed_layout() {
         );
     }
 }
+
+/// Interpreter against native code on raw instructions (regions of 1 and 2,000 instructions, JIT
+/// threshold 1): output, result, instruction count, `sp`, `ip` and stack.
+fn same_as_interpreter(name: &str, code: &[Instr], memory: usize) {
+    let execute = |jit: bool, limit| {
+        let mut m = vm::vm::Vm::with_memory(code.to_vec(), memory).unwrap();
+        if jit {
+            assert!(m.set_jit_options(true, 1, false), "JIT indisponible");
+            m.set_jit_region_limit(limit);
+        }
+        let result = m.run().map_err(|e| format!("{e:?} at {}", m.ip()));
+        let run = Run {
+            log: m.log().to_vec(),
+            result,
+            instructions: m.instructions(),
+            sp: m.sp(),
+            ip: m.ip(),
+        };
+        (run, m.stack(), m.jit_stats())
+    };
+    let (interp, stack, _) = execute(false, 2000);
+    for limit in [1, 2000] {
+        let (native, native_stack, stats) = execute(true, limit);
+        assert_eq!(interp, native, "{name} (regions of {limit})");
+        assert_eq!(stack, native_stack, "{name} (regions of {limit})");
+        assert!(stats.unwrap().regions > 0, "{name}: nothing compiled");
+    }
+}
+
+#[test]
+fn a_loop_checked_once_per_iteration_stops_where_the_interpreter_does() {
+    use vm::instr::Instr::*;
+    // #759: the entry of a loop's head checks the countdown, depth and room of the whole forward
+    // path of an iteration; the blocks after it are entered without checks. A slice that ends at
+    // any instruction of the iteration, and a stack that overflows or underflows in a later block,
+    // must give the interpreter's output, count, sp and ip.
+    let tick = vm::vm::TICK;
+    // (a slice shorter than the 4 instructions of the handler would starve the loop forever)
+    for q in (6..=45).chain([97, 1000]) {
+        // 0-2 TICK handler at 24 | 3-5 slice of q, IF open | 6 counter in cell 0
+        // 7-14 i += 1; odd? -> 17 | 15-16 even: push 5, pop | 17-20 i < 300 -> 7 | 21-23 print i
+        // 24-27 handler: print the counter (cell 0), return
+        let code = vec![
+            Push(tick),
+            Push(24),
+            SetHandler,
+            Push(q),
+            SetQuantum,
+            Sti,
+            Push(0),
+            LoadLocal(0),
+            Push(1),
+            Add,
+            StoreLocal(0),
+            LoadLocal(0),
+            Push(2),
+            Mod,
+            JmpIfTrue(17),
+            Push(5),
+            Pop,
+            LoadLocal(0),
+            Push(300),
+            Lt,
+            JmpIfTrue(7),
+            LoadLocal(0),
+            Print,
+            Halt,
+            Push(0),
+            Load,
+            Print,
+            Ret(0),
+        ];
+        same_as_interpreter(&format!("slice of {q}"), &code, 64);
+    }
+    // one cell more per iteration, pushed in the head, then two more blocks: overflow
+    same_as_interpreter(
+        "stack overflow in a loop",
+        &[Push(1), Push(0), JmpIfTrue(4), Nop, Dup, Pop, Jump(0)],
+        64,
+    );
+    // the same with the growing push in the last block of the iteration (checked at the head)
+    same_as_interpreter(
+        "stack overflow in a later block",
+        &[Push(1), JmpIfTrue(3), Nop, Push(7), Push(7), Pop, Jump(0)],
+        64,
+    );
+    // one cell less per iteration, popped in a later block: underflow
+    let mut pops: Vec<Instr> = vec![Push(9); 20];
+    pops.extend([Push(1), JmpIfTrue(23), Nop, Pop, Pop, Push(1), Pop, Jump(20)]);
+    same_as_interpreter("stack underflow in a later block", &pops, 64);
+}

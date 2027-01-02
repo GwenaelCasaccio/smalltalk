@@ -2,6 +2,47 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+## Long loops translated sooner by the method JIT, and where a translation spends (#763, January 2027)
+
+**What.** A back jump of an interpreted method now counts for four activations in the countdown to its translation (`stjitLoopWeight`, in `run-fast!` and `stjit-loop!`): a loop is translated, and continued in its translation, after 2,500 turns instead of 10,000. Activations still count for one, and the thresholds (`--st-jit n`, 0 = off, 1 = at once) keep their meaning.
+
+**Why.** An interpreted turn of the empty `to:do:` costs about 395 VM instructions against 41 translated, and its translation about 135,000: it pays for itself after about 400 turns. A loop in a method called once used to run 10,000 turns interpreted first.
+
+**Measurements** (VM instructions, `st --profile-evals`, default tiers, against the same code with a weight of 1). One call of `1 to: 10000 do: [:i | ]`: 4,104,000 → 1,449,000.
+
+| bench | weight 4 | weight 10 | | bench | weight 4 | weight 10 |
+|---|---|---|---|---|---|---|
+| `accessors` | -10.5 % | -19.0 % | | `fonts` | -6.7 % | -11.1 % |
+| `blocks` | +1.0 % | -4.3 % | | `gc` | -2.4 % | -2.9 % |
+| `cells` | -6.0 % | -7.0 % | | `grammar` | -0.0 % | +0.6 % |
+| `collection` | -6.8 % | -13.2 % | | `icons` | -5.0 % | -7.2 % |
+| `compile` | +0.2 % | +0.6 % | | `identity` | +0.0 % | +0.7 % |
+| `dbcodec` | +1.2 % | +4.7 % | | `loop` | -56.0 % | -67.2 % |
+| `dbtree` | +1.9 % | +1.9 % | | `numbers` | -8.8 % | -10.8 % |
+| `decorations` | -0.9 % | -4.0 % | | `ocollection` | -0.7 % | -0.8 % |
+| `desktop` | -0.0 % | +0.1 % | | `pixels` | -16.3 % | -20.8 % |
+| `dictionary` | +2.5 % | +4.0 % | | `raster` | -0.3 % | -6.9 % |
+| `edge` | -2.1 % | -2.2 % | | `sheet` | -1.4 % | +0.3 % |
+| `editor` | +0.3 % | +1.5 % | | `stcompile` | -0.1 % | -0.1 % |
+| `fib` | +0.0 % | +0.0 % | | `strings` | +0.3 % | -0.8 % |
+| `floats` | -14.8 % | -17.9 % | |  | |  |
+
+Weight 10 gains more on long loops but makes `dbcodec` and `dictionary` lose 4 to 5 % (short loops in methods that do not run long enough to repay their translation), above the 3 % threshold of the benches; with 4, no measured bench loses more than 2.5 %. Not measured locally (too long under the profiler on a loaded machine): `archive`, `calendar`, `composite`, `deck`, `gcpause`, `typing`, `windowmove`.
+
+**Profile of one translation** (`st --profile-callgrind` at 9,990 and 10,010 turns, difference less the interpreted turns; 135,000 VM instructions for a method of one empty loop): code generation from the LIR `SysRtLir` about 71 %, of which `takeUses:from:to:` alone 20 % (28,400), `genInstr:` 9 %, `lir-opnd!` 8 %, `genPass` 8 %, `lir-op!` 7 %; final encoding `slEmit:len:` 5 %; block analysis (`sj-analyze!` and its helpers) about 6 %. No single function dominates, so nothing was changed here. The generator repeats its whole pass each time it must move a value from the VM stack to a local, which is why `takeUses:` and `genInstr:` weigh so much: fewer passes is the lead, in code that #756 and #760 are rewriting.
+
+**Tests.** `tests/stl/43-stjit-loop.st`: with a threshold of 1,000, a loop of 245 turns leaves its method interpreted, one of 260 turns translates it, 900 activations do not and 1,100 do, and a threshold of 0 never does. It fails without the change.
+
+## Entry checks once per loop iteration in the Cranelift VM JIT (#759, January 2027)
+
+**What.** Each translated VM block used to check, at its entry, the slice countdown, the stack depth (`sp - fp >= need`) and the stack room (`sp + peak <= cells`). A block now has an entry, with these checks, and a body. `Gen::plan_checks` walks the region's blocks from the last to the first: for a forward jump or fall-through to a block of the region, the source's entry also checks what the target's body needs (countdown of both blocks; depth and room shifted by the source's stack effect; the maximum over the successors), and the edge goes straight to the target's body. Back jumps, entries of the region, call returns and helper continuations still reach the entry, so a loop checks once per iteration, at its head. The countdown is still lowered by each body, by its own length, so the instruction count stays exact on every exit. A target that needs more than 256 instructions of countdown or 65,536 cells keeps its own checks.
+
+**Why it is exact.** A failed check leaves at the start of the source block with nothing executed or counted, and the interpreter runs on from there: it ends the slice or raises the error at its own instruction. Checking for the longest path can only hand over earlier, never later. The WASM JIT shares no code with this change and is unchanged.
+
+**Measurements** (this branch against #761; native instructions per iteration, method of #761): `1 to: n do: [:i | ]` 182 → 81, `[i < n] whileTrue: [i := i + 1]` 182 → 79. VM instruction counts are unchanged (the same with `VM_JIT=0`). Whole processes with the native code cache filled, native instructions: `ocollection` -15.5 %, `dictionary` -3.1 %, `blocks` -2.2 %, `fib`, `loop` and `collection` -1.8 to -1.9 %, `strings` -1.4 %.
+
+**Tests.** `tests/jit.rs`, `a_loop_checked_once_per_iteration_stops_where_the_interpreter_does` (interpreter against native code, regions of 1 and 2,000 instructions): slices of 6 to 45, 97 and 1,000 instructions ending anywhere in a loop of several blocks, a stack overflow and an underflow raised in a later block of an iteration. It fails when any one of the three hoisted checks (countdown, depth, room) is dropped. Also run: the whole `tests/jit.rs`, `tests/vmprograms.rs`, the programs `4*` and `7*` with `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`, and the `deopt`, `optimizer`, `tls` and `process` suites.
+
 ## Interrupt poll in line in the Cranelift VM JIT (#761, January 2027)
 
 **What.** `IrqWanted` in Cranelift-translated VM code no longer calls `jit_irq_wanted` on every poll. The native code reads the key through `JitCtx::irq` and, when no interrupt key is armed, computes `pending & handled != 0` in line. The three words (`pending`, `handled`, `key`) are one `repr(C)` struct of the VM, `IrqWords`. The helper (`Vm::irq_wanted`, which also polls the key every 512 calls) is called only on a cold path when a key is armed (`SetIrqKey`, the terminal's Ctrl-C). The answer is the helper's: `irq_wanted` reads only VM state (signals and notifications from other threads reach `pending` by the slow path), so delivery points and instruction counts are unchanged. Native code may only read structs of fixed layout, because it is kept in caches: a first version read the fields of `Vm` itself, at offsets that differ between the host build that makes the cache shipped with the bare-metal kernel and the kernel, so the kernel refused the whole shipped cache and compiled every region again (caught by `tests/os/run.sh`, `cache/damaged-shipped`). `native_code_reads_only_structs_of_fixed_layout` (`tests/jit.rs`) now checks that every struct whose offsets `jit.rs` uses is `repr(C)`, and the size of `JitCtx` is part of `code_desc`, the key of that cache. The WASM JIT is unchanged.
@@ -3044,3 +3085,31 @@ Regression test: `tests/sunit/optimizerqueue.st`. With no optimizer process, it 
 Part of the memory-check study ([vm](vm.md), "Memory-access checks"). `check_below_sp_minus` tested `a + w > limit` with its overflow as two flags, which Cranelift lowers as `mov; add; setb; cmp; seta; or; test; jnz` (8 instructions per access). `const_guard` now also bounds the block's widest access, `8 sp0 >= 8 need + widest`, where `widest` is `w` or `c + w` for a fused `Push c; Add; ...`. Every access limit in the block is then at least its width, so the test becomes `a > limit - w`: `lea; cmp; ja`, and the `lea` is shared when the limit is the same. When the guard fails, the block runs in the interpreter, as with `need`/`room`. `Shl`/`Shr`/`Shru` by an `iconst` below 64 no longer emit a guard on a constant (before: `xor; test; jnz`). `Gen::iconst_of` reads the value's defining instruction. `VM_JIT_DUMP` now also prints the machine code (`set_disasm`).
 
 Measured (Valgrind `Ir`, `bench/memcheck`): the `mem` loop drops from 74 to 56 instructions per iteration (-24 %, cycles -24 %). On `st` with default settings, the combined prototype saves 13.6 % of the native instructions on `fib` and 13.8 % on AWFY `Bounce`. Removing the bound altogether (unsafe, `unchecked-sp`) would save 35 % on `mem`. Oracle: `tests/jit.rs`, `tests/vmprograms.rs` pass.
+
+## Send and return fast paths inline in the LIR (#756, 2027-01-02)
+
+Translations test the inline cache of a send inline, answer `^self` and getters in place, hand the
+other hits to the three-argument `stjit-send-hit!`, and return to a translated sender inline. Details,
+measurements and the fully inline variant that was measured and not kept:
+[contextes.md, step 3c](contextes.md).
+
+## Fewer VM instructions in counted loops (#760, 2027-01-02)
+
+An empty translated loop cost 41 VM instructions per turn. Two sources of waste are removed in `SysRtJit`:
+- `slArith:`: an integer `+` or `-` wrote 0 in `RV`, then the result or 0 on overflow, tested `RV`, then copied it to the register of the cell. The result now goes straight to that register and the overflow branches straight to the send. The operands are intact on that path: the register is written only without overflow.
+- `slGoto:from:d:`: a back jump stored `ip-sp` at every turn. `ip-pc` and `ip-sp` are now stored only when an interrupt is pending, as `slWindow:d:` already did.
+
+Measured at `--st-jit 1`, base = #775, per turn (native: `perf stat`, median of 7, warm native cache, n = 1,000 and 10,000):
+
+| | VM instructions | native instructions |
+|---|---:|---:|
+| `1 to: n do: [:i \| ]` | 41 → 31 | 189 → 156 |
+| `[i < n] whileTrue: [i := i + 1]` | 41 → 31 | 192 → 153 |
+
+`bench/realtime/jitcost.st`: translation 89.5 M → 88.6 M instructions, added code 264,658 → 262,678. Benches (VM instructions): loop -2.8 %, ocollection -2.0 %, gc -1.2 %, pixels -0.7 %, floats -0.7 %, strings and dictionary -0.5 %, collection -0.3 %, editor +0.5 %, dbcodec +0.65 %; accessors, blocks, dbtree, desktop, fib, numbers, stcompile within 0.1 %.
+
+Not done, two other points of the ticket:
+- **Storing `i` in the context only on exits** (5 VM instructions of the 31). The memory of a context is read by everything that can run in between: a send and what it calls (`thisContext`, debugger), the collector, a process switch, deoptimization, a return from an escaped context. Each of those exits would have to store the dirty temporaries, which needs a dataflow analysis and adds code to every slow path.
+- **Checking the tag of `n` once and `i` once** (about 6 to 8 VM instructions). The integer path and the send path join after each operation, so the fact is lost there; keeping it means two copies of the loop.
+
+Test: `tests/stl/43-stjit-addloop.st` (cost bound, which the base fails at 40 and 41; same results as the interpreter at the SmallInteger bounds, on floats, fractions and large integers, with operands that are results, on a stack deeper than 16 cells; another process served during a translated loop).
