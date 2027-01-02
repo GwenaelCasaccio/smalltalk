@@ -3054,3 +3054,10 @@ Regression test: `tests/sunit/optimizerqueue.st`. With no optimizer process, it 
 Part of the memory-check study ([vm](vm.md), "Memory-access checks"). `check_below_sp_minus` tested `a + w > limit` with its overflow as two flags, which Cranelift lowers as `mov; add; setb; cmp; seta; or; test; jnz` (8 instructions per access). `const_guard` now also bounds the block's widest access, `8 sp0 >= 8 need + widest`, where `widest` is `w` or `c + w` for a fused `Push c; Add; ...`. Every access limit in the block is then at least its width, so the test becomes `a > limit - w`: `lea; cmp; ja`, and the `lea` is shared when the limit is the same. When the guard fails, the block runs in the interpreter, as with `need`/`room`. `Shl`/`Shr`/`Shru` by an `iconst` below 64 no longer emit a guard on a constant (before: `xor; test; jnz`). `Gen::iconst_of` reads the value's defining instruction. `VM_JIT_DUMP` now also prints the machine code (`set_disasm`).
 
 Measured (Valgrind `Ir`, `bench/memcheck`): the `mem` loop drops from 74 to 56 instructions per iteration (-24 %, cycles -24 %). On `st` with default settings, the combined prototype saves 13.6 % of the native instructions on `fib` and 13.8 % on AWFY `Bounce`. Removing the bound altogether (unsafe, `unchecked-sp`) would save 35 % on `mem`. Oracle: `tests/jit.rs`, `tests/vmprograms.rs` pass.
+
+## Send and return fast paths inline in the LIR (#756, 2027-01-02)
+
+Translations test the inline cache of a send inline, answer `^self` and getters in place, hand the
+other hits to the three-argument `stjit-send-hit!`, and return to a translated sender inline. Details,
+measurements and the fully inline variant that was measured and not kept:
+[contextes.md, step 3c](contextes.md).

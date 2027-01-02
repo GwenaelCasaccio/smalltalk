@@ -4,14 +4,18 @@
  and their returns stjit-return!'s (returnFast:ctx: to a translated sender): quick methods, getters,
  setters, constants, arguments, primitives, thisContext and sender chains, a recursion deeper than the
  nesting limit, non-local return, ensure:, a process switched in a recursion without a loop, and the
- cost of a send and return, well below what it was before #713"
+ cost of a send and return, well below what it was before #713. Since #756 the translation tests the cache inline,
+ answers ^self and getters in place, gives the other hits to stjit-send-hit! and returns to a
+ translated sender inline when no interrupt is pending: the same probes go through them, an old
+ receiver keeps the young values its setter stores (write barrier), and the cost bounds are below
+ those of #713"
 
 Object subclass: FastJitProbe [
   | a stop |
   a [ ^a ]
   a: x [ a := x ]
   me [ ^self ]
-  body [ self ]
+  body [ | t | t := self ]
   add: x to: y [ ^x + y ]
   add: x to: y to: z [ | t | t := x + y. ^t + z ]
   size [ ^42 ]
@@ -27,6 +31,19 @@ Object subclass: FastJitProbe [
   spin: n [ stop == true ifTrue: [^n]. ^self spinMore: n + 1 ]
   spinMore: n [ ^self spin: n ]
   sends: n [ 1 to: n do: [:i | self body] ]
+  quicks: n [ 1 to: n do: [:i | self me] ]
+  "VM instructions per iteration of the loop of selector, translated"
+  costOf: selector [
+    | c0 c1 c2 |
+    3 timesRepeat: [self perform: selector with: 2000].
+    c0 := Fs sys: 74 a: '' b: nil.
+    self perform: selector with: 1000.
+    c1 := Fs sys: 74 a: '' b: nil.
+    self perform: selector with: 2000.
+    c2 := Fs sys: 74 a: '' b: nil.
+    ^(c2 - c1) - (c1 - c0) // 1000
+  ]
+  fill: n [ 1 to: n do: [:i | self a: (Array new: 3)] ]
   all [
     | log |
     log := OrderedCollection new.
@@ -38,23 +55,22 @@ Object subclass: FastJitProbe [
 ]
 
 Eval [
-  | p n c0 c1 c2 |
+  | p n |
   Lisp swapGlobal: 'stjit-threshold' with: 1.
   p := FastJitProbe new.
   "the first run translates, the others run translated"
   3 timesRepeat: [p all printNl].
   [(Delay forMilliseconds: 2) wait. p stop] forkAt: Processor userInterruptPriority.
   n := p spin: 0.
-  (n > 0) printNl.
-  "VM instructions per send and return of body from the translated loop of sends:, loop included,
-   once everything is translated: about 740 before #713, about 650 after (an interpreted send and
-   return costs about 520 without the loop)"
-  3 timesRepeat: [p sends: 2000].
-  c0 := Fs sys: 74 a: '' b: nil.
-  p sends: 1000.
-  c1 := Fs sys: 74 a: '' b: nil.
-  p sends: 2000.
-  c2 := Fs sys: 74 a: '' b: nil.
-  ((c2 - c1) - (c1 - c0) // 1000 < 700) printNl.
+  "(the stop flag comes from a higher-priority process woken by its Delay: about 80 spins)"
+  (n > 0 and: [n < 200]) printNl.
+  "an activation and its return, then a ^self, loop included: 653 and 245 before #756, about 595 and
+   126 after"
+  ((p costOf: #sends:) < 625) printNl.
+  ((p costOf: #quicks:) < 180) printNl.
+  "an old receiver, young values stored by the setter, then collections"
+  Smalltalk gcAtOnce. Smalltalk gcAtOnce.
+  p fill: 5000. Smalltalk gc. Smalltalk gc.
+  p a size printNl.
   Lisp swapGlobal: 'stjit-threshold' with: (Lisp globalNamed: 'stjit-default-threshold') value
 ]
