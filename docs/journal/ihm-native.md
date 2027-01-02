@@ -1468,3 +1468,65 @@ Bancs : `desktop` -1,3 %, `decorations` -3,3 %, `stcompile` -3,3 % par rapport �
 **Menus surgissants à la NeXT.** Quand les menus sont ceux de NeXT seulement (`menus vertical`, préréglage du thème Nuit), `Desktop>>openMenu:atX:y:` donne au menu surgissant le style `#vertical` : titre noir (l'application active, sinon « Bureau » : `popupMenuTitle`), rangées en relief, sous-menus en cascade, sans traits entre les groupes, comme le menu ≡. Test : `testPopupMenuFollowsTheNextMenus`.
 
 Les tests de ces correctifs sont dans `tests/sunit/nativeglitches.st` : avec eux, `monolithe.st` arrivait au bout du tas du harnais (64 Mo ; caches des polices et des rangées gardés d'un test à l'autre, dans leur budget), et une variante de la peinture tombait sur un trap 2.
+
+## Shared vector engine, package Vectoriel (Apprendre step 4, #743; 2027-01-02)
+
+Extracted from the Apprendre epic (#753) into its own PR, so that Apprendre (#754) and City Hall (#738) both use it.
+
+What was there first:
+- Master has the pixel pieces: `Path`, `Rasterizer` and `Coverage` (91-raster), `Form`, `PixelView`
+  and `PixelRecorder` (the `#pixels` decoration), and a small SVG path parser for icons. It has no
+  general drawing engine.
+- The City Hall branch (steps 0-3) has none yet either; its vector step (8) is not done.
+So the engine is new, generic and shared: `st/kernel/93-vector.st`, package *Vectoriel* (requires
+*Bureau*), category *Bureau-Vectoriel*.
+
+Design:
+- A scene is data: shapes with a style, in units (y downwards).
+- The SVG text is the reference form. Numbers are rounded to hundredths, so the text and the
+  fingerprint are the same on every machine.
+- Rasterisation is in Smalltalk on the kernel's `Path` and `Rasterizer`: nothing new in the
+  runtime, no primitive.
+  - Each shape is filled and then stroked, in order. A stroke is built as an outline: segments as
+    quadrilaterals, circles and rectangles as rings.
+  - Each shape is rasterised over its own bounding box only. Rasterising every shape over the whole
+    form made the 200 squares of a 120 % figure far too slow at the size of a native pane.
+  - Texts blend their glyph coverages over the drawing. An opaque line form would erase lines under
+    the label's box.
+  - Forms are cached in `Color caches`, kind `#vectors`, by fingerprint and size.
+- Console: the scene without its texts is rasterised at 2 × 4 pixels per cell. A pixel far from the
+  background becomes a Braille dot, so light fills stay blank. Texts are written as characters at
+  their place.
+- Native: `VecView` is a `PixelView`. It records the raster as `#image` operations in tiles of at
+  most 128 × 128. These operations already exist and are bounded and checked by `PixelLook`, so the
+  display protocol, the web page and child VMs need no change.
+
+Geometry with constraints (`st/kernel/93-vectorfigure.st`, the step's done-when):
+- `GeoFigure` holds named elements in their order of definition. A move recomputes them all in that
+  order, with exact arithmetic (kernel fractions), so `violations` checks each constraint by exact
+  equality.
+- A refused move restores the earlier positions.
+- `GeoView` is a `VecView`.
+  - The mouse picks the nearest movable point within 6 units and drags it.
+  - Space cycles through the movable points; Tab stays the focus key of the window.
+  - The arrow keys move the chosen point by one unit; a point on a segment is projected back onto it.
+
+Tests:
+- `tests/sunit/vector.st`, 22 tests:
+  - SVG text, rounding, escaping, fingerprints;
+  - raster: fill, background and stroke pixels, determinism, cache;
+  - Braille;
+  - tiles valid for `PixelLook isValidPixelOp:`;
+  - groups;
+  - eleven bad scenes and the shape bound.
+- `tests/sunit/vectorfigure.st`, 16 tests:
+  - exact constructions (centroid as the intersection of two medians, foot, point on a segment);
+  - four moves that keep every constraint;
+  - sliding and clamping on a segment;
+  - a constructed point cannot be moved;
+  - a refused move changes nothing;
+  - parallel lines;
+  - seven bad definitions;
+  - manipulation with the keyboard and the mouse;
+  - **done when**: a figure manipulated with the keyboard keeps its constraints, with the checksum of
+    its console form (Braille text) and of its native form (raster digest).

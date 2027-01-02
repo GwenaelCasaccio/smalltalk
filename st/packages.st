@@ -132,6 +132,12 @@
   #('Tableur-outils' 'outils du bureau : tableur'
     #('Bureau' 'Système' 'Tableur')
     #('99-sheetchart' '99-sheettool'))
+  #('Llm' 'language model behind a local command (the Claude CLI): requests, cache, journal'
+    #('Base objet' 'Noyau' 'Système' 'Types')
+    #('89-llm'))
+  #('Vectoriel' 'vector drawings: scenes, SVG, raster, Braille console, native view'
+    #('Bureau' 'Noyau')
+    #('93-vector' '93-vectorfigure'))
   #('Présentations-outils' 'outils du bureau : présentations'
     #('Bureau' 'Plans' 'Plans-outils' 'Présentations' 'Répliques-outils' 'Système' 'Tableur' 'Tableur-outils')
     #('99-deckshared' '99-decktool' '99-deckview' '99-slideobjects'))
