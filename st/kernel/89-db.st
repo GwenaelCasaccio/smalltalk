@@ -284,6 +284,10 @@ Dictionary extend [
   "rehachage sur place (mêmes tableaux) : les hachages d'identité changent d'une session à l'autre"
   dbAfterLoad [
     | ks vs |
+    "untrusted stored fields: two arrays of the same nonzero size, or the format's error (a missing
+     or empty table made the next lookup divide by zero)"
+    (keys isArray and: [values isArray and: [keys size > 0 and: [keys size = values size]]])
+      ifFalse: [^DbError signal: 'db: bad record: dictionary without a valid table'].
     ks := OrderedCollection new. vs := OrderedCollection new.
     self keysAndValuesDo: [:k :v | ks add: k. vs add: v].
     1 to: keys size do: [:i | keys at: i put: Empty. values at: i put: nil].

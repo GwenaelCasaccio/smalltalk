@@ -81,3 +81,7 @@ Le pilote vérifie maintenant, après chaque envoi, si le receveur ou le résult
 ### Disk file system of the bare-metal system (2026-12-30)
 
 New cargo-fuzz target `diskfs` (`vm::diskfs::fuzz_check`, epic #81 step 4): the input is metadata, put behind a superblock whose checksums are computed by the harness (random bytes would never pass SHA-256), plus the first blocks of the disk. It found two defects in its first minutes, both regression tests in `tests/fuzz_regressions.rs`: a superblock of generation `u64::MAX` was accepted and the next commit overflowed (now refused), and a file dated `u64::MAX` became the clock of `MemFs`, which overflowed at the next change (`MemFs::restore_*` refuse dates above `i64::MAX`).
+
+### Object DB index: a dictionary without its tables (2027-01-01)
+
+The short campaign `dbindex_smoke` (CI, PR #716) found `ZeroDivide` on an `ODBIDX2` checkpoint whose schema gave `Dictionary` other field names. The stored root dictionary was then loaded as an outdated shape whose fields matched none of the live ones, so `keys` and `values` stayed nil; the next lookup (`slotFor:`) divided by `keys size`, 0. `Dictionary>>dbAfterLoad` (`89-db.st`), which already rehashes every loaded dictionary, now checks its stored fields first: two arrays of the same nonzero size, or `DbError`. Regression test `testDbIndexDictionaryWithoutTable` in `tests/sunit/fuzzregressions.st` (the minimized input; it fails without the fix).

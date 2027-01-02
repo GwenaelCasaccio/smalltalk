@@ -142,4 +142,24 @@ TestCase subclass: FuzzRegressionTest [
     1 to: 40 do: [:i | now := now + 250. a tick. b tick. w flush: 1000].
     (self expect: (cb counter: #unacceptable)) to beAtMost: 100
   ]
+  "dbindex: a checkpoint whose schema gives Dictionary other field names left the loaded root
+   dictionary without its tables, and a lookup in it raised ZeroDivide instead of DbError"
+  testDbIndexDictionaryWithoutTable [
+    | db every in r |
+    every := ObjectDB checkpointEvery.
+    ObjectDB checkpointEvery: nil.
+    [db := ObjectDB openUnshared: '/fzdictseed'.
+     db transaction: [1 to: 40 do: [:i | db at: i put: (Array with: i with: 'x')]].
+     db transaction: [db at: 7 put: 'sept'].
+     db checkpoint.
+     db close] ensure: [ObjectDB checkpointEvery: every].
+    Fs mkdir: '/fzdict'.
+    #('log-000001' 'pages-000001') do: [:n | Fs write: '/fzdict/' , n with: (Fs read: '/fzdictseed/' , n)].
+    in := self bytes: #(79 68 66 73 68 88 50 10 0 1 242 7 47 4 1 6 68 98 82 111 111 116 1 5 118 97 108 117 101 0 2 10 68 105
+      99 116 105 111 110 97 114 121 3 4 0 0 0 0 6 0 0 0 0 0 0 5 0 0 0 0 0 0 3 5 0 0 0 0 0 0 0 4 6 0 0 0 0
+      0 0 0 0 0 0 1 0 128 123 38 122 232 186 242 41).
+    Fs write: '/fzdict/index-0000000002' with: in , (DbLog sha256: in).
+    r := ObjectDB read: '/fzdict'.
+    [(self expect: [r root. r at: 7]) to raise: DbError] ensure: [r close]
+  ]
 ]
