@@ -146,6 +146,45 @@ sondage d'un point sûr de HotSpot ou V8) ; une boucle faite de séquences, de t
 locaux ; les autres sauts arrière reviennent au début. Un envoi sans argument dont le cache en
 ligne désigne un accesseur (`^ivar`) lit le champ sur place.
 
+### Sends and returns: the fast paths (epic #702)
+
+The interpreter and translated code share one pair of fast paths for a send and a return; anything
+unusual falls back, before changing any state, to the generic path, which is what ran before.
+
+- **Interpreted send** (`SysRtInterp>>sendFast:s:ctx:code:`, inlined in the `SEND` and `SEND_SPECIAL`
+  arms of `run-fast!`): a hit in the global method cache with no collection due (`om-free <=
+  om-mark`, so `gc-check!` would do nothing), no profiler and no stepping (the folded invariants
+  `inv-no-profiler` and `inv-no-stepping`), then either a method without primitive activated on a
+  context taken from the free list while its JIT state counts down, or a quick method (`^self`,
+  getter) answered in place. It runs on the registers of `run-fast!` (`p`, `s`, `ctx`, `code`):
+  `ip-pc`/`ip-sp` are not written, no `op-table` call. A method found with a primitive goes to
+  `send-method!` without a second cache probe.
+- **Translated send** (`stjitSendFast:pc:sp:ic:ej:`, inlined at the start of `stjit-send!`): the same
+  conditions on the site's inline cache; a method without primitive is activated in place (no
+  `ctx-save!`, `ctx-touch!` or `oopAt:`) and a translated callee is called directly, nested; quick
+  methods (`^self`, getter, constant, setter of a receiver neither frozen nor watched) are answered
+  in place and primitives run as the generic path runs them (`stjit-prim!`).
+- **Return** (`SysRtInterp>>returnFast:ctx:`, used by `RETURN_TOP`, `RETURN_SELF`, `BLOCK_RETURN` in
+  `run-fast!` and by `stjit-return!` for translated code): a young sender that is not the bottom of
+  a run, not a dead optimized version, no stepping; the callee is recycled when `ctx-recyclable?`
+  allows it. A translated sender gets `ip-jit` and the JIT trap set, as `stjit-enter!` does.
+- **Interrupt window: the `IrqWanted` check.** A fast send or return never opens `Sti; Cli` by
+  itself. It tests `Sys interruptWanted` (the `IrqWanted` VM instruction, deterministic), and only
+  when an interrupt is pending writes the registers back, opens the window and reloads them. The
+  back jump of `run-fast!` does the same when it counts the method's JIT state down (`stjit-loop!` is
+  called only when the count ends). `stjit-return!` takes the fast path only when no interrupt is
+  pending; otherwise it runs `do-return!`, so the translated caller leaves to the interpreter, which
+  delivers the interrupt (without it, a translated caller returned into could run on in native code
+  with an interrupt waiting: `TlsStreamTest>>testReaderAndWriterInTwoProcesses` stalled). So a
+  recursion made only of sends and returns stays preemptible, interpreted or translated
+  (`tests/stl/70-fast-sends.st`, `70-fast-jit-sends.st`).
+
+Cost of a send and return (VM instructions, loop subtracted; `docs/journal/contextes.md`): full
+activation 493 interpreted, 574 translated at threshold 1, quick method 152 and 204. A translated
+send still goes through two runtime calls (`stjit-send!`, `stjit-return!`) and a nested call of the
+callee, where the interpreter's stays inside `run-fast!`; inlining the fast path into translated code
+(through the LIR) is the open lead.
+
 ## Étage 3 : optimiseur adaptatif (épique du JIT adaptatif)
 
 Actif par défaut dans le binaire `st` (`--st-opt 10000` ; aucun banc ne ralentit de plus de 1,4 %), coupé dans les harnais (rythme des tests inchangé ; variante de la CI au seuil 1) et dans la page (sans JIT des méthodes). Le runtime compte les activations de chaque traduction (une table à accès direct, `opt-sample!`) ; une

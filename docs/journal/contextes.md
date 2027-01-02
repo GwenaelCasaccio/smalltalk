@@ -401,3 +401,355 @@ above, across the interpreter, the JIT, the optimizer and the GC, with the Small
 unchanged. The work stops here, before any frame code, and the decision goes back to the user:
 build frames (steps 3 to 7, several PRs' worth, for at most -18 to -20 % per interpreted send and
 return and about -5 to -9 % on call-heavy programs), or first take the cheaper wins above.
+
+## Step 3b (#713): the send of translated code as cheap as the interpreter's
+
+The user chose the cheaper wins of step 3 over frames ("to be on par with the interpreter"). Three
+items, one commit each, each measured before and after it. Send+return costs are VM instructions per
+send and return with the loop subtracted (`--profile-evals`, 100 000 sends of a one-statement method,
+`full`; `quick` a `^self`; `two` a send of two arguments), in the interpreter (`--st-jit 0 --st-opt 0`),
+with the method JIT at threshold 1 (`--st-jit 1 --st-opt 0`, "jit1") and in the default configuration.
+
+### Item 1: sends and returns of translated code
+
+**What.** `stjit-send!` now starts with `stjitSendFast:pc:sp:ic:ej:` (inlined), step 1's treatment for
+translated code: a hit in the site's inline cache with no collection due (`om-free <= om-mark`, so
+`gc-check!` would do nothing), no profiler and no stepping (folded invariants, so the function is a
+dependent of `inv-no-profiler` and `inv-no-stepping`), then
+- a method without primitive, a context of its size on the free list, and a JIT state that is a
+  translation or a countdown: the context is filled in place (no `ctx-save!`, no `ctx-touch!`, no
+  `oopAt:`), the caller's pc and sp written, the callee's left as `sendFast:s:ctx:code:` leaves them,
+  the `opt-hits` count of the optimizer inlined (`opt-sample!` runs only when a threshold is reached),
+  and a translated callee called directly, nested, as before;
+- a quick method (`^self`, getter, constant, setter of a receiver neither frozen nor watched) answered
+  in place, a primitive run as the generic path runs it (`stjit-prim!`).
+Anything else goes to the generic path, with the method when the cache hit (no second probe).
+Returns of translated code call `stjit-return!` instead of `do-return!`: `returnFast:ctx:` (the
+interpreter's, #694), which now also returns to a translated sender (it sets `ip-jit` and the trap
+as `stjit-enter!` did) and to the old context `ctx-cache!` last remembered (`ctx-touched`: its
+writes without barrier are covered already), with `ip-sp` set as `do-return!` sets it.
+
+**Measurements** (base eaefa00f → item 1):
+
+| configuration | full | quick | two |
+|---|---:|---:|---:|
+| interpreter | 515 → 519 | 164 → 164 | 700 → 704 |
+| jit1 | 701 → 613 | 238 → 231 | 692 → 620 |
+| default | 720 → 638 | 230 → 224 | 730 → 663 |
+
+The raw count per iteration of the translated loop of `70-fast-jit-sends` (`sends:`, loop included)
+goes from 741 to 686. `bench/run.sh` per unit (default configuration): fib 1631 → 1639, accessors
+1792 → 1796, blocks 2078 → 2086, collection 2373 → 2371, strings 4735 → 4840 (+2.2 %), the others
+within ±1 %. AWFY ratchet (second iteration, against the same run of the base binary): st-jit1
+bounce -3.9 %, list -4.7 %, permute -6.4 %, queens -6.9 %, storage -3.8 %, towers -3.5 %, nbody
+-1.5 %, richards -6.9 %, deltablue -3.6 %, cd -5.6 %, json +1.5 %, sieve and mandelbrot unchanged.
+st-interp within ±0.5 % except cd -2.3 % and deltablue +5.0 %: the interpreter's code is unchanged
+there (only `returnFast:ctx:`'s sender test), and a profile of deltablue interpreted shows the same
+totals, so this is the image layout: the global method cache is indexed by class and selector
+addresses, and a collision between two hot pairs moves such counts by several per cent from one
+kernel object to the next (richards st-interp read +3.2 % in one intermediate build, with 46 000
+more `send!`/`lookup` calls per iteration, and +0.2 % in the next).
+
+The first version answered only activations and `^self`/getters in the fast path; in `bench/strings`
+(+7.5 %) and AWFY json and nbody (+7 to +8 %) most sends of translated code are primitives and
+setters, which then paid the fast path's checks and a second cache probe before the generic path.
+Passing the method on, and answering primitives, constants and setters in the fast path, removed that.
+
+Where a jit1 send and return still goes (about 613 in all): `stjit-send!` about 320 with 28 for
+zeroed inlined temporaries (item 2), `stjit-return!` about 180 with 12 of them, the translated code
+about 170.
+
+**Tests.** New program `tests/stl/70-fast-jit-sends.st`: the probes of `70-fast-sends` run translated
+(quick methods, getters, setters, constants, arguments, primitives, `thisContext` and sender chains, a
+recursion deeper than the nesting limit, non-local return, `ensure:`, a preemption in a recursion
+without a loop) and the cost of a send and return of translated code under 720 (741 before: it fails
+on the base binary). Run: suites sysruntime, runtimeinvariants, deoptimization, sendprofile,
+runtimeupdate, lispprobes, sealedmethods, mustbeboolean; programs 12-, 30-, 40-, 41-, 43-stjit, 57-,
+59-, 70-, 71-, 80-thiscontext, 82-debugger; under `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` and
+`ST_GC_STEP=200 ST_GC_YOUNG=65536` the programs 70-, 43-stjit, 80-thiscontext and the deoptimization
+suite; under `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` also sendprofile, runtimeupdate, 41-, 59-,
+82-debugger; `boot_object_is_a_fixed_point`, `tests/jit.rs` `the_smalltalk_runtime_compiles_for_aarch64`.
+
+### Item 2: no useless zeroing of inlined temporaries
+
+**What.** `SysCompiler` resets a temporary of an inlined function to 0 unless its first statement
+assigned it (`assignsFirst:in:`). It now keeps the reset only when a read can come first, by a
+definite-assignment analysis (`assigned:after:given:`, `readsBeforeAssigning:in:`): true when every
+path to the end of a tree assigns the temporary (vacuously after `^`), false when some may not, nil
+when a read can come before any assignment. It is conservative: the parts of a send are checked
+each from the state before it, a block argument of a send that is not inlined may not run, a loop
+body or a one-armed branch may not run, and an unknown node counts as a read. The reset matters
+because an inlined function in a loop reuses its slots: without it, a temporary read before being
+assigned sees the previous iteration's value.
+
+**Measurements** (item 1 → item 2):
+
+| configuration | full | quick | two |
+|---|---:|---:|---:|
+| interpreter | 519 → 497 | 164 → 152 | 704 → 682 |
+| jit1 | 613 → 577 | 231 → 205 | 620 → 584 |
+| default | 638 → 603 | 224 → 200 | 663 → 628 |
+
+The translated loop of `70-fast-jit-sends` goes from 686 to 650 per iteration (its bound is now 700).
+`bench/run.sh` per unit: fib 1639 → 1595 (-2.7 %), accessors 1796 → 1750, blocks 2086 → 2049,
+collection 2371 → 2334, dictionary 11176 → 10860, identity 9731 → 9536, numbers 36397 → 35767,
+ocollection 1394 → 1342, strings 4840 → 4696, loop unchanged. AWFY ratchet against item 1: st-interp
+-1.0 to -2.9 % (sieve and mandelbrot unchanged), st-jit1 -2.5 to -5.6 %. The runtime object is 1.8 KB
+smaller; the test modules (`tests/st`, `tests/vm`) are unchanged.
+
+**Tests.** `tests/sunit/syscompile.st`: `testInlinedTemporaryAssignedFirstIsNotReset` (three inlined
+functions that assign their temporary on every path first, in both arms, in a `whileTrue` condition,
+in every case of `caseOf:otherwise:`: right results and no reset; it fails before the change) and
+`testInlinedTemporaryReadFirstIsReset` (two inlined functions in a loop that may read their temporary
+first: with the reset dropped, `picks` answers 5555 instead of 5050). Run: suites syscompile,
+sysruntime, deoptimization, runtimeinvariants, lispmemory; programs 12-, 30-, 41-, 43-stjit, 59-, 70-,
+80-thiscontext, 82-debugger; `runtime_tests`; under the two GC variants 70-, 43-stjit, 12-; under
+`ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` the deoptimization suite, 70-, 43-stjit, 82-debugger, 12-.
+`st/boot/regen.sh` run twice: the second run leaves both objects unchanged.
+
+### Item 3: inlined boolean functions as conditions
+
+**What.** A general fix rather than one for `ctx-recyclable?`: when the condition of a jump
+(`jumpIfFalse:to:`, `jumpIfTrue:to:`, so `ifTrue:`, `ifFalse:`, `and:`, `or:`, `not`, the loops) is a
+call of a function inlined there whose body ends with `^e`, `SysCompiler` inlines it with `e`
+compiled as the jump itself (`inlinedJump:ifTrue:to:`; `inline:args:value:expand:` takes
+`{jumpIfTrue. label}` as its value argument). An `and:`, `or:` or comparison in `e` then jumps
+directly instead of pushing 0 or 1 and testing it again. Inlinable functions return only at their
+end, so no other `^` has to become a jump.
+
+**Measurements** (item 2 → item 3): 4 VM instructions fewer per send and return in every
+configuration (interpreter full 497 → 493, quick 152, two 682 → 678; jit1 577 → 573, 205, 584 → 580;
+default 603 → 599, 200, 628 → 624). `bench/run.sh`: fib 1595 → 1587, blocks 2049 → 2038, collection
+2334 → 2325, dictionary 10860 → 10810, identity 9536 → 9487, numbers 35767 → 35622, ocollection
+1342 → 1335, strings 4696 → 4674, accessors 1750 → 1746, loop unchanged. AWFY ratchet against item 2:
+-0.1 to -0.7 % everywhere (mandelbrot unchanged). The runtime object is 9 KB smaller.
+
+**Tests.** `testInlinedConditionJumpsDirectly` in `tests/sunit/syscompile.st`: inlined `and:`, `or:`,
+`not` of an inlined function, an inlined function in an `or:` and in a `whileFalse` condition, under
+`ifTrue:`, `ifFalse:` and `ifTrue:ifFalse:`, with their results for the four combinations and no
+`push 0`/`push 1` left in them (it fails before the change). Same runs as item 2; the two regens
+reach a fixed point, the test modules are unchanged.
+
+### Step 3b in all (base eaefa00f → item 3)
+
+| configuration | full | quick | two |
+|---|---:|---:|---:|
+| interpreter | 515 → 493 (-4.3 %) | 164 → 152 | 700 → 678 |
+| jit1 | 701 → 573 (-18 %) | 238 → 205 | 692 → 580 |
+| default | 720 → 599 (-17 %) | 230 → 200 | 730 → 624 |
+
+AWFY ratchet, base against item 3 (second iteration): st-jit1 bounce -8.3 %, list -7.4 %, permute
+-10.2 %, queens -10.9 %, storage -7.7 %, towers -9.0 %, nbody -4.2 %, richards -12.3 %, deltablue
+-8.6 %, json -4.7 %, cd -9.2 %, sieve -0.4 %, mandelbrot unchanged; st-interp -0.7 to -5.1 % except
+deltablue +2.3 % (the method cache collision of item 1, image layout). `bench/run.sh`: fib 1631 →
+1587 (-2.7 %), strings 4735 → 4674, dictionary 11188 → 10810, blocks 2078 → 2038.
+
+A send and return of translated code (573) still costs more than an interpreted one (493), against
++186 before. What is left is mostly the two calls: `stjit-send!` and `stjit-return!` are runtime
+functions called from translated code, with their arguments, and the translated callee is called
+through `fn value` and nested; the interpreter's send stays inside `run-fast!`. Going further means
+inlining the fast path into the translated code (LIR), which is larger work.
+
+### Fix: the return of translated code keeps the interrupt window
+
+CI on #736 (and the `ST_GC_STEP=200 ST_GC_YOUNG=65536` variant) found
+`TlsStreamTest>>testReaderAndWriterInTwoProcesses` timing out, deterministically; it passes with the
+method JIT off. Bisected by rebuilding the runtime: with `stjit-return!` reduced to `do-return!` the
+test passes, so the cause is item 1's return path. Before #713 every return of translated code into a
+translated sender went through `do-return!`, which sets `ip-code` to the sender's bytecodes, so the
+nested `stjit-send!` saw `ip-code` change and the translated caller left to the interpreter: an
+op-table handler, hence an interrupt window, at every return. `returnFast:ctx:` sets the JIT trap
+instead and the caller goes on in native code, so a pending interrupt waited much longer, and the
+test's reader and writer (each in its own process, with short time slices, serialized by `exclusive:`)
+stalled. `stjit-return!` now takes the fast path only when `Sys interruptWanted` is false, as the
+interpreter's return does since step 1; when an interrupt is wanted it runs `do-return!`, so the
+caller leaves and the interpreter delivers it. Cost: one IrqWanted test per return (jit1 send and return
+573 → 575 VM instructions, quick 205, two 580 → 582). I did not find a smaller reproduction: a socket reader and writer without TLS, a
+translated loop or recursion preempted by a `Delay` or by time slices all pass without the fix; the
+TLS test is the regression test (it fails without the fix, in the default run and under the
+small-step variant). Runs: suites tls (default, `ST_GC_STEP=200 ST_GC_YOUNG=65536`,
+`ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`), syscompile,
+optimizerqueue; programs 70-fast-*, 43-stjit; `st/boot/regen.sh` to a fixed point.
+
+## Step 8 (#701): measurements of the final state, documentation, follow-ups
+
+Frames (steps 3 to 7, #696 to #700) stay on hold by the user's decision after step 3's measurement;
+the epic closes without them. Its result is steps 1, 1b, 2 and 3b.
+
+### How it was measured
+
+- **Final state:** master 8bc43e71 (step 3b and its interrupt fix merged). **Starting point:**
+  e7bb619a, master just before #684, rebuilt from that commit for this measurement. Both binaries ran
+  on the same machine in the same session, with an empty image cache.
+- **Send and return:** `1 to: n do: [:i | self me]` in a method (`me [ self ]`, full activation;
+  `q [ ^self ]`, quick; `two: x and: y [ | a b | a := x. b := y ]`, two arguments and two temps
+  stored), minus the same loop around `self` alone, after three warm-up calls. VM instructions are
+  read with `Fs sys: 74` around 100 000 iterations: deterministic. The starting binary gives 717 and
+  247, the figures the epic started from, so the probe matches the epic's own.
+- **Time:** the machine was shared (load average 16 to 34 on 16 cores), so wall-clock figures
+  swing by a factor of 2 from one run to the next and say nothing. Instead, `perf stat` user cycles
+  and native instructions of 3 000 000 iterations, pinned to two cores, minus a run of the empty
+  loop, median of three runs. Cycles still move by up to 40 % between two series; read them as a
+  rough ratio between the two binaries, not as absolute time.
+- **Programs:** `./bench/run.sh` (VM instructions per unit), in the default configuration and with
+  `BENCH_ST_JIT=0 BENCH_ST_OPT=0` (interpreter) and `BENCH_ST_JIT=1 BENCH_ST_OPT=0` (jit1).
+  `bench/desktop.st` is the desktop frame: one unit is one of 200 desktop actions (a keystroke in an
+  editor with the active window redrawn, a window switch or a full redraw, 120×40 cells).
+
+### Final numbers against the starting point
+
+VM instructions per send and return:
+
+| configuration | | start (e7bb619a) | final (8bc43e71) | change |
+|---|---|---:|---:|---:|
+| interpreter (`--st-jit 0 --st-opt 0`) | full | 717 | 493 | -31.2 % |
+| | quick | 247 | 152 | -38.5 % |
+| | two arguments | 886 | 659 | -25.6 % |
+| jit1 (`--st-jit 1 --st-opt 0`) | full | 717 | 574 | -19.9 % |
+| | quick | 237 | 204 | -13.9 % |
+| | two arguments | 708 | 581 | -17.9 % |
+| default | full | 753 | 607 | -19.4 % |
+| | quick | 237 | 204 | -13.9 % |
+| | two arguments | 744 | 614 | -17.5 % |
+
+(The default configuration differs from jit1 by the optimizer's sampling, probably what moves it
+with rhythm: step 3b read 599, plus 2 for its fix, this run 607.)
+
+User cycles per send and return (`perf stat`, see the caveat above; two series for the interpreter):
+
+| configuration | | start | final |
+|---|---|---:|---:|
+| interpreter | full | 2081-2337 | 1174-1871 |
+| | quick | 747-766 | 309-626 |
+| | two arguments | 2565-2680 | 1988-2251 |
+| jit1 | full | 1985 | 1283 |
+| | quick | 422 | 260 |
+| | two arguments | 1882 | 1350 |
+| default | full | 2059 | 1413 |
+| | quick | 380 | 294 |
+| | two arguments | 2065 | 1456 |
+
+Native instructions per VM instruction on a full send and return: 3.8 to 5.8 interpreted (1874 to
+2864 per 493), 4.6 translated (2622 per 574).
+
+Programs, VM instructions per unit (`bench/run.sh`):
+
+| bench | configuration | start | final | change |
+|---|---|---:|---:|---:|
+| `fib` (per call) | default (stays interpreted) | 2058 | 1587 | -22.9 % |
+| `fib` | interpreter | 2058 | 1587 | -22.9 % |
+| `fib` | jit1 | 1573 | 1288 | -18.1 % |
+| `loop` | default | 331 | 310 | -6.3 % |
+| `loop` | interpreter | 574 | 532 | -7.3 % |
+| `loop` | jit1 | 78 | 78 | 0 |
+| `accessors` | default | 2120 | 1764 | -16.8 % |
+| `blocks` | default | 2323 | 2040 | -12.2 % |
+| `desktop` (frame) | default | 1 711 989 | 1 464 017 | -14.5 % |
+
+Final `desktop` is 1 521 444 interpreted and 1 789 008 at jit1 (where translating the desktop code
+is counted too). The starting point is master before #684, so these deltas include #684 (cheaper
+activation without frames, -15 % per send) and #659 (inline nil tests), merged between it and the
+epic's first step; the per-step table below separates them.
+
+**Start-up** (`st` on `Eval [ nil ]`, default configuration, warm image and native code caches, seven
+interleaved runs each): 1038 to 2017 ms final, 1200 to 2590 ms start, medians 1502 and 2092 ms. The
+spread is the machine's load; start-up loads an image and runs almost no sends, so the epic is not
+expected to change it, and these runs do not show a difference that the noise could not explain.
+The weekly `benchmarks.yml` workflow (start-up, AWFY and micro-benchmarks against Pharo, wall time
+on a CI runner) was started by hand on master for the final state: run 53267790858. It has no
+starting-point run to compare with (the workflow had never run), so its numbers are a reference for
+later, not a before/after. Start-up, median of 3: warm 0.25 s (interpreter), 0.35 s (method JIT),
+0.41 s (optimizer); cold image 5.4 to 6.0 s. Micro-benchmarks (`bench/micro`, steady state, per send
+with its loop, runner marked busy): `send-mono` 278 ns and 826 VM instructions interpreted, 45 ns and
+326 with the method JIT (Pharo 2.4 ns); `send-poly2` 441 ns interpreted, 180 ns with the method JIT;
+`send-self` 452 ns and 136 ns; `send-super` 444 ns and 253 ns.
+
+### Per step
+
+VM instructions per send and return, from each step's own measurement (above in this file; each
+step measured on its own branch, so columns can differ by a few instructions of build noise). The
+step 2 row takes step 3's measurement of the same code (interpreter and default) and step 3b's base
+(jit1):
+
+| step | interpreter full | quick | jit1 full | default full | `fib` per call |
+|---|---:|---:|---:|---:|---:|
+| start: master before #684 (e7bb619a) | 717 | 247 | 717 | 753 | 2058 |
+| #684, activation and return without frames (before the epic) | 632 | 232 | | 725 | 1880 |
+| step 1 (#694): state out of memory globals | 511 | 164 | | 714 | 1622 |
+| step 2 (#695): services off the send path (back jump 446 → 404) | 515 | 164 | 701 | 720 | 1622 |
+| step 1b (#704): generated dispatch | unchanged | | | | unchanged |
+| step 3 (#696): ceiling measured, frames on hold (same build as step 2) | 515 | 164 | | 720 | 1631 |
+| step 3b item 1: translated sends and returns | 519 | 164 | 613 | 638 | 1639 |
+| step 3b item 2: no useless zeroing of inlined temps | 497 | 152 | 577 | 603 | 1595 |
+| step 3b item 3: inlined boolean conditions | 493 | 152 | 573 | 599 | 1587 |
+| step 3b fix: `IrqWanted` test in `stjit-return!` | 493 | 152 | 575 | 601 | 1587 |
+| final, measured here (8bc43e71) | 493 | 152 | 574 | 607 | 1587 |
+
+### Benchmark ratchets and baselines
+
+The CI `bench` job of master 8bc43e71 (run 53259255798) shows no regression against
+`bench/baseline.txt`, and 29 benches improved past the 3 % threshold without the reference being
+rewritten. `bench/baseline.txt` was last rewritten at #659; the improvements come from the epic's
+steps and from the other changes merged since (all merged and accepted). In this step the
+reference takes the CI values for the benches marked "improvement" (for example fib 2066 → 1587,
+accessors 2106 → 1746, blocks 2405 → 2039, desktop 1 672 888 → 1 464 158, calendar -10.7 %, fonts
+-10.0 %), and `typing`, which had no reference, is added (20 702 833). The benches within ±3 %
+(archive, floats, gc +1.2 %, gcpause, strings) keep their reference: that small drift is not a
+decided change.
+
+The AWFY ratchet (`bench/compare.py --ratchet`, same run) shows only improvements, from -0.4 % to
+-18.5 %: st-interp list -18.5 %, deltablue -15.7 %, richards -13.0 %, cd -10.3 %, towers -9.7 %;
+st-jit1 richards -11.7 %, queens -10.2 %, permute -9.5 %, towers -8.4 %. The +2.3 % on deltablue
+st-interp noted in step 3b was measured against step 3b's own base (it is the method cache collision
+that moves with the image layout); against the reference it is -15.7 %. `bench/awfy-baseline.txt`
+takes the CI values for the 34 entries marked "improvement"; sieve st-jit1 (-0.4 %) and mandelbrot
+(-1.4 % to +0.02 %) keep theirs.
+
+### Follow-up leads (not new epics)
+
+- **Inline the send fast path into translated code, through the LIR.** A translated send and
+  return costs 574 VM instructions against 493 interpreted (+16 %), a quick send 204 against 152
+  (+34 %); only the two-argument send is cheaper translated (581 against 659; not analysed
+  further). What is left is the two runtime calls
+  (`stjit-send!` about 320 instructions, `stjit-return!` about 180 at step 3b) with their arguments,
+  and the nested call of the callee; the interpreter's send stays inside `run-fast!`. Emitting the
+  inline-cache check, the quick-method answers and the activation as LIR, and the return's
+  recycling test, would remove the calls on the common path.
+- **Level 1 → 0 (native code for the VM's own stack traffic).** A full send and return is 3.8 to 5.8
+  native instructions per VM instruction interpreted and 4.6 translated, and by the estimate in #701
+  about half of a send's VM instructions are VM stack traffic (pushes, pops, loads and stores of the
+  runtime functions' arguments and temps). Register allocation of runtime locals in the Cranelift VM JIT, or
+  emitting the fast paths directly as native code, is where the remaining factor lies.
+- **Frames (steps 3 to 7, on hold).** Measured ceiling (step 3, `bench/frames/ceiling.st`): the
+  record work of an activation and return is 209 to 221 VM instructions with contexts, 118 with a
+  Cog-layout frame, 151 to 163 with a `Context`-layout record on a page. So frames remove at most 91
+  to 103 instructions per send and return: 18 to 20 % of the 493 now interpreted (a larger share than
+  at step 3, since the rest shrank), `fib` about -5.6 %, AWFY richards at most -9 %, less or worse on
+  block-heavy code, against a rewrite of every reader of the active context, the method JIT, the
+  optimizer, deoptimization and the GC.
+- **Block activation through the value primitive.** About 212 VM instructions per block activation
+  (`send-method!` → `do-prim!` → `activate!`, step 1b's profiles); richards makes 754 000
+  `send-method!` calls per iteration. A fast path like `sendFast:` for `value`/`value:` of a closure
+  would help `blocks` (2040 per unit) and the collection benches.
+- **The global method cache depends on the image layout.** It is indexed by class and selector
+  addresses, so a collision between two hot pairs moves an interpreter count by several per cent
+  from one kernel object to the next (deltablue st-interp +5.0 % in step 3b item 1, richards +3.2 %
+  in an intermediate build). A hash on identity hashes, or a two-way set, would make the ratchets
+  steadier and remove the collisions themselves.
+- **Threshold-1 desktop.** `bench/desktop.st` at jit1 counts 1 789 008 per unit against 1 521 444
+  interpreted: at threshold 1, translation itself dominates a short desktop session. Nothing to do
+  for the default threshold; a reminder that jit1 numbers include translation cost.
+
+### Documentation
+
+- `docs/jit.md`: a section on the send and return fast paths shared by the interpreter and translated
+  code, and on the `IrqWanted` check that replaces `Sti; Cli` on those paths.
+- `AGENTS.md`: the two-stage regeneration of the boot objects when two branches both change the
+  runtime.
+- `docs/memoire.md`: unchanged; the epic changed no memory layout (contexts, free list and heap are
+  as before; the runtime object is about 11 KB smaller after step 3b).
+
+Tests: none added (documentation and references only). The send probes were rerun on both binaries,
+`./bench/run.sh` on fib, accessors, blocks, loop, collection, dictionary, strings and desktop
+(default), fib, loop and desktop (interpreter and jit1), and fib, loop, accessors, blocks, desktop on
+the starting binary.
