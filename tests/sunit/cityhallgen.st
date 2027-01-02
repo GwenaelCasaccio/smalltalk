@@ -34,7 +34,7 @@ Object subclass: CityConsistency [
     must value: c mayor notNil value: #mayor.
     "money: it starts balanced, with a debt the town can carry"
     must value: c keepsGoldenRule value: #goldenRule.
-    must value: (c netSavings // c population between: 4 and: 76) value: #savings.
+    must value: (c netSavings // c population between: 4 and: 100) value: #savings.
     must value: (c debtYears between: 5 and: 300) value: #debtYears.
     must value: c budget cash > 0 value: #cash.
     must value: (City services allSatisfy: [:k | (c service: k) between: 20 and: 80]) value: #services.

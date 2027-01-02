@@ -283,7 +283,8 @@ Object subclass: CityBlueprint [
       {((k at: 2) = 'Université de ' ifTrue: [(k at: 2) , name] ifFalse: [(k at: 2) , (names from: self class firmNames)]).
         k first. (jobs * (k at: 3) // 100 max: 3)}]) asArray.
     debt := 150 + (r below: 350) + (self isLarge ifTrue: [400] ifFalse: [0]) + (self isIndustrial ifTrue: [200] ifFalse: [0]) + ((self has: #decline) ifTrue: [300] ifFalse: [0]).
-    savings := 15 + (r below: 50) - ((self has: #decline) ifTrue: [10] ifFalse: [0]) + (self isLarge ifTrue: [10] ifFalse: [0])
+    "from the small town on, the shocks of the first two years cost more than a village's (balance, step 16)"
+    savings := 15 + (r below: 50) - ((self has: #decline) ifTrue: [10] ifFalse: [0]) + (tier == #village ifTrue: [0] ifFalse: [30])
   ]
   drawNeighbours [
     | n |

@@ -915,10 +915,14 @@ CityObject subclass: CityLegacy [
   | finance quality cohesion integrity equipment population verdicts |
   CityLegacy class >> of: aCity [ ^self new setCity: aCity ]
   setCity: c [
-    | ys spread done |
+    | ys spread done mean |
     ys := c debtYears.
     finance := City clamp: (ys isNil ifTrue: [2] ifFalse: [20 - (ys // 10)]) + (c budget cash > 0 ifTrue: [2] ifFalse: [-4]) low: 0 high: 20.
-    quality := City clamp: (City services inject: 0 into: [:s :k | s + (c service: k)]) // (City services size * 5) low: 0 high: 20.
+    mean := (City services inject: 0 into: [:s :k | s + (c service: k)]) // City services size.
+    "money left to sleep while the services are poor is not good management"
+    (c netSavings > (c population * 100) and: [mean < 45]) ifTrue: [finance := finance - 5 max: 0].
+    "the level of the services, and what they gained or lost since the mayor received them"
+    quality := City clamp: mean // 5 + ((c origin isNil or: [c origin inherited isEmpty]) ifTrue: [0] ifFalse: [mean - (c origin inherited at: 4) // 5]) low: 0 high: 20.
     spread := (City segments collect: [:s | (c cohorts select: [:x | x segment == s and: [x size > 0]]) inject: 0 into: [:a :x | a + x approval]]) asArray.
     cohesion := City clamp: 10 + (c approval // 5) low: 0 high: 20.
     integrity := City clamp: 20 - (c scandalRisk // 10) low: 0 high: 20.

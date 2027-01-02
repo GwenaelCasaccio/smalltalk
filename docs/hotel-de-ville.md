@@ -420,6 +420,23 @@ consequences that outlive the regime.
   authoritarian drift in week 40, a ceasefire in week 120, the transition in week 180 (the regime
   may fall earlier on its own).
 
+## The end of a term: the legacy review (step 16)
+
+After the election, the desk shows the result, five marks out of twenty (finances, quality of life,
+cohesion, integrity, facilities), what four observers make of them, and **what you received against
+what you leave**: inhabitants, debt and net savings per inhabitant, services.
+
+- *Finances*: how many years of savings the debt is worth, and the cash. An account left full while
+  the services stay poor loses five points.
+- *Quality of life*: the level of the services, plus what they gained or lost since you arrived: a mayor
+  who inherited ruins is not judged like one who inherited a well-kept town.
+- *Cohesion* follows your approval, *integrity* the risk of scandal, *facilities* the finished projects.
+
+Balance: over a thousand generated terms, a mayor who does nothing almost never wins, and none of
+the three characters the bots play (austere, spender, clientelist) always wins or always loses. The
+austere one leaves the best accounts of the three, the spender the best services, and the clientelist risks a
+conviction. To measure it again: `./bench/cityhall.sh`.
+
 ## Generated towns and pictures (step 15)
 
 **Create a town (sandbox)…** (menu *Partie*) asks for a line of one to three words: the seed, the
@@ -635,7 +652,10 @@ can change):
   application: `99-cityhallui.st` (`CityScreens`, `CityHallTool`, texts in `CityTexts`).
 - A scripted game: `(CitySim scenario: #dyingVillage seed: 7) run: 312 with: (CityBot named: #spender)`.
   Bots: `#idle`, `#austere`, `#spender`, `#clientelist`.
-- Tests: `tests/sunit/cityhallgen.st` (generated towns), `cityhallart.st` (pictures), `cityhalltable.st` (several players), `tests/stl/99-cityhall-friends.st` (three
+- Balance: `st/kernel/99-cityhallzbalance.st` (`CityGame`, one bot's term as plain data; `CityBalance`, many
+  terms on child VMs, a report and the bounds), `bench/cityhall.sh [GAMES]` (exit code 1 when a bound
+  is broken). Run it after a change of costs, events or rules.
+- Tests: `tests/sunit/cityhallbalance.st` (the bounds, a sample), `cityhallgen.st` (generated towns), `cityhallart.st` (pictures), `cityhalltable.st` (several players), `tests/stl/99-cityhall-friends.st` (three
   replicas play half a year; `bench/realtime/cityhallfriends.st` plays the whole term), `tests/sunit/cityhall.st` (engine and village), `cityhallinfo.st`, `cityhallorg.st`, `cityhalltown.st`,
   `cityhallpolitics.st`, `cityhalleconomy.st`, `cityhallnation.st`, `cityhalllarge.st`, `cityhallworld.st` (one suite per area, each under 3
   minutes), `tests/features/cityhall.feature`. Loop tests compare two copies of a town run by

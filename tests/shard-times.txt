@@ -100,6 +100,7 @@
 120.0 sunit/cityhalltable.st
 120.0 stl/99-cityhall-friends.st
 150.0 sunit/cityhallgen.st
+120.0 sunit/cityhallbalance.st
 150.0 sunit/cityhallart.st
 147.1 sunit/imagemigrate.st
 141.4 sunit/filemanager.st
