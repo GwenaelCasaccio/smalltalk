@@ -76,7 +76,7 @@ rsa = { version = "0.10.0", default-features = false, features = ["encoding", "p
 zeroize = { version = "1.8", default-features = false }
 # hashing of passwords and randomness (ring), self-signed certificates on hosts
 ring = { version = "0.17", optional = true }
-rcgen = { version = "0.13", default-features = false, features = ["ring", "pem", "crypto"], optional = true }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem", "crypto"], optional = true }
 # JIT des instructions de la VM (src/vm/jit.rs) : 0.131 = dernière version pour Rust 1.92
 # without default features: `native` asks for their std ones, `jit` alone builds them without std
 cranelift-codegen = { version = "0.131.0", default-features = false, optional = true }
