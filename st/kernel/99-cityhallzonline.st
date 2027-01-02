@@ -662,7 +662,7 @@ Application subclass: CityTableTool [
     (words isEmpty or: [words size > 6]) ifTrue: [^nil].
     ^{words first asSymbol. ((words copyFrom: 2 to: words size) collect: [:w | | d |
       d := w first = $- ifTrue: [w copyFrom: 2 to: w size] ifFalse: [w].
-      (d notEmpty and: [d size <= 12 and: [d allSatisfy: [:c | c isDigit]]]) ifTrue: [w first = $- ifTrue: [d asNumber negated] ifFalse: [d asNumber]] ifFalse: [w asSymbol]]) asArray}
+      (d notEmpty and: [d size <= 12 and: [d allSatisfy: [:c | c isDigit]]]) ifTrue: [w first = $- ifTrue: [0 - (d asNumber ifNil: [0])] ifFalse: [d asNumber]] ifFalse: [w asSymbol]]) asArray}
   ]
   "the replicated session (session monitor)"
   sharedSession [ ^(link isKindOf: CityFriendsLink) ifTrue: [link session] ifFalse: [nil] ]

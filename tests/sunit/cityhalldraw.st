@@ -14,18 +14,26 @@ TestCase subclass: CityDrawTest [
   testTheMapHasADistrictPerPolygon [
     | s polys texts |
     s := CityDrawing map: city layer: #housing.
-    polys := s flat select: [:x | x class == VecPolyline and: [x closed]].
+    polys := s flat select: [:x | x class == VecPolyline and: [x closed and: [x style stroke = 16r333333]]].
     texts := s flat select: [:x | x isText].
     (self expect: polys size) to equal: city districts size.
     (self expect: (texts collect: [:t | t text]) asArray) to equal: (city districts collect: [:d | d name]) asArray
   ]
   "nothing known yet: every district of a perceived layer is hatched; the truth is never hatched"
   testUnknownIsHatchedAndTheTruthIsNot [
-    | open |
-    open := [:s | (s flat select: [:x | x class == VecPolyline and: [x closed not]]) size].
-    (self expect: (open value: (CityDrawing map: city layer: #approval))) to equal: city districts size.
-    (self expect: (open value: (CityDrawing map: city layer: #approval truth: true))) to equal: 0.
-    (self expect: (open value: (CityDrawing map: city layer: #housing))) to equal: 0
+    | hatched |
+    hatched := [:s | (s shapes select: [:x | x class == VecGroup]) size].
+    (self expect: (hatched value: (CityDrawing map: city layer: #approval))) to equal: city districts size.
+    (self expect: (hatched value: (CityDrawing map: city layer: #approval truth: true))) to equal: 0.
+    (self expect: (hatched value: (CityDrawing map: city layer: #housing))) to equal: 0
+  ]
+  "each stripe lies inside its district"
+  testTheHatchingStaysInItsDistrict [
+    (CityDrawing polygonsOf: city) do: [:p | | y0 y1 x0 x1 |
+      x0 := x1 := p first. y0 := y1 := p at: 2.
+      1 to: p size by: 2 do: [:i | x0 := x0 min: (p at: i). x1 := x1 max: (p at: i). y0 := y0 min: (p at: i + 1). y1 := y1 max: (p at: i + 1)].
+      (CityDrawing hatching: p) shapes do: [:l |
+        (self expect: (l x1 >= x0 and: [l x2 <= x1 and: [l y1 >= y0 and: [l y1 <= y1]]])) to beTrue]]
   ]
   testAFreshReadingRemovesTheHatching [
     | r |
@@ -76,7 +84,7 @@ TestCase subclass: CityDrawTest [
    are the SHA-256 of their SVG (the native raster is drawn from it)"
   testDrawingChecksums [
     (self expect: ((Array with: (CityDrawing map: city layer: #housing) with: (CityDrawing chamber: city))
-      collect: [:s | s fingerprint copyFrom: 1 to: 12])) to equal: #('c3587fb400c9' '45ae8a8ebda3')
+      collect: [:s | s fingerprint copyFrom: 1 to: 12])) to equal: #('04eea9d66161' '45ae8a8ebda3')
   ]
   testTheMapScreen [
     <timeout: 120000>

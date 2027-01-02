@@ -277,11 +277,12 @@ CityObject subclass: CountryModel [
 
 "settings of a game (the plan's open questions, as data)"
 CityObject subclass: CityOptions [
-  | realism terms startTier darkTimes mods |
+  | realism terms startTier darkTimes mods profile |
   CityOptions class >> default [ ^self new setDefault ]
   setDefault [ realism := #faithful. terms := 2. startTier := #village. darkTimes := false ]
   dataLoaded [
     self check: ((#(#faithful #simplified) includes: realism) and: [terms isInteger and: [terms between: 1 and: 6]]).
+    self check: ((CityOptions tiers includes: startTier) and: [profile isNil or: [CityOptions profiles includes: profile]]).
     self check: (mods isNil or: [mods isArray and: [mods size <= 8 and: [mods allSatisfy: [:m | m isString]]]])
   ]
   "the JSON texts of the game's mods (step 11): part of the options, so saves and replays carry them"
@@ -299,7 +300,19 @@ CityObject subclass: CityOptions [
   ]
   terms [ ^terms ]
   terms: n [ (n isInteger and: [n between: 1 and: 6]) ifFalse: [^CityError signal: 'city: 1 to 6 terms']. terms := n ]
+  "the generated town (scenario #sandbox): its size (#any: drawn) and the times it lives in (nil: drawn)"
+  CityOptions class >> tiers [ ^#(#any #village #smallTown #midTown #largeCity #metropolis) ]
+  CityOptions class >> profiles [ ^#(#calm #troubled #dark) ]
   startTier [ ^startTier ]
+  startTier: aSymbol [
+    (self class tiers includes: aSymbol) ifFalse: [^CityError signal: 'city: unknown size'].
+    startTier := aSymbol
+  ]
+  profile [ ^profile ]
+  profile: aSymbol [
+    (aSymbol isNil or: [self class profiles includes: aSymbol]) ifFalse: [^CityError signal: 'city: unknown profile'].
+    profile := aSymbol
+  ]
   darkTimes [ ^darkTimes ]
   darkTimes: aBoolean [ darkTimes := aBoolean == true ]
   "a procedure delay in weeks under these settings"
@@ -398,7 +411,7 @@ Object subclass: CityText [
 CityObject subclass: City [
   | name seed week startYear scenario options country randoms journal applied chronicle status
     nextId districts cohorts people posts council budget loans projects dossiers services flags
-    eventLog elections hints scandalRisk outcome scheduled census info facts union tier townPlan media groups campaign promises affairs fear coalition bargained economy nation world opinionCensus metro bySegment peopleIndex voteLines |
+    eventLog elections hints scandalRisk outcome scheduled census info facts union tier townPlan media groups campaign promises affairs fear coalition bargained economy nation world opinionCensus metro bySegment peopleIndex voteLines origin |
   "census: population figures computed once per change of the cohorts' sizes, opinionCensus: opinions
    and approval once per change of their opinions (caches, not state)"
   City class >> transientFields [ ^#(#census #opinionCensus #bySegment #peopleIndex) ]
@@ -486,6 +499,7 @@ CityObject subclass: City [
     self check: (nation isNil or: [nation isKindOf: CityNation]).
     self check: (world isNil or: [world isKindOf: CityWorld]).
     self check: (metro isNil or: [metro isKindOf: CityMetro]).
+    self check: (origin isNil or: [origin isKindOf: CityOrigin]).
     self check: (voteLines isNil or: [voteLines isArray and: [voteLines allSatisfy: [:l | l isArray and: [l size = 3]]]]).
     self politicsLoaded
   ]
@@ -506,6 +520,7 @@ Object subclass: CitySim [
     c options: anOptions.
     c scenario: aSymbol.
     (CityScenario named: aSymbol) setUp: c.
+    c origin recordStart: c.
     ^self on: c
   ]
   CitySim class >> scenario: aSymbol seed: anInteger [ ^self scenario: aSymbol seed: anInteger options: CityOptions default ]
@@ -611,6 +626,6 @@ Object subclass: CitySave [
   ]
 ]
 
-"requires: Array CityEconomy CityEventCatalog CityInfo CityMetro CityMod CityModError CityNation CityScenario
-  CityTownPlan CityUnion CityWorld Dictionary Error Fraction Fs I18n IdentityDictionary Object ObjectDB
-  OrderedCollection Sha256 TranslationError Wire"
+"requires: Array CityEconomy CityEventCatalog CityInfo CityMetro CityMod CityModError CityNation CityOrigin
+  CityScenario CityTownPlan CityUnion CityWorld Dictionary Error Fraction Fs I18n IdentityDictionary Object
+  ObjectDB OrderedCollection Sha256 TranslationError Wire"

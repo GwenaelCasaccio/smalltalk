@@ -2,8 +2,8 @@
  Drawings are VecScenes (93-vector.st): one drawing, three outputs (the native raster in a VecView,
  the Braille console lines, SVG). Rasters are cached by the scene's fingerprint and size, so a
  drawing that did not change is not redrawn.
- - CityDrawing map: the town's districts as polygons laid out on a grid (the shapes are drawn from
-   the district ids, so a town keeps its map), coloured by one layer: approval and roads as the
+ - CityDrawing map: the town's districts as the Voronoi cells of their sites (the town's
+   origin gives them, so a town keeps its map), with its river or sea and its roads, coloured by one layer: approval and roads as the
    mayor perceives them (hatched when the last reading is older than eight weeks or wide), housing
    prices and vacancy (from the mid-size town), the neighbourhood councils' mood (large city). In
    the replay the same map shows the truth. Nothing is built with the mouse.
@@ -53,40 +53,64 @@ Object subclass: CityDrawing [
       ^{50 + ((c economy councils at: i ifAbsent: [0]) // 2). false}].
     ^{50. true}
   ]
-  "the polygon of the district in cell (col, row) of a grid of cw × ch units: a rectangle whose corners
-   move by a few units, drawn from the district id"
-  CityDrawing class >> polygonOf: aDistrict col: col row: row cw: cw ch: ch [
-    | x y jit seed |
-    x := col * cw + 10. y := row * ch + 10.
-    seed := aDistrict id * 7919.
-    jit := [:k | (seed // k \\ 11) - 5].
-    ^{x + 2 + (jit value: 1) abs. y + 2 + (jit value: 3) abs.
-      x + cw - 2 - (jit value: 5) abs. y + 2 + (jit value: 7) abs.
-      x + cw - 2 - (jit value: 11) abs. y + ch - 2 - (jit value: 13) abs.
-      x + 2 + (jit value: 17) abs. y + ch - 2 - (jit value: 19) abs}
+  "the ground of the map: the whole sheet, less the sea of a coastal town"
+  CityDrawing class >> frameOf: c [ | x | x := (CityArt originOf: c) relief == #coast ifTrue: [80] ifFalse: [10]. ^{x. 10. 390. 10. 390. 230. x. 230} ]
+  "where the districts are: {x. y} on the map, in the order of the districts"
+  CityDrawing class >> sitesOf: c [
+    | o |
+    o := CityArt originOf: c.
+    ^c districts asArray collect: [:d | | p | p := o siteOf: d id. {p first * 380 // 1000 + 10. (p at: 2) * 220 // 1000 + 10}]
   ]
+  "the districts are the Voronoi cells of their sites: each point belongs to the nearest one"
+  CityDrawing class >> polygonsOf: c [ ^CityGeometry cells: (self sitesOf: c) in: (self frameOf: c) ]
   CityDrawing class >> map: aCity layer: aLayer [ ^self map: aCity layer: aLayer truth: false ]
   CityDrawing class >> map: c layer: aLayer truth: aBoolean [
-    | s n cols rows cw ch |
-    s := VecScene width: self width height: self height.
+    | s o sites polys hatched centre river |
+    s := CityScene width: self width height: self height.
     s background: 16rF4F1E8.
-    n := c districts size max: 1.
-    cols := 1. [cols * cols < n] whileTrue: [cols := cols + 1].
-    rows := n + cols - 1 // cols.
-    cw := self width - 20 // cols. ch := self height - 20 // rows.
-    c districts doWithIndex: [:d :i | | col row pts v |
-      col := i - 1 \\ cols. row := i - 1 // cols.
-      pts := self polygonOf: d col: col row: row cw: cw ch: ch.
+    o := CityArt originOf: c. sites := self sitesOf: c. polys := self polygonsOf: c. hatched := OrderedCollection new.
+    o relief == #coast ifTrue: [
+      s add: (VecRect x: 0 y: 0 width: 80 height: 240) style: (VecStyle fill: 16r9CC3DC).
+      0 to: 5 do: [:i | s path: (CityGeometry curve: {12. i * 40 + 20. 24. i * 40 + 14. 38. i * 40 + 22. 52. i * 40 + 16. 64. i * 40 + 20}) color: 16rD6E8F2 width: 1]].
+    c districts doWithIndex: [:d :i | | v |
       v := self value: aLayer district: d city: c truth: aBoolean.
-      s add: (VecPolyline points: pts closed: true) style: (VecStyle stroke: 16r333333 width: 1 fill: (self ramp: v first)).
-      (v at: 2) ifTrue: [| zig x0 y0 |
-        "hatching, as one zig-zag line: what the mayor does not know well"
-        zig := OrderedCollection new.
-        x0 := col * cw + 16. y0 := row * ch + 34.
-        0 to: cw - 24 by: 8 do: [:k | zig add: x0 + k; add: (k // 8 \\ 2 = 0 ifTrue: [y0] ifFalse: [row * ch + ch - 4])].
-        zig size >= 4 ifTrue: [s add: (VecPolyline points: zig asArray closed: false) style: (VecStyle stroke: 16r555555 width: 1)]].
-      s add: (VecText x: col * cw + 16 y: row * ch + 26 text: (d name copyFrom: 1 to: (d name size min: 24)) size: 10) style: (VecStyle fill: 0)].
+      s add: (VecPolyline points: (polys at: i) closed: true) style: (VecStyle stroke: 16r333333 width: 1 fill: (self ramp: v first)).
+      "hatching: what the mayor does not know well"
+      (v at: 2) ifTrue: [hatched add: i. s add: (self hatching: (polys at: i))]].
+    (o relief == #river or: [o relief == #mountain]) ifTrue: [
+      river := CityRandom seed: c seed stream: #'art.river'.
+      s path: (CityGeometry curve: {(river between: 60 and: 150). 0. (river between: 90 and: 180). 70. (river between: 60 and: 200). 130. (river between: 120 and: 240). 180. (river between: 140 and: 260). 240}) color: 16r5E97C4 width: 5].
+    "the roads leave the centre, by the nearest district already reached"
+    centre := OrderedCollection with: 1.
+    2 to: sites size do: [:i | | q best |
+      q := sites at: i.
+      best := centre inject: 1 into: [:m :k | (self distance: q to: (sites at: k)) < (self distance: q to: (sites at: m)) ifTrue: [k] ifFalse: [m]].
+      s path: (self road: (sites at: best) to: q) color: 16r6B6257 width: 2.
+      centre add: i].
+    c districts doWithIndex: [:d :i | | p name |
+      p := sites at: i. name := CityArt cut: d name size: 10 width: 110.
+      s disc: p first y: p last r: 2 fill: 16r333333.
+      s add: (VecText x: ((p first - ((CityArt width: name at: 10) // 2) max: 12) min: 388 - (CityArt width: name at: 10)) y: p last - 5 text: name size: 10) style: (VecStyle stroke: 0 width: 0)].
     ^s
+  ]
+  CityDrawing class >> distance: p to: q [ ^(p first - q first) * (p first - q first) + ((p last - q last) * (p last - q last)) ]
+  "a road bends a little to one side"
+  CityDrawing class >> road: p to: q [
+    ^CityGeometry curve: {p first. p last. p first + q first / 2.0 + ((q last - p last) * 0.08). p last + q last / 2.0 - ((q first - p first) * 0.08). q first. q last}
+  ]
+  "horizontal lines every eight units inside a convex polygon, as one group"
+  CityDrawing class >> hatching: pts [
+    | out y0 y1 n |
+    out := OrderedCollection new. n := pts size. y0 := 10000. y1 := 0.
+    2 to: n by: 2 do: [:i | y0 := y0 min: (pts at: i). y1 := y1 max: (pts at: i)].
+    y0 ceiling + 5 to: y1 floor - 3 by: 8 do: [:y | | xs |
+      xs := OrderedCollection new.
+      1 to: n by: 2 do: [:i | | ax ay bx by |
+        ax := pts at: i. ay := pts at: i + 1. bx := pts at: i + 1 \\ n + 1. by := pts at: i + 2 \\ n + 1.
+        (ay <= y) == (by <= y) ifFalse: [xs add: y - ay * (bx - ax) / (by - ay * 1.0) + ax]].
+      (xs size = 2 and: [(xs first - xs last) abs > 8]) ifTrue: [
+        out add: ((VecLine x1: (xs first min: xs last) + 3 y1: y x2: (xs first max: xs last) - 3 y2: y) style: (VecStyle stroke: 16r555555 width: 1); yourself)]].
+    ^VecGroup shapes: out
   ]
   "the council as a hemicycle: mayor (dark blue), majority (blue), opposition (orange), vacant seats (grey)"
   CityDrawing class >> chamber: c [
@@ -234,5 +258,6 @@ Object subclass: CityExport [
   ]
 ]
 
-"requires: Array CalendarEvent CityText DateTime Duration EventCalendar Object OrderedCollection Outline
-  Section Sheet Task VecCircle VecGroup VecLine VecPolyline VecRect VecScene VecStyle VecText"
+"requires: Array CalendarEvent CityArt CityGeometry CityRandom CityScene CityText DateTime Duration
+  EventCalendar Object OrderedCollection Outline Section Sheet Task VecCircle VecGroup VecLine VecPolyline
+  VecRect VecScene VecStyle VecText"

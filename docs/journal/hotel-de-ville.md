@@ -535,6 +535,36 @@ replace defaults:
   network, replay, a whole six-year term on three tables that receive the same commands);
   `tests/stl/99-cityhall-friends.st`: three participants of a replicated session play half a year
   and the mark of every week is the same on the three. The same script to the end of the term is
-  `bench/realtime/cityhallfriends.st` (several minutes: too long for the suites).
+  `bench/realtime/cityhallfriends.st`, too long for the suites: 312 weeks, the same mark every week on
+  the three hosts, 698 s on a machine at a load of 30.
 - Cost: on a loaded machine the mark takes 70 to 90 ms (most of a shared week), a page 5 to 10 ms, a
   village week 8 to 14 ms.
+
+## Step 15 (#732): generated towns and pictures
+
+- What: `99-cityhalltownzgen.st` (core package): `CityBlueprint` draws a whole town from a seed and
+  `CityOrigin` keeps where it comes from; scenarios `#sandbox` and `#afterScandal` (the eighth and
+  the free game); thirteen kinds of handover files in two sizes. `99-cityhallart.st` and
+  `99-cityhallview.st` (tool package): arms, logo, skyline, portraits, front page, poster, leaflet
+  and the isometric town; screen `#view`. The map's districts are Voronoi cells now.
+- Why: a town needs a past to be worth governing, and pictures that come from the same facts make the
+  eras, the economy and the projects visible. Everything is drawn by the system: no image file.
+- Design: the blueprint and each picture have their own random streams, so neither a new era nor a
+  new picture moves the simulation of an existing seed. Pictures are `VecScene`s: one drawing for
+  the window, the console and SVG. `CityRaster` paints flat polygons by rows at twice the size, then
+  averages: the general raster computes coverage per pixel edge and was several times slower on the
+  two thousand polygons of a town. `CityIso` keeps the lots of each district with a signature of
+  what they depend on; a change rebuilds only its district.
+- The sandbox's first draws of the large towns went under trusteeship too often in the second year:
+  their savings start higher (at least 15 to 25 euros per inhabitant).
+- Cost (machine at a load of 35 on 16 cores): a town scene takes about 1 s, its 720 × 450 picture 4 to
+  9 s the first time, then nothing (cached by content). It is drawn when asked for, in the
+  application's process.
+- Limits: at most 14 districts; no animation (the issue made it optional); the general view is a
+  grid of lots, not the exact cells of the map.
+- Tests: `tests/sunit/cityhallgen.st` (a hundred seeds against `CityConsistency`, bots that finish a
+  term in each size, replay, damaged origins; outside the suites, the four bots played a term in each
+  of the seeds 1 to 100, and up to 1,000: every game ended with an outcome the rules know), `cityhallart.st` (a checksum per generator; over a
+  hundred seeds: tinctures, charges inside the shield, connected districts, texts inside their frame;
+  the town drawn again after each change equals the town drawn from nothing; pictures read only
+  what is perceived and leave the game alone).

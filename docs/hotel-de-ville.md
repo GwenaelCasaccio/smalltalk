@@ -420,6 +420,37 @@ consequences that outlive the regime.
   authoritarian drift in week 40, a ceasefire in week 120, the transition in week 180 (the regime
   may fall earlier on its own).
 
+## Generated towns and pictures (step 15)
+
+**Create a town (sandbox)…** (menu *Partie*) asks for a line of one to three words: the seed, the
+size (`village`, `smallTown`, `midTown`, `largeCity`, `metropolis`, `any`) and the times (`calm`,
+`troubled`, `any`; `dark` needs the explicit option of the home front). `12 village calm` always
+gives the same town. A town is drawn in a fixed order: geography (coast, mountain, river, plain),
+history (a founding era, then the eras that left their marks: textile, mines, steel, railway, spa,
+rebuilding, estates, university, decline, suburbs, tourism, renewal), districts, economy, political
+culture, country and world, characters, and **three to ten files the previous mayor left**, which
+arrive during the first half-year. There is no victory condition but the election.
+
+**Life after the scandal**: a mid-size town whose mayor was indicted. Half the senior staff is
+disloyal, the finance post is empty, bills are hidden, and the trial of your predecessor goes on.
+
+The **Town seen** screen (*La ville*) tells where the town comes from, its arms, its skyline, the town
+from above and the faces of the council. Enter on a line opens the picture in a window (also menu
+*Outils*):
+
+- the **coat of arms**, drawn by the heraldic rules (metal on colour, colour on metal), with its
+  blazon; its charges come from the town's history, and its crown from its size;
+- the **logo**, from the mid-size town on; changing it is an event of the game;
+- the **skyline**, which follows the size, the economy and the projects;
+- the **town from above**: `+` and `-` zoom (town, district, block, street), the left and right arrows change
+  district, `h` moves the hour. Building sites, closed factories, the tram, a demonstration, a
+  flood, the season and war damage show when the town lives them;
+- the **front page** of the paper, a campaign **poster** and a **leaflet**; the **face** of a councillor
+  follows his relation to you.
+
+The map now shows the districts as the cells of their sites, with the river or the sea and the roads.
+Pictures show only what the mayor perceives, and looking at them never changes the game.
+
 ## Several players (step 14)
 
 Open *Hôtel de Ville à plusieurs* in the desktop. The first page is the setup: Enter on a line
@@ -589,6 +620,12 @@ can change):
   scenario).
 - Nation: `st/kernel/99-cityhallnation.st` (`CityNation`, `CityLaw`, `CityMerger`, `CityNeighbour`); the
   country's rules changed by laws are `CountryModel>>rule:`.
+- Generated towns: `st/kernel/99-cityhalltownzgen.st` (`CityOrigin`, kept with the game: relief, eras,
+  culture, a site per district, employers; `CityBlueprint`, a whole town from a seed; `SandboxTown`,
+  `AfterScandal`, the handover's files).
+- Pictures: `st/kernel/99-cityhallart.st` (`CityScene` and its flat raster, `CityGeometry`, `CityArms`,
+  `CityLogo`, `CitySkyline`, `CityPortrait`, `CityPress`, `CityIso`), each on its own random stream
+  (`CityArt random:for:`); `99-cityhallview.st` (the screen, `CityIsoView`).
 - Several players: `st/kernel/99-cityhalltowntable.st` (`CityTable`, deterministic: seats, towns, one
   journal, `command:args:seat:` is the only input, `replay:`), `99-cityhallzonline.st` (`CityTableServer`,
   `CitySharedTable` for a replicated session, `CityArbiter` and `CitySeatPort` on a node, `CityTableView`
@@ -598,7 +635,7 @@ can change):
   application: `99-cityhallui.st` (`CityScreens`, `CityHallTool`, texts in `CityTexts`).
 - A scripted game: `(CitySim scenario: #dyingVillage seed: 7) run: 312 with: (CityBot named: #spender)`.
   Bots: `#idle`, `#austere`, `#spender`, `#clientelist`.
-- Tests: `tests/sunit/cityhalltable.st` (several players), `tests/stl/99-cityhall-friends.st` (three
+- Tests: `tests/sunit/cityhallgen.st` (generated towns), `cityhallart.st` (pictures), `cityhalltable.st` (several players), `tests/stl/99-cityhall-friends.st` (three
   replicas play half a year; `bench/realtime/cityhallfriends.st` plays the whole term), `tests/sunit/cityhall.st` (engine and village), `cityhallinfo.st`, `cityhallorg.st`, `cityhalltown.st`,
   `cityhallpolitics.st`, `cityhalleconomy.st`, `cityhallnation.st`, `cityhalllarge.st`, `cityhallworld.st` (one suite per area, each under 3
   minutes), `tests/features/cityhall.feature`. Loop tests compare two copies of a town run by

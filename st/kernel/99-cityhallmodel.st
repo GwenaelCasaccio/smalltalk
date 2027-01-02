@@ -1089,7 +1089,7 @@ Object subclass: CityNames [
 
 "a scenario sets up a new city"
 Object subclass: CityScenario [
-  CityScenario class >> names [ ^#(#dyingVillage #commuterTown #midTown #industrialCity #mineTown #baronsMetropolis #homeFront) ]
+  CityScenario class >> names [ ^#(#dyingVillage #commuterTown #midTown #industrialCity #mineTown #baronsMetropolis #homeFront #afterScandal #sandbox) ]
   CityScenario class >> named: aSymbol [
     aSymbol == #dyingVillage ifTrue: [^DyingVillage new].
     aSymbol == #commuterTown ifTrue: [^CommuterTown new].
@@ -1098,6 +1098,8 @@ Object subclass: CityScenario [
     aSymbol == #mineTown ifTrue: [^MineTown new].
     aSymbol == #baronsMetropolis ifTrue: [^BaronsMetropolis new].
     aSymbol == #homeFront ifTrue: [^HomeFrontTown new].
+    aSymbol == #afterScandal ifTrue: [^AfterScandal new].
+    aSymbol == #sandbox ifTrue: [^SandboxTown new].
     ^CityError signal: 'city: unknown scenario ' , aSymbol printString
   ]
   setUp: aCity [ self subclassResponsibility ]
@@ -1110,6 +1112,8 @@ CityScenario subclass: DyingVillage [
   bandShares [
     ^#(#(40 8 30 22 0) #(36 6 34 24 0) #(0 70 30 0 0) #(0 100 0 0 0) #(10 10 40 40 0) #(0 0 0 30 70) #(0 0 0 30 70) #(22 20 24 24 10))
   ]
+  "the segments of a district: the town's, unless the scenario tells them apart"
+  segmentSharesOf: aDistrictSpec [ ^self segmentShares ]
   cityName [ ^'Saint-Aubrac' ]
   key [ ^#dyingVillage ]
   "{id. name. kind. inhabitants}: 640 inhabitants, 420 in the village, 130 and 90 in the hamlets"
@@ -1122,10 +1126,10 @@ CityScenario subclass: DyingVillage [
     c scenario: self key.
     r := c random: #setup.
     self districtsSpec do: [:ds | c districts add: (CityDistrict id: (ds at: 1) name: (ds at: 2) kind: (ds at: 3))].
-    (self districtsSpec collect: [:ds | {ds at: 1. ds at: 4}]) do: [:dp |
-      d := dp first. pop := dp at: 2.
+    self districtsSpec do: [:ds | | shares |
+      d := ds first. pop := ds at: 4. shares := self segmentSharesOf: ds.
       City segments doWithIndex: [:s :si | | segPop |
-        segPop := pop * (self segmentShares at: si) // 100.
+        segPop := pop * (shares at: si) // 100.
         City bands doWithIndex: [:b :bi |
           c cohorts add: (CityCohort district: d segment: s band: b size: segPop * ((self bandShares at: si) at: bi) // 100)]].
       "what the rounding lost goes to the eldest of the modest retirees"
@@ -1143,6 +1147,8 @@ CityScenario subclass: DyingVillage [
     "and in a world of prices and climate (99-cityhalltownworld.st), with its geography"
     c startWorld: self resourcesSpec.
     self setUpStory: c.
+    "where the town comes from (99-cityhalltownzgen.st), on its own stream"
+    c origin: (self originFor: c).
     c note: #'city.note.welcome' args: {#city. c name. #population. c population}
   ]
   setUpStory: c [
@@ -1313,5 +1319,6 @@ CityBot subclass: ClientelistBot [
   ]
 ]
 
-"requires: Array BaronsMetropolis City CityError CityObject CityText CommuterTown Decision Dictionary
-  HomeFrontTown IdentityDictionary IndustrialCity MidTown MineTown Object OrderedCollection"
+"requires: AfterScandal Array BaronsMetropolis City CityError CityObject CityText CommuterTown Decision
+  Dictionary HomeFrontTown IdentityDictionary IndustrialCity MidTown MineTown Object OrderedCollection
+  SandboxTown"

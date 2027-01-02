@@ -60,7 +60,7 @@ Object subclass: CityFormat [
 
 Object subclass: CityScreens [
   | city lines layer |
-  CityScreens class >> names [ ^#(#desk #book #budget #council #dashboard #org #town #map #economy #nation #politics #replay) ]
+  CityScreens class >> names [ ^#(#desk #book #budget #council #dashboard #org #town #view #map #economy #nation #politics #replay) ]
   CityScreens class >> of: aCity [ ^self new setCity: aCity ]
   CityScreens class >> lines: aScreen of: aCity [ ^(self of: aCity) render: aScreen ]
   "SHA-256 of the text of a screen"
@@ -145,7 +145,18 @@ Object subclass: CityScreens [
     l := e legacy.
     self add: (self t: #'city.ui.legacy' with: {#finance -> l finance. #quality -> l quality. #cohesion -> l cohesion.
       #integrity -> l integrity. #equipment -> l equipment}).
-    l verdicts do: [:v | self add: '  ' , (self t: ('city.ui.observer.' , v first) asSymbol) , ' : ' , (v at: 2) printString , '/20']
+    l verdicts do: [:v | self add: '  ' , (self t: ('city.ui.observer.' , v first) asSymbol) , ' : ' , (v at: 2) printString , '/20'].
+    self inheritanceLines
+  ]
+  "what the mayor received and what he leaves: the term is over, the true figures come out as in the
+   replay"
+  inheritanceLines [
+    | a b |
+    (city origin isNil or: [city origin inherited isEmpty]) ifTrue: [^self].
+    a := city origin inherited. b := CityOrigin stateOf: city.
+    self add: (self t: #'city.ui.inherited').
+    #(#population #debt #savings #quality) doWithIndex: [:k :i |
+      self add: '  ' , (CityFormat pad: (self t: ('city.inherited.' , k) asSymbol) to: 30) , (a at: i) printString , ' → ' , (b at: i) printString]
   ]
   "--- the signature book"
   bookScreen [
@@ -600,6 +611,7 @@ Application subclass: CityHallTool [
     act value: #baronDeal value: 'Barons : accord avec un maire…' value: 'Mairie' value: [:t | t askBaron].
     act value: #crisisCell value: 'Gérer la crise (cellule de crise)' value: 'Mairie' value: [:t | t submit: #crisisCell args: #()].
     act value: #openMap value: 'Plan de la ville (dessin)' value: 'Outils' value: [:t | t openMap].
+    self definePictures: act.
     act value: #exportBudget value: 'Budget dans le tableur' value: 'Outils' value: [:t | t exportBudget].
     act value: #exportProgramme value: 'Cahier du programme (plan)' value: 'Outils' value: [:t | t exportProgramme].
     act value: #exportAgenda value: 'Agenda (iCalendar)…' value: 'Outils' value: [:t | t askAgenda].
@@ -630,6 +642,17 @@ Application subclass: CityHallTool [
     act value: #meet value: 'Rencontrer un groupe…' value: 'Terrain' value: [:t | t askMeet].
     act value: #visit value: 'Visiter un hameau…' value: 'Terrain' value: [:t | t askVisit].
     act value: #audit value: 'Commander un audit…' value: 'Terrain' value: [:t | t askAudit]
+  ]
+  "the generated pictures and towns (step 15); apart: a method has a bounded number of literals"
+  CityHallTool class >> definePictures: act [
+    act value: #openIso value: 'Vue du ciel (dessin)' value: 'Outils' value: [:t | t openPicture: #iso].
+    act value: #openSkyline value: 'Silhouette de la ville (dessin)' value: 'Outils' value: [:t | t openPicture: #skyline].
+    act value: #openArms value: 'Héraldique : le blason (dessin)' value: 'Outils' value: [:t | t openPicture: #arms].
+    act value: #openFrontPage value: 'Une du journal (dessin)' value: 'Outils' value: [:t | t openPicture: #frontPage].
+    act value: #openPoster value: 'Grande affiche de campagne (dessin)' value: 'Outils' value: [:t | t openPicture: #poster].
+    act value: #openLeaflet value: 'Tract de campagne (dessin)' value: 'Outils' value: [:t | t openPicture: #leaflet].
+    act value: #newSandbox value: 'Créer une ville (bac à sable)…' value: 'Partie' value: [:t | t askSandbox].
+    act value: #newAfterScandal value: 'Lendemain du scandale : nouvelle partie' value: 'Partie' value: [:t | t newGame: t class defaultSeed scenario: #afterScandal]
   ]
   CityHallTool class >> defineKeys: k [
     super defineKeys: k.
@@ -762,6 +785,7 @@ Application subclass: CityHallTool [
     a isNil ifTrue: [^self].
     a first == #layer ifTrue: [^self nextLayer].
     a first == #drawing ifTrue: [^self openMap].
+    a first == #picture ifTrue: [^(a at: 2) == #face ifTrue: [self openFace: (a at: 3)] ifFalse: [self openPicture: (a at: 2)]].
     a first == #district ifTrue: [^self showDistrict: (a at: 2)].
     a first == #dossier ifTrue: [^self askOption: (a at: 2)].
     a first == #rate ifTrue: [^self askRate: (a at: 2)].
@@ -1201,6 +1225,9 @@ Object subclass: CityTexts [
       #(#'city.ui.moodTense' 'tense' 'tendu')
       #(#'city.ui.moodAngry' 'angry' 'en colère')
       #(#'city.ui.demand' 'Demand: a {percent} rise before week 44 (Enter: negotiate)' 'Revendication : {percent} de hausse avant la semaine 44 (Entrée : négocier)')
+      #(#'city.ui.inherited' 'What you received, what you leave:' 'Ce que vous avez reçu, ce que vous laissez :')
+      #(#'city.inherited.population' 'inhabitants' 'habitants') #(#'city.inherited.debt' 'debt per inhabitant (€)' 'dette par habitant (€)')
+      #(#'city.inherited.savings' 'net savings per inhabitant (€)' 'épargne nette par habitant (€)') #(#'city.inherited.quality' 'services (out of 100)' 'services (sur 100)')
       #(#'city.ui.onStrike' 'The staff is on strike.' 'Le personnel est en grève.')
       #(#'city.ui.cabinetRule' 'The law allows {count} cabinet collaborator(s) (Enter: appoint)' 'La loi permet {count} collaborateur(s) de cabinet (Entrée : nommer)')
       #(#'city.ui.replayLater' 'The replay opens at the end of the game.' 'Le rejeu s''ouvre à la fin de la partie.')
@@ -1450,7 +1477,9 @@ Object subclass: CityTexts [
     City largeTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
     City metroTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
     City warTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
+    City originTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
     City worldTexts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
+    CityArtTexts all do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
     CityExport texts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
     CityAdviserDialogue texts do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
     CityAdviser registerTexts.
@@ -1461,7 +1490,11 @@ Object subclass: CityTexts [
     I18n register: #'city.menu.field' english: 'Field' french: 'Terrain'.
     I18n register: #'city.menu.politics' english: 'Politics' french: 'Politique'.
     I18n register: #'city.menu.country' english: 'Country' french: 'Pays'.
-    #(#(#nextWeek 'Next week' 'Semaine suivante') #(#nextMonth 'Four weeks' 'Quatre semaines') #(#newGame 'New game' 'Nouvelle partie')
+    #(#(#openIso 'View from above (drawing)' 'Vue du ciel (dessin)') #(#openSkyline 'Skyline (drawing)' 'Silhouette de la ville (dessin)')
+      #(#openArms 'Heraldry: the coat of arms (drawing)' 'Héraldique : le blason (dessin)') #(#openFrontPage 'Newspaper front page (drawing)' 'Une du journal (dessin)')
+      #(#openPoster 'Giant campaign poster (drawing)' 'Grande affiche de campagne (dessin)') #(#openLeaflet 'Doorstep leaflet (drawing)' 'Tract de campagne (dessin)')
+      #(#newSandbox 'Create a town (sandbox)…' 'Créer une ville (bac à sable)…') #(#newAfterScandal 'Life after the scandal: new game' 'Lendemain du scandale : nouvelle partie')
+      #(#nextWeek 'Next week' 'Semaine suivante') #(#nextMonth 'Four weeks' 'Quatre semaines') #(#newGame 'New game' 'Nouvelle partie')
       #(#saveGame 'Save…' 'Enregistrer…') #(#loadGame 'Open…' 'Ouvrir…') #(#submitBudget 'Vote the budget' 'Voter le budget')
       #(#borrow 'Borrow…' 'Emprunter…') #(#hire 'Hire…' 'Recruter…') #(#delegate 'Delegate…' 'Déléguer…')
       #(#dismiss 'Dismiss…' 'Licencier…') #(#negotiate 'Negotiate with the union…' 'Négocier avec le syndicat…')
@@ -1506,8 +1539,8 @@ Eval [
   Application register: CityHallTool
 ]
 
-"requires: Application Array City CityAdviser CityAdviserDialogue CityDrawing CityError CityEventCatalog
-  CityExport CityHallSettings CityInfo CityMerger CityMetro CityMod CityOptions CityReplay CitySave CitySim
-  CityText CityWorld Command Constraint Decision Delay Desktop Error Fs Horizontal I18n ListView Object
-  OrderedCollection OutlineTool RunError Sha256 SheetTool Smalltalk StatusBar String Utf8 VecView Vertical
-  WriteStream"
+"requires: Application Array City CityAdviser CityAdviserDialogue CityArtTexts CityDrawing CityError
+  CityEventCatalog CityExport CityHallSettings CityInfo CityMerger CityMetro CityMod CityOptions CityOrigin
+  CityReplay CitySave CitySim CityText CityWorld Command Constraint Decision Delay Desktop Error Fs Horizontal
+  I18n ListView Object OrderedCollection OutlineTool RunError Sha256 SheetTool Smalltalk StatusBar String Utf8
+  VecView Vertical WriteStream"
