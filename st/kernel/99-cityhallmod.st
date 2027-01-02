@@ -242,4 +242,5 @@ Object subclass: CityAdviser [
   ]
 ]
 
-"requires: Array City CityEffects CityError CityEventDef CityInfo CityText Dictionary Error Json Object OrderedCollection String WriteStream"
+"requires: Array City CityEffects CityError CityEventDef CityInfo CityText Dictionary Error Json Object
+  OrderedCollection String WriteStream"

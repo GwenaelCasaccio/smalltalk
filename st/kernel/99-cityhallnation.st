@@ -580,4 +580,5 @@ CityEventCatalog extend [
   ]
 ]
 
-"requires: Array City CityConflict CityEffects CityEventCatalog CityObject CityRegime CityText OrderedCollection"
+"requires: Array City CityConflict CityEffects CityEventCatalog CityObject CityRegime CityText
+  OrderedCollection"

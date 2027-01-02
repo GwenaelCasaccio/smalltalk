@@ -420,6 +420,42 @@ consequences that outlive the regime.
   authoritarian drift in week 40, a ceasefire in week 120, the transition in week 180 (the regime
   may fall earlier on its own).
 
+## Several players (step 14)
+
+Open *Hôtel de Ville à plusieurs* in the desktop. The first page is the setup: Enter on a line
+changes it, and the last three lines open a game. Two settings are fixed when the game is created.
+
+**Who plays what**
+
+- *One council*: 2 to 8 players around one town. Seat 1 is the mayor and plays the town as in a
+  single-player game. Seat 2 is a partner of the majority, the others are opposition groups. A group
+  has three actions a week: give its councillors a **voting line** on a dossier or the budget (secret
+  until the vote), **propose an amendment** to a rate or a spending (the mayor answers yes or no),
+  **investigate** (a hidden fact it finds is known to its seat only) and **publish** what it found.
+  The partner may leave the majority. Each group has a private objective.
+- *Towns of one country*: 2 to 8 mayors, each with a town, in the same country and the same world:
+  the same laws and prices reach everybody, and lobbying adds up. Towns pay into a joint fund and
+  vote joint projects; a project needs a majority of the towns and of their inhabitants.
+
+**How secrets travel**
+
+- *Among friends*: every machine simulates the whole game in a replicated session (`docs/croquet.md`).
+  No machine is special, but a player who opens the replica in an inspector can read the truth: it is
+  a choice for people who trust each other.
+- *With an arbiter*: one machine holds the game and sends each player only the pages of his seat.
+  Players send commands and never receive the model. The player who hosts is the arbiter: he could
+  read everything, so for a serious game let somebody who does not play hold the table. A secret set
+  on the setup page is then asked of every player. The key shown after joining gives the seat back
+  after a lost connection.
+
+**The clock.** A week is played when every present player has validated it (menu *Partie*, one week or
+four in advance), or when the timer set at creation runs out. The mayor's validated weeks stop at a
+new dossier. An absent player does not hold the table, and his seat can be taken back.
+
+*Commande…* takes any command as words, for instance `propose spending maintenance 60000`.
+The drawings (map, portraits) are not part of a shared game: pages are text. A game that imposes war and
+regimes (*Home front*) cannot be chosen for a table.
+
 ## Local politics (step 5)
 
 - **The election**: under 1 000 inhabitants, a vote for candidates (the village). From 1 000, a
@@ -553,12 +589,17 @@ can change):
   scenario).
 - Nation: `st/kernel/99-cityhallnation.st` (`CityNation`, `CityLaw`, `CityMerger`, `CityNeighbour`); the
   country's rules changed by laws are `CountryModel>>rule:`.
+- Several players: `st/kernel/99-cityhalltowntable.st` (`CityTable`, deterministic: seats, towns, one
+  journal, `command:args:seat:` is the only input, `replay:`), `99-cityhallzonline.st` (`CityTableServer`,
+  `CitySharedTable` for a replicated session, `CityArbiter` and `CitySeatPort` on a node, `CityTableView`
+  the verified page format, `CityFriendsLink`, `CityArbiterLink`, `CityTableTool`).
 - Village systems: `st/kernel/99-cityhallmodel.st`; events: `99-cityhallevents.st` (literal data
   checked against the closed vocabularies of `CityCondition` and `CityEffects`); screens and
   application: `99-cityhallui.st` (`CityScreens`, `CityHallTool`, texts in `CityTexts`).
 - A scripted game: `(CitySim scenario: #dyingVillage seed: 7) run: 312 with: (CityBot named: #spender)`.
   Bots: `#idle`, `#austere`, `#spender`, `#clientelist`.
-- Tests: `tests/sunit/cityhall.st` (engine and village), `cityhallinfo.st`, `cityhallorg.st`, `cityhalltown.st`,
+- Tests: `tests/sunit/cityhalltable.st` (several players), `tests/stl/99-cityhall-friends.st` (three
+  replicas play half a year; `bench/realtime/cityhallfriends.st` plays the whole term), `tests/sunit/cityhall.st` (engine and village), `cityhallinfo.st`, `cityhallorg.st`, `cityhalltown.st`,
   `cityhallpolitics.st`, `cityhalleconomy.st`, `cityhallnation.st`, `cityhalllarge.st`, `cityhallworld.st` (one suite per area, each under 3
   minutes), `tests/features/cityhall.feature`. Loop tests compare two copies of a town run by
   `CityForecast advance: aCity months: n`, one with a lever and one without.

@@ -605,7 +605,11 @@ City extend [
     r := self random: #politics.
     self councillors do: [:p | | s |
       p isNil ifFalse: [
-        s := p role == #mayor ifTrue: [1000] ifFalse: [self scoreOf: p topic: aTopic stake: stake noise: (r between: -15 and: 15)].
+        s := p role == #mayor ifTrue: [1000] ifFalse: [
+          "in a game for several players, a group's line decides (step 14)"
+          (self lineOf: p on: aTopic)
+            ifNil: [self scoreOf: p topic: aTopic stake: stake noise: (r between: -15 and: 15)]
+            ifNotNil: [:line | line == #yes ifTrue: [1] ifFalse: [0]]].
         s > 0 ifTrue: [yes := yes + 1] ifFalse: [no := no + 1]]].
     self note: (yes > no ifTrue: [#'city.note.voteYes'] ifFalse: [#'city.note.voteNo']) args: {#what. aString. #yes. yes. #no. no}.
     ^yes > no
@@ -1309,5 +1313,5 @@ CityBot subclass: ClientelistBot [
   ]
 ]
 
-"requires: Array City CityError CityObject CityText CommuterTown Decision Dictionary BaronsMetropolis HomeFrontTown IdentityDictionary IndustrialCity MidTown MineTown Object
-  OrderedCollection"
+"requires: Array BaronsMetropolis City CityError CityObject CityText CommuterTown Decision Dictionary
+  HomeFrontTown IdentityDictionary IndustrialCity MidTown MineTown Object OrderedCollection"

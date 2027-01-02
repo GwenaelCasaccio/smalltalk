@@ -234,4 +234,5 @@ Object subclass: CityExport [
   ]
 ]
 
-"requires: Array CalendarEvent CityText DateTime Duration EventCalendar Object Outline OrderedCollection Section Sheet Task VecCircle VecGroup VecLine VecPolyline VecRect VecScene VecStyle VecText"
+"requires: Array CalendarEvent CityText DateTime Duration EventCalendar Object OrderedCollection Outline
+  Section Sheet Task VecCircle VecGroup VecLine VecPolyline VecRect VecScene VecStyle VecText"

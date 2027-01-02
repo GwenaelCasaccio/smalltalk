@@ -47,26 +47,15 @@ Object subclass: CityAdviserDialogue [
       model: nil maxChars: 800
   ]
   usesModel [ ^settings llm ]
-  "untrusted text as one line: control characters become blanks, at most n bytes, no character cut"
-  CityAdviserDialogue class >> clean: aString max: n [
-    | s k |
-    s := aString copy.
-    1 to: s size do: [:i | ((s at: i) value < 32 or: [(s at: i) value = 127]) ifTrue: [s at: i put: $ ]].
-    s := s trimSeparators.
-    s size <= n ifTrue: [^s].
-    k := n.
-    [k > 0 and: [Utf8 isContinuation: (s at: k + 1) value]] whileTrue: [k := k - 1].
-    ^s copyFrom: 1 to: k
-  ]
   CityAdviserDialogue class >> record: aText to: aQuestion in: aSim [
     aSim city isRunning ifFalse: [^nil].
-    ^aSim submit: #advice args: {self clean: aQuestion max: 500. self clean: aText max: 1000}
+    ^aSim submit: #advice args: {CityTable cleanText: aQuestion max: 500. CityTable cleanText: aText max: 1000}
   ]
   "{text. #model or #scripted}"
   ask: aQuestion [
     | lines |
     settings llm ifTrue: [
-      [^{self class clean: (self client ask: (self requestFor: aQuestion)) text max: 1000. #model}] on: LlmError do: [:e | nil]].
+      [^{CityTable cleanText: (self client ask: (self requestFor: aQuestion)) text max: 1000. #model}] on: LlmError do: [:e | nil]].
     lines := CityAdviser linesFor: city mods: mods.
     ^{lines isEmpty ifTrue: [CityText at: #'city.adviser.nothing'] ifFalse: [lines first]. #scripted}
   ]
@@ -84,4 +73,5 @@ Object subclass: CityAdviserDialogue [
   ]
 ]
 
-"requires: Array CityAdviser CityText LlmClient LlmCommand LlmError LlmRequest Object Platform String Utf8"
+"requires: Array CityAdviser CityTable CityText LlmClient LlmCommand LlmError LlmRequest Object Platform
+  String"

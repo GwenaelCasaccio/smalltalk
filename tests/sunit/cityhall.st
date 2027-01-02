@@ -479,6 +479,17 @@ TestCase subclass: CityHallToolTest [
     [d isOpen and: [guard < 200]] whileTrue: [guard := guard + 1. Processor yield].
     (self expect: d choice) to equal: #renovate
   ]
+  testABorrowingIsTypedAsAnAmountAndYears [
+    | n guard |
+    n := app city journal size.
+    app askBorrow.
+    desktop draw.
+    desktop handleEvent: 13.
+    guard := 0.
+    [app city journal size = n and: [guard < 200]] whileTrue: [guard := guard + 1. Processor yield].
+    (self expect: app city journal last kind) to equal: #borrow.
+    (self expect: app city journal last args) to equal: #(100000 20)
+  ]
 ]
 
 TestCase subclass: CityFormatTest [

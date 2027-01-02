@@ -463,5 +463,5 @@ CityEventCatalog extend [
   ]
 ]
 
-"requires: Array City CityEventCatalog CityHint CityInfo CityLoan CityObject CityPost CityText DyingVillage LargeCityTier MetropolisTier MidTownTier Object
-  OrderedCollection"
+"requires: Array City CityEventCatalog CityHint CityInfo CityLoan CityObject CityPost CityText DyingVillage
+  LargeCityTier MetropolisTier MidTownTier Object OrderedCollection"

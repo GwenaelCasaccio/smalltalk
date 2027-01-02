@@ -614,5 +614,5 @@ CityEventCatalog extend [
   ]
 ]
 
-"requires: Array City CityEventCatalog CityLoan CityMedia CityObject CityPost CitySim CitySource CityTier DyingVillage Object
-  OrderedCollection"
+"requires: Array City CityEventCatalog CityLoan CityMedia CityObject CityPost CitySim CitySource CityTier
+  DyingVillage Object OrderedCollection"

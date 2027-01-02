@@ -1007,7 +1007,7 @@ Application subclass: CityHallTool [
   ]
   askBorrow [
     desktop prompt: (CityText at: #'city.ui.askBorrow') initial: '100000 20' then: [:s | | parts |
-      parts := s subStrings: ' '.
+      parts := s substrings.
       (parts size = 2 and: [parts allSatisfy: [:p | p notEmpty and: [p size <= 9 and: [p allSatisfy: [:ch | ch isDigit]]]]])
         ifTrue: [self submit: #borrow args: {parts first asNumber. (parts at: 2) asNumber}]
         ifFalse: [status left: (CityText at: #'city.result.refused')]]
@@ -1506,6 +1506,8 @@ Eval [
   Application register: CityHallTool
 ]
 
-"requires: Application Array City CityAdviser CityAdviserDialogue CityDrawing CityError CityEventCatalog CityExport CityHallSettings CityInfo CityMerger CityMetro CityMod CityOptions CityReplay CityWorld CitySave CitySim CityText Command
-  Constraint Decision Delay Desktop Error Horizontal I18n ListView Object OrderedCollection RunError Sha256
-  Fs OutlineTool SheetTool Smalltalk StatusBar String Utf8 VecView Vertical WriteStream"
+"requires: Application Array City CityAdviser CityAdviserDialogue CityDrawing CityError CityEventCatalog
+  CityExport CityHallSettings CityInfo CityMerger CityMetro CityMod CityOptions CityReplay CitySave CitySim
+  CityText CityWorld Command Constraint Decision Delay Desktop Error Fs Horizontal I18n ListView Object
+  OrderedCollection OutlineTool RunError Sha256 SheetTool Smalltalk StatusBar String Utf8 VecView Vertical
+  WriteStream"

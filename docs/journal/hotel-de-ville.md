@@ -510,3 +510,31 @@ replace defaults:
 - Tests: `tests/sunit/cityhallmods.st` (27, with 13 refused mods and a 150-case mutation fuzz that
   must raise only `CityModError`; the model through `LlmReplay` and a missing command, never a real
   model), Gherkin outline "a mod proposes effects only from the fx vocabulary".
+
+## Step 14 (#731): several players, among friends or with an arbiter
+
+- What: `99-cityhalltowntable.st` (core package): `CityTable`, the deterministic table. Two modes of
+  play (one council, towns of one country) and one weekly clock; every input goes through
+  `command:args:seat:`, which answers a symbol and changes nothing when the command is malformed or
+  forbidden; `replay:` rebuilds a table from its settings and journal. `99-cityhallzonline.st` (tool
+  package, which now requires the network, distribution and replica packages): the two ways a table
+  travels, a player's end common to both, and the window.
+- Why two ways (user decision): a replica contains the truth, so a game among friends trusts its
+  players; the arbiter holds the model and sends views, so there is nothing to read.
+- Design: a view is made of texts and the actions of their lines, chosen by seat on the arbiter, never
+  of model objects; `CityTableView read:` checks each bound and raises only `CityError`. Access is
+  checked in `CityTableServer` by token: a participant speaks for his seat only. The friends mode is
+  a `SharedModel` with the same server inside each replica.
+- `CityData class >> markOf:`: a 30-bit mark of the whole state, folded field by field, about a
+  thirtieth of the cost of `fingerprint` (SHA-256 of the Wire bytes): cheap enough to compare the
+  replicas every week. It detects divergence; it is not a signature.
+- Limits: an arbiter who also plays can read the truth on his own machine; friends mode leaks by
+  design; maps and portraits are left out of the views.
+- Tests: `tests/sunit/cityhalltable.st` (21: refused commands, lines, amendments, secrets that never
+  reach another seat's pages, malformed views, three players with an arbiter over the simulated
+  network, replay, a whole six-year term on three tables that receive the same commands);
+  `tests/stl/99-cityhall-friends.st`: three participants of a replicated session play half a year
+  and the mark of every week is the same on the three. The same script to the end of the term is
+  `bench/realtime/cityhallfriends.st` (several minutes: too long for the suites).
+- Cost: on a loaded machine the mark takes 70 to 90 ms (most of a shared week), a page 5 to 10 ms, a
+  village week 8 to 14 ms.

@@ -95,6 +95,38 @@ Object subclass: CityData [
     ((x isKindOf: CityObject) or: [x isKindOf: CityRandom]) ifTrue: [^x dataDepth: n].
     ^CityError signal: 'city: not model data: ' , x class name
   ]
+  "a 30-bit mark of the same tree, without building its data: cheap enough for every week of a shared
+   game (the fingerprint costs about thirty times more); h: the mark so far"
+  CityData class >> markOf: anObject [ ^self new fold: anObject into: 1 ]
+  fold: x into: h [
+    | r |
+    x isInteger ifTrue: [^h * 31 + x bitAnd: 1073741823].
+    x isNil ifTrue: [^h * 31 + 7 bitAnd: 1073741823].
+    x == true ifTrue: [^h * 31 + 11 bitAnd: 1073741823].
+    x == false ifTrue: [^h * 31 + 13 bitAnd: 1073741823].
+    x isString ifTrue: [^h * 31 + x hash bitAnd: 1073741823].
+    (x isKindOf: CityObject) ifTrue: [
+      r := h.
+      (self stateFieldsOf: x class) do: [:i | r := self fold: (x instVarAt: i) into: r].
+      ^r].
+    (x isArray or: [x isKindOf: OrderedCollection]) ifTrue: [
+      r := h * 31 + x size bitAnd: 1073741823.
+      1 to: x size do: [:i | r := self fold: (x at: i) into: r].
+      ^r].
+    "no order among the keys"
+    (x isKindOf: Dictionary) ifTrue: [
+      r := x size.
+      x keysAndValuesDo: [:k :v | r := r + (self fold: v into: (self fold: k into: 17)) bitAnd: 1073741823].
+      ^h * 31 + r bitAnd: 1073741823].
+    ^self fold: (CityData encode: x) into: h
+  ]
+  "indices of the fields that are state, kept by class for one walk"
+  stateFieldsOf: aClass [
+    classes isNil ifTrue: [classes := IdentityDictionary new].
+    ^classes at: aClass ifAbsentPut: [| names |
+      names := aClass allInstVarNames.
+      ((1 to: names size) reject: [:i | aClass transientFields includes: (names at: i) asSymbol]) asArray]
+  ]
   "--- reading (untrusted): a fresh reader per call counts the items"
   CityData class >> decode: anObject [ ^self new decode: anObject depth: 0 ]
   decode: x depth: n [
@@ -306,15 +338,19 @@ CityObject subclass: Decision [
   cost [ ^self class costOf: kind ]
   Decision class >> kind: aSymbol args: anArray [ ^self new setKind: aSymbol args: anArray ]
   Decision class >> kind: aSymbol [ ^self kind: aSymbol args: #() ]
-  setKind: aSymbol args: anArray [
-    | sig |
-    sig := self class signatures detect: [:s | s first == aSymbol] ifNone: [^CityError signal: 'city: unknown decision ' , aSymbol printString].
-    (anArray isArray and: [anArray size = (sig size - 1)]) ifFalse: [^CityError signal: 'city: bad arguments for ' , aSymbol].
+  "arguments (literals) against a signature {kind. #int, #sym or #str…}; CityError if they do not match"
+  Decision class >> check: anArray against: sig [
+    (anArray isArray and: [anArray size = (sig size - 1)]) ifFalse: [^CityError signal: 'city: bad arguments for ' , sig first].
     1 to: anArray size do: [:i | | v t |
       v := anArray at: i. t := sig at: i + 1.
       ((t == #int and: [v isInteger and: [v abs < 1000000000000]])
         or: [(t == #sym and: [v isSymbol]) or: [t == #str and: [v isString and: [v isSymbol not and: [v size <= 2000]]]]])
-        ifFalse: [^CityError signal: 'city: bad argument ' , i printString , ' for ' , aSymbol]].
+        ifFalse: [^CityError signal: 'city: bad argument ' , i printString , ' for ' , sig first]]
+  ]
+  setKind: aSymbol args: anArray [
+    | sig |
+    sig := self class signatures detect: [:s | s first == aSymbol] ifNone: [^CityError signal: 'city: unknown decision ' , aSymbol printString].
+    self class check: anArray against: sig.
     kind := aSymbol. args := anArray copy
   ]
   dataLoaded [
@@ -362,7 +398,7 @@ Object subclass: CityText [
 CityObject subclass: City [
   | name seed week startYear scenario options country randoms journal applied chronicle status
     nextId districts cohorts people posts council budget loans projects dossiers services flags
-    eventLog elections hints scandalRisk outcome scheduled census info facts union tier townPlan media groups campaign promises affairs fear coalition bargained economy nation world opinionCensus metro bySegment peopleIndex |
+    eventLog elections hints scandalRisk outcome scheduled census info facts union tier townPlan media groups campaign promises affairs fear coalition bargained economy nation world opinionCensus metro bySegment peopleIndex voteLines |
   "census: population figures computed once per change of the cohorts' sizes, opinionCensus: opinions
    and approval once per change of their opinions (caches, not state)"
   City class >> transientFields [ ^#(#census #opinionCensus #bySegment #peopleIndex) ]
@@ -450,6 +486,7 @@ CityObject subclass: City [
     self check: (nation isNil or: [nation isKindOf: CityNation]).
     self check: (world isNil or: [world isKindOf: CityWorld]).
     self check: (metro isNil or: [metro isKindOf: CityMetro]).
+    self check: (voteLines isNil or: [voteLines isArray and: [voteLines allSatisfy: [:l | l isArray and: [l size = 3]]]]).
     self politicsLoaded
   ]
 ]
@@ -574,5 +611,6 @@ Object subclass: CitySave [
   ]
 ]
 
-"requires: Array CityEconomy CityEventCatalog CityInfo CityNation CityTownPlan CityUnion CityMetro CityMod CityModError CityScenario CityWorld Dictionary Error Fraction Fs I18n ObjectDB Object
+"requires: Array CityEconomy CityEventCatalog CityInfo CityMetro CityMod CityModError CityNation CityScenario
+  CityTownPlan CityUnion CityWorld Dictionary Error Fraction Fs I18n IdentityDictionary Object ObjectDB
   OrderedCollection Sha256 TranslationError Wire"
