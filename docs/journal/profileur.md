@@ -21,6 +21,14 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
 
   Test : `tests/stl/87-profile-longest.st` (tri, un grand appel en tête, le maximum d'un appel et non la somme, section du rapport, rien sans comptes exacts), aussi sous `ST_JIT_THRESHOLD=1`, `ST_GC_STEP=200 ST_GC_YOUNG=65536` et `STL_COMPILER=smalltalk`.
 
+## What sampling distorts, and calls from translated code (#764, January 2027)
+
+The empty-loop study (epic of the loop tickets, #759 to #765) measured the profiler itself: sampled interpreted code costs about 2.5 times more, exact counts break `#noProfiler` and turn the fast sends off, translated code is close to right (+6 %), and `--opstats` runs in a hooked mode. These are now in the guide (`docs/bureau.md`, Profil), in `AGENTS.md` and, for `perf` and callgrind, in `docs/jit.md`.
+
+**Calls from translated code were reported missing; they are not.** With `counts: true`, a block activated from translated code is counted (`stjit-activate!` calls `prof-call!`): `b := []. n timesRepeat: b` gives 10,000 calls of the block. What is missing is its cost: samples are taken where translated code delivers interrupts, so a block that returns before the next back jump is charged to `timesRepeat:` (99.7 %, and 0.0 % for the block), and a report with a threshold can drop its line. With `counts: false` there are no counts at all, by design. Nothing was changed in the runtime; the bias is documented, and reducing the cost of a sample is left open.
+
+**Test.** `tests/stl/87-profile-jit.st`: the same counts interpreted and translated for a block run by `timesRepeat:`, a block called from a block, and a method sent from a loop. It guards behaviour that was already right.
+
 ## Coût exact des primitives : pas de double compte (2026-12-06)
 
 `applyEdgesTo:` range le coût exact d'une primitive chez elle et le retire de la ligne de l'appelant ; quand l'échantillon qui contenait ce coût avait été rangé ailleurs (autre ligne de l'appelant, ou chez l'appelant de l'appelant : méthode compilée par le JIT, sans coût propre), le retrait s'arrêtait à 0 et le coût comptait deux fois (total des données > total du profil : `87-profiler` sous `ST_JIT_THRESHOLD=1`, 401 instructions de `Class>>basicNew` sous `Interval class>>from:to:by:`). Maintenant `ProfileFunction>>subtractSelf:line:` prend d'abord sur la ligne, puis (instructions seulement : les octets alloués par la collecte ne sont pas ceux de l'appelant, `87-profile-gc`) sur les autres lignes, et rend le reste ; `ProfileResult>>subtract:fromCallersOf:in:` le retire des fonctions appelantes en remontant. Totaux égaux dans toutes les variantes (défaut, JIT 0 et 1, compilateur Smalltalk, `ST_GC_VERIFY`).
