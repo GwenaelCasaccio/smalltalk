@@ -404,7 +404,9 @@ City extend [
       ifFalse: [aRole == #opposition
         ifTrue: [people select: [:p | p isCouncillor and: [p isMajority not]]]
         ifFalse: [aRole == #all ifTrue: [people reject: [:p | p role == #mayor]] ifFalse: [people select: [:p | p role == aRole]]]].
-    who do: [:p | p relation: p relation + delta]
+    who do: [:p | p relation: p relation + delta].
+    "an interest group of that name moves with its figure (step 5)"
+    (self group: aRole) ifNotNil: [:g | g relation: g relation + delta]
   ]
   "n people of a segment arrive (n > 0) or leave (n < 0)"
   migrate: aSegment count: n [
@@ -580,6 +582,7 @@ City extend [
       (s at: 2) == #dismissal ifTrue: [self endDismissal: (s at: 3)].
       (s at: 2) == #reveal ifTrue: [self reveal: (s at: 3) how: #audit].
       (s at: 2) == #zoningDone ifTrue: [self endZoning: (s at: 3)].
+      (s at: 2) == #affair ifTrue: [self affairStep: (s at: 3)].
       (s at: 2) == #socialDone ifTrue: [townPlan addSocialUnits: (s at: 3). self note: #'city.note.socialDone' args: {#count. s at: 3}]]
   ]
   nationPhase: aSim [
@@ -711,8 +714,10 @@ City extend [
         budget breaches >= 2 ifTrue: [self endGame: #trusteeship]]
   ]
   politicsPhase: aSim [
-    (#(10 24 38 50) includes: self weekOfYear) ifTrue: [self councilSession].
-    (week + 1) \\ country termWeeks = 0 ifTrue: [self holdElection]
+    (#(10 24 38 50) includes: self weekOfYear) ifTrue: [self councilSession. self coalitionSession].
+    "from 1 000 inhabitants: a campaign, two rounds and a list vote (step 5)"
+    self localPoliticsWeek: aSim.
+    (status == #running and: [(week + 1) \\ country termWeeks = 0]) ifTrue: [campaign notNil ifTrue: [self holdListElection] ifFalse: [self holdElection]]
   ]
   "a quarterly session: dissent of majority members whose pet topic goes badly"
   councilSession [
@@ -859,7 +864,7 @@ Object subclass: CityCondition [
     ^#(#(#popAbove #int) #(#popBelow #int) #(#serviceBelow #sym #int) #(#serviceAbove #sym #int) #(#flag #sym) #(#noFlag #sym)
        #(#after #int) #(#months #int #int) #(#cashBelow #int) #(#cashAbove #int) #(#vacant #sym) #(#filled #sym)
        #(#pupilsBelow #int) #(#pupilsAtLeast #int) #(#riskAbove #int) #(#decided) #(#budgetVoted) #(#projectDone)
-       #(#approvalBelow #int) #(#approvalAbove #int))
+       #(#approvalBelow #int) #(#approvalAbove #int) #(#fearAbove #int))
   ]
   CityCondition class >> check: aCondition [ ^CityEffects check: aCondition against: self kinds ]
   CityCondition class >> holds: c in: city [
@@ -885,6 +890,7 @@ Object subclass: CityCondition [
     k == #projectDone ifTrue: [^city projects anySatisfy: [:p | p state == #done]].
     k == #approvalBelow ifTrue: [^city approval < (c at: 2)].
     k == #approvalAbove ifTrue: [^city approval > (c at: 2)].
+    k == #fearAbove ifTrue: [^city fear > (c at: 2)].
     ^false
   ]
 ]
@@ -896,7 +902,8 @@ Object subclass: CityEffects [
        #(#opinion #sym #int #segs) #(#relation #sym #int) #(#service #sym #int) #(#migrate #sym #int)
        #(#chain #sym #int) #(#flag #sym) #(#unflag #sym) #(#vacancy #sym) #(#risk #int) #(#council)
        #(#skill #sym #int) #(#rate #sym #int) #(#spending #sym #int) #(#exodus #int)
-       #(#manager #sym) #(#zoning #sym) #(#social #int))
+       #(#manager #sym) #(#zoning #sym) #(#social #int)
+       #(#affair #sym #int #sym) #(#fear #int) #(#protectWitnesses) #(#intimidate))
   ]
   CityEffects class >> check: anEffect [ ^self check: anEffect against: self kinds ]
   "anArray has a known kind and arguments of the declared classes (bounded integers)"
@@ -937,20 +944,26 @@ Object subclass: CityEffects [
     k == #exodus ifTrue: [city flags at: #exodus put: (e at: 2)].
     k == #manager ifTrue: [city appointManager: (e at: 2)].
     k == #zoning ifTrue: [city startZoning: (e at: 2)].
-    k == #social ifTrue: [city orderSocialUnits: (e at: 2)]
+    k == #social ifTrue: [city orderSocialUnits: (e at: 2)].
+    k == #affair ifTrue: [city createAffair: (e at: 2) gravity: (e at: 3) target: (e at: 4)].
+    k == #fear ifTrue: [city fear: city fear + (e at: 2)].
+    k == #protectWitnesses ifTrue: [city protectWitnesses].
+    k == #intimidate ifTrue: [city intimidateWitnesses]
   ]
   "cost of effects in euros over a term (for bots and the signature book)"
   CityEffects class >> costOf: effects [
     ^effects inject: 0 into: [:s :e |
       e first == #cash ifTrue: [s - (e at: 2)] ifFalse: [
       e first == #project ifTrue: [s + ((e at: 3) * (100 - (e at: 4)) // 100)] ifFalse: [
-      e first == #yearly ifTrue: [s + ((e at: 2) == #expense ifTrue: [(e at: 4) * (e at: 5)] ifFalse: [(e at: 4) * (e at: 5) negated])] ifFalse: [s]]]]
+      e first == #yearly ifTrue: [s + ((e at: 2) == #expense ifTrue: [(e at: 4) * (e at: 5)] ifFalse: [(e at: 4) * (e at: 5) negated])] ifFalse: [
+      "a hidden affair has a price: what it may cost when it comes out"
+      e first == #affair ifTrue: [s + ((e at: 3) * 5000)] ifFalse: [s]]]]]
   ]
   CityEffects class >> opinionOf: effects [
     ^effects inject: 0 into: [:s :e | e first == #opinion ifTrue: [s + ((e at: 3) * ((e at: 4) == #all ifTrue: [8] ifFalse: [(e at: 4) size]))] ifFalse: [s]]
   ]
   CityEffects class >> favourOf: effects [
-    ^effects inject: 0 into: [:s :e | e first == #relation ifTrue: [s + (e at: 3)] ifFalse: [e first == #risk ifTrue: [s + (e at: 2)] ifFalse: [s]]]
+    ^effects inject: 0 into: [:s :e | e first == #relation ifTrue: [s + (e at: 3)] ifFalse: [e first == #risk ifTrue: [s + (e at: 2)] ifFalse: [e first == #affair ifTrue: [s + (e at: 3)] ifFalse: [s]]]]
   ]
 ]
 
@@ -1111,6 +1124,20 @@ Object subclass: CityBot [
       left := left - 1]]
   ]
   budgetWeek: aCity [ ^aCity weekOfYear = 8 and: [aCity budget isVoted not] ]
+  "the answer this bot gives when an affair comes out"
+  response [ ^#minimise ]
+  "campaign promises on the three worst topics, a merge when behind, an answer to each affair"
+  politics: c into: r [
+    | camp |
+    camp := c campaign.
+    (camp notNil and: [camp round = 0 and: [c week = camp opened]]) ifTrue: [
+      ((City topics asSortedCollection: [:a :b | (c opinionOn: a) <= (c opinionOn: b)]) asArray copyFrom: 1 to: 3)
+        do: [:t | r add: (Decision kind: #promise args: {t})]].
+    (camp notNil and: [camp round = 1 and: [(camp share1Of: (camp listKeyed: #mayor)) <= 50]]) ifTrue: [| cit |
+      cit := camp listKeyed: #citizens.
+      (cit isMerged not and: [(camp share1Of: cit) >= 5]) ifTrue: [r add: (Decision kind: #merge args: {cit id})]].
+    c affairs do: [:a | (a stage == #article and: [a response isNil]) ifTrue: [r add: (Decision kind: #respond args: {a id. self response})]]
+  ]
   "the share of the union's demand this bot offers (percent; 0: it does not answer)"
   unionShare [ ^0 ]
   answerUnion: aCity into: r [
@@ -1121,11 +1148,13 @@ Object subclass: CityBot [
 
 CityBot subclass: AusterityBot [
   unionShare [ ^50 ]
+  response [ ^#assume ]
   score: effects in: aCity [ ^(CityEffects costOf: effects) negated * 10 + (CityEffects opinionOf: effects) ]
   decisionsFor: c sim: aSim [
     | r |
     r := OrderedCollection new.
     self answerUnion: c into: r.
+    self politics: c into: r.
     self answerDossiers: c sim: aSim into: r.
     (self budgetWeek: c) ifTrue: [
       c netSavings < 20000 ifTrue: [r add: (Decision kind: #setRate args: {#property. (c budget rateOf: #property) + 150 min: 6000})].
@@ -1142,6 +1171,7 @@ CityBot subclass: SpenderBot [
     | r |
     r := OrderedCollection new.
     self answerUnion: c into: r.
+    self politics: c into: r.
     self answerDossiers: c sim: aSim into: r.
     (self budgetWeek: c) ifTrue: [
       r add: (Decision kind: #setSpending args: {#maintenance. (c budget spendingOf: #maintenance) * 115 // 100}).
@@ -1154,11 +1184,13 @@ CityBot subclass: SpenderBot [
 
 CityBot subclass: ClientelistBot [
   unionShare [ ^100 ]
+  response [ ^#deny ]
   score: effects in: aCity [ ^(CityEffects favourOf: effects) * 100 - ((CityEffects costOf: effects) // 100) ]
   decisionsFor: c sim: aSim [
     | r |
     r := OrderedCollection new.
     self answerUnion: c into: r.
+    self politics: c into: r.
     self answerDossiers: c sim: aSim into: r.
     (self budgetWeek: c) ifTrue: [
       r add: (Decision kind: #setSpending args: {#subsidies. (c budget spendingOf: #subsidies) + 4000}).

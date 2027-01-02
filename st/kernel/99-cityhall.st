@@ -223,6 +223,7 @@ CityObject subclass: CountryModel [
   maxRate: aTax [ ^maxRates at: aTax ifAbsent: [0] ]
   loanRateBp [ ^loanRateBp ]
   cabinetFor: population [ ^population // cabinetStep + 1 ]
+  termYears: n [ (n isInteger and: [n between: 1 and: 10]) ifFalse: [^CityError signal: 'city: 1 to 10 years']. termYears := n ]
   socialHousingFrom [ ^socialHousingFrom ]
   socialHousingFrom: n [ (n isInteger and: [n >= 0]) ifFalse: [^CityError signal: 'city: bad population']. socialHousingFrom := n ]
   socialHousingPct [ ^socialHousingPct ]
@@ -259,12 +260,14 @@ CityObject subclass: Decision [
       #(#borrow #int #int) #(#hire #sym #sym) #(#note #str)
       #(#meet #sym) #(#visit #int) #(#audit #sym)
       #(#recruit #sym #sym #sym) #(#delegate #sym #sym #sym) #(#revoke #sym) #(#dismiss #sym) #(#negotiate #int)
-      #(#zoning #sym) #(#socialHousing #int))
+      #(#zoning #sym) #(#socialHousing #int)
+      #(#promise #sym) #(#merge #int) #(#bargain #int) #(#respond #int #sym) #(#protect #int) #(#pressConference #sym))
   ]
   "attention slots a decision takes (step 2); setting a rate or a spending line is part of the budget work"
   Decision class >> costs [
     ^#(#(#decide 1) #(#submitBudget 2) #(#borrow 1) #(#hire 1) #(#meet 2) #(#visit 3) #(#audit 1)
-      #(#recruit 1) #(#delegate 1) #(#revoke 1) #(#dismiss 1) #(#negotiate 2) #(#zoning 2) #(#socialHousing 1))
+      #(#recruit 1) #(#delegate 1) #(#revoke 1) #(#dismiss 1) #(#negotiate 2) #(#zoning 2) #(#socialHousing 1)
+      #(#promise 1) #(#merge 1) #(#bargain 1) #(#respond 1) #(#protect 1) #(#pressConference 2))
   ]
   Decision class >> costOf: aKind [ ^(self costs detect: [:c | c first == aKind] ifNone: [#(#none 0)]) at: 2 ]
   cost [ ^self class costOf: kind ]
@@ -324,7 +327,7 @@ Object subclass: CityText [
 CityObject subclass: City [
   | name seed week startYear scenario options country randoms journal applied chronicle status
     nextId districts cohorts people posts council budget loans projects dossiers services flags
-    eventLog elections hints scandalRisk outcome scheduled census info facts union tier townPlan media |
+    eventLog elections hints scandalRisk outcome scheduled census info facts union tier townPlan media groups campaign promises affairs fear coalition bargained |
   "census: population figures computed once per change of the cohorts (a cache, not state)"
   City class >> transientFields [ ^#(#census) ]
   City class >> seed: anInteger [ ^self new setSeed: anInteger ]
@@ -354,7 +357,8 @@ CityObject subclass: City [
     union := CityUnion new setUp.
     tier := #village.
     townPlan := CityTownPlan new setUp.
-    media := OrderedCollection new
+    media := OrderedCollection new.
+    self setUpPolitics
   ]
   name [ ^name ]
   name: aString [ name := aString ]
@@ -405,7 +409,8 @@ CityObject subclass: City [
     self check: ((options isKindOf: CityOptions) and: [country isKindOf: CountryModel]).
     self check: (applied isInteger and: [applied between: 0 and: journal size]).
     self check: ((info isKindOf: CityInfo) and: [(facts isKindOf: OrderedCollection) and: [union isKindOf: CityUnion]]).
-    self check: ((#(#village #smallTown) includes: tier) and: [(townPlan isKindOf: CityTownPlan) and: [media isKindOf: OrderedCollection]])
+    self check: ((#(#village #smallTown) includes: tier) and: [(townPlan isKindOf: CityTownPlan) and: [media isKindOf: OrderedCollection]]).
+    self politicsLoaded
   ]
 ]
 

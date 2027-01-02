@@ -35,3 +35,15 @@ Feature: City Hall village finances
       | seed | n   | tier      |
       | 1    | 120 | smallTown |
       | 2    | 0   | village   |
+
+  Scenario Outline: Merging between the rounds decides the election
+    Given the commuter town of Val-de-Serre with seed 3 and one-year terms
+    When the first round is held
+    And the mayor <merges> with the citizens' list
+    And 1 weeks pass
+    Then the mayor's list <result> the election
+
+    Examples:
+      | merges         | result |
+      | merges         | wins   |
+      | does not merge | loses  |

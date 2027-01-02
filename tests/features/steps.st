@@ -22,6 +22,16 @@ StepDefinitions subclass: CityHallSteps [
   town: seed [ <given: 'the commuter town of Val-de-Serre with seed {int}'> sim := CitySim scenario: #commuterTown seed: seed ]
   arrive: n [ <given: '{int} young workers move in'> sim city migrate: #youngWorkers count: n ]
   tier: aName [ <then: 'the town is a {word}'> (self expect: sim city tier) to equal: aName asSymbol ]
+  shortTown: seed [
+    <given: 'the commuter town of Val-de-Serre with seed {int} and one-year terms'>
+    sim := CitySim scenario: #commuterTown seed: seed.
+    sim city country termYears: 1
+  ]
+  firstRound [ <when: 'the first round is held'> [sim city campaign isNil or: [sim city campaign round = 0]] whileTrue: [sim step] ]
+  merge [ <when: 'the mayor merges with the citizens'' list'> result := sim submit: #merge args: {(sim city campaign listKeyed: #citizens) id} ]
+  noMerge [ <when: 'the mayor does not merge with the citizens'' list'> result := #none ]
+  wins [ <then: 'the mayor''s list wins the election'> (self expect: sim city elections last mayorElected) to beTrue ]
+  loses [ <then: 'the mayor''s list loses the election'> (self expect: sim city elections last mayorElected) to beFalse ]
   borrow: amount years: y [ <when: 'the mayor borrows {int} euros over {int} years'> result := sim submit: #borrow args: {amount. y} ]
   general: amount [
     <when: 'the general charges are set to {int} euros'>

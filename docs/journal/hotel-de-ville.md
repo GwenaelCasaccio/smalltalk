@@ -190,3 +190,53 @@ replace defaults:
   promotion, no café in town, the disloyal manager's note, falling back, zoning, social housing,
   the quota penalty, the paper, 50 events, bad decisions, replay) and a Gherkin outline.
 
+## Step 5 (#722): full local politics
+
+- **List election** (`99-cityhallpolitics.st`), from `CountryModel>>usesListVote:` (1 000
+  inhabitants): the campaign opens 26 weeks before the term ends with three `CityList`s (the
+  mayor's with the majority, the opposition's, a citizens' list of four new candidates on the worst
+  topic). Votes are counted per cohort with the turnout of its age band: the mayor's share is
+  50 + 0.6 × approval + promises (2 each on topics the cohort is unhappy with, at most 8) + the
+  groups' weight (±6) + a noise of ±3; the citizens' list takes 12 + half the cohort's discontent on
+  its topic + a quarter of its disapproval (8 to 35 %). Round 2: a merged list brings 70 % of its
+  voters; a list under 10 % that did not merge is gone; the opposition courts the citizens' list
+  with a chance of 60 % when the mayor did not. Seats: half (rounded up) to the winner, the rest by
+  largest remainder among lists of 5 %; a merged partner gets places in proportion to its
+  first-round votes. Village games keep the panachage election of step 1 (no campaign, no draws,
+  so their checksums did not move).
+- Measured on Val-de-Serre with one-year terms, seeds 1-8: the mayor's list gets 32-40 % in the
+  first round, the opposition 43-51 %, the citizens 10-21 %; with the merge the mayor wins 6 of 8
+  (51-54 %), one seed is lost anyway (49 %), one is lost outright in the first round (51 %).
+- **Coalition**: `{topic. partner ids. strikes}`; checked at each council session (opinion under
+  −15: a warning, twice: the partners leave the majority).
+- **Prices**: `priceOf:` is a delegation when the ambition is 50 or more, otherwise an equipment
+  (30 k€, leisure +2); relation +30 / +40, an opponent at 30 or more rallies; scandal risk +5.
+- **Groups** (`CityGroup`): seven, keyed like their figures so that the `#relation` effect moves
+  both; power = base × (population / 1 000 + 1); a broken promise on their topic: −10 and one more
+  in memory. **Media**: the line moves a quarter of the way toward half the editor's relation each
+  month, −10 per scandal; `#pressConference`.
+- **Affairs** (`CityAffair`): effect `#affair kind gravity target` (target `#mayor`, a role, or
+  `#crime`); witnesses are the holders of the roles listed per kind (`City class>>witnessRoles`).
+  Discovery per month: gravity + Σ witnesses ((100 − integrity) / 5 + grudge / 5) + 20 with a paper
+  + 20 with the ethics flag − fear, in 5-400 ‰, on a new `#justice` stream (created only when there
+  is an affair). Evidence at the end of the investigation: gravity + 10 per talking witness
+  (integrity above 50 or a grudge, none when silenced) ± 10 − fear / 5; under 50 the case is
+  dropped. Guilt at the trial: the same, +20 after a denial, −20 after taking responsibility;
+  50 convicts; the mayor is ineligible from 70 when the gravity is 50 or more. Stages are
+  scheduled entries like the others (`{week. #affair. id}`) and recorded in the affair's history.
+- **Organised crime**: fear (0-100) grows by 2 a month while the racket goes on, fades by 1
+  otherwise, and from 10 lowers the opinion on safety by a tenth of it each month (a racket ignored
+  for a year, seed 3: fear 39, safety −9 against +10 without it); a conviction of the gang takes 30
+  off and clears the flags. The honest bots (austere, spender) refuse the bribe because `CityEffects costOf:`
+  prices an affair at 5 000 € per point of gravity; the clientelist counts it as favour and accepts.
+  Bots promise on their three worst topics, merge when their list is at 50 % or less, and answer
+  affairs (austere: assume, spender: minimise, clientelist: deny).
+- Done when: `testACampaignIsPlayedWithAListMerger` (seed 3: 37 %, 48 %, 14 % in the first round,
+  51 % and 15 seats of 19 after the merge) and `testABribeComesOutAndGoesToCourt` (simplified
+  realism: accepted in week 0, out in week 22, denied, investigated until week 91, indicted, tried
+  in week 126, ineligible).
+- Tests: `CityPoliticsTest` (campaign and merge, losing without it, the coalition leaving,
+  promises, prices, groups, press, the judicial chain, investigation length, the scapegoat, the
+  racket reported and ignored, fear and witnesses, protection, the bots, bad decisions, the
+  screens, replay) and a Gherkin scenario.
+

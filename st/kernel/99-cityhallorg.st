@@ -72,6 +72,12 @@ City extend [
     k == #negotiate ifTrue: [^self negotiate: (aDecision arg: 1)].
     k == #zoning ifTrue: [^self zoning: (aDecision arg: 1)].
     k == #socialHousing ifTrue: [^self socialHousing: (aDecision arg: 1)].
+    k == #promise ifTrue: [^self promise: (aDecision arg: 1)].
+    k == #merge ifTrue: [^self merge: (aDecision arg: 1)].
+    k == #bargain ifTrue: [^self bargain: (aDecision arg: 1)].
+    k == #respond ifTrue: [^self respond: (aDecision arg: 1) with: (aDecision arg: 2)].
+    k == #protect ifTrue: [^self protect: (aDecision arg: 1)].
+    k == #pressConference ifTrue: [^self pressConference: (aDecision arg: 1)].
     ^nil
   ]
   "--- hiring: a titular after a competition (always a professional), a contract agent at once and

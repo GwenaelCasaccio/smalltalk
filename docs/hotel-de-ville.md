@@ -20,6 +20,7 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Council | the 15 members: role, majority or opposition, hamlet, relation to you, pet topic; forecast of the budget vote | — |
 | Indicators | what you know of population, pupils, cash, approval and roads: value, range, source, week measured and received; your sources and what you caught them at; what is said at the café (in a small town: the general manager's monthly notes) | order an audit of the indicator |
 | Town | tier and population, zoning plan, social housing and the quota, the local paper's line and headlines | revise the zoning plan, order social housing |
+| Politics | the council with each member's price, the coalition, the campaign and its lists, your promises, interest groups, the climate in town, known affairs, opinions by group and topic | pay a price, promise, merge with a list, answer an affair |
 | Org chart | the posts under the mayor, as a tree: holder, status, load, competence as you judge it, delegations; the union section; the legal number of cabinet collaborators | recruit on a vacant post, delegate on a held one, negotiate, appoint a collaborator |
 | Replay | after the game: readings that were notably wrong, false rumours, what was hidden and how you learnt it | — |
 
@@ -38,6 +39,12 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
 | Mairie → Négocier avec le syndicat… | answer the union's yearly demand with a pay rise (percent) |
 | Mairie → Plan d'urbanisme… | small town: open land for building or protect it (council vote, 3 years, 2 slots) |
 | Mairie → Commander des logements sociaux… | small town: 10 to 300 homes at 1 500 € each, delivered in two years (council vote) |
+| Politique → Promettre… | during the campaign: promise to act on a topic (up to 8) |
+| Politique → Fusionner avec une liste… | between the rounds: absorb a list above 5 % |
+| Politique → Négocier avec un élu… | pay a councillor's price: a delegation, or an equipment in his district (30 k€) |
+| Politique → Répondre à une affaire… | deny, minimise, blame a member of staff, take responsibility, counter-attack |
+| Politique → Conférence de presse… | set the paper's topic of the week (2 slots) |
+| Politique → Mettre sous protection… | protect a witness of an investigation (20 k€) |
 | Terrain → Rencontrer un groupe… | hear one population group (2 slots) |
 | Terrain → Visiter un hameau… | see the roads for yourself (3 slots) |
 | Terrain → Commander un audit… | the truth on an indicator in 6 weeks, for 3 000 € (1 slot) |
@@ -140,6 +147,56 @@ Epic #734; history and measurements in [journal/hotel-de-ville.md](journal/hotel
   estate on farmland, the nursery, the station car park, the manager and the first deputy at odds…)
   and 20 shared with the village.
 
+## Local politics (step 5)
+
+- **The election**: under 1 000 inhabitants, a vote for candidates (the village). From 1 000, a
+  **list vote in two rounds** with a majority bonus: the winning list takes half the seats, plus
+  its share of the other half among lists of 5 % and more.
+- **The campaign** opens 26 weeks before the end of the term. Three lists stand: yours, the
+  opposition's, and a citizens' list on the topic that goes worst. Make up to 8 **promises**: each
+  one pleases the groups unhappy with its topic; it must raise the opinion on that topic by 5
+  points within a term, or it is broken (integrity falls, and the groups of that topic remember).
+- **Between the rounds** (one week), a list above 5 % can merge into yours: it brings 70 % of its
+  voters and gets places on your list in proportion to its votes. If you do not, the opposition may.
+  A list elected with more than half in the first round ends the election there.
+- **Coalition**: a merged list joins your majority and watches its topic; after one bad quarter it
+  warns you, after two it leaves.
+- **Councillors have a price**: an ambitious one wants a delegation, the others an equipment in
+  their district. Paying it improves the relation a lot (and can bring an opponent into your
+  majority); each bargain is a little favouritism.
+- **Interest groups** (shopkeepers, developers, residents, environmentalists, social landlords, the
+  main employer, the football club): a relation that follows their figure in the events, a power
+  that grows with the town, a memory of broken promises. Together they move your list's score by up
+  to 6 points.
+- **The press**: the paper's line follows its editor's mood and falls with each scandal; a press
+  conference sets its topic of the week.
+- **Opinion** is a matrix of population groups × topics, shown on the Politics screen.
+
+## Affairs, organised crime and the courts (step 5)
+
+Some dossiers are arrangements: a developer who would pay for the stadium if the zoning passes, the
+usual firm without real competition, a deputy's brother-in-law in a tender, a firm nobody knows with
+an abnormally low bid. Accepting brings a real and immediate gain, and records a **hidden affair**
+with its **witnesses** (who knew). Refusing is always possible and affordable.
+
+- **Discovery**: each month a hidden affair may come out; the more serious it is, the less honest
+  or the more aggrieved its witnesses, the more likely, and more so with a paper or an ethics
+  officer in town; fear keeps people quiet.
+- **Your answer** (within 4 weeks, or it is *minimise*): deny (nothing now, but a denial that falls
+  weighs at the trial and costs dearly), minimise, blame a member of staff who knew (he loses his
+  post, and an honest one may talk), take responsibility (it costs now, the court is lenient),
+  counter-attack (the paper and the opposition harden).
+- **The judicial chain** runs on its own clock: preliminary investigation (6 months to 4 years),
+  dropped or an **indictment** (calls for resignation), the trial, the verdict: acquittal,
+  conviction, or for a serious affair of the mayor, **ineligibility**, which ends the game.
+- **Organised crime**: a gang rackets the shopkeepers. Report it to the prosecutor (the fear rises
+  for a while, then the trial sends the gang away), or keep out of it (fear grows month after month
+  and the town feels less safe). Where crime is at work, witnesses get threatened (protect them, or
+  they fall silent) and the mayor receives threats (complain, or give in, which is itself an
+  affair). The climate in town (calm, uneasy, afraid) is shown, not the number.
+- **Integrity measures**: an ethics officer, an independent tender committee: they cost money and
+  make arrangements harder and their discovery likelier, for you too.
+
 ## Tutorial: The dying village
 
 Saint-Aubrac, 640 inhabitants, a slow exodus, a one-class school that the inspectorate threatens in
@@ -153,6 +210,7 @@ first project.
 
 | Setting | Values | Default |
 |---|---|---|
+| `termYears:` (on `CountryModel`) | length of a term | 6 |
 | `socialHousingFrom:` (on `CountryModel`) | population from which the social-housing quota applies | 3 500 |
 | `realism:` | `#faithful` (real procedures and delays), `#simplified` (delays halved) | `#faithful` |
 | `terms:` | 1 to 6 | 2 (12 years) |
@@ -207,6 +265,9 @@ can change):
 - Information and attention: `st/kernel/99-cityhallinfo.st` (`CityInfo`, `CitySource`, `CityReading`,
   `CityRumour`, `CityReplay`); org chart, hidden facts and union: `99-cityhallorg.st` (`CityFact`,
   `CityUnion`). Screens read only `city info`; the truth is for the engine, tests and the replay.
+- Politics: `st/kernel/99-cityhallpolitics.st` (`CityList`, `CityCampaign`, `CityPromise`, `CityGroup`,
+  `CityAffair`; campaign, rounds and seats, coalition, prices, the press, affairs and the courts,
+  fear; the corruption and crime events).
 - Small town: `st/kernel/99-cityhalltown.st` (`CityTier`, `VillageTier`, `SmallTownTier`,
   `CityTownPlan`, `CityMedia`, the `CommuterTown` scenario and its events).
 - Village systems: `st/kernel/99-cityhallmodel.st`; events: `99-cityhallevents.st` (literal data

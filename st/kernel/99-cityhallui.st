@@ -60,7 +60,7 @@ Object subclass: CityFormat [
 
 Object subclass: CityScreens [
   | city lines |
-  CityScreens class >> names [ ^#(#desk #book #budget #council #dashboard #org #town #replay) ]
+  CityScreens class >> names [ ^#(#desk #book #budget #council #dashboard #org #town #politics #replay) ]
   CityScreens class >> of: aCity [ ^self new setCity: aCity ]
   CityScreens class >> lines: aScreen of: aCity [ ^(self of: aCity) render: aScreen ]
   "SHA-256 of the text of a screen"
@@ -279,6 +279,51 @@ Object subclass: CityScreens [
           , (self t: ((h at: 3) == #good ifTrue: [#'city.ui.headlineGood'] ifFalse: [#'city.ui.headlineBad'])
             with: {#topic -> (self t: ('city.topic.' , (h at: 2)) asSymbol)})]]
   ]
+  "--- politics: council and prices, campaign, promises, groups, affairs, the climate, opinions"
+  politicsScreen [
+    | camp |
+    self header.
+    self add: (self t: #'city.ui.councilForecast' with: {#yes -> (city forecast: #taxes stake: 0). #seats -> city council members size}).
+    city councillors do: [:p | (p notNil and: [p role ~~ #mayor]) ifTrue: [
+      self add: '  ' , (self t: #'city.ui.priceLine' with: {#name -> p name.
+        #side -> (self t: (p isMajority ifTrue: [#'city.ui.majority'] ifFalse: [#'city.ui.opposition'])).
+        #relation -> (CityFormat signed: p relation).
+        #price -> (self t: ((city bargained includes: p id) ifTrue: [#'city.price.paid'] ifFalse: [('city.price.' , (city priceOf: p)) asSymbol]))})
+        action: {#bargain. p id}]].
+    city coalition ifNotNil: [:c | self add: '  ' , (self t: #'city.ui.coalition' with: {#topic -> (self t: ('city.topic.' , (c at: 1)) asSymbol)})].
+    self add: ''.
+    camp := city campaign.
+    camp isNil
+      ifTrue: [self add: (self t: (city usesListVote ifTrue: [#'city.ui.noCampaign'] ifFalse: [#'city.ui.panachage']))]
+      ifFalse: [
+        self add: (self t: #'city.ui.campaign' with: {#week -> (camp opened \\ 52 + 1)}) action: #(#promise).
+        camp lists do: [:l |
+          self add: '  ' , (self t: #'city.ui.list' with: {#list -> (self t: ('city.list.' , l key) asSymbol).
+            #leader -> ((city person: l leader) ifNil: ['?'] ifNotNil: [:p | p name]). #topic -> (self t: ('city.topic.' , l topic) asSymbol).
+            #share -> (camp round = 0 ifTrue: ['—'] ifFalse: [(camp share1Of: l) printString , ' %']).
+            #merged -> (l isMerged ifTrue: [self t: #'city.ui.mergedMark'] ifFalse: [''])}) action: {#merge. l id}]].
+    city promises isEmpty ifFalse: [
+      self add: (self t: #'city.ui.promises').
+      city promises do: [:pr | self add: '  ' , (self t: #'city.ui.promise' with: {#topic -> (self t: ('city.topic.' , pr topic) asSymbol).
+        #state -> (self t: ('city.promiseState.' , pr state) asSymbol). #year -> (city startYear + (pr deadline // 52))})]].
+    self add: ''.
+    self add: (self t: #'city.ui.groups').
+    city groups do: [:g | self add: '  ' , (CityFormat pad: (self t: ('city.role.' , g key) asSymbol) to: 34)
+      , (self t: #'city.ui.groupLine' with: {#relation -> (CityFormat signed: g relation). #power -> (g powerIn: city). #memory -> g memory})].
+    self add: ''.
+    self add: (self t: #'city.ui.climate' with: {#climate -> (self t: ('city.climate.' , city climate) asSymbol)}).
+    (city affairs anySatisfy: [:a | a isKnown]) ifTrue: [self add: (self t: #'city.ui.affairs')].
+    (city affairs select: [:a | a isKnown]) do: [:a |
+      self add: '  ' , (self t: #'city.ui.affair' with: {#kind -> (self t: ('city.affair.' , a kind) asSymbol). #who -> (city targetName: a).
+        #stage -> (self t: (a isOpen ifTrue: [('city.stage.' , a stage) asSymbol] ifFalse: [('city.verdict.' , a outcome) asSymbol]))})
+        action: {#respond. a id}].
+    self add: ''.
+    self add: (self t: #'city.ui.matrix').
+    self add: '  ' , (CityFormat pad: '' to: 22) , (City topics inject: '' into: [:acc :t | acc , (CityFormat pad: (self t: ('city.topicShort.' , t) asSymbol) to: 6)]).
+    City segments do: [:g |
+      self add: '  ' , (CityFormat pad: (self t: ('city.segment.' , g) asSymbol) to: 22)
+        , (City topics inject: '' into: [:acc :t | acc , (CityFormat pad: (CityFormat signed: (city opinionOf: g on: t)) to: 6)])]
+  ]
   "--- the org chart"
   orgScreen [
     self header.
@@ -327,6 +372,9 @@ Object subclass: CityScreens [
     (CityReplay of: city) falseRumours do: [:r |
       self add: '  ' , (self t: #'city.ui.falseRumour' with: {#year -> (city startYear + (r week // 52)). #week -> (r week \\ 52 + 1).
         #topic -> (self t: ('city.topic.' , r topic) asSymbol)})].
+    (city affairs select: [:a | a isHidden]) do: [:a |
+      self add: '  ' , (self t: #'city.ui.hiddenAffair' with: {#kind -> (self t: ('city.affair.' , a kind) asSymbol). #since -> (a since \\ 52 + 1).
+        #who -> (city targetName: a)})].
     city facts do: [:f |
       self add: '  ' , (self t: #'city.ui.fact' with: {#role -> (self t: ('city.role.' , f role) asSymbol).
         #indicator -> (self t: ('city.indicatorOf.' , f indicator) asSymbol). #since -> (f since \\ 52 + 1).
@@ -358,6 +406,12 @@ Application subclass: CityHallTool [
     act value: #negotiate value: 'Négocier avec le syndicat…' value: 'Mairie' value: [:t | t askNegotiate].
     act value: #zoning value: 'Plan d''urbanisme…' value: 'Mairie' value: [:t | t askZoning].
     act value: #socialHousing value: 'Commander des logements sociaux…' value: 'Mairie' value: [:t | t askSocialHousing].
+    act value: #promise value: 'Promettre…' value: 'Politique' value: [:t | t askPromise].
+    act value: #merge value: 'Fusionner avec une liste…' value: 'Politique' value: [:t | t askMerge].
+    act value: #bargain value: 'Négocier avec un élu…' value: 'Politique' value: [:t | t askBargain].
+    act value: #respond value: 'Répondre à une affaire…' value: 'Politique' value: [:t | t askRespond].
+    act value: #pressConference value: 'Conférence de presse…' value: 'Politique' value: [:t | t askPress].
+    act value: #protect value: 'Mettre sous protection…' value: 'Politique' value: [:t | t askProtect].
     act value: #meet value: 'Rencontrer un groupe…' value: 'Terrain' value: [:t | t askMeet].
     act value: #visit value: 'Visiter un hameau…' value: 'Terrain' value: [:t | t askVisit].
     act value: #audit value: 'Commander un audit…' value: 'Terrain' value: [:t | t askAudit]
@@ -431,6 +485,10 @@ Application subclass: CityHallTool [
     a first == #audit ifTrue: [^self submit: #audit args: {a at: 2}].
     a first == #negotiate ifTrue: [^self askNegotiate].
     a first == #zoning ifTrue: [^self askZoning].
+    a first == #promise ifTrue: [^self askPromise].
+    a first == #merge ifTrue: [^self submit: #merge args: {a at: 2}].
+    a first == #bargain ifTrue: [^self submit: #bargain args: {a at: 2}].
+    a first == #respond ifTrue: [^self askRespondTo: (a at: 2)].
     a first == #socialHousing ifTrue: [^self askSocialHousing].
     a first == #cabinet ifTrue: [^self askRecruit: #cabinet].
     a first == #post ifTrue: [^((self city post: (a at: 2)) ifNil: [true] ifNotNil: [:p | p isVacant])
@@ -484,6 +542,47 @@ Application subclass: CityHallTool [
     desktop prompt: (CityText at: #'city.ui.askUnits') initial: '40' then: [:s | | n |
       n := (s notEmpty and: [s allSatisfy: [:c | c isDigit]]) ifTrue: [s asNumber] ifFalse: [nil].
       n isNil ifTrue: [status left: (CityText at: #'city.result.refused')] ifFalse: [self submit: #socialHousing args: {n}]]
+  ]
+  askPromise [
+    self choose: (CityText at: #'city.ui.askTopic') among: City topics label: [:t | CityText at: ('city.topic.' , t) asSymbol]
+      then: [:t | self submit: #promise args: {t}]
+  ]
+  askMerge [
+    | camp lists |
+    camp := self city campaign.
+    camp isNil ifTrue: [^status left: (CityText at: #'city.result.refused')].
+    lists := camp lists reject: [:l | l key == #mayor].
+    self choose: (CityText at: #'city.ui.askList') among: lists asArray label: [:l | CityText at: ('city.list.' , l key) asSymbol]
+      then: [:l | self submit: #merge args: {l id}]
+  ]
+  askBargain [
+    | who |
+    who := self city councillors select: [:p | p notNil and: [p role ~~ #mayor and: [(self city bargained includes: p id) not]]].
+    who isEmpty ifTrue: [^self].
+    self choose: (CityText at: #'city.ui.askCouncillor') among: (who asArray copyFrom: 1 to: (who size min: 16)) label: [:p | p name]
+      then: [:p | self submit: #bargain args: {p id}]
+  ]
+  askRespond [
+    | open |
+    open := self city affairs select: [:a | a stage == #article and: [a response isNil]].
+    open isEmpty ifTrue: [^status left: (CityText at: #'city.result.refused')].
+    self askRespondTo: open first id
+  ]
+  askRespondTo: anId [
+    self choose: (CityText at: #'city.ui.askResponse') among: City responses label: [:r | CityText at: ('city.response.' , r) asSymbol]
+      then: [:r | self submit: #respond args: {anId. r}]
+  ]
+  askPress [
+    self choose: (CityText at: #'city.ui.askTopic') among: City topics label: [:t | CityText at: ('city.topic.' , t) asSymbol]
+      then: [:t | self submit: #pressConference args: {t}]
+  ]
+  askProtect [
+    | who |
+    who := (self city affairs select: [:a | a isJudicial]) inject: OrderedCollection new into: [:acc :a | acc addAll: a witnesses; yourself].
+    who isEmpty ifTrue: [^status left: (CityText at: #'city.result.refused')].
+    self choose: (CityText at: #'city.ui.askPerson') among: (who asArray copyFrom: 1 to: (who size min: 16))
+      label: [:id | (self city person: id) ifNil: ['?'] ifNotNil: [:p | p name]]
+      then: [:id | self submit: #protect args: {id}]
   ]
   askMeet [
     self choose: (CityText at: #'city.ui.askGroup') among: City segments label: [:g | CityText at: ('city.segment.' , g) asSymbol]
@@ -561,6 +660,89 @@ Object subclass: CityTexts [
       #(#'city.screen.org' 'Org chart' 'Organigramme')
       #(#'city.screen.replay' 'Replay' 'Rejeu')
       #(#'city.screen.town' 'Town' 'Commune')
+      #(#'city.screen.politics' 'Politics' 'Politique')
+      #(#'city.ui.outcome.ineligible' 'The game is over: the court declared you ineligible.' 'La partie est finie : le tribunal vous a déclaré inéligible.')
+      #(#'city.note.end.ineligible' 'The court declares the mayor ineligible: the term stops here.' 'Le tribunal déclare le maire inéligible : le mandat s''arrête là.')
+      #(#'city.note.campaign' 'The campaign opens. A citizens'' list forms around {topic}.' 'La campagne s''ouvre. Une liste citoyenne se forme autour de {topic}.')
+      #(#'city.note.promise' 'You promise to act on {topic}.' 'Vous promettez d''agir sur {topic}.')
+      #(#'city.note.firstRound' 'First round: your list {mine} %, the opposition {theirs} %, the citizens'' list {citizens} %.' 'Premier tour : votre liste {mine} %, l''opposition {theirs} %, la liste citoyenne {citizens} %.')
+      #(#'city.note.merged' 'Your list merges with the list campaigning on {topic}.' 'Votre liste fusionne avec la liste qui fait campagne sur {topic}.')
+      #(#'city.note.listElection' 'Municipal election: your list {share} %, {seats} seats against {opposition}.' 'Élection municipale : votre liste {share} %, {seats} sièges contre {opposition}.')
+      #(#'city.note.coalitionWarns' 'Your coalition partners warn you: {topic} is going badly.' 'Vos partenaires de coalition vous mettent en garde : {topic} va mal.')
+      #(#'city.note.coalitionLeaves' 'Your coalition partners leave the majority.' 'Vos partenaires de coalition quittent la majorité.')
+      #(#'city.note.promiseKept' 'Promise kept: {topic}.' 'Promesse tenue : {topic}.')
+      #(#'city.note.promiseBroken' 'Promise broken: {topic}.' 'Promesse non tenue : {topic}.')
+      #(#'city.note.rallied' '{name} joins the majority.' '{name} rejoint la majorité.')
+      #(#'city.note.bargain' 'You pay {name}''s price: {price}.' 'Vous payez le prix de {name} : {price}.')
+      #(#'city.note.pressConference' 'Press conference on {topic}.' 'Conférence de presse sur {topic}.')
+      #(#'city.note.affairOut' 'The paper reveals an affair: {kind} ({who}).' 'Le journal révèle une affaire : {kind} ({who}).')
+      #(#'city.note.response' 'Your answer to the affair: {response}.' 'Votre réponse à l''affaire : {response}.')
+      #(#'city.note.affairDropped' 'The prosecutor drops the case: {kind}.' 'Le parquet classe l''affaire : {kind}.')
+      #(#'city.note.indicted' 'Indictment: {who}. Some call for resignation.' 'Mise en examen : {who}. On réclame la démission.')
+      #(#'city.note.trial' 'The trial opens: {who}.' 'Le procès s''ouvre : {who}.')
+      #(#'city.note.acquitted' 'Acquitted: {who}.' 'Relaxe : {who}.')
+      #(#'city.note.convicted' 'Convicted: {who}.' 'Condamnation : {who}.')
+      #(#'city.note.protected' '{name} is placed under protection.' '{name} est placé sous protection.')
+      #(#'city.ui.priceLine' '{name} — {side} — relation {relation} — price: {price}' '{name} — {side} — relation {relation} — prix : {price}')
+      #(#'city.ui.majority' 'majority' 'majorité')
+      #(#'city.ui.opposition' 'opposition' 'opposition')
+      #(#'city.ui.coalition' 'Coalition: your partners watch {topic}' 'Coalition : vos partenaires surveillent {topic}')
+      #(#'city.ui.noCampaign' 'No campaign yet: it opens six months before the election.' 'Pas encore de campagne : elle s''ouvre six mois avant l''élection.')
+      #(#'city.ui.panachage' 'Under 1 000 inhabitants: a vote for candidates, no lists.' 'Sous 1 000 habitants : un vote pour des candidats, sans listes.')
+      #(#'city.ui.campaign' 'Campaign opened in week {week} (Enter: promise)' 'Campagne ouverte semaine {week} (Entrée : promettre)')
+      #(#'city.ui.list' '{list} led by {leader}, on {topic}: {share}{merged}' '{list} menée par {leader}, sur {topic} : {share}{merged}')
+      #(#'city.ui.mergedMark' ' (merged)' ' (fusionnée)')
+      #(#'city.ui.promises' 'Promises' 'Promesses')
+      #(#'city.ui.promise' '{topic}: {state} (by {year})' '{topic} : {state} (avant {year})')
+      #(#'city.ui.groups' 'Interest groups' 'Groupes d''intérêt')
+      #(#'city.ui.groupLine' 'relation {relation}, power {power}, broken promises {memory}' 'relation {relation}, poids {power}, promesses non tenues {memory}')
+      #(#'city.ui.climate' 'Climate in town: {climate}' 'Climat dans la commune : {climate}')
+      #(#'city.ui.affair' '{kind} ({who}): {stage}' '{kind} ({who}) : {stage}')
+      #(#'city.ui.hiddenAffair' 'hidden since week {since}: {kind} ({who})' 'cachée depuis la semaine {since} : {kind} ({who})')
+      #(#'city.ui.matrix' 'Opinions by group and topic' 'Opinions par groupe et par sujet')
+      #(#'city.ui.affairs' 'Affairs' 'Affaires')
+      #(#'city.ui.crime' 'organised crime' 'crime organisé')
+      #(#'city.ui.askList' 'List:' 'Liste :')
+      #(#'city.ui.askCouncillor' 'Councillor:' 'Élu :')
+      #(#'city.ui.askResponse' 'Answer:' 'Réponse :')
+      #(#'city.ui.askPerson' 'Person:' 'Personne :')
+      #(#'city.list.mayor' 'Your list' 'Votre liste')
+      #(#'city.list.opposition' 'The opposition''s list' 'La liste d''opposition')
+      #(#'city.list.citizens' 'A citizens'' list' 'Une liste citoyenne')
+      #(#'city.promiseState.pending' 'pending' 'en cours')
+      #(#'city.promiseState.kept' 'kept' 'tenue')
+      #(#'city.promiseState.broken' 'broken' 'non tenue')
+      #(#'city.price.delegation' 'a delegation' 'une délégation')
+      #(#'city.price.equipment' 'an equipment in his district (30 k€)' 'un équipement dans son quartier (30 k€)')
+      #(#'city.price.paid' 'paid' 'payé')
+      #(#'city.climate.calm' 'calm' 'calme')
+      #(#'city.climate.uneasy' 'uneasy' 'inquiet')
+      #(#'city.climate.afraid' 'afraid' 'apeuré')
+      #(#'city.affair.bribe' 'a developer''s bribe' 'un pot-de-vin d''un promoteur')
+      #(#'city.affair.riggedTender' 'a rigged tender' 'un marché truqué')
+      #(#'city.affair.conflictOfInterest' 'a conflict of interest' 'un conflit d''intérêts')
+      #(#'city.affair.racket' 'racketeering' 'un racket')
+      #(#'city.affair.infiltration' 'infiltration of public contracts' 'l''infiltration des marchés publics')
+      #(#'city.affair.collusion' 'collusion with a gang' 'une collusion avec une bande')
+      #(#'city.affair.campaignAbuse' 'campaign communication at public expense' 'une communication de campagne aux frais de la commune')
+      #(#'city.response.deny' 'deny' 'nier')
+      #(#'city.response.minimise' 'minimise' 'minimiser')
+      #(#'city.response.scapegoat' 'blame a member of staff' 'sacrifier un agent')
+      #(#'city.response.assume' 'take responsibility' 'assumer')
+      #(#'city.response.counterattack' 'counter-attack' 'contre-attaquer')
+      #(#'city.stage.article' 'in the paper' 'dans le journal')
+      #(#'city.stage.investigation' 'preliminary investigation' 'enquête préliminaire')
+      #(#'city.stage.indictment' 'indictment' 'mise en examen')
+      #(#'city.stage.trial' 'trial' 'procès')
+      #(#'city.verdict.dropped' 'case dropped' 'classée sans suite')
+      #(#'city.verdict.acquitted' 'acquitted' 'relaxe')
+      #(#'city.verdict.convicted' 'convicted' 'condamnation')
+      #(#'city.verdict.ineligible' 'convicted, ineligible' 'condamnation, inéligibilité')
+      #(#'city.topicShort.cleanliness' 'Cln' 'Prop') #(#'city.topicShort.safety' 'Saf' 'Séc')
+      #(#'city.topicShort.taxes' 'Tax' 'Imp') #(#'city.topicShort.school' 'Sch' 'Éco')
+      #(#'city.topicShort.housing' 'Hou' 'Log') #(#'city.topicShort.transport' 'Tra' 'Tra')
+      #(#'city.topicShort.jobs' 'Job' 'Emp') #(#'city.topicShort.living' 'Liv' 'Vie')
+      #(#'city.topicShort.integrity' 'Int' 'Int') #(#'city.topicShort.health' 'Hea' 'San')
       #(#'city.tier.village' 'village' 'village')
       #(#'city.tier.smallTown' 'small town' 'bourg')
       #(#'city.note.tierUp' 'The town has {population} inhabitants: it is now a {tier}.' 'La commune compte {population} habitants : c''est désormais un {tier}.')
@@ -863,7 +1045,9 @@ Object subclass: CityTexts [
        #(#banker 'banker' 'banquier') #(#developer 'developer' 'promoteur')
        #(#shopkeeper 'shopkeepers'' union' 'union des commerçants') #(#clubPresident 'football club president' 'président du club de foot')
        #(#residents 'residents'' association' 'association des riverains') #(#landlord 'social landlord' 'bailleur social')
-       #(#editor 'editor of the local paper' 'rédacteur en chef du journal'))
+       #(#editor 'editor of the local paper' 'rédacteur en chef du journal')
+       #(#environmentalists 'environmental association' 'association environnementale') #(#employer 'main employer' 'principal employeur')
+       #(#candidate 'candidate' 'candidat'))
   ]
   CityTexts class >> install [
     self entries do: [:e | I18n registerMessage: (e at: 1) english: (e at: 2) french: (e at: 3)].
@@ -874,12 +1058,16 @@ Object subclass: CityTexts [
     I18n register: #'city.menu.game' english: 'Game' french: 'Partie'.
     I18n register: #'city.menu.townHall' english: 'Town hall' french: 'Mairie'.
     I18n register: #'city.menu.field' english: 'Field' french: 'Terrain'.
+    I18n register: #'city.menu.politics' english: 'Politics' french: 'Politique'.
     #(#(#nextWeek 'Next week' 'Semaine suivante') #(#nextMonth 'Four weeks' 'Quatre semaines') #(#newGame 'New game' 'Nouvelle partie')
       #(#saveGame 'Save…' 'Enregistrer…') #(#loadGame 'Open…' 'Ouvrir…') #(#submitBudget 'Vote the budget' 'Voter le budget')
       #(#borrow 'Borrow…' 'Emprunter…') #(#hire 'Hire…' 'Recruter…') #(#delegate 'Delegate…' 'Déléguer…')
       #(#dismiss 'Dismiss…' 'Licencier…') #(#negotiate 'Negotiate with the union…' 'Négocier avec le syndicat…')
       #(#newTown 'Small town: new game' 'Bourg : nouvelle partie') #(#zoning 'Zoning plan…' 'Plan d''urbanisme…')
       #(#socialHousing 'Order social housing…' 'Commander des logements sociaux…')
+      #(#promise 'Promise…' 'Promettre…') #(#merge 'Merge with a list…' 'Fusionner avec une liste…')
+      #(#bargain 'Bargain with a councillor…' 'Négocier avec un élu…') #(#respond 'Answer an affair…' 'Répondre à une affaire…')
+      #(#pressConference 'Press conference…' 'Conférence de presse…') #(#protect 'Place under protection…' 'Mettre sous protection…')
       #(#meet 'Meet a group…' 'Rencontrer un groupe…') #(#visit 'Visit a hamlet…' 'Visiter un hameau…') #(#audit 'Order an audit…' 'Commander un audit…'))
       do: [:e | (I18n sources includesKey: (e at: 3)) ifFalse: [
         I18n register: ('city.action.' , (e at: 1)) asSymbol english: (e at: 2) french: (e at: 3)]]
