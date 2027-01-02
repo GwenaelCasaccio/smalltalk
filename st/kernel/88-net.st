@@ -199,13 +199,18 @@ Object subclass: ServerSocket [
     (b notNil and: [b handles: anAddress]) ifTrue: [^b listen: anAddress options: opts].
     ^self vmListenAddress: anAddress options: opts
   ]
-  "the same through the VM's sockets, whatever the backend"
-  ServerSocket class >> vmListenAddress: anAddress options: opts [
+  "the same through the VM's sockets, whatever the backend; aBlock's value when opts ask for TLS
+   and the VM's sockets have none (EOPNOTSUPP: bare metal, the web page)"
+  ServerSocket class >> vmListenAddress: anAddress options: opts ifNoTls: aBlock [
     | st |
     st := Socket sys: 45 a: (Socket absoluteAddress: anAddress) b: opts.
-    (st = -95 and: [opts substrings includes: 'tls']) ifTrue: [^self tlsOver: anAddress options: opts].
+    (st = -95 and: [opts substrings includes: 'tls']) ifTrue: [^aBlock value].
     st < 0 ifTrue: [^NetError signal: 'listen: ' , (Socket errorText: st)].
     ^self basicNew setId: st
+  ]
+  "the same through the VM's sockets, whatever the backend (TLS in the image when they have none)"
+  ServerSocket class >> vmListenAddress: anAddress options: opts [
+    ^self vmListenAddress: anAddress options: opts ifNoTls: [self tlsOver: anAddress options: opts]
   ]
   "TLS where the transport has none (see Socket class>>tlsOver:options:): a TlsServer over a clear
    listener, presenting cert= and key= (else a new self-signed certificate)"
