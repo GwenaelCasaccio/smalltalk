@@ -35,6 +35,9 @@ TestCase subclass: X11ServerTest [
     self serve: '/tmp/x11s-map'.
     wm := self client. app := self client.
     wm changeWindow: wm root attributes: {#eventMask -> self redirectMask}.
+    "the manager's redirect is in place before the application's requests: they come on another
+     connection, which the server may read first (at threshold 1 the optimizer's rhythm did)"
+    wm sync.
     w := app createWindowIn: app root x: 1 y: 2 width: 10 height: 8 border: 0 attributes: {#eventMask -> (X11Values eventMask: #(#structureNotify))}.
     app mapWindow: w.
     app configure: w values: {#x -> 5. #width -> 20}.
