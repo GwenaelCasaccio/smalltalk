@@ -656,7 +656,13 @@ interleaved runs each): 1038 to 2017 ms final, 1200 to 2590 ms start, medians 15
 spread is the machine's load; start-up loads an image and runs almost no sends, so the epic is not
 expected to change it, and these runs do not show a difference that the noise could not explain.
 The weekly `benchmarks.yml` workflow (start-up, AWFY and micro-benchmarks against Pharo, wall time
-on a CI runner) was started by hand on master for the final state: run 53267790858.
+on a CI runner) was started by hand on master for the final state: run 53267790858. It has no
+starting-point run to compare with (the workflow had never run), so its numbers are a reference for
+later, not a before/after. Start-up, median of 3: warm 0.25 s (interpreter), 0.35 s (method JIT),
+0.41 s (optimizer); cold image 5.4 to 6.0 s. Micro-benchmarks (`bench/micro`, steady state, per send
+with its loop, runner marked busy): `send-mono` 278 ns and 826 VM instructions interpreted, 45 ns and
+326 with the method JIT (Pharo 2.4 ns); `send-poly2` 441 ns interpreted, 180 ns with the method JIT;
+`send-self` 452 ns and 136 ns; `send-super` 444 ns and 253 ns.
 
 ### Per step
 
