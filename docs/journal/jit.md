@@ -2,6 +2,16 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+## Interrupt poll in line in the Cranelift VM JIT (#761, January 2027)
+
+**What.** `IrqWanted` in Cranelift-translated VM code no longer calls `jit_irq_wanted` on every poll. The native code reads the key through `JitCtx::irq` and, when no interrupt key is armed, computes `pending & handled != 0` in line. The three words (`pending`, `handled`, `key`) are one `repr(C)` struct of the VM, `IrqWords`. The helper (`Vm::irq_wanted`, which also polls the key every 512 calls) is called only on a cold path when a key is armed (`SetIrqKey`, the terminal's Ctrl-C). The answer is the helper's: `irq_wanted` reads only VM state (signals and notifications from other threads reach `pending` by the slow path), so delivery points and instruction counts are unchanged. Native code may only read structs of fixed layout, because it is kept in caches: a first version read the fields of `Vm` itself, at offsets that differ between the host build that makes the cache shipped with the bare-metal kernel and the kernel, so the kernel refused the whole shipped cache and compiled every region again (caught by `tests/os/run.sh`, `cache/damaged-shipped`). `native_code_reads_only_structs_of_fixed_layout` (`tests/jit.rs`) now checks that every struct whose offsets `jit.rs` uses is `repr(C)`, and the size of `JitCtx` is part of `code_desc`, the key of that cache. The WASM JIT is unchanged.
+
+**Why.** The empty-loop study measured about 16 native instructions per poll: 10 in the helper's body and about 6 at the call site. Translated loops and the sends of translated code poll at every iteration.
+
+**Measurements** (master a0f5cae1 against this branch; native instructions per iteration, `perf stat -e instructions:u` with `ST_NO_WARMUP=1 VM_VIRTUAL_CLOCK=1 VM_JIT_SYNC=1`, `--st-jit 1`, median of 7 runs at n = 1,000 and 10,000 after a first run that fills the native code cache, ±2): `1 to: n do: [:i | ]` 189 → 182, `[i < n] whileTrue: [i := i + 1]` 187 → 182. VM instruction counts are unchanged (the same with `VM_JIT=0`).
+
+**Tests.** `tests/jit.rs`, `the_jit_preserves_state_when_branching_out_of_a_region`: new oracle cases (interpreter against native code, regions of 1 and 2,000 instructions): a poll with nothing pending, a pending handled interrupt polled and then polled again after its delivery by `Sti`, a pending interrupt without a handler, and a poll with an interrupt key armed (cold path). The cases fail if the in-line test is wrong (checked with `bor` in place of `band`). Also run: the whole `tests/jit.rs` and the `tls` suite. `TlsStreamTest>>testReaderAndWriterInTwoProcesses` times out locally under `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` on master as well as on this branch, so it is not caused by this change.
+
 ## Correction des sorties de région (décembre 2026)
 
 `Gen::target_block` construisait immédiatement un bloc de sortie alors que le bloc appelant

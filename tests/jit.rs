@@ -278,6 +278,56 @@ fn the_jit_preserves_state_when_branching_out_of_a_region() {
             "remplissage long",
             [vec![Push(5); 9], vec![Push(32), Push(8), Push(9), MemFill, Print, Print, Halt]].concat(),
         ),
+        // interrupt poll in line (#761): `pending & handled` read from the VM, the helper only when
+        // an interrupt key is armed; handler addresses are written shifted by the leading call
+        (
+            "poll with nothing pending",
+            vec![IrqWanted, Print, Push(1), IrqWanted, Print, Print, Halt],
+        ),
+        (
+            "poll of a pending handled interrupt, then after its delivery",
+            vec![
+                Push(3),
+                Push(13),
+                SetHandler,
+                Push(3),
+                Raise,
+                IrqWanted,
+                Print,
+                Sti,
+                Cli,
+                IrqWanted,
+                Print,
+                Halt,
+                LoadLocal(-1),
+                Print,
+                Ret(0),
+            ],
+        ),
+        (
+            "poll of a pending interrupt without a handler",
+            vec![Push(5), Raise, IrqWanted, Print, Halt],
+        ),
+        (
+            "poll with an interrupt key armed",
+            vec![
+                Push(3),
+                SetIrqKey,
+                IrqWanted,
+                Print,
+                Push(3),
+                Push(13),
+                SetHandler,
+                Push(3),
+                Raise,
+                IrqWanted,
+                Print,
+                Halt,
+                LoadLocal(-1),
+                Print,
+                Ret(0),
+            ],
+        ),
     ];
     for (name, code) in cases {
         // L'appel rend l'entrée chaude avant sa première exécution.
@@ -474,4 +524,26 @@ fn the_smalltalk_runtime_compiles_for_aarch64() {
     let roots = region_roots(&compiled);
     let n = vm::vm::jit::cross_compile(&compiled.code, &roots, "aarch64").unwrap_or_else(|e| panic!("runtime : {e}"));
     assert!(n > 500, "{n}");
+}
+
+#[test]
+fn native_code_reads_only_structs_of_fixed_layout() {
+    // #761: the native code cache shipped with the bare-metal kernel is made by a host build. An offset
+    // of a struct with the Rust layout (`Vm`) differs between the two, and the kernel refuses the
+    // whole cache (or reads the wrong field): every struct whose offsets are in `jit.rs` is `repr(C)`.
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/src/");
+    let jit = std::fs::read_to_string(format!("{root}vm/jit.rs")).unwrap();
+    let all = std::fs::read_to_string(format!("{root}vm.rs")).unwrap() + &jit;
+    let names: std::collections::BTreeSet<&str> = jit.split("offset_of!(").skip(1).map(|s| s.split(',').next().unwrap()).collect();
+    assert!(names.contains("JitCtx"), "{names:?}");
+    for name in names {
+        let end = all
+            .find(&format!("struct {name} {{"))
+            .unwrap_or_else(|| panic!("{name}: not found"));
+        let attributes = all[..end].rsplit("\n\n").next().unwrap();
+        assert!(
+            attributes.contains("#[repr(C)]"),
+            "{name} is not repr(C): its offsets depend on the build"
+        );
+    }
 }

@@ -94,6 +94,8 @@ pub struct JitCtx {
     pub bulk_fn: usize,
     /// `jit_irq_wanted` : `IrqWanted` faite sans l'interpréteur.
     pub irq_wanted_fn: usize,
+    /// Words of the interrupt poll of the VM, read in line (#761).
+    pub(crate) irq: *const super::IrqWords,
 }
 
 /// Entrée native d'une adresse : fonction (0 = aucune), numéro de bloc, et base de son unité de
@@ -135,8 +137,16 @@ const OFF_CODE_LEN: i32 = 96;
 const OFF_STI_CLI: i32 = 104;
 const OFF_BULK: i32 = 112;
 const OFF_IRQ_WANTED: i32 = 120;
+const OFF_IRQ_WORDS: i32 = 128;
+// `IrqWords`, read in line by `IrqWanted` (#761). Native code reads only `repr(C)` structs: the cache
+// shipped with the bare-metal kernel is made by a host build, and `Vm` has not the same layout in both
+// (checked by `native_code_reads_only_structs_of_fixed_layout`, tests/jit.rs)
+const OFF_IRQ_PENDING: i32 = 0;
+const OFF_IRQ_HANDLED: i32 = 8;
+const OFF_IRQ_KEY: i32 = 16;
 // disposition de `JitCtx` vue par le code produit
 const _: () = {
+    use super::IrqWords;
     use core::mem::offset_of;
     assert!(offset_of!(JitCtx, mem) == OFF_MEM as usize);
     assert!(offset_of!(JitCtx, mem_len) == OFF_LEN as usize);
@@ -150,6 +160,10 @@ const _: () = {
     assert!(offset_of!(JitCtx, table_len) == OFF_TABLE_LEN as usize);
     assert!(offset_of!(JitCtx, depth) == OFF_DEPTH as usize);
     assert!(offset_of!(JitCtx, vm) == 80);
+    assert!(offset_of!(JitCtx, irq) == OFF_IRQ_WORDS as usize);
+    assert!(offset_of!(IrqWords, pending) == OFF_IRQ_PENDING as usize);
+    assert!(offset_of!(IrqWords, handled) == OFF_IRQ_HANDLED as usize);
+    assert!(offset_of!(IrqWords, key) == OFF_IRQ_KEY as usize);
     assert!(offset_of!(JitCtx, step_fn) == OFF_STEP as usize);
     assert!(offset_of!(JitCtx, code_len) == OFF_CODE_LEN as usize);
     assert!(core::mem::size_of::<NativeEntry>() == 24);
@@ -1776,7 +1790,7 @@ fn module_isa() -> Option<cranelift_codegen::isa::OwnedTargetIsa> {
 
 /// What the machine code of a region depends on besides its instructions (key of a cache in
 /// memory, `native_memory_key`): the ISA, its options and extensions, the target (bare metal: its
-/// level and the NaN exits of float operations).
+/// level and the NaN exits of float operations), and the size of `JitCtx` (a field added to it).
 fn code_desc() -> Option<String> {
     let isa = module_isa()?;
     let isa_flags: Vec<String> = isa.isa_flags().iter().map(|f| f.to_string()).collect();
@@ -1785,7 +1799,13 @@ fn code_desc() -> Option<String> {
     } else {
         "host".into()
     };
-    Some(format!("{} | {} | {} | {target}", isa.triple(), isa.flags(), isa_flags.join(" ")))
+    Some(format!(
+        "{} | {} | {} | {target} | ctx {}",
+        isa.triple(),
+        isa.flags(),
+        isa_flags.join(" "),
+        core::mem::size_of::<JitCtx>()
+    ))
 }
 
 fn new_module() -> Option<CodeModule> {
@@ -2579,9 +2599,20 @@ impl<'a, 'b> Gen<'a, 'b> {
                 self.push(fp);
             }
             IrqWanted => {
-                // sondage d'un point sûr : un appel sans effet sur la pile ni le compte à rebours
+                // poll at a safe point, with no effect on the stack or the countdown (#761): in line,
+                // `pending & handled != 0` read from the VM; the helper (`Vm::irq_wanted`, which also
+                // polls the interrupt key) only on the rare path where a key is armed
                 self.room(1, ip);
                 let f = self.flags;
+                let irq = self.b.ins().load(self.ptr, f, self.ctxp, OFF_IRQ_WORDS);
+                let key = self.b.ins().load(types::I64, f, irq, OFF_IRQ_KEY);
+                let cold = self.b.create_block();
+                let inline = self.b.create_block();
+                let join = self.b.create_block();
+                self.b.append_block_param(join, types::I64);
+                self.b.set_cold_block(cold);
+                self.b.ins().brif(key, cold, &[], inline, &[]);
+                self.b.switch_to_block(cold);
                 let fptr = self.b.ins().load(self.ptr, f, self.ctxp, OFF_IRQ_WANTED);
                 let mut sig = cranelift_codegen::ir::Signature::new(self.b.func.signature.call_conv);
                 sig.params.push(AbiParam::new(self.ptr));
@@ -2589,6 +2620,16 @@ impl<'a, 'b> Gen<'a, 'b> {
                 let sigref = self.b.import_signature(sig);
                 let inst = self.b.ins().call_indirect(sigref, fptr, &[self.ctxp]);
                 let w = self.b.inst_results(inst)[0];
+                self.b.ins().jump(join, &[w.into()]);
+                self.b.switch_to_block(inline);
+                let pending = self.b.ins().load(types::I64, f, irq, OFF_IRQ_PENDING);
+                let handled = self.b.ins().load(types::I64, f, irq, OFF_IRQ_HANDLED);
+                let both = self.b.ins().band(pending, handled);
+                let c = self.b.ins().icmp_imm(IntCC::NotEqual, both, 0);
+                let w = self.bool64(c);
+                self.b.ins().jump(join, &[w.into()]);
+                self.b.switch_to_block(join);
+                let w = self.b.block_params(join)[0];
                 self.push(w);
             }
             Add | Sub | Mul => {
@@ -3392,6 +3433,7 @@ impl Vm {
             sti_cli_fn: jit_sti_cli as *const () as usize,
             bulk_fn: jit_bulk as *const () as usize,
             irq_wanted_fn: jit_irq_wanted as *const () as usize,
+            irq: core::ptr::null(),
             code_len: 0,
         };
         loop {
@@ -3415,6 +3457,8 @@ impl Vm {
                 ctx.table_len = tl;
                 ctx.depth = 0;
                 ctx.vm = self as *mut Vm;
+                // SAFETY: only the address of the field, through the pointer the helpers use
+                ctx.irq = unsafe { core::ptr::addr_of!((*ctx.vm).irq) };
                 ctx.code_len = self.code.len() as u64;
                 // SAFETY: code produit par `Jit::emit` pour ce code et cette mémoire ; il ne lit et
                 // n'écrit qu'après les vérifications de bornes de la VM (mmap stable).
