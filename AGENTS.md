@@ -189,6 +189,8 @@ Other guides: `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md
   - `(Profiler spyOn: [...]) reportString` or `reportTop: n threshold: pct`;
   - `Profiler start` … `Profiler stop` covers all processes, which is useful for the desktop: drive it from a script with a simulated display (`NativeCellDevice on: DisplaySession simulated settings: UiSettings new`, then `dev handle: event`).
   - It reports self cost and a call tree in VM instructions; `Desktop>>stats` gives frame times.
+  - Trust shares, not absolute costs: sampled interpreted code costs about 2.5 times more. Exact counts (the default) break `#noProfiler` and turn the fast sends off: pass `counts: false` to measure costs. In translated code, a short callee is charged to its caller (details: `docs/bureau.md`, Profil).
+  - `--opstats` runs in a hooked mode: use its bytecode counts, never its instruction total.
 - A real hang: run with a small `--heap-max` to force a trap with a backtrace, or `perf record` with the JIT's perf map.
 
 ## VM model

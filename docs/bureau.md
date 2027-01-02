@@ -296,6 +296,12 @@ Le menu Nettoyage propose aussi « Purger les sessions anciennes… » (sessions
 
 **Limites** : les coûts viennent d'un échantillonnage (toutes les 10 000 instructions de la VM) ; les nombres d'appels et les coûts des primitives et des collectes sont exacts. Le profil n'est pas mis à jour : il faut en refaire un.
 
+**What sampling distorts** (#764; an empty loop of 10,000 turns, period 10,000 unless noted):
+
+- **Interpreted code costs more while it is sampled**: about 1,000 VM instructions per turn instead of 395, even with `counts: false`. Shares stay right, absolute costs do not; the sampling work itself (about 4,800 instructions per sample) is charged to nobody. Keep the default period: with a period of 1,000, `spyOn:` costs 14 to 23 times the loop.
+- **Exact counts change what is measured**: `spyOn:` and `Profiler start` count calls. The first use breaks the runtime invariant `#noProfiler` (about 33 million instructions, once per session) and counting turns the fast sends off. For costs close to a run without the profiler, use `Profiler spyOn: [ … ] period: Profiler defaultPeriod counts: false`.
+- **Translated code is measured closely** with `counts: false` (about +6 %), but samples are taken only where translated code delivers interrupts (back jumps, sends that go through the runtime). A short method or block that returns before the next such point is charged to its caller: in `n timesRepeat: []`, `timesRepeat:` gets 99 % and the block almost nothing, against half each when interpreted. The number of calls stays exact: a line with many calls and no cost is such a case.
+
 ## Optimiseur
 
 **Présentation** : ce que fait l'optimiseur adaptatif (F10, Applications, `K` ; guide `docs/jit.md`). En tête, le rapport (`Smalltalk optimizer`) : versions faites, refusées, épuisées, invalidations, désoptimisations, méthodes notées pour le démarrage à chaud. Puis les versions liées, chacune avec ses gardes de classe (pc, sélecteur, classes attendues) et l'arbre des méthodes inlinées (pc du site qui les a inlinées) ; les versions défaites et leur cause ; les méthodes refusées avec leur raison, épuisées ou en erreur. Le navigateur de classes ajoute « (optimisée) » à une méthode qui a une version liée.

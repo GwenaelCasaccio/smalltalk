@@ -643,6 +643,10 @@ Sous émulation, les tests qui lancent un binaire du projet (`tests/golden.rs`, 
 
 ## Limites
 
+- Native profiles of short runs mislead (#764): `perf record` at the usual
+  `perf_event_max_sample_rate` of 1,000 gives about 600 samples, mostly startup and the SHA-256 of the
+  image; callgrind is exact only with `VM_JIT=0`. For a loop, compare `perf stat -e instructions:u` at
+  two lengths.
 - La compilation coûte cher (≈ 26 µs par instruction de la VM) : d'où les seuils et le fil à part ;
   sur une machine saturée, un seuil bas ralentit les programmes courts.
 - Les bancs (`bench/check.sh`) comptent les instructions par l'interpréteur pas à pas : ils ne
