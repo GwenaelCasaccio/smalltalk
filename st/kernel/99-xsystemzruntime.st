@@ -9323,7 +9323,14 @@ Object subclass: SysRuntime [
       traduction par l''IR coûte de l''ordre de 150 millions d''instructions, amorties sur des centaines
       de milliers d''appels)"
     n = (Lisp at: ''opt-countdown'') ifTrue: [(self optIsVersion: m) = 0 ifTrue: [^(self optEnqueue: m) as: ''Oop'']].
-    n = (8 * (Lisp at: ''opt-countdown'')) ifTrue: [(self optIsVersion: m) = 1 ifTrue: [^(self optEnqueue: m) as: ''Oop'']].
+    "(a full queue would drop the version, and its count passes the trigger only once: a version that
+      stays hot would never be lowered (at threshold 1 the queue fills with every method the optimizer
+      and the IR run). Its count is put back, so it offers itself again at its next activation, until
+      the queue has room. Not for a method entering the queue the first time: at threshold 1 that made
+      the optimizer take every method the system runs, and starved the other processes)"
+    n = (8 * (Lisp at: ''opt-countdown'')) ifTrue: [(self optIsVersion: m) = 1 ifTrue: [
+      ((Lisp at: ''opt-queue'') ~= 0 and: [(Lisp at: ''opt-qn'') >= (Lisp at: ''opt-queue-max'')]) ifTrue: [Memory at: c put: n - 1. ^(0) as: ''Oop''].
+      ^(self optEnqueue: m) as: ''Oop'']].
     ^(0) as: ''Oop''
   ]
   "m est-elle une version liée (dernier littéral : sa carte de désoptimisation, une table de pointeurs à
