@@ -136,7 +136,8 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
 
 ## Étage 2 : méthodes Smalltalk
 
-Une méthode activée (ou dont une boucle tourne) 10 000 fois est traduite en une fonction Lisp :
+Une méthode activée 10 000 fois, ou dont une boucle fait 2 500 tours (a back jump counts for four
+activations: `stjitLoopWeight`, #763), est traduite en une fonction Lisp :
 plus de décodage ni d'aiguillage par bytecode, pile à des places connues, arithmétique des
 SmallIntegers et comparaisons en ligne, envois par un cache en ligne avec activation directe et
 appel direct du code compilé de l'appelé. Les **contextes restent ceux de l'interpréteur** :
